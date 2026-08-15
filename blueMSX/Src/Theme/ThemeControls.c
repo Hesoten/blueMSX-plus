@@ -1194,7 +1194,7 @@ struct ActiveGrabImage {
 
 ActiveGrabImage* activeGrabImageCreate(int x, int y, int cols, ArchBitmap* bitmap, int count)
 {
-    ActiveGrabImage* activeImage = malloc(sizeof(ActiveImage));
+    ActiveGrabImage* activeImage = malloc(sizeof(ActiveGrabImage));
 
     activeImage->bitmap  = activeImageCreate(x, y, cols, bitmap, count);
 
