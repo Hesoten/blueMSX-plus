@@ -482,6 +482,7 @@ void themePageMouseMove(ThemePage* themePage, void*  dc, int x, int y)
                 break;
             }
         }
+        activeItemDispatchPending();
         return;
     }
 
@@ -517,6 +518,54 @@ void themePageMouseMove(ThemePage* themePage, void*  dc, int x, int y)
     }
 }
 
+/* Releases the active item without firing its event, so that a caller which
+** goes on using the page can fire it after it is done. */
+static void themePageMouseButtonRelease(ThemePage* themePage, void*  dc, int x, int y)
+{
+    ThemeItem* item;
+
+    if (themePage == NULL) {
+        return;
+    }
+
+    themePage->btPressed = 0;
+
+    item = themePage->activeItem;
+    themePage->activeItem = NULL;
+
+    if (item == NULL) {
+        return;
+    }
+
+    switch (item->type) {
+    case ITEM_IMAGE:
+        break;
+    case ITEM_METER:
+        break;
+    case ITEM_GRABIMAGE:
+        activeGrabImageUp(item->object, x, y);
+        break;
+    case ITEM_SLIDER:
+        activeSliderUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    case ITEM_TEXT:
+        break;
+    case ITEM_BUTTON:
+        activeButtonUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    case ITEM_DUALBUTTON:
+        activeDualButtonUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    case ITEM_TOGGLEBUTTON:
+        activeToggleButtonUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    }
+}
+
 void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
 {
     ThemeItem* item;
@@ -525,7 +574,7 @@ void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
         return;
     }
 
-    themePageMouseButtonUp(themePage, dc, x, y);
+    themePageMouseButtonRelease(themePage, dc, x, y);
 
     themePage->btPressed  = 1;
 
@@ -565,6 +614,7 @@ void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
     }
 
     if (themePage->activeItem) {
+        activeItemDispatchPending();
         return;
     }
 
@@ -578,48 +628,15 @@ void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
             break;
         }
     }
+
+    activeItemDispatchPending();
 }
 
 void themePageMouseButtonUp(ThemePage* themePage, void*  dc, int x, int y)
 {
-    if (themePage == NULL) {
-        return;
-    }
+    themePageMouseButtonRelease(themePage, dc, x, y);
 
-    themePage->btPressed = 0;
-
-    if (!themePage->activeItem) {
-        return;
-    }
-
-    switch (themePage->activeItem->type) {
-    case ITEM_IMAGE:
-        break;
-    case ITEM_METER:
-        break;
-    case ITEM_GRABIMAGE:
-        activeGrabImageUp(themePage->activeItem->object, x, y);
-        break;
-    case ITEM_SLIDER:
-        activeSliderUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    case ITEM_TEXT:
-        break;
-    case ITEM_BUTTON:
-        activeButtonUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    case ITEM_DUALBUTTON:
-        activeDualButtonUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    case ITEM_TOGGLEBUTTON:
-        activeToggleButtonUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    }
-    themePage->activeItem = NULL;
+    activeItemDispatchPending();
 }
 
 void themePageSetActive(ThemePage* themePage, void* dc, int active)

@@ -48,6 +48,10 @@ typedef struct ActiveItem ActiveItem;
 
 void activeItemGetRect(void* activeItem, ActiveRect* rect);
 
+/* Fires the events the controls recorded. Call it once nothing will touch the
+** page again: an event can destroy the whole theme. */
+void activeItemDispatchPending(void);
+
 
 
 typedef struct ActiveImage ActiveImage;

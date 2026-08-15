@@ -38,6 +38,78 @@
 #include <string.h>
 #include <math.h>
 
+/* A theme action can tear down its own theme, so controls record events here and
+** the page fires them when done. theme-setpage, the only event with a Theme* arg,
+** fires only on an up, and a message queues its single up ahead of any down. */
+#define PENDING_EVENT_COUNT 16
+
+typedef struct {
+    ButtonEvent buttonEvent;
+    SliderEvent sliderEvent;
+    LONG_PTR    arg1;
+    LONG_PTR    arg2;
+} PendingEvent;
+
+static PendingEvent pendingEvent[PENDING_EVENT_COUNT];
+static int pendingEventCount;
+
+static void activeItemPostButtonEvent(ButtonEvent event, LONG_PTR arg1, LONG_PTR arg2)
+{
+    if (event == NULL) {
+        return;
+    }
+
+    if (pendingEventCount >= PENDING_EVENT_COUNT) {
+        /* Firing it here is the very thing this queue exists to avoid. One mouse
+        ** message reaches a handful of controls, so the slots do not run out. */
+        return;
+    }
+
+    pendingEvent[pendingEventCount].buttonEvent = event;
+    pendingEvent[pendingEventCount].sliderEvent = NULL;
+    pendingEvent[pendingEventCount].arg1        = arg1;
+    pendingEvent[pendingEventCount].arg2        = arg2;
+    pendingEventCount++;
+}
+
+static void activeItemPostSliderEvent(SliderEvent event, int index)
+{
+    if (event == NULL) {
+        return;
+    }
+
+    if (pendingEventCount >= PENDING_EVENT_COUNT) {
+        return;
+    }
+
+    pendingEvent[pendingEventCount].buttonEvent = NULL;
+    pendingEvent[pendingEventCount].sliderEvent = event;
+    pendingEvent[pendingEventCount].arg1        = index;
+    pendingEvent[pendingEventCount].arg2        = 0;
+    pendingEventCount++;
+}
+
+void activeItemDispatchPending(void)
+{
+    PendingEvent pending[PENDING_EVENT_COUNT];
+    int count = pendingEventCount;
+    int i;
+
+    /* A fired action can post again, so the queue is emptied before any of it
+    ** runs. */
+    memcpy(pending, pendingEvent, count * sizeof(PendingEvent));
+    pendingEventCount = 0;
+
+    for (i = 0; i < count; i++) {
+        if (pending[i].buttonEvent != NULL) {
+            pending[i].buttonEvent(pending[i].arg1, pending[i].arg2);
+        }
+        else if (pending[i].sliderEvent != NULL) {
+            pending[i].sliderEvent((int)pending[i].arg1);
+        }
+    }
+}
+
 
 static int PointInRect(ActiveRect* rect, int x, int y) {
     x -= rect->x;
@@ -298,8 +370,8 @@ int activeButtonDown(ActiveButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL && activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 1);
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 1);
         }
         activeButton->state = AB_PUSHED;
     }
@@ -321,19 +393,17 @@ int activeButtonUp(ActiveButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL) {
-            if (activeButton->arg2 == -1) {
-                activeButton->event(activeButton->arg1, 0);
-            }
-            else {
-                activeButton->event(activeButton->arg1, activeButton->arg2);
-            }
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
+        }
+        else {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, activeButton->arg2);
         }
         activeButton->state = AB_HOOVER;
     }
     else {
         if (activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 0);
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
         }
         activeButton->state = AB_NORMAL;
     }
@@ -504,17 +574,13 @@ int activeDualButtonUp(ActiveDualButton* activeButton, int x, int y)
             ((activeButton->vertical && (UInt32)(y - activeButton->y) < activeButton->height - activeButton->heightB) ||
              (!activeButton->vertical && (UInt32)(x - activeButton->x) < activeButton->width - activeButton->widthB)))
         {
-            if (activeButton->eventA != NULL) {
-                activeButton->eventA(activeButton->argA1, activeButton->argA2);
-            }
+            activeItemPostButtonEvent(activeButton->eventA, activeButton->argA1, activeButton->argA2);
         }
         else if (activeButton->state == ADB_PUSHEDB && 
             ((activeButton->vertical && (UInt32)(y - activeButton->y) >= activeButton->height - activeButton->heightB) ||
              (!activeButton->vertical && (UInt32)(x - activeButton->x) >= activeButton->width - activeButton->widthB)))
         {
-            if (activeButton->eventB != NULL) {
-                activeButton->eventB(activeButton->argB1, activeButton->argB2);
-            }
+            activeItemPostButtonEvent(activeButton->eventB, activeButton->argB1, activeButton->argB2);
         }
 
         activeButton->state = ADB_HOOVER;
@@ -657,8 +723,8 @@ int activeToggleButtonDown(ActiveToggleButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL && activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 1);
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 1);
         }
         activeButton->state = ATB_PUSHED;
     }
@@ -680,19 +746,17 @@ int activeToggleButtonUp(ActiveToggleButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL) {
-            if (activeButton->arg2 == -1) {
-                activeButton->event(activeButton->arg1, 0);
-            }
-            else {
-                activeButton->event(activeButton->arg1, activeButton->arg2);
-            }
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
+        }
+        else {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, activeButton->arg2);
         }
         activeButton->state = ATB_HOOVER;
     }
     else {
         if (activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 0);
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
         }
         activeButton->state = ATB_NORMAL;
     }
@@ -1058,14 +1122,12 @@ int activeSliderUp(ActiveSlider* activeSlider, int x, int y)
 {
     activeSlider->downI = -1;
 
-    if (activeSlider->upEvent != NULL) {
-        if (activeSlider->arg2 == -1) {
-            activeSlider->upEvent(activeSlider->arg1, 0);
-        }
-        else {
-            activeSlider->upEvent(activeSlider->arg1, activeSlider->arg2);
-        }
-    }    
+    if (activeSlider->arg2 == -1) {
+        activeItemPostButtonEvent(activeSlider->upEvent, activeSlider->arg1, 0);
+    }
+    else {
+        activeItemPostButtonEvent(activeSlider->upEvent, activeSlider->arg1, activeSlider->arg2);
+    }
     return 0;
 }
 
@@ -1108,8 +1170,8 @@ int activeSliderMouseMove(ActiveSlider* activeSlider, int x, int y)
     index = 100 * index / (activeSlider->count - 1);
     activeSliderSetImage(activeSlider, index);
 
-    if (activeSlider->event != NULL && activeSlider->count > 1) {
-        activeSlider->event(index);
+    if (activeSlider->count > 1) {
+        activeItemPostSliderEvent(activeSlider->event, index);
     }
 
     return 1;
