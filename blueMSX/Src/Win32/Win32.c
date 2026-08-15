@@ -2883,11 +2883,13 @@ static void drawThemeOnEmuArea(HWND hwnd, HDC hdc, ThemePageDrawFn drawFn) {
         dstW = r.right;
         dstH = r.bottom;
     }
-    drawFn(st.themePageActive, hMemDC);
-    StretchBlt(hdc, 0, 0, dstW, dstH,
-               hMemDC, 0, 0,
-               st.themePageActive->width,
-               st.themePageActive->height, SRCCOPY);
+    if (st.themePageActive != NULL) {
+        drawFn(st.themePageActive, hMemDC);
+        StretchBlt(hdc, 0, 0, dstW, dstH,
+                   hMemDC, 0, 0,
+                   st.themePageActive->width,
+                   st.themePageActive->height, SRCCOPY);
+    }
     SelectObject(hMemDC, oldBmp);
     DeleteDC(hMemDC);
 }
@@ -4415,8 +4417,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
                 HBITMAP hBitmap = (HBITMAP)SelectObject(hMemDC, st.hBitmap);
 
                 if (pProperties->video.windowSize != P_VIDEO_SIZEFULLSCREEN) {
-                    themePageDraw(st.themePageActive, hMemDC, NULL);
-                    BitBlt(hdc, 0, 0, st.themePageActive->width, st.themePageActive->height, hMemDC, 0, 0, SRCCOPY);
+                    if (st.themePageActive != NULL) {
+                        themePageDraw(st.themePageActive, hMemDC, NULL);
+                        BitBlt(hdc, 0, 0, st.themePageActive->width, st.themePageActive->height, hMemDC, 0, 0, SRCCOPY);
+                    }
                     SelectObject(hMemDC, hBitmap);
                     DeleteDC(hMemDC);
                 }
@@ -4429,11 +4433,13 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
                         drv == P_VIDEO_DRVDIRECTX) {
                         RECT r;
                         GetClientRect(hwnd, &r);
-                        themePageDraw(st.themePageActive, hMemDC, NULL);
-                        StretchBlt(hdc, 0, 0, r.right, r.bottom,
-                                   hMemDC, 0, 0,
-                                   st.themePageActive->width,
-                                   st.themePageActive->height, SRCCOPY);
+                        if (st.themePageActive != NULL) {
+                            themePageDraw(st.themePageActive, hMemDC, NULL);
+                            StretchBlt(hdc, 0, 0, r.right, r.bottom,
+                                       hMemDC, 0, 0,
+                                       st.themePageActive->width,
+                                       st.themePageActive->height, SRCCOPY);
+                        }
                         SelectObject(hMemDC, hBitmap);
                         DeleteDC(hMemDC);
                     } else {
