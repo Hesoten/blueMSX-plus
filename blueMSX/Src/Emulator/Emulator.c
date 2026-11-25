@@ -154,6 +154,7 @@ static void*  emuSyncEvent;
 static void*  emuStartEvent;
 #ifndef WII
 static void*  emuTimer;
+static int    emuTimerParked;
 #endif
 static volatile int emuExitFlag;
 static UInt32 emuSysTime = 0;
@@ -424,6 +425,10 @@ static void writeHeld(EmuState state, int setsDebugger)
     }
     emuState = state;
     emuStateSeq = emuStateSeq + 1 != 0 ? emuStateSeq + 1 : 1;
+    /* A parked thread waits on a slow tick: the resume wakes it at once. */
+    if (state == EMU_RUNNING && emuSyncEvent != NULL) {
+        archEventSet(emuSyncEvent);
+    }
     emuOwnStateSeq = emuStateSeq;
     /* A suspend (menu, window move, mode switch) keeps a frame stop: the machine
     ** runs on to it after the resume rather than running free. */
@@ -1070,6 +1075,7 @@ void emulatorStart(const char* stateName) {
     emuStartEvent = archEventCreate(0);
 #ifndef WII
     emuTimer = archCreateTimer(emulatorGetSyncPeriod(), timerCallback);
+    emuTimerParked = 0;
 #endif
 #endif
 
@@ -1275,6 +1281,27 @@ void emulatorSuspend() {
     archMidiEnable(0);
 }
 
+/* While the machine is parked, a tick only has to notice the resume: a 1 ms
+** timer would otherwise wake a paused machine a thousand times a second. */
+#define EMU_PARKED_SYNC_MS 10
+
+static void setTimerParked(int parked)
+{
+#if !defined(NO_TIMERS) && !defined(WII)
+    if (parked != emuTimerParked &&
+        archTimerSetPeriod(emuTimer, parked ? EMU_PARKED_SYNC_MS : emulatorGetSyncPeriod())) {
+        emuTimerParked = parked;
+    }
+#endif
+}
+
+static void waitSyncTick(void)
+{
+    setTimerParked(emuState != EMU_RUNNING && !emuExitFlag);
+    /* Bounded, so a timer lost to a failed switch is retried rather than waited on. */
+    archEventWait(emuSyncEvent, 100);
+}
+
 /* Cancel-cooperative wait used by archWaitForAckOrSuspend. Mirrors the
 ** suspend tail of WaitForSync (set emuSuspendFlag, archEventWait on
 ** emuSyncEvent until emuState == EMU_RUNNING) so the emu thread can
@@ -1286,10 +1313,11 @@ int emuWaitForResume(void) {
     /* Inside WaitForSync the thread is still parked when this returns, so the flag stays. */
     do {
         while (emuState != EMU_RUNNING && !emuExitFlag) {
-            archEventWait(emuSyncEvent, -1);
+            waitSyncTick();
             EMU_TAP_IF_IDLE();
         }
     } while (!wasParked && stayParked());
+    setTimerParked(0);
     return emuExitFlag;
 }
 
@@ -2035,7 +2063,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     if (emuUseSynchronousUpdate() == P_EMU_SYNCTOVBLANK) {
         overflowCount += emulatorSyncScreen() ? 0 : 1;
         while ((!emuExitFlag && emuState != EMU_RUNNING) || overflowCount > 0) {
-            archEventWait(emuSyncEvent, -1);
+            waitSyncTick();
             EMU_TAP_IF_IDLE();
 #ifdef NO_TIMERS
             while (timerCallback(NULL) == 0) emuExitFlag |= archPollEvent();
@@ -2055,7 +2083,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 #ifdef NO_TIMERS
             while (timerCallback(NULL) == 0) emuExitFlag |= archPollEvent();
 #endif
-            archEventWait(emuSyncEvent, -1);
+            waitSyncTick();
             EMU_TAP_IF_IDLE();
             if (((emuMaxSpeed || emuMaxEmuSpeed) && !emuExitFlag) || overflowCount > 0) {
 #ifdef NO_TIMERS
@@ -2071,9 +2099,10 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     /* A pause that came after the loop last looked at the state, or on the tape boost
     ** branch that does not wait, is waited out here. */
     while (stayParked()) {
-        archEventWait(emuSyncEvent, -1);
+        waitSyncTick();
         EMU_TAP_IF_IDLE();
     }
+    setTimerParked(0);
     li2 = archGetHiresTimer();
 
     emuTimeIdle  += li2 - li1;
