@@ -7814,20 +7814,24 @@ void archApplyFileTypeRegistration(int enable) {
 
 
 /* Opt out of EcoQoS while the priority boost is on so hybrid-CPU
-** schedulers keep us on P-cores; Win10/11 only. */
+** schedulers keep us on P-cores. Timer throttling is always opted out of:
+** Windows 11 need not keep a 1-2 ms period for a hidden, silent process. */
 void archApplyGameSchedulerPolicy(int enable) {
     PROCESS_POWER_THROTTLING_STATE pt;
     ZeroMemory(&pt, sizeof(pt));
-    pt.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    pt.Version     = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    pt.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+    pt.StateMask   = 0;  /* each ControlMask bit with 0 here = never throttled */
     if (enable) {
-        pt.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-        pt.StateMask   = 0;  /* 0 = explicitly disable throttling */
-    } else {
-        pt.ControlMask = 0;  /* 0/0 = reset to system default */
-        pt.StateMask   = 0;
+        pt.ControlMask |= PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
     }
-    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling,
-                          &pt, sizeof(pt));
+    if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling,
+                               &pt, sizeof(pt))) {
+        /* Windows 10 may reject the timer bit, and with it the whole call. */
+        pt.ControlMask &= ~PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling,
+                              &pt, sizeof(pt));
+    }
 }
 
 
