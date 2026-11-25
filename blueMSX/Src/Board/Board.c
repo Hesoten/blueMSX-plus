@@ -1487,8 +1487,17 @@ int boardRewindOne() {
     return 1;
 }
 
-int boardRewind()
+/* Drops that many snapshots, newest first, loading the last one dropped. It never drops the
+** oldest, so at the ring's end it loads the one a snapshot at a time would. */
+int boardRewind(int snapshots)
 {
+    if (stateFrequency <= 0 || diskHasHostMedium()) {
+        return 0;
+    }
+    boardRewindKeepCovered();
+    while (--snapshots > 0 && ramStateCount > 2) {
+        boardRewindDrop();
+    }
     return boardRewindLoad(1);
 }
 

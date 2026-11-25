@@ -99,7 +99,7 @@ int boardRun(Machine* machine,
              int reverseBufferCnt,
              int (*syncCallback)(int, int));
 
-int boardRewind();
+int boardRewind(int snapshots);
 int boardRewindOne();
 /* Drops the snapshots taken after dropAfter and loads the newest one left taken at or before
 ** loadAt (else the oldest), keeping those after it; 0 when none is at or before dropAfter. */
