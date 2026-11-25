@@ -319,12 +319,13 @@ static void emuCalcCpuUsage() {
     emuTimeOverflow = emuTimeAverage > 940;
 
     if ((cnt++ & 0x1f) == 0 && newSysTime != oldSysTime) {
-        UInt32 usageAverage = emuUsageCurrent * 100 / (newSysTime - oldSysTime) * emuFrequency / 3579545;
+        UInt32 usageAverage = (UInt32)((UInt64)emuUsageCurrent * 100 * emuFrequency /
+                                       (newSysTime - oldSysTime) / 3579545);
         if (usageAverage > 98 && usageAverage < 102) {
             usageAverage = 100;
         }
 
-        if (usageAverage >= 10000) {
+        if (usageAverage >= 1000000) {
             usageAverage = 0;
         }
 
