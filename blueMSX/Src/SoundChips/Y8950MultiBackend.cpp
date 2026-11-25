@@ -27,6 +27,7 @@
 extern "C" {
 #include "SaveState.h"
 #include "AudioMixer.h"
+#include "Emulator.h"
 }
 #include <atomic>
 #include <cstddef>
@@ -118,7 +119,7 @@ extern "C" const char* y8950BackendName(int idx)
 }
 
 Y8950MultiBackend::Y8950MultiBackend(void* hostRef)
-    : voices(NULL), latchedAddr(0), seenGen(0)
+    : voices(NULL), latchedAddr(0), seenGen(0), stale(0)
 {
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) backends[i] = NULL;
     for (int i = 0; i < (int)sizeof(regCache); i++) regCache[i] = 0;
@@ -165,6 +166,7 @@ void Y8950MultiBackend::reset()
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) backends[i]->reset();
     }
+    stale = 0;
 }
 
 void Y8950MultiBackend::setSampleRate(UInt32 rate)
@@ -191,18 +193,29 @@ Int32* Y8950MultiBackend::updateBuffer(UInt32 count)
 {
     resyncIrqLine(false);
 
-    /* Drive every live backend so envelope / LFO state stays in lockstep
-    ** with the running music and switching the active selection is
-    ** glitch-free.  Only forward the active backend's samples to the
-    ** Mixer. */
+    /* Every live backend runs, out of a fast-forward, so a switch is glitch-free;
+    ** only the active one's samples go to the Mixer. */
     Int32* result = NULL;
     int    active = s_active;   /* the UI may switch it meanwhile */
+    int    read   = effectiveActive();
+    /* A fast-forward runs only the one heard and read, unless ADPCM is busy, as its
+    ** position moves only while a backend runs. Writes and timers reach them all, so
+    ** the status stays right; their notes start over when they next run. */
+    int    park   = emulatorIsFastForwarding() && !(regCache[0x07] & 0xe0);
     Int32 live = 0;   /* stored once, so the UI never sees a passing 0 */
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (!backends[i]) continue;
         if (voices != NULL) {
             bool feeds = backends[i]->setVoices(voices, i == active && mixerVoicesWanted(voices));
             if (i == active) live = feeds ? 1 : 0;
+        }
+        if (park && i != active && i != read) {
+            stale |= 1u << i;
+            continue;
+        }
+        if (stale & (1u << i)) {
+            restartNotes(backends[i]);
+            stale &= ~(1u << i);
         }
         Int32* b = backends[i]->updateBuffer(count);
         if (i == active) result = b;
@@ -295,6 +308,7 @@ void Y8950MultiBackend::saveState()
     {
         SaveState* s = saveStateOpenForWrite("y8950_regs");
         saveStateSetBuffer(s, "regs", regCache, sizeof(regCache));
+        saveStateSet(s, "stale", stale);
         saveStateClose(s);
     }
 
@@ -326,6 +340,7 @@ void Y8950MultiBackend::loadState()
     if (haveRegs) {
         saveStateGetBuffer(rc, "regs", regCache, sizeof(regCache));
     }
+    stale = saveStateGet(rc, "stale", 0);
     saveStateClose(rc);
 
     if (haveRegs) {
@@ -367,6 +382,21 @@ void Y8950MultiBackend::loadState()
 
     /* The state may have been saved with another backend active. */
     resyncIrqLine(true);
+}
+
+/* Keys the melody and rhythm notes off and on again, from the bus-side values:
+** a backend left unrun has them where it stopped. Status and ADPCM are untouched. */
+void Y8950MultiBackend::restartNotes(Y8950BackendBase* b)
+{
+    for (int ch = 0; ch < 9; ch++) {
+        b->writeIo(0, (UInt8)(0xb0 + ch));
+        b->writeIo(1, (UInt8)(regCache[0xb0 + ch] & ~0x20));
+        b->writeIo(1, regCache[0xb0 + ch]);
+    }
+    b->writeIo(0, 0xbd);
+    b->writeIo(1, (UInt8)(regCache[0xbd] & ~0x1f));
+    b->writeIo(1, regCache[0xbd]);
+    b->writeIo(0, latchedAddr);
 }
 
 /* Replay bus-side register history into a backend with no own dump.
