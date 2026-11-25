@@ -1190,6 +1190,32 @@ static void boardRewindKeepCovered(void)
     }
 }
 
+/* At max speed or in a load boost a snapshot every this many emulated ms is
+** enough. The ring's times are compared in 32 bits (100 s), so it spans 80 s at most. */
+#define BOOST_SNAPSHOT_MS 250
+#define BOOST_RING_MAX_S  80
+
+static int thinSnapshots;
+
+void boardThinSnapshots(int enable)
+{
+    thinSnapshots = enable;
+}
+
+static int snapshotTooSoon(void)
+{
+    UInt32 spacing = boardFrequency() / 1000 * BOOST_SNAPSHOT_MS;
+    UInt32 cap     = (UInt32)((UInt64)boardFrequency() * BOOST_RING_MAX_S / ramMaxStates);
+    Int32  since   = (Int32)(boardSystemTime() - ramStateTime[ramStateCur]);
+
+    /* Snapshots fall on the stateFrequency ticks: a gap is the cap rounded down to them. */
+    cap -= cap % stateFrequency;
+    if (spacing > cap) {
+        spacing = cap;
+    }
+    return thinSnapshots && ramStateCount > 0 && since >= 0 && (UInt32)since < spacing;
+}
+
 static void onStateSync(void* ref, UInt32 time)
 {
     /* A medium that cannot be taken back with the MSX leaves nothing to rewind to. */
@@ -1198,7 +1224,7 @@ static void onStateSync(void* ref, UInt32 time)
         rewindInputReset();
         keyMatrixInputForgetDone();
     }
-    else if (enableSnapshots) {
+    else if (enableSnapshots && !snapshotTooSoon()) {
         char memFilename[16];
         int    prevCur   = ramStateCur;
         int    prevCount = ramStateCount;

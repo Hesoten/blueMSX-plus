@@ -117,6 +117,7 @@ int boardRewindReplaying(void);
 ** was being replayed. Emulation thread. */
 UInt32 boardRewindTakeOver(int requeue);
 void boardEnableSnapshots(int enable);
+void boardThinSnapshots(int enable);
 
 BoardType boardGetType();
 

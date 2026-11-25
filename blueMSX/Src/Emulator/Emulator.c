@@ -2027,6 +2027,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 
     emuMaxEmuSpeed = maxSpeed;
     boost = emulatorIsFastForwarding();
+    boardThinSnapshots(boost);
     li1 = archGetHiresTimer();
 
     RACE_TEST_POINT(RACE_PARK_DELAY);
