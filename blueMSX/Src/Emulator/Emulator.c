@@ -163,15 +163,13 @@ int           emuMaxSpeed = 0;
 volatile int  emuPlayReverse = 0;
 int           emuMaxEmuSpeed = 0; // Max speed issued by emulation
 
-/* Fast-forward multiplier (max-speed and FDC/HDD boost); higher =
-** faster, capped by host emu throughput.  Stock blueMSX used 10. */
-#define EMU_MAXSPEED_FACTOR 15
-
-/* Emulated ms handed out per iteration during a tape boost. Not a speed
-** limit: that path does not queue for a sync tick, so the host's throughput
-** sets the rate and this only decides how often the loop comes up for air
-** (suspend latency, input polling, per-iteration overhead). */
-#define EMU_TAPE_SLICE_MS   60
+/* Emulated ms handed out per iteration at max speed or in a load boost. Not a
+** speed limit: that path does not queue for a sync tick, so the host's throughput
+** sets the rate and this only decides how often the loop comes up for air. */
+#define EMU_BOOST_SLICE_MS  60
+/* Wall ms between the sync ticks such a run still waits for, to leave the CPU
+** to the window and timer threads below the emulation thread's priority. */
+#define EMU_BOOST_YIELD_MS  15
 
 /* What a rewind does once no snapshot is left: 1 ends it and lets play
 ** resume, 0 stays on the oldest frame until the key is let go. */
@@ -1387,6 +1385,11 @@ int  emulatorGetMaxSpeed() {
     return emuMaxSpeed;
 }
 
+int emulatorIsFastForwarding(void)
+{
+    return emuMaxSpeed || emuMaxEmuSpeed;
+}
+
 void emulatorPlayReverse(int enable)
 {
     /* MIDI too: the frames replayed would send their messages again. */
@@ -1991,9 +1994,10 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     static UInt32 cnt = 0;
     UInt32 sysTime;
     UInt32 diffTime;
-    UInt32 syncPeriod;
     static int overflowCount = 0;
     static UInt32 kbdPollCnt = 0;
+    static UInt32 boostYieldTime = 0;
+    int boost;
 
     if (emulatorDropsStops()) {
         int reverseTime = WaitReverse();
@@ -2022,8 +2026,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     }
 
     emuMaxEmuSpeed = maxSpeed;
-
-    syncPeriod = emulatorGetSyncPeriod();
+    boost = emulatorIsFastForwarding();
     li1 = archGetHiresTimer();
 
     RACE_TEST_POINT(RACE_PARK_DELAY);
@@ -2072,11 +2075,19 @@ static int WaitForSync(int maxSpeed, int stopCause) {
             overflowCount--;
         }
     }
-    else if (emuMaxEmuSpeed == BOARD_BOOST_TAPE && emuState == EMU_RUNNING && !emuExitFlag) {
-        /* Do not queue for a sync tick. One tick is handed out every syncPeriod
-        ** ms whatever the host can do, so waiting for one pins the rate at
-        ** slice-per-tick; skipping it lets the tape run out as fast as the host
-        ** manages, which is the whole point of boosting a load. */
+    else if (boost && emuState == EMU_RUNNING && !emuExitFlag) {
+        /* Ticks come every syncPeriod ms whatever the host can do, so waiting for
+        ** one per slice would pin the rate. Every EMU_BOOST_YIELD_MS ms it waits
+        ** for one fresh tick instead, a pending one dropped first. */
+        if (archGetSystemUpTime(1000) - boostYieldTime >= EMU_BOOST_YIELD_MS) {
+            archEventWait(emuSyncEvent, 0);
+#ifdef NO_TIMERS
+            while (timerCallback(NULL) == 0) emuExitFlag |= archPollEvent();
+#endif
+            waitSyncTick();
+            EMU_TAP_IF_IDLE();
+            boostYieldTime = archGetSystemUpTime(1000);
+        }
         overflowCount = 0;
     }
     else {
@@ -2086,7 +2097,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 #endif
             waitSyncTick();
             EMU_TAP_IF_IDLE();
-            if (((emuMaxSpeed || emuMaxEmuSpeed) && !emuExitFlag) || overflowCount > 0) {
+            if (overflowCount > 0) {
 #ifdef NO_TIMERS
                 while (timerCallback(NULL) == 0) emuExitFlag |= archPollEvent();
 #endif
@@ -2097,8 +2108,8 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     }
 
     RACE_TEST_POINT(RACE_PARK_TAIL);
-    /* A pause that came after the loop last looked at the state, or on the tape boost
-    ** branch that does not wait, is waited out here. */
+    /* A pause that came after the loop last looked at the state, or on the boost
+    ** branch that waits only now and then, is waited out here. */
     while (stayParked()) {
         waitSyncTick();
         EMU_TAP_IF_IDLE();
@@ -2134,17 +2145,11 @@ static int WaitForSync(int maxSpeed, int stopCause) {
         diffTime = 0;
     }
 #endif
-    if (emuMaxEmuSpeed == BOARD_BOOST_TAPE && !emuSingleStep) {
+    if (boost && !emuSingleStep) {
         /* The measured elapsed time is no use without the tick wait: an
         ** iteration can be shorter than the 1 ms clock resolution and would
         ** read as zero. A fixed slice is what the loop runs on instead. */
-        diffTime = EMU_TAPE_SLICE_MS;
-    }
-    else if (emuMaxSpeed || emuMaxEmuSpeed) {
-        diffTime *= EMU_MAXSPEED_FACTOR;
-        if (diffTime > 2 * EMU_MAXSPEED_FACTOR * syncPeriod) {
-            diffTime =  2 * EMU_MAXSPEED_FACTOR * syncPeriod;
-        }
+        diffTime = EMU_BOOST_SLICE_MS;
     }
 
     emuUsageCurrent += diffTime;

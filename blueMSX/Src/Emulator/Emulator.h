@@ -85,6 +85,8 @@ void emulatorStart(const char* stateName);
 void emulatorStop();
 void emulatorSetMaxSpeed(int enable);
 int  emulatorGetMaxSpeed();
+/* Max speed is held or toggled on, or a load boost is running. */
+int  emulatorIsFastForwarding(void);
 void emulatorPlayReverse(int enable);
 int  emulatorGetPlayReverse();
 /* The first max speed (reverse 0) or reverse play hold begins: from a pause, or a frame step
