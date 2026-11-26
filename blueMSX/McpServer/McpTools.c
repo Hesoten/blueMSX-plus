@@ -217,7 +217,12 @@ const McpTool mcpTools[] = {
     "true more than skip times; setting it again replaces both and zeroes the "
     "counts, which list and the stop reply give (hits, matched); rewinds and snapshot "
     "restores do not wind them back. A breakpoint the debugger window or a plugin set "
-    "at the same place still stops every time.",
+    "at the same place still stops every time. "
+    "With log it is a logpoint: it does not stop at a hit, but records the time, the PC and the log "
+    "values at each hit where when holds past skip, for bmsx_trace op=log; a step's start "
+    "is a hit too, recorded without stopping. The record that fills the log to "
+    CTRL_STR(CTRL_LOG_STOP_AT) " stops the machine there, before the instruction. A "
+    "logpoint, plain or segment, ends with the session that set it, as plain ones do.",
     SCHEMA("\"properties\":{"
            "\"op\":{\"type\":\"string\",\"enum\":[\"set\",\"clear\",\"clear_all\",\"list\"],"
            "\"default\":\"set\"},"
@@ -231,7 +236,12 @@ const McpTool mcpTools[] = {
            "Example: [0xC010]==1 && b<3\"},"
            "\"skip\":{\"type\":\"integer\",\"default\":0,\"minimum\":"
            CTRL_STR(CTRL_BREAK_SKIP_MIN) ",\"maximum\":" CTRL_STR(CTRL_BREAK_SKIP_MAX) ","
-           "\"description\":\"for set: how many times when holds before one stops\"}}"),
+           "\"description\":\"for set: how many times when holds before one stops (with log, "
+           "before one is recorded)\"},"
+           "\"log\":{\"type\":\"string\","
+           "\"description\":\"for set: up to 4 values in the grammar of when, joined with "
+           "commas, recorded at each hit in that order as 16-bit values (wider results are "
+           "cut); empty records the time and PC only. Example: a, hl, [0xC010]\"}}"),
     CHANGES,
     "bp.",
     buildByOp
@@ -276,7 +286,13 @@ const McpTool mcpTools[] = {
     "after each byte is written (on=read: the value including the byte just read); "
     "a value of more than 1 byte is little endian. "
     "Then bmsx_run_until reports the stop and bmsx_status says "
-    "where the code was. list shows the watches agents set, not the debugger window's.",
+    "where the code was. list shows the watches agents set, not the debugger window's. "
+    "log=true (on=write, a Z80 address or a port) makes it a logpoint that does not stop at a "
+    "write: "
+    "each matching write records the address written, the byte and the PC of the "
+    "instruction (for a push by an interrupt, the instruction before it) for bmsx_trace "
+    "op=log; the record that fills the log to " CTRL_STR(CTRL_LOG_STOP_AT) " stops the "
+    "machine there. It ends with the session that set it.",
     SCHEMA("\"properties\":{"
            "\"op\":{\"type\":\"string\",\"enum\":[\"set\",\"clear\",\"list\"],\"default\":\"set\"},"
            AT_PROPERTY ","
@@ -290,7 +306,10 @@ const McpTool mcpTools[] = {
            ",\"minimum\":" CTRL_STR(CTRL_WP_SIZE_MIN) ",\"maximum\":" CTRL_STR(CTRL_WP_SIZE_MAX)
            "},"
            "\"on\":{\"type\":\"string\",\"enum\":[\"write\",\"read\"],"
-           "\"default\":\"" CTRL_WP_ON_DEFAULT "\"}}"),
+           "\"default\":\"" CTRL_WP_ON_DEFAULT "\"},"
+           "\"log\":{\"type\":\"boolean\",\"default\":false,\"description\":\"for set: record "
+           "the address, byte and PC of each write instead of stopping; condition, value and "
+           "size still choose which writes\"}}"),
     CHANGES,
     "wp.",
     buildByOp
@@ -443,9 +462,20 @@ const McpTool mcpTools[] = {
     "step frames (bmsx_run how=frame) between reads, else older records are dropped (the "
     "reply says how many). "
     "Pass next back as after to go on. The arm belongs to the connection, like a hunt: a "
-    "cancelled call reconnects without it, so arm again.",
+    "cancelled call reconnects without it, so arm again. "
+    "op=log reads instead the records of the logpoints (bmsx_break log, bmsx_watch log), "
+    "a log apart from the ring, shared by every connection: one line per record with its seq, "
+    "t (the low 32 bits of a trace time), #id (the logpoint's, which list shows), then for a "
+    "break the PC and v= its values in the order of its log, for a watch the address or port "
+    "written, the byte and the PC. The log keeps the oldest " CTRL_STR(CTRL_LOG_RECORDS)
+    " records; the record that fills it to " CTRL_STR(CTRL_LOG_STOP_AT) " stops the machine "
+    "(the rest take that instruction's other records), so before resuming read with "
+    "clear=true, which drops what was read, until more is false (Read Only refuses clear). A "
+    "line marks where the timeline broke (reset, load, rewind, machine start, or a trace arm "
+    "of a new class), and one where records were lost while it was full. No record is made "
+    "while a rewind replays.",
     SCHEMA("\"properties\":{"
-           "\"op\":{\"type\":\"string\",\"enum\":[\"arm\",\"disarm\",\"read\"]},"
+           "\"op\":{\"type\":\"string\",\"enum\":[\"arm\",\"disarm\",\"read\",\"log\"]},"
            "\"class\":{\"type\":\"string\","
            "\"description\":\"geo3d, vdpcmd, vdpreg, cpu and io, joined with commas. Arm "
            "without it arms " CTRL_TRACE_CLASS_DEFAULT "; read without it reads the classes "
@@ -463,13 +493,17 @@ const McpTool mcpTools[] = {
            "shows both directions of them; without ports, the directions this connection "
            "holds\"},"
            "\"after\":{\"type\":\"integer\",\"minimum\":" CTRL_STR(CTRL_TRACE_AFTER_MIN) ","
-           "\"description\":\"for read: the seq to read after, the next of the last read; "
-           "without it, from where this connection armed\"},"
+           "\"description\":\"for read and log: the seq to read after, the next of the last "
+           "read; without it, read starts from where this connection armed and log from the "
+           "oldest record kept\"},"
            "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_TRACE_COUNT_DEFAULT)
            ",\"minimum\":" CTRL_STR(CTRL_TRACE_COUNT_MIN) ",\"maximum\":"
-           CTRL_STR(CTRL_TRACE_COUNT_MAX) ",\"description\":\"for read: most lines\"}},"
+           CTRL_STR(CTRL_TRACE_COUNT_MAX) ",\"description\":\"for read: most lines; for log: most "
+           "records (fewer when the reply would grow too long)\"},"
+           "\"clear\":{\"type\":\"boolean\",\"default\":false,\"description\":\"for log: drop "
+           "the records up to the last one read, for every connection\"}},"
            "\"required\":[\"op\"]"),
-    READ_ONLY,
+    CHANGES,
     "trace.",
     buildByOp
 },

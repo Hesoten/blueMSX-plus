@@ -58,6 +58,9 @@ int r800DebugNmiLow(void);
 ** between two instructions with the breakpoint at PC already tested. */
 int r800DebugStoppedBeforeInstruction(void);
 
+/* On the emulation thread: the start of the instruction running, or -1 when not known. */
+int r800DebugInstructionPc(void);
+
 /* The PCs the CPU ran, for a reader while the CPU is stopped. Entry i is
 ** pc[i & (PC_TRACE_SIZE - 1)], from oldest to newest; newest is the one running or next.
 ** changedAt[p] is the entry during which 8kB page p last showed other memory. */

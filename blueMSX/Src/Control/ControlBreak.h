@@ -37,7 +37,8 @@ void ctrlBreakLeft(UInt32 nowMs);
 void ctrlBreakTick(UInt32 nowMs);
 /* No grace runs while stopped, so Agent Control Off ends a departed client's breakpoints now. */
 void ctrlBreakDropDeparted(void);
-/* For session.end: the client's plain breakpoints end now; no later hello counts them. */
-void ctrlBreakDropPlain(void);
+/* For session.end: the client's plain breakpoints and its logpoints end now; no later hello
+** counts them. The departed ones above end with their logpoints too. */
+void ctrlBreakDropSession(void);
 
 #endif

@@ -141,8 +141,9 @@ emulator stops that request too.
 
 Breakpoints the agent sets stop the machine for you too. They usually go
 when the session ends; those set on a bank, and watches, stay until they are
-cleared. The debugger window shows none of the agent's breakpoints and
-watches.
+cleared, except logpoints (breakpoints and watches that only record), which
+end with the session too. The debugger window shows none of the agent's
+breakpoints and watches.
 
 If several emulators accept connections and you always want one of them,
 register the server with its machine name:
@@ -331,7 +332,8 @@ there.
 At the start of a session, `bmsx_break op=list` and `bmsx_watch op=list`
 show the breakpoints and watches earlier clients left; segment breakpoints
 and watches outlive the end of a session, Agent Control Off and a new
-session, with no note.
+session, with no note. Logpoints do not: they end with the session that set
+them.
 
 ## Paused and running: what works when
 
@@ -445,15 +447,16 @@ the segment address of the stored bytes.
 | `bmsx_mem_resolve` | In SCREEN 7, 8 and 10-12 (not in the V9968's SP3), while paused, it also gives the chips' byte number for a `vram:` address, which is where the debugger window's VRAM view shows the byte. |
 | `bmsx_stack` | A frame is marked when no CALL, RST or HALT ends just before it in the segment paged in now, since its label may then be wrong. `history=N` adds the last N instructions the CPU ran (up to 256 of the last 4096 kept), oldest first. |
 | `bmsx_dasm` | From a Z80 address it reads on as the Z80 sees memory and says where another slot or segment starts, up to 0xFFFF; from a segment address it stops at the end of that segment. |
-| `bmsx_break` | `when` stops only while an expression holds (registers, `[addr]`, `@label`), and `skip` passes over the first N times it holds. The stop reply and the list give how often it was reached and how often the expression held. |
+| `bmsx_break` | `when` stops only while an expression holds (registers, `[addr]`, `@label`), and `skip` passes over the first N times it holds. The stop reply and the list give how often it was reached and how often the expression held. `log` records values instead of stopping (see Logpoints). |
 | `bmsx_vdp` | `chip` picks the machine's VDP (the default), a V9968 cartridge's or a V9990's. `show=raster` (the machine's VDP only) only starts the log on its first call, so run or step a frame and read again. |
 | `bmsx_devices` | An index holds only until a reset, a cartridge change or a state load. Memory blocks are listed, not dumped. |
-| `bmsx_trace` | Recording is held per connection: `op=arm` starts it and the end of the connection drops it. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given, which it needs (`dir=in` records INs instead, `both` both). About 57000 recent records stay readable, so pause or step frames between reads. |
+| `bmsx_trace` | Recording is held per connection: `op=arm` starts it and the end of the connection drops it. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given, which it needs (`dir=in` records INs instead, `both` both). About 57000 recent records stay readable, so pause or step frames between reads. `op=log` reads the logpoints' records instead, which are kept apart and shared by every connection (see Logpoints). |
 
 Read Only allows the reading tools (`bmsx_status`, `bmsx_slots`, the bank
 list, `bmsx_mem_read`, `bmsx_mem_resolve`, `bmsx_stack`, `bmsx_dasm`,
 `bmsx_symbols`, `bmsx_hunt`, `bmsx_screen` without a path, `bmsx_vdp`,
-`bmsx_devices`, `bmsx_trace`, and the breakpoint and watch lists) and `bmsx_run how=pause`;
+`bmsx_devices`, `bmsx_trace` except `op=log clear=true`, and the breakpoint
+and watch lists) and `bmsx_run how=pause`;
 everything else needs Full.
 
 Errors name the argument at fault. An argument the tool does not take, a
@@ -660,7 +663,8 @@ in, it is set on the Z80 address where that segment shows now, and fires on
 any write there (with `on=read`, any read), whatever segment is paged in later.
 One watch covers one address: setting another there with the same `on`
 replaces it, and `value` is used only with a condition that compares. At most
-64 watches can be set through the socket. Watches stay until cleared.
+64 watches can be set through the socket. Watches stay until cleared, except
+a logging one (`log=true`), which ends with the session.
 
 With `on=read` a watch stops instead when the CPU reads the byte as data (stack
 reads by POP, RET and EX (SP),HL included), or on an IN from the port; fetching
@@ -712,6 +716,63 @@ anything else not set, answers `not_set`. `op=list` shows them too, but the
 window does not show the ones set through MCP. A segment breakpoint kept from
 an earlier start of the machine, on a slot that now reports no segments, can
 only be cleared with `clear_all`.
+
+## Logpoints: recording values without stopping
+
+```
+bmsx_break      at=0x8000 log="a, hl"
+bmsx_watch      at=0xF3E0 log=true
+bmsx_run_until  timeout_ms=3000
+bmsx_trace      op=log
+```
+
+A breakpoint with `log` does not stop at a hit (only when its record fills the
+log, below): at each hit where `when` holds (after the first `skip`), it
+records the time, the PC and up to 4 values, written as
+in `when` and joined with commas. Each value is kept as 16 bits, so a wider
+result is cut. `log=""` records the time and PC only. A watch with `log=true`
+(`on=write`, on a Z80 address or a port) records the address written, the
+byte and the PC of the writing instruction instead of stopping. For a push
+by an interrupt, the PC is the instruction run before it. A breakpoint
+logpoint also records the instruction a step starts at, without stopping. The
+reply names the logpoint `#id`, which each record and the lists show.
+
+`bmsx_trace op=log` reads the records:
+
+```
+log: seq 1 to 3 read (newest 3, cleared up to 0)
+1 t=331301820 #5 break pc=0x8000 v=0x3F,0xC012
+2 t=331324476 #6 watch 0xF3E0=0x41 pc=0x0A3B
+-- the timeline broke here: a reset, a load, a rewind, a machine start or a trace arm of a new class --
+3 t=1200 #7 watch port 0xA0=0x07 pc=0x0C11
+```
+
+The values come in the order of `log`. `t` is the board tick, the low 32
+bits of a `bmsx_trace` time. The log is one store, shared by every
+connection, and keeps the oldest 16384 records. The record that brings it to
+16376 stops the machine at that hit, and the stop says so; the places left
+take the other records of that same instruction. If a step made that record
+at a breakpoint logpoint, the next logpoint hit after the step stops instead;
+a watch logpoint stops at once, step or not. `clear=true` drops the
+records up to the last one read: before resuming, read with it until `more`
+is false, and nothing is lost or recorded twice. To delete all records in one
+call without reading them, add `after=N`, where N is the newest seq a read
+shows (`head` on the socket). Read Only refuses `clear`.
+Records refused while the log is full are lost; a line before the next
+record kept says how many. Records stay over resets, state loads and rewinds
+until cleared. While a rewind replays, nothing is recorded.
+
+Logpoints end with the session that set them, plain and segment ones and
+watches alike, as plain breakpoints do. Once the agent is gone, none of them
+can fill the log and stop the machine. A log left full by an earlier session,
+or by logpoints since cleared, stops nothing, so a set warns when it is full.
+Setting the breakpoint or watch again without `log` makes it stop again. The
+debugger window and the agent share one watch per address: one the window set
+there first cannot take `log`, but one the agent set first can, even after the
+window set the same address, and `op=clear` there removes the shared watch, as
+before. A watch the window sets over a logging one replaces it: it stops, the
+list no longer shows it, and the session's end leaves it. A breakpoint the
+window or a plugin set at the same place still stops every time.
 
 ## Running and stepping (run_until, step)
 
@@ -834,11 +895,11 @@ Send `{"op":"hello","token":"...","owner":N}` first, within 2 s of
 connecting or the emulator closes the connection, then `{"op":"help"}` for
 the list of operations. `owner` is a positive number the client keeps for its
 lifetime. A hello without one, or with another client's, drops the plain
-breakpoints the previous client kept, so a script that connects between an
-agent's calls silently removes the agent's plain breakpoints. One client is
+breakpoints and the logpoints the previous client kept, so a script that
+connects between an agent's calls silently removes them. One client is
 served at a time; a second connection waits, with no reply, until the first
 closes. A client that will not come back sends `{"op":"session.end"}` before
-closing, which ends its plain breakpoints at once.
+closing, which ends its plain breakpoints and logpoints at once.
 
 A request line is at most 65535 bytes; a value of the wrong JSON type answers
 `bad_arg`. `null` is the same as leaving the argument out, and keys an op does

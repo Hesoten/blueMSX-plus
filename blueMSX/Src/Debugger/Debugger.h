@@ -234,11 +234,20 @@ typedef struct {
     Int32 value;
 } DbgCondOp;
 
-/* Stops once the condition has held more than skip times. */
+/* The most values one logpoint hit records. */
+#define DBG_LOG_VALUES_MAX 4
+
+/* Stops once the condition has held more than skip times. With logging, each such time it
+** records the logValues values that logOps leave on the stack instead, and stops only if this
+** record fills the log, or if a step filled it earlier and nothing has stopped for it since. */
 typedef struct {
     int       opCount;
     DbgCondOp ops[DBG_COND_MAX_OPS];
     UInt32    skip;
+    int       logging;
+    int       logOpCount;
+    int       logValues;
+    DbgCondOp logOps[DBG_COND_MAX_OPS];
 } DbgBreakCondition;
 
 /* How often a breakpoint with a condition or skip was reached and found its condition true. */
@@ -262,6 +271,8 @@ typedef struct {
     UInt32 hits;
     UInt32 matched;
     UInt32 stamp;       /* as in DbgBreakCounts, to tell a later set apart */
+    int    logFull;     /* a logpoint's record filled the log, which stopped it */
+    UInt32 logFullId;   /* that logpoint's id; hits and matched may be another breakpoint's */
 } DbgBreakHit;
 
 void dbgSetBreakpoint(UInt16 address);
@@ -295,6 +306,13 @@ int  dbgFindSegmentBreakpoint(int slot, int subSlot, int segment, int offset);
 /* Non-zero when one was set there. */
 int  dbgClearSegmentBreakpoint(int slot, int subSlot, int segment, int offset);
 void dbgClearAllSegmentBreakpoints();
+/* Clears the segment logpoints set over the control socket. If a plugin also set a breakpoint
+** there, that one stays and stops. */
+void dbgClearSegmentLogpoints(void);
+/* A fresh id for a logpoint, from the counter that also stamps each set of a condition. */
+UInt32 dbgNewLogId(void);
+/* Cancels the pending stop of a full log if no breakpoint or watch logs any more. */
+void   dbgLogCancelStopIfUnused(void);
 int  dbgSegmentBreakpointCount();
 
 /* For listing: one segment table entry (0 when unused), and the plain addresses up to max. */
@@ -326,6 +344,10 @@ void dbgBreakpointsOnCartridgeChanged();
 ** (so it must not block), it counts the hit and notes it for dbgBreakpointLastHit; without,
 ** it predicts the next hit and changes nothing. */
 int  dbgBreakpointDecide(UInt16 address, int count);
+/* Emulation thread only. For a single step, which does not test breakpoints: counts and logs
+** the hit of the logpoints at address, without stopping. If this fills the log, the next
+** hit that can stop, of a logpoint or a logging watch, stops. */
+void dbgBreakpointLogStep(UInt16 address);
 void dbgBreakpointLastHit(DbgBreakHit* out);
 
 void dbgSetWatchpoint(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 referenceValue, int size);
@@ -333,7 +355,13 @@ void dbgClearWatchpoint(DbgDeviceType devType, int address);
 /* The same for a VIDEO watchpoint at the address the program uses when byProgram is non-zero,
 ** and for one stopping on access, a DBG_WATCH_ON_ value. */
 void dbgSetWatchpointEx(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 referenceValue, int size, int byProgram, int access);
+/* A write watch on a CPU address or a port that logs as logId instead of stopping; any other
+** set there makes it stop again. Returns 0 and sets nothing if one is already there, unless
+** replaceExisting. */
+int  dbgSetWatchpointLog(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 referenceValue, int size, UInt32 logId, int replaceExisting);
 void dbgClearWatchpointEx(DbgDeviceType devType, int address, int byProgram, int access);
+/* Clears that one only while it still logs as logId, not one set over it since. */
+void dbgClearWatchpointLog(DbgDeviceType devType, int address, UInt32 logId);
 
 int debuggerCheckVramAccess(void);
 

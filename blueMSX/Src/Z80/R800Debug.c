@@ -196,8 +196,10 @@ static void breakpointCb(R800Debug* dbg, UInt16 pc)
     if (cpuWaitsInHalt()) {
         return;
     }
-    /* A step checks only the address it starts from, and stepping from a breakpoint runs it. */
+    /* A step checks only the address it starts from, and stepping from a breakpoint runs it;
+    ** a logpoint there still records that arrival, which no stop has counted. */
     if (emulatorIsSingleStepping()) {
+        dbgBreakpointLogStep(pc);
         return;
     }
 
@@ -434,6 +436,11 @@ int r800DebugNmiLow(void)
 int r800DebugStoppedBeforeInstruction(void)
 {
     return stoppedBeforeInstruction;
+}
+
+int r800DebugInstructionPc(void)
+{
+    return dbg != NULL ? readerPc() : -1;
 }
 
 int r800DebugHistoryGet(R800DebugHistory* out)

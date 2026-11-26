@@ -88,7 +88,7 @@ int ctrlStopReasonOf(int cause)
 
 void ctrlStopPost(int reason, UInt32 runGeneration, int watchType, UInt32 watchAddress,
                   int watchMode, int watchKind, int watchAccess, int watchPc,
-                  const DbgBreakHit* breakHit)
+                  UInt32 watchLogFullId, const DbgBreakHit* breakHit)
 {
     UInt32 seq;
     CtrlStop* slot;
@@ -109,6 +109,7 @@ void ctrlStopPost(int reason, UInt32 runGeneration, int watchType, UInt32 watchA
     slot->watchKind     = (UInt8)watchKind;
     slot->watchAccess   = (UInt8)watchAccess;
     slot->watchPc       = watchPc;
+    slot->watchLogFullId = watchLogFullId;
     if (breakHit != NULL) {
         slot->breakHit = *breakHit;
     }

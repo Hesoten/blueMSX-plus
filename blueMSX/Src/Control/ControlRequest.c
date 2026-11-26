@@ -88,7 +88,7 @@ static const CtrlArg resetArgs[] = {
 };
 static const CtrlArg bpSetArgs[] = {
     { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "when", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX },
-    { "skip", CTRL_ARG_INT, 0 }, { NULL }
+    { "skip", CTRL_ARG_INT, 0 }, { "log", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX }, { NULL }
 };
 static const CtrlArg bpClearArgs[] = {
     { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { NULL }
@@ -96,7 +96,7 @@ static const CtrlArg bpClearArgs[] = {
 static const CtrlArg wpSetArgs[] = {
     { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "port", CTRL_ARG_INT, 0 },
     { "condition", CTRL_ARG_TEXT, 15 }, { "value", CTRL_ARG_INT, 0 }, { "size", CTRL_ARG_INT, 0 },
-    { "on", CTRL_ARG_TEXT, 15 }, { NULL }
+    { "on", CTRL_ARG_TEXT, 15 }, { "log", CTRL_ARG_BOOL, 0 }, { NULL }
 };
 static const CtrlArg wpClearArgs[] = {
     { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "port", CTRL_ARG_INT, 0 }, { "on", CTRL_ARG_TEXT, 15 },
@@ -151,6 +151,12 @@ static const CtrlArg traceReadArgs[] = {
     { "class", CTRL_ARG_TEXT, 63 }, { "ports", CTRL_ARG_TEXT, 255 }, { "after", CTRL_ARG_INT, 0 },
     { "count", CTRL_ARG_INT, 0 }, { "dir", CTRL_ARG_TEXT, 7 }, { NULL }
 };
+/* class, ports and dir are declared only so that the op can say why it refuses them. */
+static const CtrlArg traceLogArgs[] = {
+    { "after", CTRL_ARG_INT, 0 }, { "count", CTRL_ARG_INT, 0 }, { "clear", CTRL_ARG_BOOL, 0 },
+    { "class", CTRL_ARG_TEXT, 63 }, { "ports", CTRL_ARG_TEXT, 255 }, { "dir", CTRL_ARG_TEXT, 7 },
+    { NULL }
+};
 
 /* An op's args in its row; an array longer than CTRL_OP_ARGS_MAX and its { NULL } fails to compile. */
 #define OP_ARGS(a) ((a) + 0 * sizeof(char[sizeof(a) / sizeof((a)[0]) <= CTRL_OP_ARGS_MAX + 1 ? 1 : -1]))
@@ -162,7 +168,7 @@ static const CtrlOp opTable[] = {
     { "session.end",       CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpSessionEnd, NULL,
       CTRL_ACT_DENIED,
       "  session.end                (the client is done and will not reconnect: drops\n"
-      "                             the plain breakpoints set here)\n" },
+      "                             the plain breakpoints and every logpoint set here)\n" },
     { "status",            CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpStatus, NULL,
       CTRL_ACT_DENIED,
       "  status\n" },
@@ -210,29 +216,33 @@ static const CtrlOp opTable[] = {
       "  snapshot.restore\n" },
     { "bp.set",            CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpBpSet, OP_ARGS(bpSetArgs),
       CTRL_ACT_BREAK_SET,
-      "  bp.set       at, when, skip\n"
+      "  bp.set       at, when, skip, log\n"
       "                             (fires only in the segment named, or for a Z80\n"
       "                             address in a mapper slot the one paged in now;\n"
       "                             when is a condition such as [0xC010]==1 && a<3,\n"
-      "                             skip how many times it holds before one stops)\n" },
+      "                             skip how many times it holds before one stops;\n"
+      "                             log, up to 4 such values joined with commas,\n"
+      "                             makes it record them for trace.log, not stop)\n" },
     { "bp.clear",          CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpBpClear, OP_ARGS(bpClearArgs),
       CTRL_ACT_BREAK_CLEAR,
       "  bp.clear     at\n" },
     { "bp.clear_all",      CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpBpClearAll, NULL,
       CTRL_ACT_BREAK_CLEAR_ALL,
       "  bp.clear_all               (segment ones, and plain ones set here; plain ones\n"
-      "                             set here also end at session.end, when Agent\n"
+      "                             and logpoints set here also end at session.end,\n"
       /* 5 s is LEFT_GRACE_MS in ControlBreak.c. */
-      "                             Control is turned Off, 5 s after the connection\n"
-      "                             closes unless a hello with the same \"owner\" comes\n"
-      "                             first, or when a client connects whose hello gives\n"
-      "                             no \"owner\", or a different one)\n" },
+      "                             when Agent Control is turned Off, 5 s after the\n"
+      "                             connection closes unless a hello with the same\n"
+      "                             \"owner\" comes first, or when a client connects\n"
+      "                             whose hello gives no \"owner\", or a different one)\n" },
     { "bp.list",           CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpBpList, NULL,
       CTRL_ACT_DENIED,
       "  bp.list\n" },
     { "wp.set",            CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpWpSet, OP_ARGS(wpSetArgs),
       CTRL_ACT_WATCH_SET,
-      "  wp.set       at | port, condition, value, size, on = write|read\n" },
+      "  wp.set       at | port, condition, value, size, on = write|read, log\n"
+      "                             (log true, on write only: record the address,\n"
+      "                             byte and PC for trace.log instead of stopping)\n" },
     { "wp.clear",          CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpWpClear, OP_ARGS(wpClearArgs),
       CTRL_ACT_WATCH_CLEAR,
       "  wp.clear     at | port, on = write|read\n" },
@@ -301,6 +311,10 @@ static const CtrlOp opTable[] = {
       "  trace.read   class (default: what this connection holds, else " CTRL_TRACE_CLASS_DEFAULT
       "),\n"
       "               ports (io only), after, count\n" },
+    { "trace.log",         CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpTraceLog, OP_ARGS(traceLogArgs),
+      CTRL_ACT_DENIED,
+      "  trace.log    after, count, clear  (the logpoints' records, shared by every\n"
+      "               connection; clear drops the ones read, refused in Read Only)\n" },
 };
 
 static const CtrlOp* findOp(const char* name)

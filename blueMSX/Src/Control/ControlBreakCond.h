@@ -37,15 +37,21 @@ typedef struct {
     UInt32 at;
 } CtrlBreakCondAt;
 
-/* Sets it, replacing its condition with cond (NULL for none) and zeroing its counts; when,
-** the text cond came from or NULL, is kept for listing and stops. 0 when there is no room. */
-int  ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when);
+/* Sets it, replacing its condition with cond (NULL for none) and zeroing its counts; when and
+** log, the texts cond came from or NULL, are kept for listing and stops. 0 when no room. */
+int  ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when,
+                      const char* log);
+/* The id its records take while it logs, which each set renews; 0 when it has no record. */
+int  ctrlBreakCondId(const CtrlBreakCondAt* at, UInt32* id);
 /* Non-zero when one set here was there. */
 int  ctrlBreakCondClear(const CtrlBreakCondAt* at);
 /* Segment ones, and plain ones set here. */
 void ctrlBreakCondClearAll(void);
 /* Only the plain ones set here. */
 void ctrlBreakCondClearPlain(void);
+/* The segment ones set here that log. If a plugin also set a breakpoint there, that one stays
+** and stops every time. */
+void ctrlBreakCondClearSegmentLogs(void);
 /* Whether a breakpoint the debugger window or a plugin set is there too, which stops every
 ** time; for a plain one also such a segment one paged in at that address. */
 int  ctrlBreakCondOthersStop(const CtrlBreakCondAt* at);

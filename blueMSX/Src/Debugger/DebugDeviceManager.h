@@ -98,12 +98,12 @@ int debugDeviceIsInspecting(void);
 #define DBG_WATCH_PHYSICAL 1
 #define DBG_WATCH_PROGRAM  2
 
-/* The watchpoint hit a WATCH stop is for, noted on the emulation thread before it stops. A
-** VIDEO hit has the VRAM layout at the write; a noted hit is a write. access is DBG_WATCH_ON_,
-** pc the start of the instruction that read (-1 for a write or when not known). */
+/* The WATCH stop's hit, noted on the emulation thread: VRAM layout for VIDEO, DBG_WATCH_ON_
+** access, pc of the reading instruction (-1 for a write or unknown), and logFullId, the
+** logging watch whose record filled the log and stopped it, else 0. A noted hit is a write. */
 void debugDeviceNoteWatchHit(int devType, UInt32 address, int layout, int kind);
 void debugDeviceLastWatchHit(int* devType, UInt32* address, int* layout, int* kind, int* access,
-                             int* pc);
+                             int* pc, UInt32* logFullId);
 
 /* The same for a whole access by another thread, so a VDP sync under it keeps a hit pending. */
 void debugDeviceInspectBegin(void);
@@ -133,6 +133,16 @@ int  debugDeviceHasMemoryWatchpointEx(DbgDeviceType devType, int address, int by
 void debugDeviceSetMemoryWatchpointOn(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 refValue, int size, int byProgram, int access);
 void debugDeviceClearMemoryWatchpointOn(DbgDeviceType devType, int address, int byProgram, int access);
 int  debugDeviceHasMemoryWatchpointOn(DbgDeviceType devType, int address, int byProgram, int access);
+/* Sets a write watchpoint at a CPU address or a port that logs as logId instead of stopping.
+** Returns 0 and sets nothing if one is already there, such as the debugger window's, unless
+** replaceExisting. */
+int  debugDeviceSetMemoryWatchpointLog(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 refValue, int size, UInt32 logId, int replaceExisting);
+/* Clears that one only while it still logs as logId. */
+void debugDeviceClearMemoryWatchpointLog(DbgDeviceType devType, int address, UInt32 logId);
+/* How many watches log; and whether the write watch there still logs as logId, read under the
+** set and clear lock, so another thread may call it. */
+int  debugDeviceLogWatchCount(void);
+int  debugDeviceWatchpointLogsAs(DbgDeviceType devType, int address, UInt32 logId);
 void tryWatchpoint(DbgDeviceType devType, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback);
 /* The same for a read of value, by the CPU from memory or from a port, in the instruction
 ** starting at pc (-1 when not known). */

@@ -29,6 +29,8 @@
 ******************************************************************************
 */
 #include "DebugDeviceManager.h"
+#include "DebugLogpoints.h"
+#include "R800Debug.h"
 #include "Board.h"
 #include "ArchThread.h"
 #include "ArchEvent.h"
@@ -120,24 +122,27 @@ static int    lastWatchMode;
 static int    lastWatchKind;
 static int    lastWatchAccess;
 static int    lastWatchPc;
+static UInt32 lastWatchLogFullId;
 
-static void noteWatchHit(int devType, UInt32 address, int layout, int kind, int access, int pc)
+static void noteWatchHit(int devType, UInt32 address, int layout, int kind, int access, int pc,
+                         UInt32 logFullId)
 {
-    lastWatchType    = devType;
-    lastWatchAddress = address;
-    lastWatchMode    = layout;
-    lastWatchKind    = kind;
-    lastWatchAccess  = access;
-    lastWatchPc      = pc;
+    lastWatchType      = devType;
+    lastWatchAddress   = address;
+    lastWatchMode      = layout;
+    lastWatchKind      = kind;
+    lastWatchAccess    = access;
+    lastWatchPc        = pc;
+    lastWatchLogFullId = logFullId;
 }
 
 void debugDeviceNoteWatchHit(int devType, UInt32 address, int layout, int kind)
 {
-    noteWatchHit(devType, address, layout, kind, DBG_WATCH_ON_WRITE, -1);
+    noteWatchHit(devType, address, layout, kind, DBG_WATCH_ON_WRITE, -1, 0);
 }
 
 void debugDeviceLastWatchHit(int* devType, UInt32* address, int* layout, int* kind, int* access,
-                             int* pc)
+                             int* pc, UInt32* logFullId)
 {
     *devType    = lastWatchType;
     *address    = lastWatchAddress;
@@ -145,6 +150,7 @@ void debugDeviceLastWatchHit(int* devType, UInt32* address, int* layout, int* ki
     *kind       = lastWatchKind;
     *access     = lastWatchAccess;
     *pc         = lastWatchPc;
+    *logFullId  = lastWatchLogFullId;
 }
 
 int debugDeviceVramIndex(int layout, int address)
@@ -409,10 +415,13 @@ typedef struct Watchpoint {
     int size;
     int byProgram;   /* a VIDEO one at the address the program uses, not the index */
     int access;      /* DBG_WATCH_ON_ */
+    volatile UInt32 logId;   /* a WRITE one that logs as this instead of stopping; 0 stops */
 } Watchpoint;
 
 Watchpoint* watchpoints[MAX_DEVICES];
 int debugWatchpointCount[MAX_DEVICES];
+/* How many nodes log, changed under readWatchLock: with none, a match ends the walk. */
+static volatile int logWatchCount;
 
 /* A bit for each CPU address a READ watchpoint covers, tested on every read the CPU makes. */
 static UInt8 cpuReadBits[0x10000 / 8];
@@ -517,7 +526,10 @@ int debugDeviceHasMemoryWatchpointEx(DbgDeviceType devType, int address, int byP
     return debugDeviceHasMemoryWatchpointOn(devType, address, byProgram, DBG_WATCH_ON_WRITE);
 }
 
-void debugDeviceSetMemoryWatchpointOn(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 refValue, int size, int byProgram, int access)
+/* Fills in the node there, or links a new one. It stops if logId is 0, else it logs as logId.
+** Returns 0 and changes nothing if a logging one is set where one is already there, unless
+** replaceExisting. */
+static int setWatchpoint(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 refValue, int size, int byProgram, int access, UInt32 logId, int replaceExisting)
 {
     Watchpoint* watchpoint;
     int isNew = 0;
@@ -530,6 +542,10 @@ void debugDeviceSetMemoryWatchpointOn(DbgDeviceType devType, int address, DbgWat
         }
         watchpoint = watchpoint->next;
     }
+    if (watchpoint != NULL && logId != 0 && !replaceExisting) {
+        readWatchLockGive();
+        return 0;
+    }
     if (watchpoint == NULL) {
         watchpoint = (Watchpoint*)calloc(1, sizeof(Watchpoint));
         watchpoint->byProgram = byProgram;
@@ -541,6 +557,15 @@ void debugDeviceSetMemoryWatchpointOn(DbgDeviceType devType, int address, DbgWat
     watchpoint->condition = condition;
     watchpoint->refValue = refValue;
     watchpoint->size = size;
+    /* Counted before it logs and after it stops logging, so a walk never ends early. */
+    if (logId != 0 && watchpoint->logId == 0) {
+        logWatchCount++;
+    }
+    if (logId == 0 && watchpoint->logId != 0) {
+        watchpoint->logId = 0;
+        logWatchCount--;
+    }
+    watchpoint->logId = logId;
 
     if (isNew) {
         /* Linked in only once it is filled, so the emulation thread walking
@@ -557,9 +582,43 @@ void debugDeviceSetMemoryWatchpointOn(DbgDeviceType devType, int address, DbgWat
         armReadWatchesLocked();
     }
     readWatchLockGive();
+    return 1;
 }
 
-void debugDeviceClearMemoryWatchpointOn(DbgDeviceType devType, int address, int byProgram, int access)
+void debugDeviceSetMemoryWatchpointOn(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 refValue, int size, int byProgram, int access)
+{
+    setWatchpoint(devType, address, condition, refValue, size, byProgram, access, 0, 1);
+}
+
+int debugDeviceSetMemoryWatchpointLog(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 refValue, int size, UInt32 logId, int replaceExisting)
+{
+    return setWatchpoint(devType, address, condition, refValue, size, 0, DBG_WATCH_ON_WRITE,
+                         logId, replaceExisting);
+}
+
+int debugDeviceLogWatchCount(void)
+{
+    return logWatchCount;
+}
+
+int debugDeviceWatchpointLogsAs(DbgDeviceType devType, int address, UInt32 logId)
+{
+    const Watchpoint* watchpoint;
+    int logs = 0;
+
+    readWatchLockTake();
+    for (watchpoint = watchpoints[devType]; watchpoint != NULL; watchpoint = watchpoint->next) {
+        if (isWatchpointAt(watchpoint, address, 0, DBG_WATCH_ON_WRITE) &&
+            watchpoint->logId == logId) {
+            logs = 1;
+        }
+    }
+    readWatchLockGive();
+    return logs;
+}
+
+/* Unlinks and frees the node there, if any. If logId is not 0, only while it logs as logId. */
+static void clearWatchpoint(DbgDeviceType devType, int address, int byProgram, int access, UInt32 logId)
 {
     Watchpoint* watchpoint;
     Watchpoint* prevWatchpoint = NULL;
@@ -568,12 +627,16 @@ void debugDeviceClearMemoryWatchpointOn(DbgDeviceType devType, int address, int 
     readWatchLockTake();
     watchpoint = watchpoints[devType];
     while (watchpoint != NULL) {
-        if (isWatchpointAt(watchpoint, address, byProgram, access)) {
+        if (isWatchpointAt(watchpoint, address, byProgram, access) &&
+            (logId == 0 || watchpoint->logId == logId)) {
             if (prevWatchpoint == NULL) {
                 watchpoints[devType] = watchpoint->next;
             }
             else {
                 prevWatchpoint->next = watchpoint->next;
+            }
+            if (watchpoint->logId != 0) {
+                logWatchCount--;
             }
             free(watchpoint);
             debugWatchpointCount[devType]--;
@@ -598,6 +661,16 @@ void debugDeviceClearMemoryWatchpointOn(DbgDeviceType devType, int address, int 
         armReadWatchesLocked();
     }
     readWatchLockGive();
+}
+
+void debugDeviceClearMemoryWatchpointOn(DbgDeviceType devType, int address, int byProgram, int access)
+{
+    clearWatchpoint(devType, address, byProgram, access, 0);
+}
+
+void debugDeviceClearMemoryWatchpointLog(DbgDeviceType devType, int address, UInt32 logId)
+{
+    clearWatchpoint(devType, address, 0, DBG_WATCH_ON_WRITE, logId);
 }
 
 int debugDeviceHasMemoryWatchpointOn(DbgDeviceType devType, int address, int byProgram, int access)
@@ -659,41 +732,79 @@ static UInt32 watchedValue(const Watchpoint* watchpoint, int index, UInt8 value,
     return checkValue;
 }
 
-static int matchWatchpoint(DbgDeviceType devType, int access, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback) {
+/* Records a logging watch's hit; non-zero when the machine must stop because the log is full.
+** Ignores the debugger's own accesses, which cannot stop the machine. */
+static int logWatchHit(DbgDeviceType devType, UInt32 logId, int address, UInt8 value)
+{
+    UInt16 values[2];
+    int    pc;
+
+    if (debugDeviceIsInspecting()) {
+        return 0;
+    }
+    pc        = r800DebugInstructionPc();
+    values[0] = (UInt16)address;
+    values[1] = value;
+    if (dbgLogAppend(devType == DBGTYPE_PORT ? DBG_LOG_PORT : DBG_LOG_WATCH, logId, (UInt16)pc,
+                     values, 2) != DBG_LOG_STOP_PENDING) {
+        return 0;
+    }
+    /* The caller stops, as nothing here is the debugger's own access. */
+    dbgLogStopTaken();
+    return 1;
+}
+
+static int conditionMet(const Watchpoint* watchpoint, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback)
+{
+    UInt32 checkValue = watchedValue(watchpoint, address, value, ref, callback);
+
+    switch (watchpoint->condition) {
+    case DBGWP_ANY:          return 1;
+    case DBGWP_EQUALS:       return checkValue == watchpoint->refValue;
+    case DBGWP_NOT_EQUALS:   return checkValue != watchpoint->refValue;
+    case DBGWP_GREATER_THAN: return checkValue > watchpoint->refValue;
+    case DBGWP_LESS_THAN:    return checkValue < watchpoint->refValue;
+    default:                 return 0;
+    }
+}
+
+/* Returns the kind of the first watchpoint that stops. With logFull, every logging one that
+** matches also records; one whose record fills the log stops too, with its id in *logFull.
+** Without logFull, logging ones are ignored. */
+static int matchWatchpoint(DbgDeviceType devType, int access, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback, UInt32* logFull) {
     Watchpoint* watchpoint = watchpoints[devType];
     int program = -1;
+    int found = DBG_WATCH_NONE;
     while (watchpoint != NULL) {
         if (watchpoint->access == access && nodeCovers(watchpoint, address, MODE_OF_ACCESS, &program)) {
-            UInt32 checkValue = watchedValue(watchpoint, address, value, ref, callback);
-            int breakpointHit = 0;
-            switch (watchpoint->condition) {
-            case DBGWP_ANY:
-                breakpointHit = 1;
-                break;
-            case DBGWP_EQUALS:
-                breakpointHit = checkValue == watchpoint->refValue;
-                break;
-            case DBGWP_NOT_EQUALS:
-                breakpointHit = checkValue != watchpoint->refValue;
-                break;
-            case DBGWP_GREATER_THAN:
-                breakpointHit = checkValue > watchpoint->refValue;
-                break;
-            case DBGWP_LESS_THAN:
-                breakpointHit = checkValue < watchpoint->refValue;
-                break;
+            UInt32 logId = watchpoint->logId;
+            int    stops = 0;
+
+            /* Test a stopping one only before the first match, as the test may read memory through
+            ** the callback. Test a logging one even after it, as it must record its own hit. */
+            if (logId == 0 && found == DBG_WATCH_NONE) {
+                stops = conditionMet(watchpoint, address, value, ref, callback);
             }
-            if (breakpointHit) {
-                return watchpoint->byProgram ? DBG_WATCH_PROGRAM : DBG_WATCH_PHYSICAL;
+            else if (logId != 0 && logFull != NULL &&
+                     conditionMet(watchpoint, address, value, ref, callback) &&
+                     logWatchHit(devType, logId, address, value)) {
+                stops    = 1;
+                *logFull = logId;
+            }
+            if (stops && found == DBG_WATCH_NONE) {
+                found = watchpoint->byProgram ? DBG_WATCH_PROGRAM : DBG_WATCH_PHYSICAL;
+            }
+            if (found != DBG_WATCH_NONE && (logFull == NULL || logWatchCount == 0)) {
+                return found;
             }
         }
         watchpoint = watchpoint->next;
     }
-    return DBG_WATCH_NONE;
+    return found;
 }
 
 int checkWatchpoint(DbgDeviceType devType, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback) {
-    return matchWatchpoint(devType, DBG_WATCH_ON_WRITE, address, value, ref, callback);
+    return matchWatchpoint(devType, DBG_WATCH_ON_WRITE, address, value, ref, callback, NULL);
 }
 
 int watchpointCovers(DbgDeviceType devType, int address, int layout, int kind)
@@ -702,7 +813,7 @@ int watchpointCovers(DbgDeviceType devType, int address, int layout, int kind)
     int program = -1;
     int found = DBG_WATCH_NONE;
     while (watchpoint != NULL) {
-        if (watchpoint->access == DBG_WATCH_ON_WRITE &&
+        if (watchpoint->access == DBG_WATCH_ON_WRITE && watchpoint->logId == 0 &&
             nodeCovers(watchpoint, address, layout, &program)) {
             found = watchpoint->byProgram ? DBG_WATCH_PROGRAM : DBG_WATCH_PHYSICAL;
             if (found == kind) {
@@ -717,12 +828,14 @@ int watchpointCovers(DbgDeviceType devType, int address, int layout, int kind)
 static void tryAccess(DbgDeviceType devType, int access, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback, int pc) {
     /* Tested second: this runs on every CPU write, every read of a watched byte and, while a
     ** port read watch is armed, every IN; a match is rare. No device routes a debugger access
-    ** back through here today, but one that did would hang the UI thread. */
-    int kind = matchWatchpoint(devType, access, address, value, ref, callback);
+    ** back through here today (it would hang the UI thread). The walk ends before any park. */
+    UInt32 logFull = 0;
+    int    kind = matchWatchpoint(devType, access, address, value, ref, callback, &logFull);
 
     if (kind != DBG_WATCH_NONE && !debugDeviceIsInspecting()) {
         noteWatchHit(devType, (UInt32)address,
-                     devType == DBGTYPE_VIDEO ? vdpDebugGetVramLayout() : -1, kind, access, pc);
+                     devType == DBGTYPE_VIDEO ? vdpDebugGetVramLayout() : -1, kind, access, pc,
+                     logFull);
         boardOnBreakpoint(DBG_STOP_WATCH);
     }
 }

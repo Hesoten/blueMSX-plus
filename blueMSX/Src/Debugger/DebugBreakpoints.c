@@ -26,6 +26,7 @@
 #include "ArchEvent.h"
 #include "ArchThread.h"
 #include "DebugDeviceManager.h"
+#include "DebugLogpoints.h"
 #include "Emulator.h"
 #include "R800Debug.h"
 #include <string.h>
@@ -41,6 +42,7 @@
 ** them by bumping resetAsked, and they read as 0 until a hit copies it to resetDone. */
 typedef struct {
     volatile int      active;
+    volatile int      ignoreIfInactive; /* a logpoint, or being changed to or from one */
     DbgBreakCondition cond;
     volatile UInt32   hits;
     volatile UInt32   matched;
@@ -205,13 +207,17 @@ void dbgSetBreakpoint(UInt16 address)
 
 static int hasCondition(const DbgBreakCondition* cond)
 {
-    return cond != NULL && (cond->opCount > 0 || cond->skip > 0);
+    return cond != NULL && (cond->opCount > 0 || cond->skip > 0 || cond->logging);
 }
 
 /* Replaces the record with cond and zeroes its counts, then makes it active if cond has
-** anything; a hit meanwhile sees it inactive, as a breakpoint with no condition. */
+** anything. A hit meanwhile sees it inactive: it is ignored if the old or the new cond logs,
+** else it stops as at a breakpoint with no condition. */
 static void fillRecord(BreakRecord* record, const DbgBreakCondition* cond)
 {
+    record->ignoreIfInactive = (record->active && record->cond.logging) ||
+                               (cond != NULL && cond->logging);
+    archMemoryBarrier();
     record->active = 0;
     archMemoryBarrier();
     if (hasCondition(cond)) {
@@ -220,18 +226,21 @@ static void fillRecord(BreakRecord* record, const DbgBreakCondition* cond)
         archMemoryBarrier();
         record->active = 1;
     }
+    archMemoryBarrier();
+    record->ignoreIfInactive = cond != NULL && cond->logging;
 }
 
-/* Unhooks the record of a kept plain breakpoint before it is freed for reuse. */
+/* Frees the record of a kept plain breakpoint. Makes it inactive before clearing the index, so
+** that a hit which still finds a logpoint's record is ignored. */
 static void dropPlainRecord(UInt16 address)
 {
     int was = plainRecordAt[address];
 
-    plainRecordAt[address] = 0;
-    archMemoryBarrier();
     if (was > 0) {
         plainRecord[was - 1].active = 0;
     }
+    archMemoryBarrier();
+    plainRecordAt[address] = 0;
 }
 
 int dbgSetKeptBreakpoint(UInt16 address, const DbgBreakCondition* cond)
@@ -260,6 +269,10 @@ int dbgSetKeptBreakpoint(UInt16 address, const DbgBreakCondition* cond)
         plainRecordAt[address] = (UInt8)(index + 1);
         archMemoryBarrier();
         if (was > 0 && was - 1 != index) {
+            /* A hit may still find the old record: ignore the hit if either of the two logs. */
+            plainRecord[was - 1].ignoreIfInactive = plainRecord[was - 1].ignoreIfInactive ||
+                                                    cond->logging;
+            archMemoryBarrier();
             plainRecord[was - 1].active = 0;
         }
     }
@@ -273,7 +286,8 @@ int dbgSetKeptBreakpoint(UInt16 address, const DbgBreakCondition* cond)
     return 1;
 }
 
-/* After one source dropped it: still plain if the other wants it, still armed if a segment one does. */
+/* After one source cleared it: the plain breakpoint stays if the other source set it, and the
+** address stays armed if anything else stops there. */
 static void dropPlainUnlessWanted(UInt16 address)
 {
     plainBreakpoint[address] = keptBreakpoint[address] || unkeptBreakpoint[address];
@@ -487,6 +501,60 @@ void dbgClearAllSegmentBreakpoints(void)
     unlockWriters();
 }
 
+void dbgClearSegmentLogpoints(void)
+{
+    int i;
+
+    lockWriters();
+    for (i = 0; i < MAX_SEGMENT_BREAKPOINTS; i++) {
+        SegmentBreakpoint* bp = &segmentBp[i];
+
+        if (!bp->inUse || !bp->byAgent || !bp->record.active || !bp->record.cond.logging) {
+            continue;
+        }
+        /* A plugin's own there keeps the entry, which then stops every time. */
+        if (bp->byOther) {
+            fillRecord(&bp->record, NULL);
+            bp->byAgent = 0;
+        }
+        else {
+            disarmSegment(bp);
+            segmentBpCount--;
+        }
+    }
+    unlockWriters();
+}
+
+UInt32 dbgNewLogId(void)
+{
+    UInt32 id;
+
+    lockWriters();
+    id = ++fillStamp;
+    unlockWriters();
+    return id;
+}
+
+void dbgLogCancelStopIfUnused(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAIN_RECORDS; i++) {
+        if (plainRecord[i].active && plainRecord[i].cond.logging) {
+            return;
+        }
+    }
+    for (i = 0; i < MAX_SEGMENT_BREAKPOINTS; i++) {
+        if (segmentBp[i].inUse && segmentBp[i].byAgent && segmentBp[i].record.active &&
+            segmentBp[i].record.cond.logging) {
+            return;
+        }
+    }
+    if (debugDeviceLogWatchCount() == 0) {
+        dbgLogCancelStop();
+    }
+}
+
 int dbgSegmentBreakpointCount(void)
 {
     return segmentBpCount;
@@ -694,40 +762,68 @@ static int applyOp(int op, Int32* stack, int* depth)
 }
 
 /* Runs the code with every op and the stack bounded, as a record being replaced may be
-** half old, half new; code it cannot run counts as true. */
-static int conditionHolds(const BreakRecord* record, UInt16 pc)
+** half old, half new. Returns how many values it leaves, or -1 for code it cannot run. */
+static int runCode(const DbgCondOp* ops, int count, UInt16 pc, Int32* stack)
 {
-    Int32 stack[DBG_COND_MAX_STACK];
     const CpuRegs* regs = r800DebugRegisters();
-    int count = record->cond.opCount;
     int depth = 0;
     int i;
 
-    if (count <= 0 || count > DBG_COND_MAX_OPS) {
-        return 1;
+    if (count < 0 || count > DBG_COND_MAX_OPS) {
+        return -1;
     }
     for (i = 0; i < count; i++) {
-        int op = record->cond.ops[i].op;
+        int op = ops[i].op;
 
         if (op == DBG_COND_CONST || op == DBG_COND_REG) {
             if (depth >= DBG_COND_MAX_STACK) {
-                return 1;
+                return -1;
             }
-            stack[depth++] = op == DBG_COND_CONST
-                           ? record->cond.ops[i].value
-                           : registerValue(regs, record->cond.ops[i].value, pc);
+            stack[depth++] = op == DBG_COND_CONST ? ops[i].value
+                                                  : registerValue(regs, ops[i].value, pc);
         }
         else if (!applyOp(op, stack, &depth)) {
-            return 1;
+            return -1;
         }
     }
-    return depth != 1 || stack[0] != 0;
+    return depth;
+}
+
+/* No code, or code it cannot run, counts as true. */
+static int conditionHolds(const BreakRecord* record, UInt16 pc)
+{
+    Int32 stack[DBG_COND_MAX_STACK];
+    int   count = record->cond.opCount;
+
+    return count <= 0 || runCode(record->cond.ops, count, pc, stack) != 1 || stack[0] != 0;
+}
+
+/* Records the values of a logpoint's hit; returns what dbgLogAppend does. Code it cannot run,
+** or that leaves another count than set, gives a record without values. */
+static int logHit(const BreakRecord* record, UInt32 id, UInt16 pc)
+{
+    Int32  stack[DBG_COND_MAX_STACK];
+    UInt16 values[DBG_LOG_VALUES_MAX];
+    int    count = record->cond.logValues;
+    int    i;
+
+    if (count < 0 || count > DBG_LOG_VALUES_MAX ||
+        runCode(record->cond.logOps, record->cond.logOpCount, pc, stack) != count)
+    {
+        count = 0;
+    }
+    for (i = 0; i < count; i++) {
+        values[i] = (UInt16)stack[i];
+    }
+    return dbgLogAppend(DBG_LOG_BREAK, id, pc, values, count);
 }
 
 #define DECIDE_PREDICT 0
 #define DECIDE_COUNT   1
 /* Each breakpoint as if it had no condition, with nothing counted. */
 #define DECIDE_ANY     2
+/* For a step: the logpoints count and log, and none stops. */
+#define DECIDE_LOG     3
 
 /* Whether one breakpoint stops, given its record or NULL. Returns 2 when it is the first
 ** with a record to stop, whose counts go to hit. */
@@ -737,8 +833,19 @@ static int breakpointStops(BreakRecord* record, UInt16 address, int mode, DbgBre
     UInt32 hits;
     UInt32 matched;
     int    holds;
+    /* Read once, as another thread can change it between the tests. */
+    int    active  = record != NULL && record->active;
+    int    logging = active && record->cond.logging;
 
-    if (record == NULL || !record->active || mode == DECIDE_ANY) {
+    if (record != NULL && !active && record->ignoreIfInactive) {
+        return 0;
+    }
+    /* A logpoint counts and logs in DECIDE_COUNT and DECIDE_LOG, and stops only in DECIDE_COUNT,
+    ** when its record fills the log. Other breakpoints are not tested in DECIDE_LOG. */
+    if (logging ? mode != DECIDE_COUNT && mode != DECIDE_LOG : mode == DECIDE_LOG) {
+        return 0;
+    }
+    if (!active || mode == DECIDE_ANY) {
         hit->byUser = 1;
         return 1;
     }
@@ -746,7 +853,7 @@ static int breakpointStops(BreakRecord* record, UInt16 address, int mode, DbgBre
     currentCounts(record, &asked, &hits, &matched);
     hits++;
     matched += holds ? 1 : 0;
-    if (mode == DECIDE_COUNT) {
+    if (mode == DECIDE_COUNT || mode == DECIDE_LOG) {
         record->hits    = hits;
         record->matched = matched;
         archMemoryBarrier();
@@ -754,6 +861,15 @@ static int breakpointStops(BreakRecord* record, UInt16 address, int mode, DbgBre
     }
     if (!holds || matched <= record->cond.skip) {
         return 0;
+    }
+    if (logging) {
+        /* A step does not stop here; the stop stays pending for the next hit that can stop. */
+        if (logHit(record, asked, address) != DBG_LOG_STOP_PENDING || mode == DECIDE_LOG) {
+            return 0;
+        }
+        dbgLogStopTaken();
+        hit->logFull   = 1;
+        hit->logFullId = asked;
     }
     hit->byUser = 1;
     if (hit->counted) {
@@ -786,8 +902,15 @@ static int decide(UInt16 address, int mode, DbgBreakHit* hit)
         stops = 1;
         hit->byUser = 1;
     }
+    /* Read plainRecordAt before keptBreakpoint, as a clear resets keptBreakpoint first. A first
+    ** set writes plainRecordAt first, so if it was 0 and keptBreakpoint is set, read it again. */
+    index = plainRecordAt[address];
+    archMemoryBarrier();
     if (keptBreakpoint[address]) {
-        index = plainRecordAt[address];
+        if (index == 0) {
+            archMemoryBarrier();
+            index = plainRecordAt[address];
+        }
         if (breakpointStops(index > 0 && index <= MAX_PLAIN_RECORDS ? &plainRecord[index - 1]
                                                                     : NULL, address, mode, hit)) {
             stops = 1;
@@ -837,6 +960,15 @@ int dbgBreakpointDecide(UInt16 address, int count)
         lastHit = hit;
     }
     return stops;
+}
+
+void dbgBreakpointLogStep(UInt16 address)
+{
+    DbgBreakHit hit;
+
+    if (!debugDeviceIsInspecting() && !emulatorDropsStops()) {
+        decide(address, DECIDE_LOG, &hit);
+    }
 }
 
 void dbgBreakpointLastHit(DbgBreakHit* out)

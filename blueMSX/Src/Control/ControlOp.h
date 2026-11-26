@@ -91,6 +91,7 @@ int ctrlOpDevices(CtrlCall* call);
 int ctrlOpTraceArm(CtrlCall* call);
 int ctrlOpTraceDisarm(CtrlCall* call);
 int ctrlOpTraceRead(CtrlCall* call);
+int ctrlOpTraceLog(CtrlCall* call);
 
 /* ControlOpMachine.c */
 int ctrlOpReset(CtrlCall* call);

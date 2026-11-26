@@ -116,6 +116,10 @@
 #define CTRL_TRACE_COUNT_DEFAULT          200
 #define CTRL_TRACE_COUNT_MIN              1
 #define CTRL_TRACE_COUNT_MAX              2000
+/* The size of the logpoint log in records, and the number of records at which the machine
+** stops. Same as DBG_LOG_STORE and DBG_LOG_STOP_AT. */
+#define CTRL_LOG_RECORDS                  16384
+#define CTRL_LOG_STOP_AT                  16376
 
 /* The defaults of the text arguments that have one. */
 #define CTRL_WP_CONDITION_DEFAULT         "any"

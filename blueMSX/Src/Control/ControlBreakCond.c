@@ -23,16 +23,20 @@
 #include "ControlBreakCond.h"
 #include "ControlAddress.h"
 #include "ControlProtocol.h"
+#include "DebugLogpoints.h"
 #include <string.h>
 
 /* Room for a when for each segment breakpoint and each plain one with a record. */
 #define WHEN_TEXTS_MAX 128
 
-/* The text each condition was compiled from, which only the agent's side keeps. */
+/* The text each condition and log was compiled from, which only the agent's side keeps. */
 typedef struct {
     int             used;
     CtrlBreakCondAt at;
+    int             hasWhen;
     char            when[CTRL_BREAK_WHEN_MAX + 1];
+    int             logging;
+    char            log[CTRL_BREAK_WHEN_MAX + 1];
 } WhenText;
 
 static WhenText whenTexts[WHEN_TEXTS_MAX];
@@ -67,13 +71,19 @@ static int countsOf(const CtrlBreakCondAt* at, DbgBreakCounts* counts)
                                          counts);
 }
 
-static void keepWhen(const CtrlBreakCondAt* at, const char* when)
+static void keepText(char* to, const char* text)
+{
+    strncpy(to, text != NULL ? text : "", CTRL_BREAK_WHEN_MAX);
+    to[CTRL_BREAK_WHEN_MAX] = 0;
+}
+
+static void keepWhen(const CtrlBreakCondAt* at, const char* when, const char* log)
 {
     WhenText* kept = findWhen(at);
     DbgBreakCounts counts;
     int i;
 
-    if (when == NULL) {
+    if (when == NULL && log == NULL) {
         if (kept != NULL) {
             kept->used = 0;
         }
@@ -91,10 +101,12 @@ static void keepWhen(const CtrlBreakCondAt* at, const char* when)
         }
     }
     if (kept != NULL) {
-        kept->used = 1;
-        kept->at   = *at;
-        strncpy(kept->when, when, CTRL_BREAK_WHEN_MAX);
-        kept->when[CTRL_BREAK_WHEN_MAX] = 0;
+        kept->used    = 1;
+        kept->at      = *at;
+        kept->hasWhen = when != NULL;
+        kept->logging = log != NULL;
+        keepText(kept->when, when);
+        keepText(kept->log, log);
     }
 }
 
@@ -110,7 +122,31 @@ void ctrlBreakCondClearPlain(void)
     }
 }
 
-int ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when)
+void ctrlBreakCondClearSegmentLogs(void)
+{
+    int i;
+
+    dbgClearSegmentLogpoints();
+    for (i = 0; i < WHEN_TEXTS_MAX; i++) {
+        if (whenTexts[i].logging && whenTexts[i].at.segment >= 0) {
+            whenTexts[i].used = 0;
+        }
+    }
+}
+
+int ctrlBreakCondId(const CtrlBreakCondAt* at, UInt32* id)
+{
+    DbgBreakCounts counts;
+
+    if (!countsOf(at, &counts)) {
+        return 0;
+    }
+    *id = counts.stamp;
+    return 1;
+}
+
+int ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when,
+                     const char* log)
 {
     int set;
 
@@ -121,14 +157,14 @@ int ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, c
         set = dbgSetKeptBreakpoint((UInt16)at->at, cond);
     }
     if (set) {
-        keepWhen(at, when);
+        keepWhen(at, when, log);
     }
     return set;
 }
 
 int ctrlBreakCondClear(const CtrlBreakCondAt* at)
 {
-    keepWhen(at, NULL);
+    keepWhen(at, NULL, NULL);
     if (at->segment >= 0) {
         return dbgClearSegmentBreakpoint(at->slot, at->subSlot, at->segment, (int)at->at);
     }
@@ -167,8 +203,12 @@ void ctrlBreakCondDescribeCounts(CtrlText* text, const CtrlBreakCondAt* at,
 {
     const WhenText* kept = findWhen(at);
 
-    if (kept != NULL) {
+    if (kept != NULL && kept->hasWhen) {
         ctrlTextAdd(text, "  when %s", kept->when);
+    }
+    if (kept != NULL && kept->logging) {
+        ctrlTextAdd(text, "  log #%u: %s", (unsigned)counts->stamp,
+                    kept->log[0] != 0 ? kept->log : "(no values)");
     }
     ctrlTextAdd(text, "  hits %u  matched %u  skip %u", (unsigned)counts->hits,
                 (unsigned)counts->matched, (unsigned)counts->skip);
@@ -196,11 +236,21 @@ void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* sto
     ctrlTextAdd(text, "%sbreakpoint at ", stop->reason == CTRL_STOP_STEP ? "the step ended at the "
                                                                          : "");
     describeAt(text, &at);
-    if (kept != NULL) {
+    if (kept != NULL && kept->hasWhen) {
         ctrlTextAdd(text, " when %s", kept->when);
     }
     ctrlTextAdd(text, ": reached %u time%s, condition true %u time%s\n", (unsigned)hit->hits,
                 hit->hits == 1 ? "" : "s", (unsigned)hit->matched, hit->matched == 1 ? "" : "s");
+    if (hit->logFull) {
+        ctrlTextAdd(text, "logpoint #%u filled the log to %u records, which stopped the machine "
+                    "before the instruction: read bmsx_trace op=log with clear=true until more "
+                    "is false, then resume\n", (unsigned)hit->logFullId,
+                    (unsigned)DBG_LOG_STOP_AT);
+    }
     jsonOutUInt(out, "hits", hit->hits);
     jsonOutUInt(out, "matched", hit->matched);
+    if (hit->logFull) {
+        jsonOutBool(out, "log_full", 1);
+        jsonOutUInt(out, "log_id", hit->logFullId);
+    }
 }

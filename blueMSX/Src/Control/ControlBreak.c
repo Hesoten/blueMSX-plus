@@ -23,7 +23,9 @@
 #include "ControlBreak.h"
 #include "ControlBreakCond.h"
 #include "ControlProtocol.h"
+#include "ControlWatch.h"
 #include "Debugger.h"
+#include "DebugLogpoints.h"
 
 /* The owner number the last client gave in its hello, or 0. */
 static int         lastOwner;
@@ -45,17 +47,30 @@ static int         leftPending;
 
 static UInt32      leftAtMs;
 
+/* Logpoints end with the client that set them, so none can fill the log and stop the
+** machine once it is gone; the plain ones go with the plain breakpoints, after which the
+** caller calls dbgLogCancelStop. */
+static void dropLogpoints(void)
+{
+    ctrlBreakCondClearSegmentLogs();
+    ctrlWatchDropLogs();
+}
+
 /* With no request being served, for a client that left without session.end and did not
-** come back in time: drops the plain breakpoints it kept, and a later hello counts them. */
+** come back in time: drops its logpoints and the plain breakpoints it kept, which a later
+** hello counts. */
 static void dropDeparted(void)
 {
     UInt16 kept[CTRL_PLAIN_LIST_MAX + 1];
     int    count = dbgListKeptBreakpoints(kept, CTRL_PLAIN_LIST_MAX + 1);
 
+    dropLogpoints();
     if (count == 0) {
+        dbgLogCancelStop();
         return;
     }
     ctrlBreakCondClearPlain();
+    dbgLogCancelStop();
     /* One owner's count at a time: an earlier owner's that was not yet told is lost. */
     if (droppedOwner != lastOwner) {
         droppedAfterLeaving = 0;
@@ -85,9 +100,11 @@ void ctrlBreakDropDeparted(void)
     dropDeparted();
 }
 
-void ctrlBreakDropPlain(void)
+void ctrlBreakDropSession(void)
 {
+    dropLogpoints();
     ctrlBreakCondClearPlain();
+    dbgLogCancelStop();
 }
 
 int ctrlBreakOpen(int owner)

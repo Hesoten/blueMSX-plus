@@ -361,7 +361,7 @@ static int runFrames(CtrlCall* call, int change, Int32 count)
     }
     ctrlStatusDescribe(&call->text, stop.reason,
                        stop.reason == CTRL_STOP_MACHINE ? machineStopState(&stop) : EMU_PAUSED);
-    ctrlWatchDescribeStop(&call->text, &stop);
+    ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     return ctrlReplyDone(call);
 }
@@ -470,7 +470,7 @@ static int reportStepStop(CtrlCall* call, CtrlStop* stop, const UInt16* stopAt,
     ctrlStatusDescribe(&call->text, stop->reason,
                        stop->reason == CTRL_STOP_MACHINE ? machineStopState(stop)
                                                          : EMU_PAUSED);
-    ctrlWatchDescribeStop(&call->text, stop);
+    ctrlWatchDescribeStop(&call->text, &call->out, stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, stop);
     return ctrlReplyDone(call);
 }
@@ -643,7 +643,7 @@ static int reportUnreadStop(CtrlCall* call)
     ctrlTextAdd(&call->text, "this stop happened before the call and nothing ran; "
                 "call again to run on\n");
     ctrlStatusDescribe(&call->text, stop.reason, EMU_PAUSED);
-    ctrlWatchDescribeStop(&call->text, &stop);
+    ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     return ctrlReplyDone(call);
 }
@@ -721,7 +721,7 @@ int ctrlOpRunUntil(CtrlCall* call)
         ctrlStatusDescribe(&call->text, stop.reason,
                            stop.reason == CTRL_STOP_MACHINE ? machineStopState(&stop)
                                                             : EMU_PAUSED);
-        ctrlWatchDescribeStop(&call->text, &stop);
+        ctrlWatchDescribeStop(&call->text, &call->out, &stop);
         ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     }
     else if ((replied = reportNoStop(call, timeout)) != 0) {
@@ -769,7 +769,7 @@ int ctrlOpStatus(CtrlCall* call)
                     "to read registers)\n");
     }
     if (reason == CTRL_STOP_WATCH) {
-        ctrlWatchDescribeStop(&call->text, &stop);
+        ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     }
     /* Seen here, the stop is read, so its counts are told here too. */
     if (reason != CTRL_STOP_UNKNOWN) {

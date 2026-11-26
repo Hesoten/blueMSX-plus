@@ -29,6 +29,7 @@
 #include "ControlExpr.h"
 #include "ControlProtocol.h"
 #include "Debugger.h"
+#include "DebugLogpoints.h"
 #include "Emulator.h"
 #include <stdio.h>
 #include <string.h>
@@ -59,11 +60,11 @@ static int applyBreak(CtrlCall* call, const CtrlAddrInfo* info, int setting,
     }
     breakAtOf(info, &at);
     /* A segment one stops only while that segment is paged in. */
-    if (setting && !ctrlBreakCondSet(&at, cond, when)) {
+    if (setting && !ctrlBreakCondSet(&at, cond, when, ctrlCallText(call, "log"))) {
         return ctrlReplyErrorf(call, "breakpoint_limit", at.segment >= 0
                                ? "no room for another segment breakpoint"
-                               : "no room for another plain breakpoint with a condition or "
-                                 "skip; %d can have one", DBG_COND_PLAIN_MAX);
+                               : "no room for another plain breakpoint with a condition, "
+                                 "skip or log; %d can have one", DBG_COND_PLAIN_MAX);
     }
     if (!setting && !ctrlBreakCondClear(&at)) {
         return ctrlReplyError(call, "not_set",
@@ -79,18 +80,38 @@ static int applyBreak(CtrlCall* call, const CtrlAddrInfo* info, int setting,
     return 0;
 }
 
-/* Reads when and skip into cond; *given is 0 when neither asks for anything. Returns 0, or
+/* The refusal of text that did not compile, with a caret under the byte (the tabs before it
+** kept so that it lines up). */
+static int refuseExpression(CtrlCall* call, const char* code, const char* text,
+                            const CtrlExprError* error)
+{
+    char message[CTRL_BREAK_WHEN_MAX * 2 + 256];
+    char caret[CTRL_BREAK_WHEN_MAX + 2];
+    int  i;
+
+    for (i = 0; i < error->pos && i < (int)sizeof(caret) - 2; i++) {
+        caret[i] = text[i] == '\t' ? '\t' : ' ';
+    }
+    caret[i] = '^';
+    caret[i + 1] = 0;
+    snprintf(message, sizeof(message), "%s at %d\n  %s\n  %s", error->message, error->pos,
+             text, caret);
+    return ctrlReplyErrorAt(call, code, message, error->pos);
+}
+
+/* Reads when, skip and log into cond; *given is 0 when none asks for anything. Returns 0, or
 ** the refusal. */
 static int readCondition(CtrlCall* call, DbgBreakCondition* cond, int* given)
 {
-    char          message[CTRL_BREAK_WHEN_MAX * 2 + 256];
-    char          caret[CTRL_BREAK_WHEN_MAX + 2];
-    int           i;
     const char*   when = ctrlCallText(call, "when");
+    const char*   log  = ctrlCallText(call, "log");
     Int64         skip = 0;
     CtrlExprError error;
 
-    cond->opCount = 0;
+    cond->opCount    = 0;
+    cond->logging    = log != NULL;
+    cond->logOpCount = 0;
+    cond->logValues  = 0;
     if (ctrlCallInt64(call, "skip", &skip) &&
         (skip < CTRL_BREAK_SKIP_MIN || skip > CTRL_BREAK_SKIP_MAX))
     {
@@ -99,38 +120,59 @@ static int readCondition(CtrlCall* call, DbgBreakCondition* cond, int* given)
     }
     cond->skip = (UInt32)skip;
     if (when != NULL && !ctrlExprCompile(when, cond, &error)) {
-        /* The caret under the byte, with the tabs before it kept so that it lines up. */
-        for (i = 0; i < error.pos && i < (int)sizeof(caret) - 2; i++) {
-            caret[i] = when[i] == '\t' ? '\t' : ' ';
-        }
-        caret[i] = '^';
-        caret[i + 1] = 0;
-        snprintf(message, sizeof(message), "%s at %d\n  %s\n  %s", error.message, error.pos,
-                 when, caret);
-        return ctrlReplyErrorAt(call, "bad_when", message, error.pos);
+        return refuseExpression(call, "bad_when", when, &error);
     }
-    *given = when != NULL || skip > 0;
+    if (log != NULL && !ctrlExprCompileList(log, cond, &error)) {
+        return refuseExpression(call, "bad_log", log, &error);
+    }
+    *given = when != NULL || skip > 0 || log != NULL;
     return 0;
 }
 
-/* Says how the condition and skip decide a stop, and that another's there does not care. */
+/* Says how the condition and skip decide a stop or a log record, and that another's there
+** does not care. */
 static void reportCondition(CtrlCall* call, const CtrlAddrInfo* info,
                             const DbgBreakCondition* cond, const char* when)
 {
     CtrlBreakCondAt at;
+    UInt32 id = 0;
+    const char* log = ctrlCallText(call, "log");
 
+    breakAtOf(info, &at);
+    if (cond->logging) {
+        ctrlBreakCondId(&at, &id);
+        ctrlTextAdd(&call->text, "It is logpoint #%u: it does not stop at a hit, and records the "
+                    "time", (unsigned)id);
+        if (cond->logValues > 0) {
+            ctrlTextAdd(&call->text, ", the PC and %s, in that order as 16-bit values,", log);
+        }
+        else {
+            ctrlTextAdd(&call->text, " and the PC");
+        }
+    }
     if (when != NULL) {
-        ctrlTextAdd(&call->text, "It stops only where %s is true (not 0)", when);
+        ctrlTextAdd(&call->text, cond->logging ? " where %s is true (not 0)"
+                                               : "It stops only where %s is true (not 0)", when);
     }
     else {
-        ctrlTextAdd(&call->text, "It stops on every arrival");
+        ctrlTextAdd(&call->text, cond->logging ? " on every arrival" : "It stops on every arrival");
     }
     if (cond->skip > 0) {
         ctrlTextAdd(&call->text, ", passing over the first %u time%s that is so",
                     (unsigned)cond->skip, cond->skip == 1 ? "" : "s");
     }
     ctrlTextAdd(&call->text, ". Its hits and matches count from 0 now; list shows them.\n");
-    breakAtOf(info, &at);
+    if (cond->logging) {
+        ctrlTextAdd(&call->text, "bmsx_trace op=log reads the records. The record that fills "
+                    "the log to %u stops the machine there. A step records too, but never "
+                    "stops. It ends with this session, at session end or when the connection "
+                    "is gone for good.\n", (unsigned)DBG_LOG_STOP_AT);
+        if (dbgLogIsFull()) {
+            ctrlTextAdd(&call->text, "The log is full now, so its records will be lost: read "
+                        "bmsx_trace op=log with clear=true first.\n");
+        }
+        jsonOutUInt(&call->out, "log_id", id);
+    }
     if (ctrlBreakCondOthersStop(&at)) {
         ctrlTextAdd(&call->text, "The debugger window's or a plugin's own breakpoint there "
                     "still stops on every arrival.\n");
@@ -239,6 +281,7 @@ static int breakOp(CtrlCall* call, int setting)
     if (refused != 0) {
         return refused;
     }
+    dbgLogCancelStopIfUnused();
 
     /* A Z80 address or a label with no bank arrives as CPU space; say what it was pinned to. */
     if (info.canonical.segment >= 0) {
@@ -271,6 +314,7 @@ int ctrlOpBpClearAll(CtrlCall* call)
     int plainCleared = dbgListKeptBreakpoints(kept, CTRL_PLAIN_LIST_MAX + 1);
 
     ctrlBreakCondClearAll();
+    dbgLogCancelStopIfUnused();
     ctrlActivityNoteOn(CTRL_ACT_BREAK_CLEAR_ALL, NULL, NULL, CTRL_ACT_DONE);
     ctrlTextAdd(&call->text, "cleared %d segment breakpoint%s and ", cleared, cleared == 1 ? "" : "s");
     if (plainCleared > CTRL_PLAIN_LIST_MAX) {
@@ -364,8 +408,9 @@ int ctrlOpBpList(CtrlCall* call)
 /* Unlike a cancelled call, which reconnects and finds them still set. */
 int ctrlOpSessionEnd(CtrlCall* call)
 {
-    ctrlBreakDropPlain();
-    ctrlTextAdd(&call->text, "session ended: the plain breakpoints set with bp.set were cleared. "
-                "Segment breakpoints and watchpoints stay until cleared.\n");
+    ctrlBreakDropSession();
+    ctrlTextAdd(&call->text, "session ended: the plain breakpoints set with bp.set and every "
+                "logpoint were cleared. Other segment breakpoints and watchpoints stay until "
+                "cleared; the log's records stay until cleared.\n");
     return ctrlReplyDone(call);
 }

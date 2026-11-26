@@ -24,6 +24,7 @@
 #include "ControlVram.h"
 #include "Debugger.h"
 #include "DebugDeviceManager.h"
+#include "DebugLogpoints.h"
 #include "VDP.h"
 #include <string.h>
 
@@ -37,6 +38,7 @@ typedef struct {
     Int64  value;
     char   printed[64];
     int    vramMode;   /* the VRAM layout a VRAM watch was set in, -1 when not read */
+    UInt32 logId;      /* the id it logs as, or 0 for one that stops */
 } KeptWatch;
 
 /* What this socket set, for listing: the engine's own list is freed from other threads
@@ -50,8 +52,31 @@ static int keptAt(const KeptWatch* watch, int devType, int where, int access)
            watch->access == access;
 }
 
+/* Removes a logging watch from the list if the debugger window has cleared it or set a
+** stopping watch over it. Returns non-zero if the entry is free. */
+static int forgetIfGone(KeptWatch* watch)
+{
+    if (watch->inUse && watch->logId != 0 &&
+        !debugDeviceWatchpointLogsAs((DbgDeviceType)watch->devType, watch->where, watch->logId)) {
+        watch->inUse = 0;
+    }
+    return !watch->inUse;
+}
+
+int ctrlWatchIsListed(int devType, int where, int access)
+{
+    int i;
+
+    for (i = 0; i < CTRL_WATCH_LIST_MAX; i++) {
+        if (keptAt(&setWatches[i], devType, where, access) && !forgetIfGone(&setWatches[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int ctrlWatchRemember(int devType, int where, int access, int size, const char* condition,
-                      Int64 value, const char* printed, int vramMode)
+                      Int64 value, const char* printed, int vramMode, UInt32 logId)
 {
     KeptWatch* slot = NULL;
     int i;
@@ -75,6 +100,7 @@ int ctrlWatchRemember(int devType, int where, int access, int size, const char* 
     slot->size     = size;
     slot->value    = value;
     slot->vramMode = vramMode;
+    slot->logId    = logId;
     strncpy(slot->condition, condition, sizeof(slot->condition) - 1);
     slot->condition[sizeof(slot->condition) - 1] = 0;
     strncpy(slot->printed, printed, sizeof(slot->printed) - 1);
@@ -96,13 +122,26 @@ int ctrlWatchForget(int devType, int where, int access)
     return found;
 }
 
+void ctrlWatchDropLogs(void)
+{
+    int i;
+
+    for (i = 0; i < CTRL_WATCH_LIST_MAX; i++) {
+        if (setWatches[i].logId != 0 && !forgetIfGone(&setWatches[i])) {
+            dbgClearWatchpointLog((DbgDeviceType)setWatches[i].devType, setWatches[i].where,
+                                  setWatches[i].logId);
+            setWatches[i].inUse = 0;
+        }
+    }
+}
+
 int ctrlWatchDescribeList(CtrlText* text)
 {
     int listed = 0;
     int i;
 
     for (i = 0; i < CTRL_WATCH_LIST_MAX; i++) {
-        if (!setWatches[i].inUse) {
+        if (forgetIfGone(&setWatches[i])) {
             continue;
         }
         ctrlTextAdd(text, "watch  %s%s  %d byte%s",
@@ -112,6 +151,9 @@ int ctrlWatchDescribeList(CtrlText* text)
         if (setWatches[i].condition[0] != 0) {
             ctrlTextAdd(text, "  %s %lld", setWatches[i].condition,
                         (long long)setWatches[i].value);
+        }
+        if (setWatches[i].logId != 0) {
+            ctrlTextAdd(text, "  log #%u", (unsigned)setWatches[i].logId);
         }
         ctrlTextAdd(text, "\n");
         listed++;
@@ -187,7 +229,7 @@ static void describeReadWatchStop(CtrlText* text, const CtrlStop* stop)
                 "PC is already past it\n", (unsigned)stop->watchPc);
 }
 
-void ctrlWatchDescribeStop(CtrlText* text, const CtrlStop* stop)
+void ctrlWatchDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* stop)
 {
     if (stop->reason != CTRL_STOP_WATCH) {
         return;
@@ -206,5 +248,12 @@ void ctrlWatchDescribeStop(CtrlText* text, const CtrlStop* stop)
         ctrlTextAdd(text, "watch:   a write to 0x%04X; the CPU stopped during the "
                     "write, so PC is already past the instruction\n",
                     (unsigned)stop->watchAddress);
+    }
+    if (stop->watchLogFullId != 0) {
+        ctrlTextAdd(text, "         logging watch #%u filled the log to %u records, which stopped "
+                    "the machine: read bmsx_trace op=log with clear=true until more is false, "
+                    "then resume\n", (unsigned)stop->watchLogFullId, (unsigned)DBG_LOG_STOP_AT);
+        jsonOutBool(out, "log_full", 1);
+        jsonOutUInt(out, "log_id", stop->watchLogFullId);
     }
 }

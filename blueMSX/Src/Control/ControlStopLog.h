@@ -46,6 +46,7 @@ typedef struct {
     UInt8  watchKind;   /* the DBG_WATCH_ kind of watchpoint that matched */
     UInt8  watchAccess; /* what it stops on, a DBG_WATCH_ON_ value */
     int    watchPc;     /* for a read, the start of the instruction that read; -1 if not known */
+    UInt32 watchLogFullId;  /* a logging watch whose record filled the log and stopped it, or 0 */
     DbgBreakHit breakHit;   /* for a breakpoint stop, kept if relabelled a step; else zero */
 } CtrlStop;
 
@@ -58,7 +59,7 @@ int ctrlStopReasonOf(int cause);
 ** breakHit, or NULL, for a breakpoint only. */
 void ctrlStopPost(int reason, UInt32 runGeneration, int watchType, UInt32 watchAddress,
                   int watchMode, int watchKind, int watchAccess, int watchPc,
-                  const DbgBreakHit* breakHit);
+                  UInt32 watchLogFullId, const DbgBreakHit* breakHit);
 
 /* The highest sequence number written so far. */
 UInt32 ctrlStopSeq(void);

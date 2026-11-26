@@ -39,7 +39,7 @@ static void onStart(void* ref)
 static void onStop(void* ref)
 {
     ctrlStopPost(CTRL_STOP_MACHINE, emulatorOwnStateSeq(), 0, 0, -1, DBG_WATCH_NONE,
-                 DBG_WATCH_ON_WRITE, -1, NULL);
+                 DBG_WATCH_ON_WRITE, -1, 0, NULL);
 }
 
 static void onPause(void* ref, int cause, UInt32 runGeneration)
@@ -50,17 +50,19 @@ static void onPause(void* ref, int cause, UInt32 runGeneration)
     int    watchKind = DBG_WATCH_NONE;
     int    watchAccess = DBG_WATCH_ON_WRITE;
     int    watchPc = -1;
+    UInt32 watchLogFullId = 0;
     DbgBreakHit breakHit;
 
     if (cause == DBG_STOP_WATCH) {
         debugDeviceLastWatchHit(&watchType, &watchAddress, &watchMode, &watchKind, &watchAccess,
-                                &watchPc);
+                                &watchPc, &watchLogFullId);
     }
     if (cause == DBG_STOP_BREAKPOINT) {
         dbgBreakpointLastHit(&breakHit);
     }
     ctrlStopPost(ctrlStopReasonOf(cause), runGeneration, watchType, watchAddress, watchMode,
-                 watchKind, watchAccess, watchPc, cause == DBG_STOP_BREAKPOINT ? &breakHit : NULL);
+                 watchKind, watchAccess, watchPc, watchLogFullId,
+                 cause == DBG_STOP_BREAKPOINT ? &breakHit : NULL);
 }
 
 void ctrlDebuggerListenerCreate(void)

@@ -22,7 +22,9 @@
 */
 #include "ControlOp.h"
 #include "ControlAddress.h"
+#include "ControlClient.h"
 #include "ControlProtocol.h"
+#include "DebugLogpoints.h"
 #include "DebugTrace.h"
 #include <string.h>
 
@@ -560,6 +562,141 @@ int ctrlOpTraceRead(CtrlCall* call)
     jsonOutUInt(&call->out, "next", cursor);
     jsonOutUInt(&call->out, "head", head);
     jsonOutUInt(&call->out, "dropped", droppedTotal);
+    jsonOutBool(&call->out, "more", more);
+    return ctrlReplyDone(call);
+}
+
+/* CTRL_LOG_ repeats these values because the MCP server does not include debugger headers. */
+typedef char logRecordsMatch[CTRL_LOG_RECORDS == DBG_LOG_STORE &&
+                             CTRL_LOG_STOP_AT == DBG_LOG_STOP_AT ? 1 : -1];
+
+static void addLogLine(CtrlText* text, UInt32 seq, const DbgLogRecord* rec)
+{
+    int i;
+
+    ctrlTextAdd(text, "%u t=%u #%u ", (unsigned)seq, (unsigned)rec->time, (unsigned)rec->id);
+    if (rec->kind == DBG_LOG_BREAK) {
+        ctrlTextAdd(text, "break pc=0x%04X", (unsigned)rec->pc);
+        for (i = 0; i < rec->count; i++) {
+            ctrlTextAdd(text, "%s0x%X", i == 0 ? " v=" : ",", (unsigned)rec->values[i]);
+        }
+    }
+    else {
+        ctrlTextAdd(text, rec->kind == DBG_LOG_PORT ? "watch port 0x%02X=0x%02X pc=0x%04X"
+                                                    : "watch 0x%04X=0x%02X pc=0x%04X",
+                    (unsigned)rec->values[0], (unsigned)rec->values[1], (unsigned)rec->pc);
+    }
+    ctrlTextAdd(text, "\n");
+}
+
+int ctrlOpTraceLog(CtrlCall* call)
+{
+    /* buf[0] for the record before the first, then count and one more. */
+    static DbgLogRecord buf[CTRL_TRACE_COUNT_MAX + 2];
+    static char lineBuffer[CTRL_REPLY_MAX / 2];
+    CtrlText lines;
+    Int64  after64 = 0;
+    UInt32 after   = 0;
+    UInt32 head    = dbgLogHead();
+    UInt32 lost    = dbgLogLostSinceHead();
+    UInt32 first;
+    UInt32 next;
+    UInt32 epoch;
+    int    count = ctrlCallInt(call, "count", CTRL_TRACE_COUNT_DEFAULT);
+    int    clear = ctrlCallBool(call, "clear", 0);
+    int    more;
+    int    n;
+    int    i;
+
+    if (ctrlCallGiven(call, "class") || ctrlCallGiven(call, "ports") ||
+        ctrlCallGiven(call, "dir")) {
+        return ctrlReplyError(call, "bad_arg", "op=log reads the logpoints' records, which are "
+                              "not in a class: class, ports and dir go with arm and read");
+    }
+    if (count < CTRL_TRACE_COUNT_MIN || count > CTRL_TRACE_COUNT_MAX) {
+        return ctrlReplyErrorf(call, "out_of_range", "count must be %d to %d",
+                               CTRL_TRACE_COUNT_MIN, CTRL_TRACE_COUNT_MAX);
+    }
+    if (ctrlCallInt64(call, "after", &after64)) {
+        if (after64 < CTRL_TRACE_AFTER_MIN || after64 > 0xFFFFFFFF) {
+            return ctrlReplyError(call, "out_of_range", "after must be a seq, 0 to 0xFFFFFFFF");
+        }
+        after = (UInt32)after64;
+        /* Log seqs count from 1 and never wrap in a session, unlike the trace ring's. */
+        if (after > head) {
+            return ctrlReplyErrorf(call, "out_of_range", "after %u is past the newest record "
+                                   "%u", (unsigned)after, (unsigned)head);
+        }
+    }
+    /* Clearing drops what every connection has not read yet, which Read Only may not. */
+    if (clear && ctrlGateLevel() != CTRL_GATE_FULL) {
+        return ctrlReplyError(call, "read_only", "this emulator is set to read only, which "
+                              "reads the log but does not clear it. To clear it, ask the person "
+                              "at the keyboard for Tools, Agent Control, Full.");
+    }
+    /* Up to the head as read above; one more than asked, to tell whether there are more. */
+    n = dbgLogRead(after, head, buf + 1, count + 1, &first);
+    more = n > count;
+    if (more) {
+        n = count;
+    }
+    /* The epoch before the first: the record before it, or the cleared one at the base. */
+    epoch = n > 0 ? buf[1].epoch : 0;
+    if (n > 0 && first - 1 > dbgLogBase()) {
+        if (dbgLogRead(first - 2, head, buf, 1, &next) == 1) {
+            epoch = buf[0].epoch;
+        }
+    }
+    else if (n > 0 && !dbgLogBaseEpoch(&epoch)) {
+        epoch = buf[1].epoch;
+    }
+
+    ctrlTextInit(&lines, lineBuffer, call->text.capacity < (int)sizeof(lineBuffer) ?
+                                     call->text.capacity : (int)sizeof(lineBuffer));
+    for (i = 1; i <= n; i++) {
+        /* A record takes at most three lines; what does not fit is read next time. */
+        if (lines.capacity - lines.length < LINE_ROOM + TEXT_ROOM) {
+            n    = i - 1;
+            more = 1;
+            break;
+        }
+        if (buf[i].epoch != epoch) {
+            ctrlTextAdd(&lines, "-- the timeline broke here: a reset, a load, a rewind, a "
+                        "machine start or a trace arm of a new class --\n");
+            epoch = buf[i].epoch;
+        }
+        if (buf[i].lostBefore != 0) {
+            ctrlTextAdd(&lines, "-- %u record%s lost here, while the log was full --\n",
+                        (unsigned)buf[i].lostBefore, buf[i].lostBefore == 1 ? " was" : "s were");
+        }
+        addLogLine(&lines, first + (UInt32)i - 1, &buf[i]);
+    }
+    next = n > 0 ? first + (UInt32)n - 1 : after;
+
+    ctrlTextAdd(&call->text, "log: ");
+    if (n > 0) {
+        ctrlTextAdd(&call->text, "seq %u to %u read", (unsigned)first, (unsigned)next);
+    }
+    else {
+        ctrlTextAdd(&call->text, "nothing after seq %u", (unsigned)after);
+    }
+    ctrlTextAdd(&call->text, " (newest %u, cleared up to %u)%s\n", (unsigned)head,
+                (unsigned)dbgLogBase(), dbgLogIsFull() ? "; it is full" : "");
+    if (lost != 0) {
+        ctrlTextAdd(&call->text, "%u record%s lost after the newest, while the log was full\n",
+                    (unsigned)lost, lost == 1 ? " was" : "s were");
+    }
+    ctrlTextAdd(&call->text, "%s", lineBuffer);
+    if (more) {
+        ctrlTextAdd(&call->text, "more: read again with after=%u\n", (unsigned)next);
+    }
+    if (clear) {
+        dbgLogClear(next);
+        ctrlTextAdd(&call->text, "cleared up to seq %u\n", (unsigned)dbgLogBase());
+    }
+    jsonOutUInt(&call->out, "next", next);
+    jsonOutUInt(&call->out, "head", head);
+    jsonOutUInt(&call->out, "lost", lost);
     jsonOutBool(&call->out, "more", more);
     return ctrlReplyDone(call);
 }
