@@ -405,6 +405,9 @@ public:
     void finish();
 
 private:
+    void writeSilence(UInt64 frames);
+    void writeBlackFrame(LONGLONG dur100ns);
+
     const RecConfig&      cfg_;
     ComPtr<IMFSinkWriter> writer_;
     DWORD                 videoStream_ = 0;
@@ -415,6 +418,7 @@ private:
     int                   videoFrames_        = 0;
     UInt64                audioFrames_        = 0;
     LONGLONG              lastVideoTime100ns_ = -1;
+    LONGLONG              videoEnd100ns_      = 0;
 };
 
 InitResult MediaSink::open()
@@ -612,6 +616,7 @@ void MediaSink::writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns
         writeVideoSampleW(writer_.Get(), videoStream_, frame, size, t0, dur);
     }
     videoFrames_++;
+    videoEnd100ns_ = t0 + dur;
 }
 
 void MediaSink::writeAudio(const uint8_t* pcm, size_t bytes, int frames)
@@ -623,8 +628,42 @@ void MediaSink::writeAudio(const uint8_t* pcm, size_t bytes, int frames)
     audioFrames_ += (UInt64)frames;
 }
 
+/* Zeros rather than a gap in the PTS: the AAC encoder may not keep a gap. */
+void MediaSink::writeSilence(UInt64 frames)
+{
+    static const uint8_t zeros[4096 * AUDIO_BLOCK_ALIGN] = {};
+    while (frames > 0) {
+        int n = frames < 4096 ? (int)frames : 4096;
+        writeAudio(zeros, (size_t)n * AUDIO_BLOCK_ALIGN, n);
+        frames -= (UInt64)n;
+    }
+}
+
+void MediaSink::writeBlackFrame(LONGLONG dur100ns)
+{
+    size_t bytes = (size_t)cfg_.width * (size_t)cfg_.height * (cfg_.hdr ? 3 : 4);
+    std::vector<uint8_t> black(bytes, 0);
+    if (cfg_.hdr) {
+        /* P010 limited range: Y 64, Cb/Cr 512, in the upper 10 bits. */
+        uint16_t* p = (uint16_t*)black.data();
+        size_t    y = (size_t)cfg_.width * (size_t)cfg_.height;
+        for (size_t i = 0; i < y; i++)         p[i] = (uint16_t)(64 << 6);
+        for (size_t i = y; i < y + y / 2; i++) p[i] = (uint16_t)(512 << 6);
+    }
+    writeVideoSampleW(writer_.Get(), videoStream_, black.data(), black.size(), 0, dur100ns);
+    videoFrames_++;
+    videoEnd100ns_ = dur100ns;
+}
+
 void MediaSink::finish()
 {
+    /* A track with no samples makes Finalize fail and leaves an empty file, so
+    ** the missing one is made up: silence as long as the video, or one black frame. */
+    if (videoFrames_ > 0 && audioFrames_ == 0) {
+        writeSilence(((UInt64)videoEnd100ns_ * AUDIO_SAMPLE_RATE + 9999999) / 10000000);
+    } else if (videoFrames_ == 0 && audioFrames_ > 0) {
+        writeBlackFrame(ticks100nsFromCount(audioFrames_, AUDIO_SAMPLE_RATE));
+    }
     /* Finalize, always (even with 0 frames) or the writer's destructor hangs.
     ** No Flush first: it would drop the end of the file that MF still holds, and
     ** with throttling on that is too little to make a stop any faster. */
