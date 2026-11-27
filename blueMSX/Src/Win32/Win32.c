@@ -4434,7 +4434,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
             return 0;
         }
         emulatorStop();
-        /* Before the destroy, which leads to the exit: a stop still writing its MP4. */
+        /* Before the destroy, which leads to the exit: an unfinished MP4 cannot be played. */
         recorderFinishForExit();
         /* Before the destroy: in fullscreen it takes the deck, owned by this window, first. */
         controlDeckAppExit();
@@ -4443,6 +4443,13 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
 
     case WM_RECORDER_EVENT:
         recorderOnEvent((unsigned)wParam, (int)lParam);
+        return 0;
+
+    case WM_ENDSESSION:
+        /* The process is ended once this returns: finish the file first. */
+        if (wParam) {
+            recorderFinishForExit();
+        }
         return 0;
 
     case WM_QUERYENDSESSION:

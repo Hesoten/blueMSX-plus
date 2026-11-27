@@ -49,8 +49,8 @@ int  recorderStartLive(HWND hwnd, Properties* properties, Video* video,
 ** the recording counts as active until then. */
 void recorderStopLive(void);
 int  recorderIsLiveRecording(void);
-/* For closing the app: waits a few seconds at most, without pumping messages,
-** for a recording already stopping to finish its file. */
+/* For closing the app or ending the session: stops a live recording and waits
+** a few seconds at most, without pumping messages, for its file. No toast. */
 void recorderFinishForExit(void);
 
 /* Posted by a recording to its owner window: wParam is the session it came

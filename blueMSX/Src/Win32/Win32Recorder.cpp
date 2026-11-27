@@ -212,6 +212,20 @@ static void publishSession(RecSession* s)
     ReleaseSRWLockExclusive(&g_sessionLock);
 }
 
+/* For the exit: gives up after ms, so a producer stuck inside a driver while
+** holding the lock cannot keep the process alive. */
+static bool withdrawSessionWithin(DWORD ms)
+{
+    ULONGLONG deadline = GetTickCount64() + ms;
+    while (!TryAcquireSRWLockExclusive(&g_sessionLock)) {
+        if (GetTickCount64() >= deadline) return false;
+        Sleep(1);
+    }
+    g_session = NULL;
+    ReleaseSRWLockExclusive(&g_sessionLock);
+    return true;
+}
+
 // Set at start on the UI thread.
 static HWND        g_hwnd       = NULL;
 static Properties* g_properties = NULL;
@@ -1894,6 +1908,13 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     return 1;
 }
 
+static void unhookLive(void)
+{
+    boardSetPeriodicCallback(NULL, NULL, 0);
+    Mixer* mixer = mixerGetGlobalMixer();
+    if (mixer) mixerSetTapCallback(mixer, NULL, NULL);
+}
+
 // Running -> Stopping: input stops and the worker is asked to end; its DONE
 // event finishes the stop. Nothing here waits.
 static void beginStopLive(RecSession* s)
@@ -1906,9 +1927,7 @@ static void beginStopLive(RecSession* s)
     ** tap in flight, and one that starts later finds no session. */
     requestStop(*s, STOP_DRAIN);   /* what is queued is still written */
     publishSession(NULL);
-    boardSetPeriodicCallback(NULL, NULL, 0);
-    Mixer* mixer = mixerGetGlobalMixer();
-    if (mixer) mixerSetTapCallback(mixer, NULL, NULL);
+    unhookLive();
 }
 
 // The end of a stop, once the worker has returned (or is about to): frees
@@ -1965,16 +1984,35 @@ extern "C" void recorderStopLive(void)
     beginStopLive(s);
 }
 
+// The session stays allocated for its worker (or a producer) still using it;
+// the exit ends them with the process.
+static void leaveBehind(RecSession* s, bool withdrawn)
+{
+    g_leftBehind = s;
+    g_rec        = NULL;
+    if (withdrawn) D3D12RecordEnd();
+}
+
 extern "C" void recorderFinishForExit(void)
 {
     RecSession* s = g_rec;
-    if (!s || s->cfg.kind != RecKind::Live || s->state != RecState::Stopping) return;
-    if (!waitLiveStopped(s, EXIT_WAIT_MS, false)) {
-        /* A stuck encoder: the worker keeps the session, and the exit ends it. */
-        g_leftBehind = s;
-        g_rec        = NULL;
-        D3D12RecordEnd();
+    if (!s || s->cfg.kind != RecKind::Live) return;
+    ULONGLONG start = GetTickCount64();
+    if (s->state == RecState::Running) {
+        /* What is queued is dropped: the exit should not wait on the encoder. */
+        s->state = RecState::Stopping;
+        requestStop(*s, STOP_ABANDON);
+        bool withdrawn = withdrawSessionWithin(EXIT_WAIT_MS);
+        unhookLive();
+        if (!withdrawn) {
+            leaveBehind(s, false);
+            return;
+        }
     }
+    /* A stop asked just before the close still writes its queue first. */
+    ULONGLONG used = GetTickCount64() - start;
+    DWORD     left = used < EXIT_WAIT_MS ? (DWORD)(EXIT_WAIT_MS - used) : 0;
+    if (!waitLiveStopped(s, left, false)) leaveBehind(s, true);
 }
 
 extern "C" void recorderOnEvent(unsigned id, int event)
