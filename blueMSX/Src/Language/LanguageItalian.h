@@ -139,6 +139,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->infoToastAlreadyRecording   = "Già in registrazione";
     ls->errorRecorderStopped        = "Registrazione video interrotta per un errore";
     ls->infoRecorderNothingSaved    = "Non è stato registrato nulla, quindi non è stato salvato alcun file.";
+    ls->errorRecorderStillSaving    = "La registrazione video è ancora in fase di salvataggio, quindi non è stato possibile convertire il replay in video.";
     ls->infoToastMouseConnected    = "Mouse PC collegato all'MSX";
     ls->infoToastMouseDisconnected = "Mouse PC scollegato dall'MSX";
     ls->propControlsMouseSens      = "Sensibilità:";

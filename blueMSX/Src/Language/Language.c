@@ -355,6 +355,7 @@ char* langInfoToastSaved()                 { return ls->infoToastSaved; }
 char* langInfoToastAlreadyRecording()      { return ls->infoToastAlreadyRecording; }
 char* langErrorRecorderStopped()           { return ls->errorRecorderStopped; }
 char* langInfoRecorderNothingSaved()       { return ls->infoRecorderNothingSaved; }
+char* langErrorRecorderStillSaving()       { return ls->errorRecorderStillSaving; }
 char* langInfoToastMouseConnected()        { return ls->infoToastMouseConnected; }
 char* langInfoToastMouseDisconnected()     { return ls->infoToastMouseDisconnected; }
 char* langPropControlsMouseSens()          { return ls->propControlsMouseSens; }

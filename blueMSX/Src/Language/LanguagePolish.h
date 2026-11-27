@@ -138,6 +138,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->infoToastAlreadyRecording   = "Już nagrywa";
     ls->errorRecorderStopped        = "Nagrywanie wideo przerwane z powodu błędu";
     ls->infoRecorderNothingSaved    = "Nic nie zostało nagrane, więc nie zapisano pliku.";
+    ls->errorRecorderStillSaving    = "Nagranie wideo jest wciąż zapisywane, więc nie można renderować powtórki do wideo.";
     ls->infoToastMouseConnected    = "Mysz PC podłączona do MSX";
     ls->infoToastMouseDisconnected = "Mysz PC odłączona od MSX";
     ls->propControlsMouseSens      = "Czułość:";

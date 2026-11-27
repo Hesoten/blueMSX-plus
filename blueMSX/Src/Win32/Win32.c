@@ -4434,6 +4434,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
             return 0;
         }
         emulatorStop();
+        /* Before the destroy, which leads to the exit: a stop still writing its MP4. */
+        recorderFinishForExit();
         /* Before the destroy: in fullscreen it takes the deck, owned by this window, first. */
         controlDeckAppExit();
         DestroyWindow(hwnd);

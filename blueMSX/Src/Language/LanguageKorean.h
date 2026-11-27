@@ -138,6 +138,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->infoToastAlreadyRecording   = "이미 녹화 중";
     ls->errorRecorderStopped        = "오류로 인해 녹화가 중지되었습니다";
     ls->infoRecorderNothingSaved    = "녹화된 내용이 없어 파일을 저장하지 않았습니다.";
+    ls->errorRecorderStillSaving    = "동영상 녹화를 아직 저장하는 중이라 재생을 동영상으로 변환할 수 없습니다.";
     ls->infoToastMouseConnected    = "PC 마우스를 MSX에 연결했습니다";
     ls->infoToastMouseDisconnected = "PC 마우스의 MSX 연결을 해제했습니다";
     ls->propControlsMouseSens      = "감도:";

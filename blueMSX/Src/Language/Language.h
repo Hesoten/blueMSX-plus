@@ -164,6 +164,7 @@ char* langInfoToastSaved();
 char* langInfoToastAlreadyRecording();
 char* langErrorRecorderStopped();
 char* langInfoRecorderNothingSaved();
+char* langErrorRecorderStillSaving();
 char* langInfoToastMouseConnected();
 char* langInfoToastMouseDisconnected();
 char* langPropControlsMouseSens();

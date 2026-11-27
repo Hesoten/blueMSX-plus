@@ -138,6 +138,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->infoToastAlreadyRecording   = "Ya en grabación";
     ls->errorRecorderStopped        = "Grabación de vídeo detenida por un error";
     ls->infoRecorderNothingSaved    = "No se grabó nada, así que no se guardó ningún archivo.";
+    ls->errorRecorderStillSaving    = "La grabación de vídeo aún se está guardando, así que no se pudo renderizar el replay a vídeo.";
     ls->infoToastMouseConnected    = "Ratón PC conectado al MSX";
     ls->infoToastMouseDisconnected = "Ratón PC desconectado del MSX";
     ls->propControlsMouseSens      = "Sensibilidad:";

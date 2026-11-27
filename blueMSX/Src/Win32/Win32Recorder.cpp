@@ -51,6 +51,7 @@
 
 extern "C" {
 #include "Actions.h"
+#include "ArchMenu.h"
 #include "Board.h"
 #include "Win32Sound.h"
 #include "Win32TextUtf8.h"
@@ -158,6 +159,7 @@ struct RecSession {
     size_t                            audioQueued = 0;
     bool                              accepting   = false;  // producers push only while set
     int                               stopMode    = STOP_NONE;
+    ULONGLONG                         drainUntil  = 0;   // a drain past this drops the rest
 
     std::thread              worker;
     std::promise<InitResult> init;
@@ -219,6 +221,12 @@ static int         g_emuSpeed   = 0;
 static int         g_rendering  = 0;
 static RecResult   g_renderResult;   // of the last offline render, UI thread
 static unsigned    g_lastId = 0;     // of the last session, UI thread
+
+/* Long enough for a hardware encoder to finish; a stuck one is left behind. */
+static const DWORD EXIT_WAIT_MS   = 5000;
+static const DWORD RENDER_WAIT_MS = 10000;
+/* A live queue normally drains in well under a second. */
+static const DWORD DRAIN_LIMIT_MS = 2000;
 /* 1 while a session uses the HDR capture path (PQ readback + P010 BT.2020);
 ** skips the SDR-only preview which assumes BGRA8 bottom-up. */
 static int         g_recHdrActive = 0;
@@ -379,8 +387,17 @@ static void convertR10G10B10A2_PQ_to_P010_BT2020(const uint8_t* src, int srcPitc
 // Process-exit safety net: a session still running is told to stop and its
 // worker detached; registered after ensureMFStartupOnce() so it runs before
 // MFShutdown.
+static RecSession* g_leftBehind = NULL;   // its worker outlived the exit wait
+
 static void atexitDetachWorker(void)
 {
+    /* A worker left behind by the exit wait would touch the pool and MF after the
+    ** CRT has freed them. Settings are saved by now; open files (hard disk images,
+    ** logs) are flushed, as the terminate skips the CRT's own flush. */
+    if (g_leftBehind) {
+        _flushall();
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
     RecSession* s = g_rec;
     if (s && s->worker.joinable()) {
         // Best effort -- we don't wait for the worker to actually finish
@@ -748,7 +765,10 @@ static void recWorker(RecSession* s)
             {
                 std::unique_lock<std::mutex> lock(s->mtx);
                 s->cv.wait(lock, [s] { return !s->q.empty() || s->stopMode != STOP_NONE; });
-                if (s->stopMode == STOP_ABANDON) {
+                /* A drain can stall: the writer may block on each sample of a stream
+                ** that has run ahead of the other. Past the limit the rest is dropped. */
+                if (s->stopMode == STOP_ABANDON
+                    || (s->stopMode == STOP_DRAIN && GetTickCount64() >= s->drainUntil)) {
                     /* Fast stop: drop what is pending so the worker ends even
                     ** when the encoder is throttling WriteSample. */
                     for (const RecItem& d : s->q) {
@@ -780,6 +800,7 @@ static void recWorker(RecSession* s)
         if (ok) s->result = sink.finish();
     }
     if (coOwned) CoUninitialize();
+    PostMessageW(s->cfg.notify, WM_RECORDER_EVENT, (WPARAM)s->cfg.id, REC_EVENT_DONE);
 }
 
 // --- Public producer-side helpers (emu / main thread) ------------------------
@@ -862,6 +883,11 @@ static void requestStop(RecSession& s, int mode)
     {
         std::lock_guard<std::mutex> lock(s.mtx);
         s.accepting = false;
+        if (mode == STOP_DRAIN && s.stopMode == STOP_NONE) {
+            /* An offline render writes all it has; a live stop must end soon. */
+            s.drainUntil = s.cfg.kind == RecKind::Live ? GetTickCount64() + DRAIN_LIMIT_MS
+                                                       : ULLONG_MAX;
+        }
         if (mode > s.stopMode) s.stopMode = mode;
     }
     s.cv.notify_all();
@@ -1517,12 +1543,21 @@ static int recorderEnsureDX12Device(void)
 }
 
 // --- Public lifecycle (replaces aviStartRender / aviStopRender) --------------
+static void beginStopLive(RecSession* s);
+static bool waitLiveStopped(RecSession* s, DWORD ms, bool notify);
+
 extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid)
 {
     // Offline render and live recording share the DX12 capture resources,
-    // so one session runs at a time -- stop live first.
-    recorderStopLive();
-    /* Asked from inside a stop's message pump: that worker is still running. */
+    // so one session runs at a time -- stop live first and wait for its end.
+    if (g_rec && g_rec->cfg.kind == RecKind::Live) {
+        if (g_rec->state == RecState::Running) beginStopLive(g_rec);
+        if (!waitLiveStopped(g_rec, RENDER_WAIT_MS, true)) {
+            MessageBoxU(hwndOwner, langErrorRecorderStillSaving(), langErrorRecorderTitle(),
+                        MB_OK | MB_ICONWARNING);
+            return;
+        }
+    }
     if (g_rec) return;
 
     if (!recorderEnsureDX12Driver(hwndOwner, prop)) return;
@@ -1859,57 +1894,28 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     return 1;
 }
 
-extern "C" void recorderStopLive(void)
+// Running -> Stopping: input stops and the worker is asked to end; its DONE
+// event finishes the stop. Nothing here waits.
+static void beginStopLive(RecSession* s)
 {
-    RecSession* s = g_rec;
-    if (!s || s->cfg.kind != RecKind::Live || s->state != RecState::Running) return;
-    /* Stopping keeps a new recording from racing the still-tearing-down
-    ** session; see recorderStartLive / recorderIsLiveRecording. */
+    /* Stopping keeps a new recording from racing the still-finishing session;
+    ** see recorderStartLive / recorderIsLiveRecording. */
     s->state = RecState::Stopping;
 
     /* Withdrawn before the unhook: the exclusive lock waits out a capture or
     ** tap in flight, and one that starts later finds no session. */
-    requestStop(*s, STOP_ABANDON);   /* fast stop: drop what is still queued */
+    requestStop(*s, STOP_DRAIN);   /* what is queued is still written */
     publishSession(NULL);
     boardSetPeriodicCallback(NULL, NULL, 0);
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, NULL, NULL);
+}
 
-    /* SinkWriter Finalize() can take a moment (HW encoder drain). Run the
-    ** join on a side thread and pump messages so the UI stays responsive. */
-    HCURSOR oldC = SetCursor(LoadCursor(NULL, IDC_WAIT));
-
-    {
-        HANDLE done = CreateEventW(NULL, TRUE, FALSE, NULL);
-        std::thread joiner([s, done]() {
-            if (s->worker.joinable()) s->worker.join();
-            SetEvent(done);
-        });
-
-        bool quit     = false;
-        int  quitCode = 0;
-        while (!quit) {
-            DWORD wr = MsgWaitForMultipleObjects(1, &done, FALSE, INFINITE, QS_ALLEVENTS);
-            if (wr == WAIT_OBJECT_0) break;
-            MSG msg;
-            while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
-                if (msg.message == WM_QUIT) {
-                    /* Stop pumping: a pending WM_QUIT wakes the wait at once even
-                    ** after done is set. Re-posted below once the worker is joined. */
-                    quit     = true;
-                    quitCode = (int)msg.wParam;
-                    break;
-                }
-                TranslateMessage(&msg);
-                DispatchMessage(&msg);
-            }
-        }
-        if (joiner.joinable()) joiner.join();
-        if (quit) PostQuitMessage(quitCode);   /* for the main loop once we return */
-        CloseHandle(done);
-    }
-
-    SetCursor(oldC);
+// The end of a stop, once the worker has returned (or is about to): frees
+// the session and tells the user.
+static void finishLive(RecSession* s, bool notify)
+{
+    s->worker.join();
 
     // Tear down DX12 capture resources.
     D3D12RecordEnd();
@@ -1917,7 +1923,10 @@ extern "C" void recorderStopLive(void)
     // Tell the user where the file landed when Capture properties ask for
     // it, so the toggle hotkey UX isn't interrupted; an error, or that
     // nothing was saved, is always told.
-    if (recFailed(s->result)) {
+    if (!notify) {
+        /* The app is closing. */
+    }
+    else if (recFailed(s->result)) {
         toastShowMessage(g_hwnd, getEmuHwnd(), langErrorRecorderStopped());
     }
     else if (s->result.empty) {
@@ -1931,6 +1940,41 @@ extern "C" void recorderStopLive(void)
     /* All teardown complete: a new recording can start. */
     g_rec = NULL;
     delete s;
+    if (notify) archUpdateMenu(0);
+}
+
+// Waits for a stopping live session's worker, without pumping messages, and
+// finishes the stop. Half the time drains, then what is left is dropped.
+// Returns false when the worker is still running at the end.
+static bool waitLiveStopped(RecSession* s, DWORD ms, bool notify)
+{
+    HANDLE worker = (HANDLE)s->worker.native_handle();
+    if (WaitForSingleObject(worker, ms / 2) != WAIT_OBJECT_0) {
+        requestStop(*s, STOP_ABANDON);
+        if (WaitForSingleObject(worker, ms - ms / 2) != WAIT_OBJECT_0) return false;
+    }
+    finishLive(s, notify);
+    return true;
+}
+
+extern "C" void recorderStopLive(void)
+{
+    RecSession* s = g_rec;
+    /* Stopping too: the toggle asks again, and the queue is still written. */
+    if (!s || s->cfg.kind != RecKind::Live || s->state != RecState::Running) return;
+    beginStopLive(s);
+}
+
+extern "C" void recorderFinishForExit(void)
+{
+    RecSession* s = g_rec;
+    if (!s || s->cfg.kind != RecKind::Live || s->state != RecState::Stopping) return;
+    if (!waitLiveStopped(s, EXIT_WAIT_MS, false)) {
+        /* A stuck encoder: the worker keeps the session, and the exit ends it. */
+        g_leftBehind = s;
+        g_rec        = NULL;
+        D3D12RecordEnd();
+    }
 }
 
 extern "C" void recorderOnEvent(unsigned id, int event)
@@ -1938,10 +1982,15 @@ extern "C" void recorderOnEvent(unsigned id, int event)
     RecSession* s = g_rec;
     if (!s || s->cfg.id != id) return;   /* from a session already over */
     if (event == REC_EVENT_FAILED) {
-        if (s->cfg.kind == RecKind::Live) {
-            recorderStopLive();
-        } else if (g_previewDlg) {
-            EndDialog(g_previewDlg, IDABORT);
+        if (s->cfg.kind == RecKind::Offline) {
+            if (g_previewDlg) EndDialog(g_previewDlg, IDABORT);
+        } else if (s->state == RecState::Running) {
+            beginStopLive(s);
+        }
+    }
+    else if (event == REC_EVENT_DONE) {
+        if (s->cfg.kind == RecKind::Live && s->state == RecState::Stopping) {
+            finishLive(s, true);
         }
     }
 }

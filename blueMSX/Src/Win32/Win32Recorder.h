@@ -45,13 +45,19 @@ void recorderStopRender(void);
 ** non-NULL uses the given path (Save-As). Returns 1 on success. */
 int  recorderStartLive(HWND hwnd, Properties* properties, Video* video,
                        const char* overrideFilename);
+/* Asks a live recording to stop; the file is finished in the background and
+** the recording counts as active until then. */
 void recorderStopLive(void);
 int  recorderIsLiveRecording(void);
+/* For closing the app: waits a few seconds at most, without pumping messages,
+** for a recording already stopping to finish its file. */
+void recorderFinishForExit(void);
 
 /* Posted by a recording to its owner window: wParam is the session it came
 ** from, lParam a REC_EVENT_* value. Pass both to recorderOnEvent. */
 #define WM_RECORDER_EVENT (WM_USER + 1261)
 #define REC_EVENT_FAILED  1   /* the file could not be written; the recording stops */
+#define REC_EVENT_DONE    2   /* the worker is done with the file */
 void recorderOnEvent(unsigned id, int event);
 
 /* Call from the app's shutdown path (just before propDestroy / propSave).

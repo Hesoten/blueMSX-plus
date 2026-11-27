@@ -138,6 +138,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->infoToastAlreadyRecording   = "Enregistrement déjà en cours";
     ls->errorRecorderStopped        = "Enregistrement vidéo arrêté suite à une erreur";
     ls->infoRecorderNothingSaved    = "Rien n'a été capturé, aucun fichier n'a donc été enregistré.";
+    ls->errorRecorderStillSaving    = "L'enregistrement vidéo est encore en cours de sauvegarde, la rediffusion n'a donc pas pu être convertie en vidéo.";
     ls->infoToastMouseConnected    = "Souris PC connectée au MSX";
     ls->infoToastMouseDisconnected = "Souris PC déconnectée du MSX";
     ls->propControlsMouseSens      = "Sensibilité :";
