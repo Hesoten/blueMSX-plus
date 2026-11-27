@@ -136,6 +136,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Plik wideo zapisany:\n  %s";
     ls->infoToastSaved          = "Zapisano: %s";
     ls->infoToastAlreadyRecording   = "Już nagrywa";
+    ls->infoRecorderNothingSaved    = "Nic nie zostało nagrane, więc nie zapisano pliku.";
     ls->infoToastMouseConnected    = "Mysz PC podłączona do MSX";
     ls->infoToastMouseDisconnected = "Mysz PC odłączona od MSX";
     ls->propControlsMouseSens      = "Czułość:";

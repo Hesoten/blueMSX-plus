@@ -137,6 +137,7 @@ typedef struct {
     char* infoRecorderComplete;
     char* infoToastSaved;
     char* infoToastAlreadyRecording;
+    char* infoRecorderNothingSaved;
     char* dlgRecorderPickTitle;
     char* dlgRecorderPickSourceCap;
     char* dlgRecorderPickOutputMp4;

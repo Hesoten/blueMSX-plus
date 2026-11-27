@@ -138,6 +138,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->infoRecorderComplete    = "動画ファイルを保存しました:\n  %s";
     ls->infoToastSaved          = "保存しました: %s";
     ls->infoToastAlreadyRecording  = "既に記録中です";
+    ls->infoRecorderNothingSaved   = "映像・音声が記録されていないため、録画を保存しませんでした";
     ls->infoToastMouseConnected    = "PC のマウスを MSX に接続しました";
     ls->infoToastMouseDisconnected = "PC のマウスの MSX への接続を解除しました";
     ls->propControlsMouseSens      = "感度:";

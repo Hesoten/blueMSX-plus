@@ -136,6 +136,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Arquivo de vídeo salvo:\n  %s";
     ls->infoToastSaved          = "Salvo: %s";
     ls->infoToastAlreadyRecording   = "Já em gravação";
+    ls->infoRecorderNothingSaved    = "Nada foi gravado, então nenhum arquivo foi salvo.";
     ls->infoToastMouseConnected    = "Mouse PC conectado ao MSX";
     ls->infoToastMouseDisconnected = "Mouse PC desconectado do MSX";
     ls->propControlsMouseSens      = "Sensibilidade:";

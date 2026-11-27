@@ -136,6 +136,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Videobestand opgeslagen:\n  %s";
     ls->infoToastSaved          = "Opgeslagen: %s";
     ls->infoToastAlreadyRecording   = "Opname al actief";
+    ls->infoRecorderNothingSaved    = "Er is niets opgenomen, dus er is geen bestand opgeslagen.";
     ls->infoToastMouseConnected    = "PC-muis verbonden met MSX";
     ls->infoToastMouseDisconnected = "PC-muis losgekoppeld van MSX";
     ls->propControlsMouseSens      = "Gevoeligheid:";

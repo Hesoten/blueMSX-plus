@@ -136,6 +136,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->infoRecorderComplete    = "视频文件已保存：\n  %s";
     ls->infoToastSaved          = "已保存：%s";
     ls->infoToastAlreadyRecording   = "已在录制中";
+    ls->infoRecorderNothingSaved    = "未录制到任何内容，因此未保存文件。";
     ls->infoToastMouseConnected    = "PC 鼠标已连接到 MSX";
     ls->infoToastMouseDisconnected = "PC 鼠标已从 MSX 断开";
     ls->propControlsMouseSens      = "灵敏度:";

@@ -136,6 +136,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Видеофайл сохранён:\n  %s";
     ls->infoToastSaved          = "Сохранено: %s";
     ls->infoToastAlreadyRecording   = "Запись уже идёт";
+    ls->infoRecorderNothingSaved    = "Ничего не записано, поэтому файл не сохранён.";
     ls->infoToastMouseConnected    = "ПК мышь подключена к MSX";
     ls->infoToastMouseDisconnected = "ПК мышь отключена от MSX";
     ls->propControlsMouseSens      = "Чувствительность:";

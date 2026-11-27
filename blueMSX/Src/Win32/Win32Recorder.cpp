@@ -135,6 +135,11 @@ struct InitResult {
     HRESULT      hr = S_OK;
 };
 
+// Worker -> UI: how the file ended, set before the worker returns.
+struct RecResult {
+    bool empty = false;     // nothing was captured, so the file was deleted
+};
+
 struct RecSession {
     explicit RecSession(const RecConfig& c) : cfg(c) {}
     const RecConfig cfg;
@@ -153,6 +158,7 @@ struct RecSession {
 
     std::thread              worker;
     std::promise<InitResult> init;
+    RecResult                result;   // read by the UI once the worker is joined
 
     // Capture side, emulator thread: readback buffer and the live clock.
     std::vector<uint8_t> readback;
@@ -208,6 +214,7 @@ static Video*      g_video      = NULL;
 static int         g_syncMethod = 0;
 static int         g_emuSpeed   = 0;
 static int         g_rendering  = 0;
+static RecResult   g_renderResult;   // of the last offline render, UI thread
 /* 1 while a session uses the HDR capture path (PQ readback + P010 BT.2020);
 ** skips the SDR-only preview which assumes BGRA8 bottom-up. */
 static int         g_recHdrActive = 0;
@@ -402,13 +409,16 @@ public:
     // time100ns: live PTS from emulated time, or <0 for sequential numbering.
     void writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns);
     void writeAudio(const uint8_t* pcm, size_t bytes, int frames);
-    void finish();
+    RecResult finish();
 
 private:
     void writeSilence(UInt64 frames);
     void writeBlackFrame(LONGLONG dur100ns);
 
     const RecConfig&      cfg_;
+    // Opened here, not by the writer, so it can be closed for the delete
+    // whatever state a failed Finalize leaves the writer in.
+    ComPtr<IMFByteStream> file_;
     ComPtr<IMFSinkWriter> writer_;
     DWORD                 videoStream_ = 0;
     DWORD                 audioStream_ = 0;
@@ -428,6 +438,12 @@ InitResult MediaSink::open()
         r.tag = tag;
         r.hr  = errHr;
         writer_.Reset();
+        if (file_) {
+            /* Nothing was written: no file is left. */
+            file_->Close();
+            file_.Reset();
+            DeleteFileW(cfg_.path.c_str());
+        }
         return r;
     };
     if (!isMFStartupOk()) return fail(L"MFStartup failed at process init", E_FAIL);
@@ -440,7 +456,10 @@ InitResult MediaSink::open()
     if (SUCCEEDED(hr)) {
         writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     }
-    hr = MFCreateSinkWriterFromURL(cfg_.path.c_str(), NULL, writerAttrs.Get(), &writer_);
+    hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_DELETE_IF_EXIST, MF_FILEFLAGS_NONE,
+                      cfg_.path.c_str(), &file_);
+    if (FAILED(hr)) return fail(L"MFCreateFile failed", hr);
+    hr = MFCreateSinkWriterFromURL(cfg_.path.c_str(), file_.Get(), writerAttrs.Get(), &writer_);
     if (FAILED(hr)) return fail(L"MFCreateSinkWriterFromURL failed", hr);
 
     // ----- Video output -----
@@ -655,10 +674,12 @@ void MediaSink::writeBlackFrame(LONGLONG dur100ns)
     videoEnd100ns_ = dur100ns;
 }
 
-void MediaSink::finish()
+RecResult MediaSink::finish()
 {
+    RecResult r;
     /* A track with no samples makes Finalize fail and leaves an empty file, so
     ** the missing one is made up: silence as long as the video, or one black frame. */
+    bool nothing = videoFrames_ == 0 && audioFrames_ == 0;
     if (videoFrames_ > 0 && audioFrames_ == 0) {
         writeSilence(((UInt64)videoEnd100ns_ * AUDIO_SAMPLE_RATE + 9999999) / 10000000);
     } else if (videoFrames_ == 0 && audioFrames_ > 0) {
@@ -669,6 +690,15 @@ void MediaSink::finish()
     ** with throttling on that is too little to make a stop any faster. */
     writer_->Finalize();
     writer_.Reset();
+    file_->Close();
+    file_.Reset();
+    /* With neither frames nor sound there is nothing to play: no file at all.
+    ** A failed delete leaves an empty file, as before. */
+    if (nothing) {
+        r.empty = true;
+        DeleteFileW(cfg_.path.c_str());
+    }
+    return r;
 }
 
 // --- Worker thread entry: all IMF* activity is contained here. -------------
@@ -719,7 +749,7 @@ static void recWorker(RecSession* s)
                 if (s->audioQueued > 0) --s->audioQueued;
             }
         }
-        if (ok) sink.finish();
+        if (ok) s->result = sink.finish();
     }
     if (coOwned) CoUninitialize();
 }
@@ -861,11 +891,13 @@ static RecSession* startSession(const RecConfig& cfg)
 }
 
 // Drains, finalizes and frees a session already withdrawn from producers.
-static void endSession(RecSession* s)
+static RecResult endSession(RecSession* s)
 {
     requestStop(*s, STOP_DRAIN);
     if (s->worker.joinable()) s->worker.join();
+    RecResult r = s->result;
     delete s;
+    return r;
 }
 
 // Builds a session's settings; filename is UTF-8, as the app keeps paths.
@@ -1539,6 +1571,7 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     /* Set g_rendering before play so recorderStopRender can fully roll
     ** back if replay state-load fails (missing ROM / disk / BIOS). */
     g_rendering = 1;
+    g_renderResult = RecResult();
     actionVideoCapturePlay();
 
     /* Bail if emu start failed (pre-validation showed dialog, state is
@@ -1558,8 +1591,12 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     // Surface a "video saved" toast on natural completion. IDCANCEL means
     // the user pressed the Cancel button mid-render, in which case the
     // partial MP4 is still on disk but probably not what they want -- skip
-    // the toast there.
-    if (dlgRv == IDOK && filename) {
+    // the toast there. A render that captured nothing left no file.
+    if (g_renderResult.empty) {
+        MessageBoxU(hwndOwner, langInfoRecorderNothingSaved(), langErrorRecorderTitle(),
+                    MB_OK | MB_ICONINFORMATION);
+    }
+    else if (dlgRv == IDOK && filename) {
         char msg[1280];
         _snprintf_s(msg, sizeof(msg), _TRUNCATE,
                     langInfoRecorderComplete(), filename);
@@ -1591,7 +1628,7 @@ extern "C" void recorderStopRender(void)
 
     // Drain + finalize on worker, then join. Worker handles MFShutdown +
     // CoUninitialize for its thread; main STA stays untouched.
-    endSession(g_rec);
+    g_renderResult = endSession(g_rec);
     g_rec = NULL;
 
     soundDriverConfig(g_hwnd, (SoundDriver)g_properties->sound.driver);
@@ -1836,10 +1873,13 @@ extern "C" void recorderStopLive(void)
     // Tear down DX12 capture resources.
     D3D12RecordEnd();
 
-    // Tell the user where the file landed. Toast (non-modal) when the user
-    // has it enabled in Capture properties; otherwise stay silent so the
-    // toggle hotkey UX isn't interrupted.
-    if (g_properties && g_properties->capture.showCompletionToast) {
+    // Tell the user where the file landed when Capture properties ask for
+    // it, so the toggle hotkey UX isn't interrupted; that nothing was saved
+    // is always told.
+    if (s->result.empty) {
+        toastShowMessage(g_hwnd, getEmuHwnd(), langInfoRecorderNothingSaved());
+    }
+    else if (g_properties && g_properties->capture.showCompletionToast) {
         /* Anchor on emu hwnd so toast lands over the video, not the theme. */
         toastShowSaved(g_hwnd, getEmuHwnd(), s->cfg.name.c_str());
     }
