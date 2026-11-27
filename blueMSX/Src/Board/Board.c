@@ -1155,23 +1155,28 @@ void boardSetReplaySlice(int replay)
     replaySlice = replay;
 }
 
+int boardIsSkippingSync(void)
+{
+    return skipSync;
+}
+
 /* cause is DBG_STOP_NONE for a plain sync, else why the machine is to stop there. */
 static void doSync(UInt32 time, int cause)
 {
     int execTime = 10;
     UInt32 loads = inPlaceLoads;
     if (!skipSync) {
-        /* What ran since the last sync goes to the WAV under the gate it ran
-        ** with, before the sync may load an earlier snapshot. */
-        if (mixerIsLogging(boardMixer)) {
+        /* What ran since the last sync goes to the WAV and the recording under
+        ** the gate it ran with, before the sync may load an earlier snapshot. */
+        if (mixerIsLogging(boardMixer) || mixerIsTapped(boardMixer)) {
             mixerSync(boardMixer);
         }
         execTime = syncToRealClock(casActive ? BOARD_BOOST_TAPE :
                                    fdcActive ? BOARD_BOOST_DISK : BOARD_BOOST_NONE,
                                    cause);
     }
-    /* A replay of time already run stays out of a WAV capture; a step back runs
-    ** its replay with the sync skipped. */
+    /* A replay of time already run stays out of a WAV capture and a recording;
+    ** a step back runs its replay with the sync skipped. */
     mixerSetReplay(boardMixer, replaySlice || skipSync);
     if (execTime == -99) {
         boardInfo.stop(boardInfo.cpuRef);

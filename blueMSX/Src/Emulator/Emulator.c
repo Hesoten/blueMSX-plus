@@ -75,6 +75,7 @@ static int WaitForSync(int maxSpeed, int stopCause);
 static EMU_THREAD_LOCAL int emuOnThisThread;
 static volatile EmuTapFn emuTap;
 static volatile EmuRewindLeadFn emuRewindLead;
+static volatile EmuRecordFn emuRecord;
 
 /* Reverse play, on the emulation thread: 0 idle, 1 running a snapshot on to the frame
 ** before the one shown (or a set one), 2 arrived. Board times: rwShownVint the end of active display of
@@ -111,6 +112,18 @@ void emulatorSetTap(EmuTapFn fn) {
 
 void emulatorSetRewindLead(EmuRewindLeadFn fn) {
     emuRewindLead = fn;
+}
+
+void emulatorSetRecordHook(EmuRecordFn fn) {
+    emuRecord = fn;
+}
+
+static void recordRun(EmuRecMode mode)
+{
+    EmuRecordFn fn = emuRecord;
+    if (fn) {
+        fn(mode);
+    }
 }
 
 int emulatorIsEmuThread(void) {
@@ -2021,6 +2034,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
             /* Every run WaitReverse hands out replays from a snapshot, the 50 ms
             ** fallback steps included. */
             boardSetReplaySlice(1);
+            recordRun(EMU_REC_WAIT);
             return reverseTime;
         }
         /* Breakpoints and watches hit on the way back are passed over, as ever. */
@@ -2179,6 +2193,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 
     emuUsageCurrent += diffTime;
 
+    recordRun(emulatorDropsStops() ? EMU_REC_WAIT : EMU_REC_FORWARD);
     return emuExitFlag ? -99 : diffTime;
 }
 #endif

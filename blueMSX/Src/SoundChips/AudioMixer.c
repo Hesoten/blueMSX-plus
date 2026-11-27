@@ -43,6 +43,7 @@
 
 #define BITSPERSAMPLE     16
 #define LOG_BUFFER_FRAMES 512
+#define TAP_BUFFER_FRAMES 1024
 
 #define str2ul(s) ((UInt32)s[0]<<0|(UInt32)s[1]<<8|(UInt32)s[2]<<16|(UInt32)s[3]<<24)
 
@@ -236,12 +237,13 @@ struct Mixer
 { 
     MixerWriteCallback writeCallback;
     void*  writeRef;
-    /* Optional read-only tap that sees the same fragment buffer the audio
-    ** driver receives, invoked right after writeCallback. Used by the live
-    ** recorder so it can encode the master mix without displacing the
-    ** playback driver. Null when no tap is registered. */
+    /* Optional read-only tap for the live recorder: the master mix, handed
+    ** over at the end of every sync so a sync closes what came before it.
+    ** Null when no tap is registered. */
     MixerWriteCallback tapCallback;
     void*  tapRef;
+    Int16   tapBuffer[TAP_BUFFER_FRAMES * 2];
+    UInt32  tapIndex;
     Int32  fragmentSize;
     UInt32 refTime;
     UInt32 refFrag;
@@ -1626,12 +1628,21 @@ void mixerReset(Mixer* mixer)
     mixer->index = 0;
 }
 
+static void flushTap(Mixer* mixer, MixerWriteCallback tap)
+{
+    if (tap != NULL && mixer->tapIndex > 0) {
+        tap(mixer->tapRef, mixer->tapBuffer, mixer->tapIndex);
+    }
+    mixer->tapIndex = 0;
+}
+
 void mixerSync(Mixer* mixer)
 {
     UInt32 systemTime = boardSystemTime();
     Int16* buffer   = mixer->buffer;
     Int32* chBuff[MAX_CHANNELS];
-    MixerWriteCallback tap;
+    /* Read once: the UI thread clears it while a recording stops. */
+    MixerWriteCallback tap = mixer->tapCallback;
     UInt32 divisor = mixerSampleDivisor();
     UInt32 count;
     UInt64 elapsed;
@@ -1717,6 +1728,13 @@ void mixerSync(Mixer* mixer)
         buffer[mixer->index++] = (Int16)left;
         buffer[mixer->index++] = (Int16)right;
 
+        if (tap != NULL && !mixer->replay) {
+            mixer->tapBuffer[mixer->tapIndex++] = (Int16)left;
+            mixer->tapBuffer[mixer->tapIndex++] = (Int16)right;
+            if (mixer->tapIndex == TAP_BUFFER_FRAMES * 2) {
+                flushTap(mixer, tap);
+            }
+        }
         if (mixer->logging && !mixer->replay) {
             mixer->logBuffer[mixer->logIndex++] = (Int16)left;
             mixer->logBuffer[mixer->logIndex++] = (Int16)right;
@@ -1732,16 +1750,12 @@ void mixerSync(Mixer* mixer)
                 mixer->writeCallback(mixer->writeRef, buffer, mixer->fragmentSize);
             }
             mixer->meterDelivered = mixer->meterFrames;
-            /* Read once: the UI thread clears it while a recording stops. */
-            tap = mixer->tapCallback;
-            if (tap != NULL) {
-                tap(mixer->tapRef, buffer, mixer->fragmentSize);
-            }
             mixer->index = 0;
         }
 
         mixer->volIndex++;
     }
+    flushTap(mixer, tap);
 
     if (mixer->volIndex >= 441) {
         for (i = 0; i < mixer->channelCount; i++) {
@@ -1775,6 +1789,27 @@ int mixerIsLogging(Mixer* mixer) {
 void mixerSetReplay(Mixer* mixer, int replay)
 {
     mixer->replay = replay;
+}
+
+int mixerIsTapped(Mixer* mixer)
+{
+    return mixer->tapCallback != NULL;
+}
+
+UInt32 mixerPendingFrames(Mixer* mixer)
+{
+    UInt32 refTime = mixer->refTime;
+    UInt32 refFrag = mixer->refFrag;
+    UInt32 now     = boardSystemTime();
+    UInt32 per     = mixerSampleDivisor();
+    UInt64 count;
+
+    /* A load or a reset can leave the mix's time ahead of the board's. */
+    if ((Int32)(now - refTime) < 0 || per == 0) {
+        return 0;
+    }
+    count = (mixer->rate * (UInt64)(now - refTime) + refFrag) / per;
+    return count > AUDIO_MONO_BUFFER_SIZE ? 0 : (UInt32)count;
 }
 
 void mixerStopLog(Mixer* mixer) 

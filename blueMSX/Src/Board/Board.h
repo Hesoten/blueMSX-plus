@@ -325,6 +325,8 @@ void   boardSyncSoon(void);
 /* Called by the sync for the run it hands out: 1 when that run replays time already run,
 ** as reverse play and a step back do. Emulation thread only. */
 void   boardSetReplaySlice(int replay);
+/* 1 while a step back replays up to its frame with the sync skipped. */
+int    boardIsSkippingSync(void);
 
 int boardInsertExternalDevices();
 int boardRemoveExternalDevices();

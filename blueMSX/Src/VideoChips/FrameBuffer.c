@@ -129,6 +129,8 @@ static void signalSem() {
 
 
 static FrameBufferData* currentBuffer = NULL;
+static volatile FrameBufferMarkFn recMarkFn;
+static volatile FrameBufferShownFn recShownFn;
 /* The buffer the VDP draws into: currentBuffer unless a source is shown
 ** while the VDP keeps drawing into its own buffer. */
 static FrameBufferData* drawBuffer = NULL;
@@ -493,6 +495,8 @@ FrameBuffer* frameBufferFlipDrawFrameOf(FrameBufferData* fb)
     FrameBuffer* frameBuffer;
     FrameBuffer* completed;
     FrameBuffer* drawn;
+    FrameBufferMarkFn markFn;
+    FrameBufferShownFn shownFn;
     int drawFrame;
     int blend;
     UInt32 resets;
@@ -544,6 +548,9 @@ FrameBuffer* frameBufferFlipDrawFrameOf(FrameBufferData* fb)
 
     completed = fb->frame + fb->drawFrame;
     drawn = completed;
+    /* Read once: the UI thread clears it while a recording stops. */
+    markFn = recMarkFn;
+    completed->recMark = fb == currentBuffer && markFn != NULL ? markFn() : 0;
 #ifndef WII
     if (blend) {
         drawn = fb->blendFrame + fb->currentBlendFrame;
@@ -583,6 +590,10 @@ FrameBuffer* frameBufferFlipDrawFrameOf(FrameBufferData* fb)
         }
         if (fb->flipHook != NULL) {
             fb->flipHook(fb->flipRef, completed, drawn);
+        }
+        shownFn = recShownFn;
+        if (shownFn != NULL && completed->recMark != 0) {
+            shownFn(completed);
         }
     }
     fb->resetsSeen = resets;
@@ -633,6 +644,12 @@ void frameBufferSetFlipHook(FrameBufferData* fb, FrameBufferFlipHook hook, void*
     assert(hook == NULL || fb->flipHook == NULL);
     fb->flipHook = hook;
     fb->flipRef  = ref;
+}
+
+void frameBufferSetRecordHooks(FrameBufferMarkFn mark, FrameBufferShownFn shown)
+{
+    recMarkFn  = mark;
+    recShownFn = shown;
 }
 
 void frameBufferDataSetNoBlend(FrameBufferData* fb, int noBlend)

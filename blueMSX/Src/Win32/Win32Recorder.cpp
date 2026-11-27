@@ -40,6 +40,7 @@
 #include <cstdint>
 #include <deque>
 #include <future>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -61,6 +62,7 @@ extern "C" {
 #include "ArchNotifications.h"
 #include "Emulator.h"
 #include "FileHistory.h"
+#include "FrameBuffer.h"
 #include "Resource.h"
 #include "Language.h"
 #include "PacketFileSystem.h"
@@ -120,14 +122,18 @@ struct RecItem {
     std::vector<uint8_t> pcm;               // audio: 16-bit stereo samples
     int                  audioFrames = 0;   // audio: # of stereo frames
     UInt64               silence     = 0;   // silence: # of stereo frames
-    LONGLONG             time100ns   = -1;  // video: live PTS from emulated time;
-                                            // <0 = sequential count (offline)
+    UInt64               mark        = 0;   // live video: its stamp; live sound: the
+                                            // time reached when queued; 0 offline
 };
 
 static const int    VIDEO_POOL_SLOTS = 64;
 // Audio chunk cap (live): video is bounded by the pool, audio by this count,
 // so the queue cannot grow without limit when the encoder falls behind.
 static const size_t AUDIO_QUEUE_MAX  = 64;
+/* Live sound gathered into chunks of about this many frames before queueing. */
+static const UInt64 STAGE_FRAMES     = 1024;
+/* Grid slots before the time reached that are left open for late frames. */
+static const UInt64 GRID_MARGIN      = 10;
 
 enum StopMode { STOP_NONE, STOP_DRAIN, STOP_ABANDON };
 
@@ -146,6 +152,31 @@ struct RecResult {
     bool    empty       = false;  // nothing was captured, so the file was deleted
     bool    captureLost = false;  // a display reset left no way to capture frames
 };
+
+/* A live recording's own timeline, in 44.1 kHz frames, kept as rewinds, loads and
+** speed changes move the machine's time: each sync sets how its run is taken, the
+** tap queues the sound of a recorded run and each shown frame is stamped. */
+struct LiveTimeline {
+    // Under the session's mtx: the sound taken so far and what is gathered for the
+    // queue. The stamps read the clock without it.
+    std::atomic<UInt64>  clock{0};
+    std::vector<uint8_t> stage;
+    // Set by each sync on the emulation thread; the tap reads the mode.
+    std::atomic<int>     mode{EMU_REC_FORWARD};
+    /* The time the emulation thread has reached. Each live sound item carries it in
+    ** queue order, so the worker settles the grid only up to frames already queued. */
+    std::atomic<UInt64>  reached{0};
+    // Emulation thread.
+    UInt64               posLast = 0;
+    UInt16               seq     = 0;
+    UInt64               emuSlot = ~0ULL;   // the last grid slot read back
+};
+
+/* A frame's stamp: where on the timeline it completed, and a count that is never 0,
+** so a stamped frame is told from one that is not. */
+static UInt64 makeMark(UInt64 pos, UInt16 seq) { return pos << 16 | seq; }
+static UInt64 markPos(UInt64 mark)             { return mark >> 16; }
+static UInt16 markSeq(UInt64 mark)             { return (UInt16)mark; }
 
 struct RecSession {
     explicit RecSession(const RecConfig& c) : cfg(c) {}
@@ -169,12 +200,15 @@ struct RecSession {
     std::promise<InitResult> init;
     RecResult                result;   // read by the UI once the worker is joined
 
-    // Capture side, emulator thread: readback buffer and the live clock.
+    // Capture side, emulator thread: the readback buffer.
     std::vector<uint8_t> readback;
-    UInt32               emuPrev     = 0;
-    UInt64               cyclesAccum = 0;
-    bool                 originSet   = false;
+    LiveTimeline         tl;
 };
+
+static UInt64 recSlotFrames(const RecSession& s)
+{
+    return AUDIO_SAMPLE_RATE / (UINT32)s.cfg.fps;
+}
 
 // UI thread only: the session from its start until it is freed.
 static RecSession*              g_rec = NULL;
@@ -445,13 +479,15 @@ class MediaSink {
 public:
     explicit MediaSink(const RecConfig& cfg) : cfg_(cfg) {}
     InitResult open();
-    // time100ns: live PTS from emulated time, or <0 for sequential numbering.
-    void writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns);
+    void writeVideo(const uint8_t* frame, size_t size, LONGLONG t0, LONGLONG dur);
     void writeAudio(const uint8_t* pcm, size_t bytes, int frames);
     void writeSilence(UInt64 frames);
-    // Sound dropped at an abandoning stop, as silence up to where the video ends.
-    void writeDroppedSound(UInt64 frames);
+    // Sound dropped at an abandoning stop, as silence up to end (where the video ends).
+    void writeDroppedSound(UInt64 frames, LONGLONG end);
     RecResult finish();
+    int      videoFrames() const   { return videoFrames_; }
+    LONGLONG videoEnd100ns() const { return videoEnd100ns_; }
+    LONGLONG audioEnd100ns() const { return ticks100nsFromCount(audioFrames_, AUDIO_SAMPLE_RATE); }
 
 private:
     bool write(DWORD stream, const uint8_t* data, size_t len, LONGLONG t0, LONGLONG dur);
@@ -470,7 +506,6 @@ private:
     HRESULT               hr_                 = S_OK;
     int                   videoFrames_        = 0;
     UInt64                audioFrames_        = 0;
-    LONGLONG              lastVideoTime100ns_ = -1;
     LONGLONG              videoEnd100ns_      = 0;
 };
 
@@ -649,24 +684,8 @@ InitResult MediaSink::open()
     return r;
 }
 
-void MediaSink::writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns)
+void MediaSink::writeVideo(const uint8_t* frame, size_t size, LONGLONG t0, LONGLONG dur)
 {
-    LONGLONG t0, dur;
-    if (time100ns >= 0) {
-        // Live mode: PTS stamped at push time on the emu thread. Use
-        // the previous frame's stamp to derive duration so a dropped
-        // emu frame turns into a longer-held still frame in the MP4.
-        t0  = time100ns;
-        dur = (lastVideoTime100ns_ >= 0 && t0 > lastVideoTime100ns_)
-              ? (t0 - lastVideoTime100ns_)
-              : ticks100nsFromCount(1, (UINT32)cfg_.fps);
-        lastVideoTime100ns_ = t0;
-    } else {
-        // Offline mode: replay drives the clock; deterministic.
-        t0  = ticks100nsFromCount((UInt64)videoFrames_,     (UINT32)cfg_.fps);
-        LONGLONG t1 = ticks100nsFromCount((UInt64)videoFrames_ + 1, (UINT32)cfg_.fps);
-        dur = t1 - t0;
-    }
     if (FAILED(hr_)) return;
     bool ok;
     if (cfg_.hdr) {
@@ -718,10 +737,10 @@ void MediaSink::writeSilence(UInt64 frames)
     }
 }
 
-void MediaSink::writeDroppedSound(UInt64 frames)
+void MediaSink::writeDroppedSound(UInt64 frames, LONGLONG end)
 {
     /* With no sound at all, finish() covers the whole video instead. */
-    UInt64 videoEnd = ((UInt64)videoEnd100ns_ * AUDIO_SAMPLE_RATE + 9999999) / 10000000;
+    UInt64 videoEnd = ((UInt64)end * AUDIO_SAMPLE_RATE + 9999999) / 10000000;
     if (audioFrames_ > 0 && audioFrames_ < videoEnd) {
         writeSilence(frames < videoEnd - audioFrames_ ? frames : videoEnd - audioFrames_);
     }
@@ -778,6 +797,103 @@ RecResult MediaSink::finish()
     return r;
 }
 
+// Gives a pool slot back and wakes a producer waiting for one.
+static void returnSlot(RecSession& s, int slot)
+{
+    {
+        std::lock_guard<std::mutex> lock(s.mtx);
+        s.freeSlots.push_back(slot);
+    }
+    s.space.notify_one();
+}
+
+// --- Live video grid, worker thread only --------------------------------------
+// One frame per 1/fps slot of the live timeline, the newest shown, held until the next
+// slot with one is settled; a slot nobody filled leaves the frame before it on screen.
+class VideoGrid {
+public:
+    VideoGrid(RecSession& s, MediaSink& sink) : s_(s), sink_(sink) {}
+    // A frame in pool slot, stamped mark; of two in one grid slot the newer stays.
+    void place(int slot, size_t size, UInt64 mark);
+    // The emulation has reached w: what lies GRID_MARGIN slots before it is settled.
+    void reach(UInt64 w);
+    // Settles everything; the last frame lasts until end.
+    void finish(LONGLONG end);
+    // Where the newest frame placed ends; 0 with none.
+    LONGLONG end() const { return placed_ ? slotTime(lastAt_ + 1) : 0; }
+
+private:
+    struct Frame { int slot; size_t size; UInt16 seq; };
+    LONGLONG slotTime(UInt64 at) const { return ticks100nsFromCount(at, (UINT32)s_.cfg.fps); }
+    void settleTo(UInt64 limit);
+    void writeHeld(LONGLONG end);
+
+    RecSession&             s_;
+    MediaSink&              sink_;
+    std::map<UInt64, Frame> grid_;
+    UInt64                  done_     = 0;    // grid slots before it are settled
+    int                     held_     = -1;   // pool slot of the frame held
+    size_t                  heldSize_ = 0;
+    UInt64                  heldAt_   = 0;
+    bool                    placed_   = false;
+    UInt64                  lastAt_   = 0;    // the latest grid slot given a frame
+};
+
+void VideoGrid::place(int slot, size_t size, UInt64 mark)
+{
+    UInt64 at  = markPos(mark) / recSlotFrames(s_);
+    UInt16 seq = markSeq(mark);
+    if (at < done_) {
+        returnSlot(s_, slot);
+        return;
+    }
+    if (!placed_ || at > lastAt_) lastAt_ = at;
+    placed_ = true;
+    auto it = grid_.find(at);
+    if (it == grid_.end()) {
+        grid_[at] = Frame{ slot, size, seq };
+    } else if ((Int16)(UInt16)(seq - it->second.seq) > 0) {
+        returnSlot(s_, it->second.slot);
+        it->second = Frame{ slot, size, seq };
+    } else {
+        returnSlot(s_, slot);
+    }
+}
+
+void VideoGrid::reach(UInt64 w)
+{
+    UInt64 at = w / recSlotFrames(s_);
+    settleTo(at > GRID_MARGIN ? at - GRID_MARGIN : 0);
+}
+
+void VideoGrid::finish(LONGLONG end)
+{
+    settleTo(~0ULL);
+    if (held_ >= 0) writeHeld(end);
+}
+
+void VideoGrid::settleTo(UInt64 limit)
+{
+    while (!grid_.empty() && grid_.begin()->first < limit) {
+        auto it = grid_.begin();
+        if (held_ >= 0) writeHeld(slotTime(it->first));
+        held_     = it->second.slot;
+        heldSize_ = it->second.size;
+        heldAt_   = it->first;
+        grid_.erase(it);
+    }
+    if (limit > done_) done_ = limit;
+}
+
+void VideoGrid::writeHeld(LONGLONG end)
+{
+    /* The first frame from 0, so the video does not start after the sound. */
+    LONGLONG t0 = sink_.videoFrames() == 0 ? 0 : slotTime(heldAt_);
+    sink_.writeVideo(s_.pool[held_].data(), heldSize_, t0, end > t0 ? end - t0 : slotTime(1));
+    returnSlot(s_, held_);
+    held_ = -1;
+}
+
 // --- Worker thread entry: all IMF* activity is contained here. -------------
 static void recWorker(RecSession* s)
 {
@@ -790,6 +906,8 @@ static void recWorker(RecSession* s)
         InitResult ir = sink.open();
         bool       ok = ir.ok;
         s->init.set_value(std::move(ir));   // releases the UI thread
+        bool       live = s->cfg.kind == RecKind::Live;
+        VideoGrid  grid(*s, sink);
 
         // Drain the queue until a stop is requested and the queue is empty.
         UInt64 dropped = 0;
@@ -817,14 +935,15 @@ static void recWorker(RecSession* s)
                 s->q.pop_front();
             }
 
-            if (item.kind == RecItem::Video) {
-                sink.writeVideo(s->pool[item.slot].data(), item.videoSize, item.time100ns);
-                // Return the slot and wake a producer waiting for one.
-                {
-                    std::lock_guard<std::mutex> lock(s->mtx);
-                    s->freeSlots.push_back(item.slot);
-                }
-                s->space.notify_one();
+            if (item.kind == RecItem::Video && live) {
+                grid.place(item.slot, item.videoSize, item.mark);
+            } else if (item.kind == RecItem::Video) {
+                // Offline: the replay drives the clock; deterministic.
+                UInt64   n  = (UInt64)sink.videoFrames();
+                LONGLONG t0 = ticks100nsFromCount(n, (UINT32)s->cfg.fps);
+                LONGLONG t1 = ticks100nsFromCount(n + 1, (UINT32)s->cfg.fps);
+                sink.writeVideo(s->pool[item.slot].data(), item.videoSize, t0, t1 - t0);
+                returnSlot(*s, item.slot);
             } else if (item.kind == RecItem::Audio) {
                 sink.writeAudio(item.pcm.data(), item.pcm.size(), item.audioFrames);
                 std::lock_guard<std::mutex> lock(s->mtx);
@@ -832,10 +951,18 @@ static void recWorker(RecSession* s)
             } else {
                 sink.writeSilence(item.silence);
             }
+            if (live && item.kind != RecItem::Video) grid.reach(item.mark);
         }
         if (ok) {
-            /* Dropped sound still had its time, so the stop leaves no short track. */
-            if (dropped) sink.writeDroppedSound(dropped);
+            /* Dropped sound still had its time, so the stop leaves no short track;
+            ** live, up to the newest frame on the grid, the last frame lasting as
+            ** long as the sound. */
+            if (live) {
+                if (dropped) sink.writeDroppedSound(dropped, grid.end());
+                grid.finish(sink.audioEnd100ns());
+            } else if (dropped) {
+                sink.writeDroppedSound(dropped, sink.videoEnd100ns());
+            }
             s->result = sink.finish();
         }
     }
@@ -848,9 +975,9 @@ static void recWorker(RecSession* s)
 // Push a video frame to the session's queue. Caller-owned bytes are copied.
 // dropOnFull: true (live) skips the push on full -> freeze frame in MP4;
 // false (offline) blocks so the replay clock paces the encoder.
-// time100ns: PTS from emulated time (live), or -1 for sequential numbering (offline).
+// mark: the frame's stamp (live), or 0 for sequential numbering (offline).
 static void recorderAddFrame(RecSession& s, const void* buffer, int length,
-                             bool dropOnFull, LONGLONG time100ns)
+                             bool dropOnFull, UInt64 mark)
 {
     int slot;
     {
@@ -878,7 +1005,7 @@ static void recorderAddFrame(RecSession& s, const void* buffer, int length,
     item.kind      = RecItem::Video;
     item.slot      = slot;
     item.videoSize = (size_t)length;
-    item.time100ns = time100ns;
+    item.mark      = mark;
     {
         std::lock_guard<std::mutex> lock(s.mtx);
         if (!s.accepting) {
@@ -890,12 +1017,33 @@ static void recorderAddFrame(RecSession& s, const void* buffer, int length,
     s.cv.notify_one();
 }
 
+// With s.mtx held: queues sound. Live, a full queue takes it as silence of its
+// length, so the emu never waits and the timeline keeps its length; joined to a
+// silence just queued, so drops cannot grow the queue.
+static void pushSoundLocked(RecSession& s, RecItem&& item)
+{
+    if (item.kind == RecItem::Audio &&
+        (s.cfg.kind != RecKind::Live || s.audioQueued < AUDIO_QUEUE_MAX)) {
+        s.q.push_back(std::move(item));
+        ++s.audioQueued;
+        return;
+    }
+    UInt64 frames = item.kind == RecItem::Audio ? (UInt64)item.audioFrames : item.silence;
+    if (!s.q.empty() && s.q.back().kind == RecItem::Silence) {
+        s.q.back().silence += frames;
+        s.q.back().mark     = item.mark;   // the time reached only goes up
+        return;
+    }
+    RecItem gap;
+    gap.kind    = RecItem::Silence;
+    gap.silence = frames;
+    gap.mark    = item.mark;
+    s.q.push_back(std::move(gap));
+}
+
+// Offline audio: the replay paces it and nothing is dropped.
 // audioFrames = stereo frames (NOT individual Int16 samples).
-// dropOnFull true: on full the chunk is queued as silence of its length,
-// so the emu never waits and the worker's sequential sample count stays
-// in step with the video.
-static void recorderAddSound(RecSession& s, const Int16* samples, int audioFrames,
-                             bool dropOnFull)
+static void recorderAddSound(RecSession& s, const Int16* samples, int audioFrames)
 {
     if (audioFrames <= 0) return;
     int byteLen = audioFrames * (int)AUDIO_BLOCK_ALIGN;
@@ -907,22 +1055,37 @@ static void recorderAddSound(RecSession& s, const Int16* samples, int audioFrame
     {
         std::lock_guard<std::mutex> lock(s.mtx);
         if (!s.accepting) return;
-        if (dropOnFull && s.audioQueued >= AUDIO_QUEUE_MAX) {
-            /* Joined to a silence just queued, so drops cannot grow the queue. */
-            if (!s.q.empty() && s.q.back().kind == RecItem::Silence) {
-                s.q.back().silence += (UInt64)audioFrames;
-                return;
-            }
-            RecItem gap;
-            gap.kind    = RecItem::Silence;
-            gap.silence = (UInt64)audioFrames;
-            s.q.push_back(std::move(gap));
-        } else {
-            s.q.push_back(std::move(item));
-            ++s.audioQueued;
-        }
+        pushSoundLocked(s, std::move(item));
     }
     s.cv.notify_one();
+}
+
+// With s.mtx held: queues the live sound gathered so far.
+static void flushStageLocked(RecSession& s)
+{
+    LiveTimeline& tl = s.tl;
+    if (tl.stage.empty()) return;
+    RecItem item;
+    item.kind        = RecItem::Audio;
+    item.audioFrames = (int)(tl.stage.size() / AUDIO_BLOCK_ALIGN);
+    item.pcm.swap(tl.stage);
+    item.mark        = tl.reached.load();
+    pushSoundLocked(s, std::move(item));
+    s.cv.notify_one();
+}
+
+// Live sound put on the timeline: the clock goes up with the queueing, in one
+// step under s.mtx. Gathered first, so the queue holds more than a few syncs.
+static void liveAddSound(RecSession& s, const Int16* samples, UInt64 frames)
+{
+    if (frames == 0) return;
+    std::lock_guard<std::mutex> lock(s.mtx);
+    if (!s.accepting) return;
+    LiveTimeline& tl = s.tl;
+    tl.clock.store(tl.clock.load() + frames);
+    const uint8_t* p = (const uint8_t*)samples;
+    tl.stage.insert(tl.stage.end(), p, p + frames * AUDIO_BLOCK_ALIGN);
+    if (tl.stage.size() >= STAGE_FRAMES * AUDIO_BLOCK_ALIGN) flushStageLocked(s);
 }
 
 // Stops the session taking input and asks its worker to end: STOP_DRAIN
@@ -933,6 +1096,8 @@ static void requestStop(RecSession& s, int mode)
     ** predicates; a store between test and sleep would lose the wake-up. */
     {
         std::lock_guard<std::mutex> lock(s.mtx);
+        /* The live sound gathered up to the stop is kept. */
+        if (s.accepting && s.cfg.kind == RecKind::Live) flushStageLocked(s);
         s.accepting = false;
         if (mode == STOP_DRAIN && s.stopMode == STOP_NONE) {
             /* An offline render writes all it has; a live stop must end soon. */
@@ -1050,7 +1215,7 @@ static Int32 recorderSoundWrite(void* dummy, Int16* buffer, UInt32 count)
     count /= 2;
     // Offline render: replay-paced producer, sequential PTS, block-on-full.
     SessionRef ref;
-    if (ref.s) recorderAddSound(*ref.s, buffer, (int)count, /*dropOnFull=*/false);
+    if (ref.s) recorderAddSound(*ref.s, buffer, (int)count);
     return 0;
 }
 
@@ -1090,7 +1255,7 @@ static void captureOfflineFrame(RecSession& s)
     if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
                                     s.readback.data(), displayPitch)) {
         recorderAddFrame(s, s.readback.data(), width * height * 4,
-                         /*dropOnFull=*/false, /*time100ns=*/-1);
+                         /*dropOnFull=*/false, /*mark=*/0);
         if (g_recHdrActive) {
             /* HDR preview: blit g12_recRT to dialog's HDR swap chain
             ** (decimated to ~6 fps for GPU/CPU cost). */
@@ -1788,96 +1953,77 @@ extern "C" void recorderStopRender(void)
 }
 
 // --- Live recording lifecycle -----------------------------------------------
-//
-// Live recording reuses the offline-render capture path: a board periodic
-// callback fires at the chosen FPS on the emu thread, frameBufferFlipViewFrame
-// hands us the current MSX frame, and D3D12RecordCaptureFromFrame runs the
-// regular display PSO into a capture-owned 1280x960 RT (independent of the
-// live render's swap chain) and reads back BGRA32. That gives us the same
-// shader fidelity (PAL / scanline / monitor color) at a fixed encoder-
-// friendly resolution, and runs entirely on the emu thread so it doesn't
-// fight the main thread's live render for GPU. Audio comes through the
-// Mixer tap so the user keeps hearing playback while the master mix is
-// also routed to the AAC encoder.
+// Frames go through the offline render's DX12 capture, on the emu thread, and are
+// placed on the recording's own timeline (LiveTimeline).
 
-// Audio tap: each mixer fragment after playback. A full queue takes it as
-// silence so the mixer never stalls; the sample count pauses with the emu
-// (no chunks while suspended), in step with the video.
+/* The timeline now: the sound queued, plus in a recorded run what the mix owes
+** for the time run since its last sync. Never goes back. Emulation thread. */
+static UInt64 recPosNow(LiveTimeline& tl)
+{
+    UInt64 pos   = tl.clock.load();
+    Mixer* mixer = mixerGetGlobalMixer();
+    if (tl.mode.load() == EMU_REC_FORWARD && mixer) pos += mixerPendingFrames(mixer);
+    if (pos < tl.posLast) pos = tl.posLast;
+    tl.posLast = pos;
+    return pos;
+}
+
+static void recorderLiveSync(EmuRecMode mode)
+{
+    SessionRef ref;
+    if (!ref.s) return;
+    LiveTimeline& tl = ref.s->tl;
+    /* After reverse play the first frame may share the slot of the last one
+    ** before; it is read back as well and replaces it on the grid. */
+    if (mode != tl.mode.load()) tl.emuSlot = ~0ULL;
+    tl.mode.store(mode);
+    tl.reached.store(recPosNow(tl));
+}
+
+// Audio tap: what a recorded run made goes on the timeline, the rest is left
+// out. A stalled encoder never blocks the mixer: a full queue takes silence.
 static Int32 recorderLiveAudioTap(void* dummy, Int16* buffer, UInt32 count)
 {
     (void)dummy;
     SessionRef ref;
-    if (!ref.s) return 0;
-    int frames = (int)(count / 2);
-    if (frames > 0) {
-        recorderAddSound(*ref.s, buffer, frames, /*dropOnFull=*/true);
+    if (ref.s && ref.s->tl.mode.load() == EMU_REC_FORWARD) {
+        liveAddSound(*ref.s, buffer, count / 2);
     }
     return 0;
 }
 
-// Emu-time based PTS for live recording. Driven by boardSystemTime which
-// stops advancing while the emulator is suspended (menu / window move /
-// dialog -- see Win32 WM_ENTERSIZEMOVE / WM_ENTERMENULOOP handlers calling
-// emulatorSuspend()). Using emu-time PTS makes suspends transparent in the
-// MP4: the recording timeline simply pauses with the emu and resumes
-// seamlessly, with no wall-clock-induced freeze frame at each menu open.
-//
-// boardSystemTime() is a 32-bit free-running cycle counter at
-// boardFrequency() = 6 * 3579545 = 21477270 Hz, so it wraps every
-// (2^32 - 1) / 21477270 ~= 200 emu sec (3:20). Accumulating UInt32
-// deltas into a UInt64 absorbs the wrap and gives a monotonic PTS for
-// arbitrary-length recordings -- same pattern as boardSystemTime64() in
-// Board.c, and the same lesson applied to .cap replay progress in
-// commit e540bb8d.
-static LONGLONG liveEmuTime100ns(RecSession& s, UInt32 emuTime)
+static UInt64 recorderLiveMark(void)
 {
-    if (!s.originSet) {
-        s.emuPrev     = emuTime;
-        s.cyclesAccum = 0;
-        s.originSet   = true;
-        return 0;
-    }
-    /* Hard reset restarts boardSystemTime near 0; bridge any >0.5 sec
-    ** delta with one frame so the video timeline keeps advancing. */
-    UInt32 freq  = boardFrequency();
-    UInt32 delta = (UInt32)(emuTime - s.emuPrev);
-    if (freq != 0 && delta > freq / 2) {
-        delta = (s.cfg.fps > 0) ? (freq / (UInt32)s.cfg.fps) : 0;
-    }
-    s.cyclesAccum += delta;
-    s.emuPrev      = emuTime;
-
-    if (freq == 0) return 0;
-    /* 100ns ticks = cycles * 10^7 / freq; split secs/sub-secs to avoid
-    ** UInt64 overflow on long recordings. */
-    UInt64 secs    = s.cyclesAccum / freq;
-    UInt64 subSecs = s.cyclesAccum % freq;
-    return (LONGLONG)(secs * 10000000ULL + subSecs * 10000000ULL / (UInt64)freq);
+    if (!emulatorIsEmuThread()) return 0;
+    SessionRef ref;
+    if (!ref.s) return 0;
+    LiveTimeline& tl = ref.s->tl;
+    /* A step back replays up to its frame with the sync skipped; none of it is shown. */
+    if (tl.mode.load() != EMU_REC_FORWARD || boardIsSkippingSync()) return 0;
+    if (++tl.seq == 0) tl.seq = 1;
+    return makeMark(recPosNow(tl), tl.seq);
 }
 
-// Periodic video callback. Same capture as recorderVideoCallback -- offline
-// and live differ in their lifecycle (replay vs. live emu) but converge on
-// the capture path. Drives video frame capture via the board periodic timer
-// at emu-time 60Hz; PTS is derived from emu-time so menu / window-move
-// suspends produce no freeze frame in the recorded MP4.
-static void recorderLiveVideoCallback(void* dummy, UInt32 time)
+static void liveReadBack(RecSession& s, FrameBuffer* fb)
 {
-    (void)dummy;
-    SessionRef  ref;
-    RecSession* s = ref.s;
-    if (!s) return;
-
-    int width  = s->cfg.width;
-    int height = s->cfg.height;
-    int displayPitch = width * 4;
-
-    FrameBuffer* fb = frameBufferFlipViewFrame(0);
-    if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
+    /* Only the first of a slot: the grid keeps one, and a readback costs the emulation. */
+    UInt64 slot = markPos(fb->recMark) / recSlotFrames(s);
+    if (slot == s.tl.emuSlot) return;
+    s.tl.emuSlot = slot;
+    int width  = s.cfg.width;
+    int height = s.cfg.height;
     if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
-                                    s->readback.data(), displayPitch)) {
-        recorderAddFrame(*s, s->readback.data(), width * height * 4,
-                         /*dropOnFull=*/true, liveEmuTime100ns(*s, time));
+                                    s.readback.data(), width * 4)) {
+        recorderAddFrame(s, s.readback.data(), width * height * 4,
+                         /*dropOnFull=*/true, fb->recMark);
     }
+}
+
+static void recorderLiveShown(FrameBuffer* fb)
+{
+    if (!emulatorIsEmuThread()) return;
+    SessionRef ref;
+    if (ref.s) liveReadBack(*ref.s, fb);
 }
 
 extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
@@ -1942,21 +2088,20 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     g_rec = s;
     publishSession(s);
 
-    // Hook the global Mixer for audio + the emu board timer for video.
-    // The board periodic timer is rearmed unconditionally (Board.c keeps
-    // it alive even when no callback is installed) so a mid-emulation
-    // install -- which is what live recording does -- takes effect on
-    // the next tick. The first video callback samples emu time as origin.
+    // Hook the global Mixer for audio, each sync for the timeline and each
+    // flip for the frames shown.
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, recorderLiveAudioTap, NULL);
-    boardSetPeriodicCallback(recorderLiveVideoCallback, NULL, fps);
+    emulatorSetRecordHook(recorderLiveSync);
+    frameBufferSetRecordHooks(recorderLiveMark, recorderLiveShown);
     updateMinimizedDrawing();
     return 1;
 }
 
 static void unhookLive(void)
 {
-    boardSetPeriodicCallback(NULL, NULL, 0);
+    emulatorSetRecordHook(NULL);
+    frameBufferSetRecordHooks(NULL, NULL);
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, NULL, NULL);
 }
