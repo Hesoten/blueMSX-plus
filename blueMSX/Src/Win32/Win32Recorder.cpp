@@ -112,13 +112,14 @@ struct RecConfig {
 
 // Video frames live in the session's pre-allocated pool (no per-push
 // multi-MB alloc). Audio chunks stay inline -- small enough that pooling
-// is not worthwhile.
+// is not worthwhile. Silence stands for sound that could not be queued.
 struct RecItem {
-    enum Kind { Video, Audio } kind = Video;
+    enum Kind { Video, Audio, Silence } kind = Video;
     int                  slot        = -1;  // video: index into the pool
     size_t               videoSize   = 0;   // video: valid bytes in pool[slot]
     std::vector<uint8_t> pcm;               // audio: 16-bit stereo samples
     int                  audioFrames = 0;   // audio: # of stereo frames
+    UInt64               silence     = 0;   // silence: # of stereo frames
     LONGLONG             time100ns   = -1;  // video: live PTS from emulated time;
                                             // <0 = sequential count (offline)
 };
@@ -447,11 +448,13 @@ public:
     // time100ns: live PTS from emulated time, or <0 for sequential numbering.
     void writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns);
     void writeAudio(const uint8_t* pcm, size_t bytes, int frames);
+    void writeSilence(UInt64 frames);
+    // Sound dropped at an abandoning stop, as silence up to where the video ends.
+    void writeDroppedSound(UInt64 frames);
     RecResult finish();
 
 private:
     bool write(DWORD stream, const uint8_t* data, size_t len, LONGLONG t0, LONGLONG dur);
-    void writeSilence(UInt64 frames);
     void writeBlackFrame(LONGLONG dur100ns);
 
     const RecConfig&      cfg_;
@@ -715,6 +718,15 @@ void MediaSink::writeSilence(UInt64 frames)
     }
 }
 
+void MediaSink::writeDroppedSound(UInt64 frames)
+{
+    /* With no sound at all, finish() covers the whole video instead. */
+    UInt64 videoEnd = ((UInt64)videoEnd100ns_ * AUDIO_SAMPLE_RATE + 9999999) / 10000000;
+    if (audioFrames_ > 0 && audioFrames_ < videoEnd) {
+        writeSilence(frames < videoEnd - audioFrames_ ? frames : videoEnd - audioFrames_);
+    }
+}
+
 void MediaSink::writeBlackFrame(LONGLONG dur100ns)
 {
     size_t bytes = (size_t)cfg_.width * (size_t)cfg_.height * (cfg_.hdr ? 3 : 4);
@@ -777,6 +789,7 @@ static void recWorker(RecSession* s)
         s->init.set_value(std::move(ir));   // releases the UI thread
 
         // Drain the queue until a stop is requested and the queue is empty.
+        UInt64 dropped = 0;
         while (ok) {
             RecItem item;
             {
@@ -790,6 +803,7 @@ static void recWorker(RecSession* s)
                     ** when the encoder is throttling WriteSample. */
                     for (const RecItem& d : s->q) {
                         if (d.kind == RecItem::Video) s->freeSlots.push_back(d.slot);
+                        else dropped += (UInt64)d.audioFrames + d.silence;
                     }
                     s->q.clear();
                     s->audioQueued = 0;
@@ -808,13 +822,19 @@ static void recWorker(RecSession* s)
                     s->freeSlots.push_back(item.slot);
                 }
                 s->space.notify_one();
-            } else {
+            } else if (item.kind == RecItem::Audio) {
                 sink.writeAudio(item.pcm.data(), item.pcm.size(), item.audioFrames);
                 std::lock_guard<std::mutex> lock(s->mtx);
                 if (s->audioQueued > 0) --s->audioQueued;
+            } else {
+                sink.writeSilence(item.silence);
             }
         }
-        if (ok) s->result = sink.finish();
+        if (ok) {
+            /* Dropped sound still had its time, so the stop leaves no short track. */
+            if (dropped) sink.writeDroppedSound(dropped);
+            s->result = sink.finish();
+        }
     }
     if (coOwned) CoUninitialize();
     PostMessageW(s->cfg.notify, WM_RECORDER_EVENT, (WPARAM)s->cfg.id, REC_EVENT_DONE);
@@ -868,9 +888,9 @@ static void recorderAddFrame(RecSession& s, const void* buffer, int length,
 }
 
 // audioFrames = stereo frames (NOT individual Int16 samples).
-// dropOnFull true: drop the chunk on full so the audio mixer doesn't
-// stall the emu; the worker uses sequential sample counts so AV stays
-// in sync.
+// dropOnFull true: on full the chunk is queued as silence of its length,
+// so the emu never waits and the worker's sequential sample count stays
+// in step with the video.
 static void recorderAddSound(RecSession& s, const Int16* samples, int audioFrames,
                              bool dropOnFull)
 {
@@ -884,9 +904,20 @@ static void recorderAddSound(RecSession& s, const Int16* samples, int audioFrame
     {
         std::lock_guard<std::mutex> lock(s.mtx);
         if (!s.accepting) return;
-        if (dropOnFull && s.audioQueued >= AUDIO_QUEUE_MAX) return;
-        s.q.push_back(std::move(item));
-        ++s.audioQueued;
+        if (dropOnFull && s.audioQueued >= AUDIO_QUEUE_MAX) {
+            /* Joined to a silence just queued, so drops cannot grow the queue. */
+            if (!s.q.empty() && s.q.back().kind == RecItem::Silence) {
+                s.q.back().silence += (UInt64)audioFrames;
+                return;
+            }
+            RecItem gap;
+            gap.kind    = RecItem::Silence;
+            gap.silence = (UInt64)audioFrames;
+            s.q.push_back(std::move(gap));
+        } else {
+            s.q.push_back(std::move(item));
+            ++s.audioQueued;
+        }
     }
     s.cv.notify_one();
 }
@@ -1755,13 +1786,9 @@ extern "C" void recorderStopRender(void)
 // Mixer tap so the user keeps hearing playback while the master mix is
 // also routed to the AAC encoder.
 
-// Audio tap: the global Mixer hands us each fragment after the playback
-// driver has consumed it. Live mode drops on full so a stalled encoder
-// doesn't block the DirectSound mixer thread (the latter would starve
-// playback and visibly slow the emulator). PTS uses sequential sample
-// counts, which is naturally suspend-aware: the mixer stops generating
-// chunks while the emu is suspended (archSoundSuspend), so the audio
-// timeline pauses in lock-step with video without producing a silence gap.
+// Audio tap: each mixer fragment after playback. A full queue takes it as
+// silence so the mixer never stalls; the sample count pauses with the emu
+// (no chunks while suspended), in step with the video.
 static Int32 recorderLiveAudioTap(void* dummy, Int16* buffer, UInt32 count)
 {
     (void)dummy;
