@@ -138,16 +138,19 @@ struct InitResult {
     HRESULT      hr = S_OK;
 };
 
-// Worker -> UI: how the file ended, set before the worker returns.
+// How the file ended: the worker sets hr and empty before it returns, the
+// UI thread adds captureLost once it is joined.
 struct RecResult {
-    HRESULT hr    = S_OK;   // first failure writing the file
-    bool    empty = false;  // nothing was captured, so the file was deleted
+    HRESULT hr          = S_OK;   // first failure writing the file
+    bool    empty       = false;  // nothing was captured, so the file was deleted
+    bool    captureLost = false;  // a display reset left no way to capture frames
 };
 
 struct RecSession {
     explicit RecSession(const RecConfig& c) : cfg(c) {}
     const RecConfig cfg;
-    RecState        state = RecState::Running;   // UI thread only
+    RecState        state       = RecState::Running;   // UI thread only
+    bool            captureLost = false;               // UI thread only
 
     // Queue: producers and the worker, under mtx.
     std::mutex                        mtx;
@@ -961,7 +964,7 @@ static RecSession* startSession(const RecConfig& cfg)
 // The one test of whether a recording failed, for the toast and the dialog.
 static bool recFailed(const RecResult& r)
 {
-    return FAILED(r.hr);
+    return FAILED(r.hr) || r.captureLost;
 }
 
 // Drains, finalizes and frees a session already withdrawn from producers.
@@ -969,7 +972,8 @@ static RecResult endSession(RecSession* s)
 {
     requestStop(*s, STOP_DRAIN);
     if (s->worker.joinable()) s->worker.join();
-    RecResult r = s->result;
+    RecResult r   = s->result;
+    r.captureLost = s->captureLost;
     delete s;
     return r;
 }
@@ -1935,6 +1939,7 @@ static void beginStopLive(RecSession* s)
 static void finishLive(RecSession* s, bool notify)
 {
     s->worker.join();
+    s->result.captureLost = s->captureLost;
 
     // Tear down DX12 capture resources.
     D3D12RecordEnd();
@@ -2013,6 +2018,22 @@ extern "C" void recorderFinishForExit(void)
     ULONGLONG used = GetTickCount64() - start;
     DWORD     left = used < EXIT_WAIT_MS ? (DWORD)(EXIT_WAIT_MS - used) : 0;
     if (!waitLiveStopped(s, left, false)) leaveBehind(s, true);
+}
+
+extern "C" void recorderRequestStop(int reason)
+{
+    RecSession* s = g_rec;
+    if (!s || s->cfg.kind != RecKind::Live || s->state != RecState::Running) return;
+    if (reason == REC_STOP_CAPTURE_LOST) s->captureLost = true;
+    beginStopLive(s);
+}
+
+extern "C" void recorderCaptureLost(void)
+{
+    RecSession* s = g_rec;
+    if (!s) return;
+    s->captureLost = true;
+    PostMessageW(s->cfg.notify, WM_RECORDER_EVENT, (WPARAM)s->cfg.id, REC_EVENT_FAILED);
 }
 
 extern "C" void recorderOnEvent(unsigned id, int event)

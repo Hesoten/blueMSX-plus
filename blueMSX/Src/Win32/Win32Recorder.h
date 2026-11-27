@@ -60,6 +60,15 @@ void recorderFinishForExit(void);
 #define REC_EVENT_DONE    2   /* the worker is done with the file */
 void recorderOnEvent(unsigned id, int event);
 
+/* From the display code when a live recording cannot go on: the driver is no
+** longer DX12, or the device could not be brought back. Does nothing while stopping. */
+#define REC_STOP_DRIVER_CHANGED 0   /* the file is saved as usual */
+#define REC_STOP_CAPTURE_LOST   1   /* the stop is reported as an error */
+void recorderRequestStop(int reason);
+/* From the display device, on the UI thread: the recording lost its capture
+** for good. Posts the stop rather than stopping inside the device reset. */
+void recorderCaptureLost(void);
+
 /* Call from the app's shutdown path (just before propDestroy / propSave).
 ** Restores syncMethod/speed snapshot if a render is still active so the
 ** stomped max-speed values don't leak into the INI. */

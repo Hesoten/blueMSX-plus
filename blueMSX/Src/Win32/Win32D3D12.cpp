@@ -32,6 +32,7 @@
 #include <math.h>
 
 #include "Win32D3D12.h"
+#include "Win32Recorder.h"
 #include "FrameBuffer.h"
 #include "AppConfig.h"
 
@@ -656,6 +657,15 @@ struct RecLockExclusive {
     RecLockExclusive()  { AcquireSRWLockExclusive(&g12_recLock); }
     ~RecLockExclusive() { ReleaseSRWLockExclusive(&g12_recLock); }
 };
+
+/* A recording whose capture could not come back would go on as sound alone.
+** Only tells the recorder, which stops it from its own message. */
+static void recordCaptureLost(void)
+{
+    if (!g12_recAutoRebind) return;
+    g12_recAutoRebind = false;
+    recorderCaptureLost();
+}
 
 // Forward decls -- recorder helpers are referenced by vD3D12Cleanup and
 // bD3D12Init below; the bodies live next to D3D12RecordBegin / End so the
@@ -1665,7 +1675,7 @@ static bool bD3D12Init(HWND hWnd, int w, int h, int syncVblank)
     if (g12_recAutoRebind && g12_recSavedW > 0 && g12_recSavedH > 0) {
         RecLockExclusive recLock;
         if (!allocRecordResources(g12_recSavedW, g12_recSavedH, g12_recSavedHdr)) {
-            g12_recAutoRebind = false;
+            recordCaptureLost();
         }
     }
     return true;
@@ -1763,6 +1773,7 @@ int D3D12UpdateSurface(HWND hWnd, Video* pVideo, int syncVblank, D3DProperties* 
     if (!g12_ready) {
         if (!bD3D12Init(hWnd, w, h, syncVblank)) {
             g12_needCleanup = true;
+            recordCaptureLost();
             return 0;
         }
     }
@@ -2415,6 +2426,7 @@ extern "C" int D3D12EnsureReady(HWND hwnd, int syncVblank)
 
     if (!bD3D12Init(hwnd, w, h, syncVblank)) {
         g12_needCleanup = true;
+        recordCaptureLost();
         return 0;
     }
     return 1;

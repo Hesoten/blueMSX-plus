@@ -3328,7 +3328,8 @@ void archUpdateWindow() {
     if (liveSurvivesTransition &&
         (pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12 || !dx12Ready))
     {
-        recorderStopLive();
+        recorderRequestStop(pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12
+                            ? REC_STOP_DRIVER_CHANGED : REC_STOP_CAPTURE_LOST);
     }
 
     emulatorResume();
