@@ -1397,6 +1397,8 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     if (g_liveActive.load(std::memory_order_acquire)) {
         recorderStopLive();
     }
+    /* Asked from inside a stop's message pump: that worker is still running. */
+    if (g_stoppingLive.load(std::memory_order_acquire)) return;
 
     if (!recorderEnsureDX12Driver(hwndOwner, prop)) return;
 
