@@ -121,6 +121,8 @@ void mixerEnableDetailMeters(Mixer* mixer, Int32 enable);
 /* File logging methods */
 void mixerStartLog(Mixer* mixer, char* fileName);
 int  mixerIsLogging(Mixer* mixer);
+/* 1 while the emulation replays time already run: that sound stays out of the log. */
+void mixerSetReplay(Mixer* mixer, int replay);
 void mixerStopLog(Mixer* mixer);
 
 /* Internal interface methods */
