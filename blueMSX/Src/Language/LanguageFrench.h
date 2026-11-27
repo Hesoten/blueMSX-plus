@@ -136,6 +136,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Fichier vidéo enregistré :\n  %s";
     ls->infoToastSaved          = "Enregistré : %s";
     ls->infoToastAlreadyRecording   = "Enregistrement déjà en cours";
+    ls->errorRecorderStopped        = "Enregistrement vidéo arrêté suite à une erreur";
     ls->infoRecorderNothingSaved    = "Rien n'a été capturé, aucun fichier n'a donc été enregistré.";
     ls->infoToastMouseConnected    = "Souris PC connectée au MSX";
     ls->infoToastMouseDisconnected = "Souris PC déconnectée du MSX";

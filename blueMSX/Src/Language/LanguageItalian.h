@@ -137,6 +137,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->infoRecorderComplete            = "File video salvato:\n  %s";
     ls->infoToastSaved                  = "Salvato: %s";
     ls->infoToastAlreadyRecording   = "Già in registrazione";
+    ls->errorRecorderStopped        = "Registrazione video interrotta per un errore";
     ls->infoRecorderNothingSaved    = "Non è stato registrato nulla, quindi non è stato salvato alcun file.";
     ls->infoToastMouseConnected    = "Mouse PC collegato all'MSX";
     ls->infoToastMouseDisconnected = "Mouse PC scollegato dall'MSX";

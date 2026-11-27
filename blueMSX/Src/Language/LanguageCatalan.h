@@ -136,6 +136,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Fitxer de vídeo desat:\n  %s";
     ls->infoToastSaved          = "Desat: %s";
     ls->infoToastAlreadyRecording   = "Ja s'està gravant";
+    ls->errorRecorderStopped        = "La gravació de vídeo s'ha aturat per un error";
     ls->infoRecorderNothingSaved    = "No s'ha gravat res, així que no s'ha desat cap fitxer.";
     ls->infoToastMouseConnected    = "Ratolí PC connectat a l'MSX";
     ls->infoToastMouseDisconnected = "Ratolí PC desconnectat de l'MSX";

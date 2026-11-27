@@ -162,6 +162,7 @@ char* langErrorRecorderRequiresDX12Title();
 char* langInfoRecorderComplete();
 char* langInfoToastSaved();
 char* langInfoToastAlreadyRecording();
+char* langErrorRecorderStopped();
 char* langInfoRecorderNothingSaved();
 char* langInfoToastMouseConnected();
 char* langInfoToastMouseDisconnected();

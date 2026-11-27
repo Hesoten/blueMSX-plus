@@ -105,6 +105,8 @@ struct RecConfig {
     int          height;
     bool         hdr;        // true = HEVC main10 + BT.2020 + PQ + P010 input
     int          codec;      // CAP_VIDEO_H264 or CAP_VIDEO_HEVC; HDR forces HEVC
+    unsigned     id;         // sent with each event, so a late one is ignored
+    HWND         notify;     // receives WM_RECORDER_EVENT
 };
 
 // Video frames live in the session's pre-allocated pool (no per-push
@@ -137,7 +139,8 @@ struct InitResult {
 
 // Worker -> UI: how the file ended, set before the worker returns.
 struct RecResult {
-    bool empty = false;     // nothing was captured, so the file was deleted
+    HRESULT hr    = S_OK;   // first failure writing the file
+    bool    empty = false;  // nothing was captured, so the file was deleted
 };
 
 struct RecSession {
@@ -215,6 +218,7 @@ static int         g_syncMethod = 0;
 static int         g_emuSpeed   = 0;
 static int         g_rendering  = 0;
 static RecResult   g_renderResult;   // of the last offline render, UI thread
+static unsigned    g_lastId = 0;     // of the last session, UI thread
 /* 1 while a session uses the HDR capture path (PQ readback + P010 BT.2020);
 ** skips the SDR-only preview which assumes BGRA8 bottom-up. */
 static int         g_recHdrActive = 0;
@@ -412,6 +416,7 @@ public:
     RecResult finish();
 
 private:
+    bool write(DWORD stream, const uint8_t* data, size_t len, LONGLONG t0, LONGLONG dur);
     void writeSilence(UInt64 frames);
     void writeBlackFrame(LONGLONG dur100ns);
 
@@ -425,6 +430,7 @@ private:
     // P010 scratch for HDR, sized w*h*3 (Y plane 16-bit + UV plane 4:2:0
     // 16-bit interleaved).
     std::vector<uint8_t>  p010_;
+    HRESULT               hr_                 = S_OK;
     int                   videoFrames_        = 0;
     UInt64                audioFrames_        = 0;
     LONGLONG              lastVideoTime100ns_ = -1;
@@ -624,16 +630,19 @@ void MediaSink::writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns
         LONGLONG t1 = ticks100nsFromCount((UInt64)videoFrames_ + 1, (UINT32)cfg_.fps);
         dur = t1 - t0;
     }
+    if (FAILED(hr_)) return;
+    bool ok;
     if (cfg_.hdr) {
         /* HDR path: convert R10G10B10A2_UNORM PQ readback to P010
         ** BT.2020 in worker thread, then feed encoder its native
         ** HDR10 input format. */
         convertR10G10B10A2_PQ_to_P010_BT2020(frame, cfg_.width * 4,
                                              cfg_.width, cfg_.height, p010_.data());
-        writeVideoSampleW(writer_.Get(), videoStream_, p010_.data(), p010_.size(), t0, dur);
+        ok = write(videoStream_, p010_.data(), p010_.size(), t0, dur);
     } else {
-        writeVideoSampleW(writer_.Get(), videoStream_, frame, size, t0, dur);
+        ok = write(videoStream_, frame, size, t0, dur);
     }
+    if (!ok) return;
     videoFrames_++;
     videoEnd100ns_ = t0 + dur;
 }
@@ -643,8 +652,22 @@ void MediaSink::writeAudio(const uint8_t* pcm, size_t bytes, int frames)
     // Sequential count, live and offline alike.
     LONGLONG t0 = ticks100nsFromCount(audioFrames_,                  AUDIO_SAMPLE_RATE);
     LONGLONG t1 = ticks100nsFromCount(audioFrames_ + (UInt64)frames, AUDIO_SAMPLE_RATE);
-    writeVideoSampleW(writer_.Get(), audioStream_, pcm, bytes, t0, t1 - t0);
-    audioFrames_ += (UInt64)frames;
+    if (write(audioStream_, pcm, bytes, t0, t1 - t0)) audioFrames_ += (UInt64)frames;
+}
+
+/* After the first failed write the rest is dropped: the UI is told once and
+** stops, and the file keeps what was written before. Counts only what is written. */
+bool MediaSink::write(DWORD stream, const uint8_t* data, size_t len,
+                      LONGLONG t0, LONGLONG dur)
+{
+    if (FAILED(hr_)) return false;
+    HRESULT hr = writeVideoSampleW(writer_.Get(), stream, data, len, t0, dur);
+    if (FAILED(hr)) {
+        hr_ = hr;
+        PostMessageW(cfg_.notify, WM_RECORDER_EVENT, (WPARAM)cfg_.id, REC_EVENT_FAILED);
+        return false;
+    }
+    return true;
 }
 
 /* Zeros rather than a gap in the PTS: the AAC encoder may not keep a gap. */
@@ -669,7 +692,7 @@ void MediaSink::writeBlackFrame(LONGLONG dur100ns)
         for (size_t i = 0; i < y; i++)         p[i] = (uint16_t)(64 << 6);
         for (size_t i = y; i < y + y / 2; i++) p[i] = (uint16_t)(512 << 6);
     }
-    writeVideoSampleW(writer_.Get(), videoStream_, black.data(), black.size(), 0, dur100ns);
+    if (!write(videoStream_, black.data(), black.size(), 0, dur100ns)) return;
     videoFrames_++;
     videoEnd100ns_ = dur100ns;
 }
@@ -680,7 +703,9 @@ RecResult MediaSink::finish()
     /* A track with no samples makes Finalize fail and leaves an empty file, so
     ** the missing one is made up: silence as long as the video, or one black frame. */
     bool nothing = videoFrames_ == 0 && audioFrames_ == 0;
-    if (videoFrames_ > 0 && audioFrames_ == 0) {
+    if (FAILED(hr_)) {
+        /* Nothing more is written. */
+    } else if (videoFrames_ > 0 && audioFrames_ == 0) {
         writeSilence(((UInt64)videoEnd100ns_ * AUDIO_SAMPLE_RATE + 9999999) / 10000000);
     } else if (videoFrames_ == 0 && audioFrames_ > 0) {
         writeBlackFrame(ticks100nsFromCount(audioFrames_, AUDIO_SAMPLE_RATE));
@@ -688,12 +713,15 @@ RecResult MediaSink::finish()
     /* Finalize, always (even with 0 frames) or the writer's destructor hangs.
     ** No Flush first: it would drop the end of the file that MF still holds, and
     ** with throttling on that is too little to make a stop any faster. */
-    writer_->Finalize();
+    HRESULT finHr = writer_->Finalize();
+    /* With nothing written Finalize fails by design; that is not an error. */
+    if (SUCCEEDED(hr_) && !nothing) hr_ = finHr;
+    r.hr = hr_;
     writer_.Reset();
     file_->Close();
     file_.Reset();
-    /* With neither frames nor sound there is nothing to play: no file at all.
-    ** A failed delete leaves an empty file, as before. */
+    /* With neither frames nor sound written there is nothing to play: no file
+    ** at all. A failed delete leaves an empty file, as before. */
     if (nothing) {
         r.empty = true;
         DeleteFileW(cfg_.path.c_str());
@@ -890,6 +918,12 @@ static RecSession* startSession(const RecConfig& cfg)
     return s;
 }
 
+// The one test of whether a recording failed, for the toast and the dialog.
+static bool recFailed(const RecResult& r)
+{
+    return FAILED(r.hr);
+}
+
 // Drains, finalizes and frees a session already withdrawn from producers.
 static RecResult endSession(RecSession* s)
 {
@@ -916,6 +950,8 @@ static RecConfig makeConfig(RecKind kind, const char* filename, int fps,
     cfg.hdr    = hdr;
     /* HDR forces HEVC; otherwise honour the user's videoCodec choice. */
     cfg.codec  = hdr ? CAP_VIDEO_HEVC : codec;
+    cfg.id     = ++g_lastId;
+    cfg.notify = g_hwnd;
     return cfg;
 }
 
@@ -1591,8 +1627,13 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     // Surface a "video saved" toast on natural completion. IDCANCEL means
     // the user pressed the Cancel button mid-render, in which case the
     // partial MP4 is still on disk but probably not what they want -- skip
-    // the toast there. A render that captured nothing left no file.
-    if (g_renderResult.empty) {
+    // the toast there. A render that captured nothing left no file, and one
+    // that failed gets an error instead.
+    if (recFailed(g_renderResult)) {
+        MessageBoxU(hwndOwner, langErrorRecorderStopped(), langErrorRecorderTitle(),
+                    MB_OK | MB_ICONERROR);
+    }
+    else if (g_renderResult.empty) {
         MessageBoxU(hwndOwner, langInfoRecorderNothingSaved(), langErrorRecorderTitle(),
                     MB_OK | MB_ICONINFORMATION);
     }
@@ -1874,9 +1915,12 @@ extern "C" void recorderStopLive(void)
     D3D12RecordEnd();
 
     // Tell the user where the file landed when Capture properties ask for
-    // it, so the toggle hotkey UX isn't interrupted; that nothing was saved
-    // is always told.
-    if (s->result.empty) {
+    // it, so the toggle hotkey UX isn't interrupted; an error, or that
+    // nothing was saved, is always told.
+    if (recFailed(s->result)) {
+        toastShowMessage(g_hwnd, getEmuHwnd(), langErrorRecorderStopped());
+    }
+    else if (s->result.empty) {
         toastShowMessage(g_hwnd, getEmuHwnd(), langInfoRecorderNothingSaved());
     }
     else if (g_properties && g_properties->capture.showCompletionToast) {
@@ -1887,6 +1931,19 @@ extern "C" void recorderStopLive(void)
     /* All teardown complete: a new recording can start. */
     g_rec = NULL;
     delete s;
+}
+
+extern "C" void recorderOnEvent(unsigned id, int event)
+{
+    RecSession* s = g_rec;
+    if (!s || s->cfg.id != id) return;   /* from a session already over */
+    if (event == REC_EVENT_FAILED) {
+        if (s->cfg.kind == RecKind::Live) {
+            recorderStopLive();
+        } else if (g_previewDlg) {
+            EndDialog(g_previewDlg, IDABORT);
+        }
+    }
 }
 
 extern "C" int recorderIsLiveRecording(void)

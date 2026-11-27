@@ -48,6 +48,12 @@ int  recorderStartLive(HWND hwnd, Properties* properties, Video* video,
 void recorderStopLive(void);
 int  recorderIsLiveRecording(void);
 
+/* Posted by a recording to its owner window: wParam is the session it came
+** from, lParam a REC_EVENT_* value. Pass both to recorderOnEvent. */
+#define WM_RECORDER_EVENT (WM_USER + 1261)
+#define REC_EVENT_FAILED  1   /* the file could not be written; the recording stops */
+void recorderOnEvent(unsigned id, int event);
+
 /* Call from the app's shutdown path (just before propDestroy / propSave).
 ** Restores syncMethod/speed snapshot if a render is still active so the
 ** stomped max-speed values don't leak into the INI. */

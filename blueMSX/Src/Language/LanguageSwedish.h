@@ -136,6 +136,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Videofil sparad:\n  %s";
     ls->infoToastSaved          = "Sparat: %s";
     ls->infoToastAlreadyRecording   = "Spelar redan in";
+    ls->errorRecorderStopped        = "Videoinspelningen stoppades på grund av ett fel";
     ls->infoRecorderNothingSaved    = "Inget spelades in, så ingen fil sparades.";
     ls->infoToastMouseConnected    = "PC-mus ansluten till MSX";
     ls->infoToastMouseDisconnected = "PC-mus frånkopplad från MSX";

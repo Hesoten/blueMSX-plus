@@ -4439,6 +4439,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         DestroyWindow(hwnd);
         return 0;
 
+    case WM_RECORDER_EVENT:
+        recorderOnEvent((unsigned)wParam, (int)lParam);
+        return 0;
+
     case WM_QUERYENDSESSION:
         if (actionDirAnyPending()) {
             emulatorSuspend();
