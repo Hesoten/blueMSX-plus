@@ -22,7 +22,7 @@
 */
 // Media Foundation MP4 (H.264 + AAC) recorder. All IMF* objects live on
 // a dedicated MTA worker thread; the STA UI / emu threads only push
-// frames + audio through lock-free queues. MFStartup on STA poisons
+// frames + audio through the session queue. MFStartup on STA poisons
 // IFileDialog, so the worker owns the entire MF pipeline.
 #include <windows.h>
 #include <mfapi.h>
@@ -34,10 +34,12 @@
 #include <string.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <future>
 #include <mutex>
-#include <queue>
 #include <string>
 #include <thread>
 #include <vector>
@@ -72,7 +74,7 @@ char* archFileOpen(char* title, char* extensionList, char* defaultDir,
 using Microsoft::WRL::ComPtr;
 
 // --- Encoder constants -------------------------------------------------------
-// Video bitrate is computed per session in mfWorkerThreadEntry() and clamped
+// Video bitrate is computed per session in MediaSink::open() and clamped
 // to these bounds (HDR uses higher caps for the wider chroma + PQ overhead).
 #define VIDEO_BITRATE_SDR_MIN  4000000U   /*  4 Mbps */
 #define VIDEO_BITRATE_SDR_MAX 16000000U   /* 16 Mbps */
@@ -84,83 +86,95 @@ static const UINT32 AUDIO_CHANNELS    = 2;
 static const UINT32 AUDIO_BPS         = 16;
 static const UINT32 AUDIO_BLOCK_ALIGN = AUDIO_CHANNELS * AUDIO_BPS / 8;  // 4
 
-// --- Module state (touched from main / emu / worker, see comments) -----------
+// --- Recording session -------------------------------------------------------
+//
+// One live recording or offline render is one RecSession: its settings, queue,
+// pool, worker and capture buffer. The UI thread creates, stops and frees it;
+// producers reach it through g_session, the worker through its argument.
 
-// Controls passed from main thread to worker on start.
-struct WorkerInit {
-    std::wstring filename;
+enum class RecKind  { Live, Offline };
+enum class RecState { Running, Stopping };
+
+struct RecConfig {
+    RecKind      kind;
+    std::wstring path;
+    std::string  name;       // path as given, for the saved toast
     int          fps;
     int          width;
     int          height;
-    bool         hdr;        // true = HEVC main10 + BT.2020 + PQ + A2R10G10B10 input
-    int          codec;      // CAP_VIDEO_H264 or CAP_VIDEO_HEVC (Phase F).
-                             // HDR forces HEVC regardless of this setting.
+    bool         hdr;        // true = HEVC main10 + BT.2020 + PQ + P010 input
+    int          codec;      // CAP_VIDEO_H264 or CAP_VIDEO_HEVC; HDR forces HEVC
 };
 
-// Video frames live in a pre-allocated pool (no per-push multi-MB alloc).
-// Audio chunks stay inline -- small enough that pooling is not worthwhile.
-enum class FrameKind { Video, Audio };
-struct QueuedFrame {
-    FrameKind            kind;
-    int                  videoSlotIdx; // -1 for audio
-    size_t               videoSize;    // valid bytes in g_videoPool[slot]
-    std::vector<uint8_t> audioData;    // empty for video
-    int                  audioFrames;  // for audio: # of stereo frames
-    LONGLONG             time100ns;    // wall-clock PTS for live mode (>=0 = use as-is);
-                                       // <0 means "use sequential count" (offline path).
+// Video frames live in the session's pre-allocated pool (no per-push
+// multi-MB alloc). Audio chunks stay inline -- small enough that pooling
+// is not worthwhile.
+struct RecItem {
+    enum Kind { Video, Audio } kind = Video;
+    int                  slot        = -1;  // video: index into the pool
+    size_t               videoSize   = 0;   // video: valid bytes in pool[slot]
+    std::vector<uint8_t> pcm;               // audio: 16-bit stereo samples
+    int                  audioFrames = 0;   // audio: # of stereo frames
+    LONGLONG             time100ns   = -1;  // video: live PTS from emulated time;
+                                            // <0 = sequential count (offline)
 };
 
-static std::mutex                 g_mtx;
-static std::condition_variable    g_cv;       // worker waits for items
-static std::condition_variable    g_qSpace;   // producers wait for a free video slot
-static std::queue<QueuedFrame>    g_q;
-// Video buffer pool. Each slot pre-sized to width*height*4 at session start.
-static std::vector<std::vector<uint8_t>> g_videoPool;
-static std::deque<int>                   g_videoFreeSlots;
-static const int                  VIDEO_POOL_SLOTS = 64;
+static const int    VIDEO_POOL_SLOTS = 64;
 // Audio chunk cap (live): video is bounded by the pool, audio by this count,
-// so g_q cannot grow without limit when the encoder falls behind.
-static size_t                     g_audioQueuedCount = 0;
-static const size_t               AUDIO_QUEUE_MAX = 64;
-static std::atomic<bool>          g_recActive{false};   // producer pushes only while true
-static std::atomic<bool>          g_stopRequested{false};
-/* Live stop wants a fast exit (drop what is still queued) since the SW
-** HEVC encoder can be slower than realtime. Offline leaves this false so
-** the worker drains the queue naturally. */
-static std::atomic<bool>          g_abandonQueue{false};
-static std::thread                g_worker;
+// so the queue cannot grow without limit when the encoder falls behind.
+static const size_t AUDIO_QUEUE_MAX  = 64;
 
-// Worker-init handshake: main thread blocks until worker reports init success
-// or failure (so a MFCreateSinkWriterFromURL error can show a MessageBox on
-// the main UI thread before recorderStartRender returns).
-static HANDLE                     g_initDoneEvent = NULL;
-static std::atomic<bool>          g_initOk{false};
-static std::wstring               g_initErrTag;
-static HRESULT                    g_initErrHr     = S_OK;
+enum StopMode { STOP_NONE, STOP_DRAIN, STOP_ABANDON };
 
-// Producer-side state used by the recorderVideoCallback (emu thread) only.
+// Worker -> UI once the writer is built, so a MFCreateSinkWriterFromURL
+// error can show a MessageBox on the UI thread.
+struct InitResult {
+    bool         ok = false;
+    std::wstring tag;
+    HRESULT      hr = S_OK;
+};
+
+struct RecSession {
+    explicit RecSession(const RecConfig& c) : cfg(c) {}
+    const RecConfig cfg;
+    RecState        state = RecState::Running;   // UI thread only
+
+    // Queue: producers and the worker, under mtx.
+    std::mutex                        mtx;
+    std::condition_variable           cv;       // worker waits for items or a stop
+    std::condition_variable           space;    // offline producer waits for a slot
+    std::deque<RecItem>               q;
+    std::vector<std::vector<uint8_t>> pool;
+    std::deque<int>                   freeSlots;
+    size_t                            audioQueued = 0;
+    bool                              accepting   = false;  // producers push only while set
+    int                               stopMode    = STOP_NONE;
+
+    std::thread              worker;
+    std::promise<InitResult> init;
+
+    // Capture side, emulator thread: readback buffer and the live clock.
+    std::vector<uint8_t> readback;
+    UInt32               emuPrev     = 0;
+    UInt64               cyclesAccum = 0;
+    bool                 originSet   = false;
+};
+
+// UI thread only: the session from its start until it is freed.
+static RecSession*              g_rec = NULL;
+// What producers see; cleared when the session stops taking input.
+static std::atomic<RecSession*> g_session{NULL};
+
+// Set at start on the UI thread.
 static HWND        g_hwnd       = NULL;
 static Properties* g_properties = NULL;
 static Video*      g_video      = NULL;
 static int         g_syncMethod = 0;
 static int         g_emuSpeed   = 0;
 static int         g_rendering  = 0;
-static int         g_zoom       = 2;
-static int         g_fps        = 60;
 /* 1 while a session uses the HDR capture path (PQ readback + P010 BT.2020);
 ** skips the SDR-only preview which assumes BGRA8 bottom-up. */
 static int         g_recHdrActive = 0;
-static std::vector<uint8_t> g_postRenderBuf;
-
-// Live shares the offline capture path (1280x960 MP4); live taps Mixer for
-// audio, offline replaces the sound driver.
-static std::atomic<int> g_liveActive{0};
-/* Set while recorderStopLive drains the encoder + tears down DX12. Guards
-** recorderStartLive against racing a new session into a finalizing one. */
-static std::atomic<int> g_stoppingLive{0};
-static int              g_liveW = 0;
-static int              g_liveH = 0;
-static char             g_liveFilename[1024] = "";
 
 // Live preview shown inside the modal status dialog while recording.
 //
@@ -315,20 +329,24 @@ static void convertR10G10B10A2_PQ_to_P010_BT2020(const uint8_t* src, int srcPitc
 
 // --- Recorder-specific atexit safety net -------------------------------------
 //
-// Process-exit safety net: detach the recorder worker so std::thread's
-// dtor doesn't terminate(); registered after ensureMFStartupOnce() so
-// it runs before MFShutdown.
+// Process-exit safety net: a session still running is told to stop and its
+// worker detached; registered after ensureMFStartupOnce() so it runs before
+// MFShutdown.
 static void atexitDetachWorker(void)
 {
-    if (g_worker.joinable()) {
-        // Tell producers / worker to stop spinning -- best effort, we don't
-        // wait for the worker to actually finish since MF objects may already
-        // be in indeterminate state at process-shutdown time.
-        g_recActive.store(false);
-        g_stopRequested.store(true);
-        g_cv.notify_all();
-        g_qSpace.notify_all();
-        g_worker.detach();
+    RecSession* s = g_rec;
+    if (s && s->worker.joinable()) {
+        // Best effort -- we don't wait for the worker to actually finish
+        // since MF objects may already be in indeterminate state at
+        // process-shutdown time.
+        {
+            std::lock_guard<std::mutex> lock(s->mtx);
+            s->accepting = false;
+            if (s->stopMode == STOP_NONE) s->stopMode = STOP_DRAIN;
+        }
+        s->cv.notify_all();
+        s->space.notify_all();
+        s->worker.detach();
     }
 }
 
@@ -340,34 +358,39 @@ static void registerWorkerAtexitOnce(void)
     });
 }
 
-// --- Worker thread entry: all IMF* activity is contained here. -------------
-static void mfWorkerThreadEntry(WorkerInit init)
+// --- Media sink: the SinkWriter and what was written, worker thread only ----
+class MediaSink {
+public:
+    explicit MediaSink(const RecConfig& cfg) : cfg_(cfg) {}
+    InitResult open();
+    // time100ns: live PTS from emulated time, or <0 for sequential numbering.
+    void writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns);
+    void writeAudio(const uint8_t* pcm, size_t bytes, int frames);
+    void finish();
+
+private:
+    const RecConfig&      cfg_;
+    ComPtr<IMFSinkWriter> writer_;
+    DWORD                 videoStream_ = 0;
+    DWORD                 audioStream_ = 0;
+    // P010 scratch for HDR, sized w*h*3 (Y plane 16-bit + UV plane 4:2:0
+    // 16-bit interleaved).
+    std::vector<uint8_t>  p010_;
+    int                   videoFrames_        = 0;
+    UInt64                audioFrames_        = 0;
+    LONGLONG              lastVideoTime100ns_ = -1;
+};
+
+InitResult MediaSink::open()
 {
-    // 1) MTA init for this thread. MF runtime itself was started once at
-    //    process load (ensureMFStartupOnce, called from startWorker).
-    HRESULT coHr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    bool coOwned = SUCCEEDED(coHr) && coHr != RPC_E_CHANGED_MODE;
-
-    if (!isMFStartupOk()) {
-        g_initErrTag = L"MFStartup failed at process init";
-        g_initErrHr  = E_FAIL;
-        if (coOwned) CoUninitialize();
-        SetEvent(g_initDoneEvent);
-        return;
-    }
-
-    // 2) Build the sink writer + media types.
-    DWORD videoStreamIdx = 0;
-    DWORD audioStreamIdx = 0;
-    ComPtr<IMFSinkWriter> writer;
-
+    InitResult r;
     auto fail = [&](const wchar_t* tag, HRESULT errHr) {
-        g_initErrTag = tag;
-        g_initErrHr  = errHr;
-        writer.Reset();
-        if (coOwned) CoUninitialize();
-        SetEvent(g_initDoneEvent);
+        r.tag = tag;
+        r.hr  = errHr;
+        writer_.Reset();
+        return r;
     };
+    if (!isMFStartupOk()) return fail(L"MFStartup failed at process init", E_FAIL);
 
     // Prefer HW encoders (SW H.264 can't keep up at 1280x960x60).
     // Default MF throttling is left on so a slow encoder back-pressures
@@ -377,16 +400,16 @@ static void mfWorkerThreadEntry(WorkerInit init)
     if (SUCCEEDED(hr)) {
         writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     }
-    hr = MFCreateSinkWriterFromURL(init.filename.c_str(), NULL, writerAttrs.Get(), &writer);
-    if (FAILED(hr)) { fail(L"MFCreateSinkWriterFromURL failed", hr); return; }
+    hr = MFCreateSinkWriterFromURL(cfg_.path.c_str(), NULL, writerAttrs.Get(), &writer_);
+    if (FAILED(hr)) return fail(L"MFCreateSinkWriterFromURL failed", hr);
 
     // ----- Video output -----
     // SDR: H.264 High BT.709.  HDR: HEVC main10 BT.2020 + PQ with HDR10
     // metadata.  Bitrate ~0.08 bpp SDR / ~0.10 bpp HDR.
     {
-        const UINT64 bppfTotal = (UINT64)init.width * (UINT64)init.height * (UINT64)init.fps;
+        const UINT64 bppfTotal = (UINT64)cfg_.width * (UINT64)cfg_.height * (UINT64)cfg_.fps;
         UINT32 videoBitrate;
-        if (init.hdr) {
+        if (cfg_.hdr) {
             videoBitrate = (UINT32)((bppfTotal * 8) / 80);   // ~0.10 bpp
             if (videoBitrate < VIDEO_BITRATE_HDR_MIN) videoBitrate = VIDEO_BITRATE_HDR_MIN;
             if (videoBitrate > VIDEO_BITRATE_HDR_MAX) videoBitrate = VIDEO_BITRATE_HDR_MAX;
@@ -398,9 +421,9 @@ static void mfWorkerThreadEntry(WorkerInit init)
 
         ComPtr<IMFMediaType> outVid;
         hr = MFCreateMediaType(&outVid);
-        if (FAILED(hr)) { fail(L"MFCreateMediaType (out video) failed", hr); return; }
+        if (FAILED(hr)) return fail(L"MFCreateMediaType (out video) failed", hr);
         outVid->SetGUID  (MF_MT_MAJOR_TYPE,     MFMediaType_Video);
-        if (init.hdr) {
+        if (cfg_.hdr) {
             outVid->SetGUID  (MF_MT_SUBTYPE,             MFVideoFormat_HEVC);
             outVid->SetUINT32(MF_MT_MPEG2_PROFILE,       eAVEncH265VProfile_Main_420_10);
             /* BT.2020 / PQ / limited-range -- HDR10 baseline. */
@@ -430,7 +453,7 @@ static void mfWorkerThreadEntry(WorkerInit init)
             if (paperWhite > 400) paperWhite = 400;
             outVid->SetUINT32(MF_MT_MAX_LUMINANCE_LEVEL,                400u * 3u);   /* 1200 fixed */
             outVid->SetUINT32(MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL,  paperWhite);
-        } else if (init.codec == CAP_VIDEO_HEVC) {
+        } else if (cfg_.codec == CAP_VIDEO_HEVC) {
             /* HEVC SDR: 8-bit main profile, BT.709. */
             outVid->SetGUID  (MF_MT_SUBTYPE,             MFVideoFormat_HEVC);
             outVid->SetUINT32(MF_MT_MPEG2_PROFILE,       eAVEncH265VProfile_Main_420_8);
@@ -444,16 +467,15 @@ static void mfWorkerThreadEntry(WorkerInit init)
         }
         outVid->SetUINT32(MF_MT_AVG_BITRATE,    videoBitrate);
         outVid->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        MFSetAttributeSize (outVid.Get(), MF_MT_FRAME_SIZE, (UINT32)init.width, (UINT32)init.height);
-        MFSetAttributeRatio(outVid.Get(), MF_MT_FRAME_RATE, (UINT32)init.fps, 1);
+        MFSetAttributeSize (outVid.Get(), MF_MT_FRAME_SIZE, (UINT32)cfg_.width, (UINT32)cfg_.height);
+        MFSetAttributeRatio(outVid.Get(), MF_MT_FRAME_RATE, (UINT32)cfg_.fps, 1);
         MFSetAttributeRatio(outVid.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-        hr = writer->AddStream(outVid.Get(), &videoStreamIdx);
+        hr = writer_->AddStream(outVid.Get(), &videoStream_);
         if (FAILED(hr)) {
-            const wchar_t* tag = init.hdr                       ? L"AddStream (video HEVC main10) failed"
-                              : (init.codec == CAP_VIDEO_HEVC)  ? L"AddStream (video HEVC main) failed"
+            const wchar_t* tag = cfg_.hdr                       ? L"AddStream (video HEVC main10) failed"
+                              : (cfg_.codec == CAP_VIDEO_HEVC)  ? L"AddStream (video HEVC main) failed"
                                                                 : L"AddStream (video H.264) failed";
-            fail(tag, hr);
-            return;
+            return fail(tag, hr);
         }
     }
 
@@ -464,48 +486,48 @@ static void mfWorkerThreadEntry(WorkerInit init)
     {
         ComPtr<IMFMediaType> inVid;
         hr = MFCreateMediaType(&inVid);
-        if (FAILED(hr)) { fail(L"MFCreateMediaType (in video) failed", hr); return; }
+        if (FAILED(hr)) return fail(L"MFCreateMediaType (in video) failed", hr);
         inVid->SetGUID  (MF_MT_MAJOR_TYPE,     MFMediaType_Video);
-        if (init.hdr) {
+        if (cfg_.hdr) {
             inVid->SetGUID  (MF_MT_SUBTYPE,            MFVideoFormat_P010);
-            inVid->SetUINT32(MF_MT_DEFAULT_STRIDE,     (UINT32)(init.width * 2));  /* top-down, 16-bit Y */
+            inVid->SetUINT32(MF_MT_DEFAULT_STRIDE,     (UINT32)(cfg_.width * 2));  /* top-down, 16-bit Y */
             inVid->SetUINT32(MF_MT_VIDEO_PRIMARIES,    MFVideoPrimaries_BT2020);
             inVid->SetUINT32(MF_MT_TRANSFER_FUNCTION,  MFVideoTransFunc_2084);
             inVid->SetUINT32(MF_MT_YUV_MATRIX,         MFVideoTransferMatrix_BT2020_10);
             inVid->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE,MFNominalRange_16_235);
         } else {
             inVid->SetGUID  (MF_MT_SUBTYPE,            MFVideoFormat_RGB32);
-            inVid->SetUINT32(MF_MT_DEFAULT_STRIDE,     (UINT32)(-init.width * 4));  /* bottom-up */
+            inVid->SetUINT32(MF_MT_DEFAULT_STRIDE,     (UINT32)(-cfg_.width * 4));  /* bottom-up */
         }
         inVid->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        MFSetAttributeSize (inVid.Get(), MF_MT_FRAME_SIZE, (UINT32)init.width, (UINT32)init.height);
-        MFSetAttributeRatio(inVid.Get(), MF_MT_FRAME_RATE, (UINT32)init.fps, 1);
+        MFSetAttributeSize (inVid.Get(), MF_MT_FRAME_SIZE, (UINT32)cfg_.width, (UINT32)cfg_.height);
+        MFSetAttributeRatio(inVid.Get(), MF_MT_FRAME_RATE, (UINT32)cfg_.fps, 1);
         MFSetAttributeRatio(inVid.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-        hr = writer->SetInputMediaType(videoStreamIdx, inVid.Get(), NULL);
-        if (FAILED(hr)) { fail(init.hdr ? L"SetInputMediaType (video A2R10G10B10) failed"
-                                        : L"SetInputMediaType (video BGRA32) failed", hr); return; }
+        hr = writer_->SetInputMediaType(videoStream_, inVid.Get(), NULL);
+        if (FAILED(hr)) return fail(cfg_.hdr ? L"SetInputMediaType (video A2R10G10B10) failed"
+                                             : L"SetInputMediaType (video BGRA32) failed", hr);
     }
 
     // ----- Audio output: AAC -----
     {
         ComPtr<IMFMediaType> outAud;
         hr = MFCreateMediaType(&outAud);
-        if (FAILED(hr)) { fail(L"MFCreateMediaType (out audio) failed", hr); return; }
+        if (FAILED(hr)) return fail(L"MFCreateMediaType (out audio) failed", hr);
         outAud->SetGUID  (MF_MT_MAJOR_TYPE,                 MFMediaType_Audio);
         outAud->SetGUID  (MF_MT_SUBTYPE,                    MFAudioFormat_AAC);
         outAud->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,      AUDIO_BPS);
         outAud->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,   AUDIO_SAMPLE_RATE);
         outAud->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,         AUDIO_CHANNELS);
         outAud->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AUDIO_BITRATE_BPS / 8);
-        hr = writer->AddStream(outAud.Get(), &audioStreamIdx);
-        if (FAILED(hr)) { fail(L"AddStream (audio AAC) failed", hr); return; }
+        hr = writer_->AddStream(outAud.Get(), &audioStream_);
+        if (FAILED(hr)) return fail(L"AddStream (audio AAC) failed", hr);
     }
 
     // ----- Audio input: PCM 16-bit stereo 44.1kHz -----
     {
         ComPtr<IMFMediaType> inAud;
         hr = MFCreateMediaType(&inAud);
-        if (FAILED(hr)) { fail(L"MFCreateMediaType (in audio) failed", hr); return; }
+        if (FAILED(hr)) return fail(L"MFCreateMediaType (in audio) failed", hr);
         inAud->SetGUID  (MF_MT_MAJOR_TYPE,                 MFMediaType_Audio);
         inAud->SetGUID  (MF_MT_SUBTYPE,                    MFAudioFormat_PCM);
         inAud->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,      AUDIO_BPS);
@@ -513,238 +535,209 @@ static void mfWorkerThreadEntry(WorkerInit init)
         inAud->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,         AUDIO_CHANNELS);
         inAud->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,      AUDIO_BLOCK_ALIGN);
         inAud->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AUDIO_SAMPLE_RATE * AUDIO_BLOCK_ALIGN);
-        hr = writer->SetInputMediaType(audioStreamIdx, inAud.Get(), NULL);
-        if (FAILED(hr)) { fail(L"SetInputMediaType (audio PCM) failed", hr); return; }
+        hr = writer_->SetInputMediaType(audioStream_, inAud.Get(), NULL);
+        if (FAILED(hr)) return fail(L"SetInputMediaType (audio PCM) failed", hr);
     }
 
-    hr = writer->BeginWriting();
-    if (FAILED(hr)) { fail(L"BeginWriting failed", hr); return; }
+    hr = writer_->BeginWriting();
+    if (FAILED(hr)) return fail(L"BeginWriting failed", hr);
 
-    // 3) Init OK -- release main thread.
-    g_initOk = true;
-    SetEvent(g_initDoneEvent);
+    if (cfg_.hdr) p010_.resize((size_t)cfg_.width * (size_t)cfg_.height * 3);
+    r.ok = true;
+    return r;
+}
 
-    // 4) Drain queue until stop is requested AND queue is empty.
-    int      frameCount         = 0;
-    UInt64   audioSampleCnt     = 0;
-    LONGLONG lastVideoTime100ns = -1;
-
-    // P010 scratch buffer for HDR -- worker-thread-local so the conversion
-    // doesn't compete with emu thread / capture path for memory locality.
-    // Sized w*h*3 (Y plane 16-bit + UV plane 4:2:0 16-bit interleaved).
-    std::vector<uint8_t> p010Scratch;
-    if (init.hdr) {
-        p010Scratch.resize((size_t)init.width * (size_t)init.height * 3);
+void MediaSink::writeVideo(const uint8_t* frame, size_t size, LONGLONG time100ns)
+{
+    LONGLONG t0, dur;
+    if (time100ns >= 0) {
+        // Live mode: PTS stamped at push time on the emu thread. Use
+        // the previous frame's stamp to derive duration so a dropped
+        // emu frame turns into a longer-held still frame in the MP4.
+        t0  = time100ns;
+        dur = (lastVideoTime100ns_ >= 0 && t0 > lastVideoTime100ns_)
+              ? (t0 - lastVideoTime100ns_)
+              : ticks100nsFromCount(1, (UINT32)cfg_.fps);
+        lastVideoTime100ns_ = t0;
+    } else {
+        // Offline mode: replay drives the clock; deterministic.
+        t0  = ticks100nsFromCount((UInt64)videoFrames_,     (UINT32)cfg_.fps);
+        LONGLONG t1 = ticks100nsFromCount((UInt64)videoFrames_ + 1, (UINT32)cfg_.fps);
+        dur = t1 - t0;
     }
-
-    while (true) {
-        QueuedFrame qf;
-        {
-            std::unique_lock<std::mutex> lock(g_mtx);
-            g_cv.wait(lock, [] { return !g_q.empty() || g_stopRequested.load(); });
-            if (g_stopRequested.load() && g_abandonQueue.load()) {
-                /* Fast stop: drop pending so worker.join() returns even when
-                ** the encoder is throttling WriteSample. Video slots are
-                ** released back to the pool. */
-                while (!g_q.empty()) {
-                    QueuedFrame drop = std::move(g_q.front());
-                    g_q.pop();
-                    if (drop.kind == FrameKind::Video) {
-                        g_videoFreeSlots.push_back(drop.videoSlotIdx);
-                    } else if (g_audioQueuedCount > 0) {
-                        --g_audioQueuedCount;
-                    }
-                }
-                break;
-            }
-            if (g_q.empty()) {
-                // Stop requested and queue drained -> exit loop.
-                if (g_stopRequested.load()) break;
-                continue;
-            }
-            qf = std::move(g_q.front());
-            g_q.pop();
-        }
-
-        if (qf.kind == FrameKind::Video) {
-            LONGLONG t0, dur;
-            if (qf.time100ns >= 0) {
-                // Live mode: PTS stamped at push time on the emu thread. Use
-                // the previous frame's stamp to derive duration so a dropped
-                // emu frame turns into a longer-held still frame in the MP4.
-                t0  = qf.time100ns;
-                dur = (lastVideoTime100ns >= 0 && t0 > lastVideoTime100ns)
-                      ? (t0 - lastVideoTime100ns)
-                      : ticks100nsFromCount(1, (UINT32)init.fps);
-                lastVideoTime100ns = t0;
-            } else {
-                // Offline mode: replay drives the clock; deterministic.
-                t0  = ticks100nsFromCount((UInt64)frameCount,     (UINT32)init.fps);
-                LONGLONG t1 = ticks100nsFromCount((UInt64)frameCount + 1, (UINT32)init.fps);
-                dur = t1 - t0;
-            }
-            const uint8_t* frameBytes = g_videoPool[qf.videoSlotIdx].data();
-            size_t         frameSize  = qf.videoSize;
-            if (init.hdr) {
-                /* HDR path: convert R10G10B10A2_UNORM PQ readback to P010
-                ** BT.2020 in worker thread, then feed encoder its native
-                ** HDR10 input format. */
-                convertR10G10B10A2_PQ_to_P010_BT2020(
-                    frameBytes, init.width * 4,
-                    init.width, init.height,
-                    p010Scratch.data());
-                writeVideoSampleW(writer.Get(), videoStreamIdx,
-                                  p010Scratch.data(), p010Scratch.size(),
-                                  t0, dur);
-            } else {
-                writeVideoSampleW(writer.Get(), videoStreamIdx,
-                                  frameBytes, frameSize,
-                                  t0, dur);
-            }
-            // Return video slot to free pool and wake any waiting producer.
-            {
-                std::lock_guard<std::mutex> lock(g_mtx);
-                g_videoFreeSlots.push_back(qf.videoSlotIdx);
-            }
-            g_qSpace.notify_one();
-            frameCount++;
-        } else {
-            LONGLONG t0, dur;
-            LONGLONG audioDur = ticks100nsFromCount((UInt64)qf.audioFrames, AUDIO_SAMPLE_RATE);
-            if (qf.time100ns >= 0) {
-                // Live mode: PTS stamped by the mixer-tap thread. Duration is
-                // the natural per-chunk audio duration; if frames were dropped
-                // the next chunk's PTS jump produces a silence gap in the MP4.
-                t0  = qf.time100ns;
-                dur = audioDur;
-            } else {
-                // Offline mode: deterministic sequential count.
-                t0  = ticks100nsFromCount(audioSampleCnt,                          AUDIO_SAMPLE_RATE);
-                LONGLONG t1 = ticks100nsFromCount(audioSampleCnt + (UInt64)qf.audioFrames, AUDIO_SAMPLE_RATE);
-                dur = t1 - t0;
-            }
-            writeVideoSampleW(writer.Get(), audioStreamIdx,
-                              qf.audioData.data(), qf.audioData.size(),
-                              t0, dur);
-            audioSampleCnt += (UInt64)qf.audioFrames;
-            {
-                std::lock_guard<std::mutex> lock(g_mtx);
-                if (g_audioQueuedCount > 0) --g_audioQueuedCount;
-            }
-        }
+    if (cfg_.hdr) {
+        /* HDR path: convert R10G10B10A2_UNORM PQ readback to P010
+        ** BT.2020 in worker thread, then feed encoder its native
+        ** HDR10 input format. */
+        convertR10G10B10A2_PQ_to_P010_BT2020(frame, cfg_.width * 4,
+                                             cfg_.width, cfg_.height, p010_.data());
+        writeVideoSampleW(writer_.Get(), videoStream_, p010_.data(), p010_.size(), t0, dur);
+    } else {
+        writeVideoSampleW(writer_.Get(), videoStream_, frame, size, t0, dur);
     }
+    videoFrames_++;
+}
 
-    /* 5) Finalize, always (even with 0 frames) or the writer's destructor hangs.
+void MediaSink::writeAudio(const uint8_t* pcm, size_t bytes, int frames)
+{
+    // Sequential count, live and offline alike.
+    LONGLONG t0 = ticks100nsFromCount(audioFrames_,                  AUDIO_SAMPLE_RATE);
+    LONGLONG t1 = ticks100nsFromCount(audioFrames_ + (UInt64)frames, AUDIO_SAMPLE_RATE);
+    writeVideoSampleW(writer_.Get(), audioStream_, pcm, bytes, t0, t1 - t0);
+    audioFrames_ += (UInt64)frames;
+}
+
+void MediaSink::finish()
+{
+    /* Finalize, always (even with 0 frames) or the writer's destructor hangs.
     ** No Flush first: it would drop the end of the file that MF still holds, and
     ** with throttling on that is too little to make a stop any faster. */
-    writer->Finalize();
-    writer.Reset();
+    writer_->Finalize();
+    writer_.Reset();
+}
+
+// --- Worker thread entry: all IMF* activity is contained here. -------------
+static void recWorker(RecSession* s)
+{
+    // MTA init for this thread. MF runtime itself was started once at
+    // process load (ensureMFStartupOnce, called from startSession).
+    HRESULT coHr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    bool coOwned = SUCCEEDED(coHr) && coHr != RPC_E_CHANGED_MODE;
+    {
+        MediaSink  sink(s->cfg);
+        InitResult ir = sink.open();
+        bool       ok = ir.ok;
+        s->init.set_value(std::move(ir));   // releases the UI thread
+
+        // Drain the queue until a stop is requested and the queue is empty.
+        while (ok) {
+            RecItem item;
+            {
+                std::unique_lock<std::mutex> lock(s->mtx);
+                s->cv.wait(lock, [s] { return !s->q.empty() || s->stopMode != STOP_NONE; });
+                if (s->stopMode == STOP_ABANDON) {
+                    /* Fast stop: drop what is pending so the worker ends even
+                    ** when the encoder is throttling WriteSample. */
+                    for (const RecItem& d : s->q) {
+                        if (d.kind == RecItem::Video) s->freeSlots.push_back(d.slot);
+                    }
+                    s->q.clear();
+                    s->audioQueued = 0;
+                    break;
+                }
+                if (s->q.empty()) break;   // stop requested and queue drained
+                item = std::move(s->q.front());
+                s->q.pop_front();
+            }
+
+            if (item.kind == RecItem::Video) {
+                sink.writeVideo(s->pool[item.slot].data(), item.videoSize, item.time100ns);
+                // Return the slot and wake a producer waiting for one.
+                {
+                    std::lock_guard<std::mutex> lock(s->mtx);
+                    s->freeSlots.push_back(item.slot);
+                }
+                s->space.notify_one();
+            } else {
+                sink.writeAudio(item.pcm.data(), item.pcm.size(), item.audioFrames);
+                std::lock_guard<std::mutex> lock(s->mtx);
+                if (s->audioQueued > 0) --s->audioQueued;
+            }
+        }
+        if (ok) sink.finish();
+    }
     if (coOwned) CoUninitialize();
 }
 
 // --- Public producer-side helpers (emu / main thread) ------------------------
 
-// Backpressure: block the producer when the worker queue is full so
-// the emu thread freezes atomically and AV sync is preserved.
-
-// Push a video frame to the worker queue. Caller-owned BGRA32 bytes are copied.
+// Push a video frame to the session's queue. Caller-owned bytes are copied.
 // dropOnFull: true (live) skips the push on full -> freeze frame in MP4;
 // false (offline) blocks so the replay clock paces the encoder.
-// time100ns: wall-clock PTS, or -1 for sequential numbering (offline).
-static void recorderAddFrame(const void* buffer, int length, bool dropOnFull, LONGLONG time100ns)
+// time100ns: PTS from emulated time (live), or -1 for sequential numbering (offline).
+static void recorderAddFrame(RecSession& s, const void* buffer, int length,
+                             bool dropOnFull, LONGLONG time100ns)
 {
-    if (!g_recActive.load()) return;
-
-    int slotIdx;
+    int slot;
     {
-        std::unique_lock<std::mutex> lock(g_mtx);
-        if (g_videoFreeSlots.empty()) {
+        std::unique_lock<std::mutex> lock(s.mtx);
+        if (!s.accepting) return;
+        if (s.freeSlots.empty()) {
             if (dropOnFull) return;
-            g_qSpace.wait(lock, [] {
-                return !g_videoFreeSlots.empty() || !g_recActive.load();
-            });
-            if (!g_recActive.load() || g_videoFreeSlots.empty()) return;
+            s.space.wait(lock, [&s] { return !s.freeSlots.empty() || !s.accepting; });
+            if (!s.accepting) return;
         }
-        slotIdx = g_videoFreeSlots.front();
-        g_videoFreeSlots.pop_front();
+        slot = s.freeSlots.front();
+        s.freeSlots.pop_front();
     }
 
     /* Copy outside the lock; the slot is owned exclusively by this call. */
-    if ((size_t)length > g_videoPool[slotIdx].size()) {
+    if ((size_t)length > s.pool[slot].size()) {
         /* Shouldn't happen if start sized the pool correctly. */
-        std::lock_guard<std::mutex> lock(g_mtx);
-        g_videoFreeSlots.push_back(slotIdx);
+        std::lock_guard<std::mutex> lock(s.mtx);
+        s.freeSlots.push_back(slot);
         return;
     }
-    memcpy(g_videoPool[slotIdx].data(), buffer, (size_t)length);
+    memcpy(s.pool[slot].data(), buffer, (size_t)length);
 
-    QueuedFrame qf;
-    qf.kind         = FrameKind::Video;
-    qf.videoSlotIdx = slotIdx;
-    qf.videoSize    = (size_t)length;
-    qf.audioFrames  = 0;
-    qf.time100ns    = time100ns;
+    RecItem item;
+    item.kind      = RecItem::Video;
+    item.slot      = slot;
+    item.videoSize = (size_t)length;
+    item.time100ns = time100ns;
     {
-        std::lock_guard<std::mutex> lock(g_mtx);
-        if (!g_recActive.load()) {
-            g_videoFreeSlots.push_back(slotIdx);
+        std::lock_guard<std::mutex> lock(s.mtx);
+        if (!s.accepting) {
+            s.freeSlots.push_back(slot);
             return;
         }
-        g_q.push(std::move(qf));
+        s.q.push_back(std::move(item));
     }
-    g_cv.notify_one();
+    s.cv.notify_one();
 }
 
 // audioFrames = stereo frames (NOT individual Int16 samples).
 // dropOnFull true: drop the chunk on full so the audio mixer doesn't
 // stall the emu; the worker uses sequential sample counts so AV stays
 // in sync.
-static void recorderAddSound(const Int16* samples, int audioFrames,
-                             bool dropOnFull, LONGLONG time100ns)
+static void recorderAddSound(RecSession& s, const Int16* samples, int audioFrames,
+                             bool dropOnFull)
 {
-    if (!g_recActive.load()) return;
     if (audioFrames <= 0) return;
     int byteLen = audioFrames * (int)AUDIO_BLOCK_ALIGN;
 
-    QueuedFrame qf;
-    qf.kind         = FrameKind::Audio;
-    qf.videoSlotIdx = -1;
-    qf.videoSize    = 0;
-    qf.audioData.assign((const uint8_t*)samples, (const uint8_t*)samples + byteLen);
-    qf.audioFrames  = audioFrames;
-    qf.time100ns    = time100ns;
+    RecItem item;
+    item.kind        = RecItem::Audio;
+    item.pcm.assign((const uint8_t*)samples, (const uint8_t*)samples + byteLen);
+    item.audioFrames = audioFrames;
     {
-        std::lock_guard<std::mutex> lock(g_mtx);
-        if (!g_recActive.load()) return;
-        if (dropOnFull && g_audioQueuedCount >= AUDIO_QUEUE_MAX) return;
-        g_q.push(std::move(qf));
-        ++g_audioQueuedCount;
+        std::lock_guard<std::mutex> lock(s.mtx);
+        if (!s.accepting) return;
+        if (dropOnFull && s.audioQueued >= AUDIO_QUEUE_MAX) return;
+        s.q.push_back(std::move(item));
+        ++s.audioQueued;
     }
-    g_cv.notify_one();
+    s.cv.notify_one();
 }
 
-// Pool allocation matched to the recording dimensions; reused across frames
-// so the producer never alloc/frees a multi-MB buffer at runtime.
-static void recorderVideoPoolInit(int width, int height)
+// Stops the session taking input and asks its worker to end: STOP_DRAIN
+// writes what is queued first, STOP_ABANDON drops it. Never lowers the mode.
+static void requestStop(RecSession& s, int mode)
 {
-    std::lock_guard<std::mutex> lock(g_mtx);
-    g_videoPool.assign((size_t)VIDEO_POOL_SLOTS,
-                       std::vector<uint8_t>((size_t)width * (size_t)height * 4u, 0));
-    g_videoFreeSlots.clear();
-    for (int i = 0; i < VIDEO_POOL_SLOTS; i++) g_videoFreeSlots.push_back(i);
+    /* Under mtx: the worker and producers test these in their wait
+    ** predicates; a store between test and sleep would lose the wake-up. */
+    {
+        std::lock_guard<std::mutex> lock(s.mtx);
+        s.accepting = false;
+        if (mode > s.stopMode) s.stopMode = mode;
+    }
+    s.cv.notify_all();
+    s.space.notify_all();   // unblock a producer waiting for queue space
 }
 
-static void recorderVideoPoolTeardown(void)
-{
-    std::lock_guard<std::mutex> lock(g_mtx);
-    g_videoPool.clear();
-    g_videoPool.shrink_to_fit();
-    g_videoFreeSlots.clear();
-}
-
-// Spawns the worker thread and blocks until init completes (success or fail).
-// Returns 1 on success, 0 on failure (with error MessageBox already shown).
-static int startWorker(const char* filename, int fps, int width, int height, bool hdr, int codec)
+// Spawns the session's worker and blocks until its writer is built. Returns
+// NULL on failure, with the error MessageBox already shown.
+static RecSession* startSession(const RecConfig& cfg)
 {
     // Ensure MF runtime is up; idempotent across recordings.
     ensureMFStartupOnce();
@@ -752,89 +745,71 @@ static int startWorker(const char* filename, int fps, int width, int height, boo
     // so atexit's reverse-order semantics run our detach BEFORE MFShutdown.
     registerWorkerAtexitOnce();
 
-    {
-        std::lock_guard<std::mutex> lock(g_mtx);
-        while (!g_q.empty()) g_q.pop();
-        g_audioQueuedCount = 0;
+    RecSession* s = new RecSession(cfg);
+    // Pool matched to the recording dimensions; reused across frames so the
+    // producer never alloc/frees a multi-MB buffer at runtime.
+    s->pool.assign((size_t)VIDEO_POOL_SLOTS,
+                   std::vector<uint8_t>((size_t)cfg.width * (size_t)cfg.height * 4u, 0));
+    for (int i = 0; i < VIDEO_POOL_SLOTS; i++) s->freeSlots.push_back(i);
+
+    std::future<InitResult> init = s->init.get_future();
+    s->worker = std::thread(recWorker, s);
+
+    // Up to 10 s for slow disk / first-run codec resolution.
+    if (init.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+        requestStop(*s, STOP_DRAIN);
+        s->worker.join();
+        delete s;
+        return NULL;
     }
-    recorderVideoPoolInit(width, height);
-    g_recActive    = false;
-    g_stopRequested= false;
-    g_abandonQueue = false;
-    g_initOk       = false;
-    g_initErrTag.clear();
-    g_initErrHr    = S_OK;
-
-    if (g_initDoneEvent == NULL) {
-        g_initDoneEvent = CreateEvent(NULL, /*manualReset*/ TRUE, /*initial*/ FALSE, NULL);
-        if (!g_initDoneEvent) return 0;
-    } else {
-        ResetEvent(g_initDoneEvent);
-    }
-
-    WorkerInit init;
-    {
-        wchar_t wpath[1024];
-        PathToWide(filename, wpath, (int)_countof(wpath));
-        init.filename = wpath;
-        init.fps      = fps;
-        init.width    = width;
-        init.height   = height;
-        init.hdr      = hdr;
-        /* HDR forces HEVC; otherwise honour the user's videoCodec choice. */
-        init.codec    = hdr ? CAP_VIDEO_HEVC : codec;
-    }
-
-    g_worker = std::thread(mfWorkerThreadEntry, std::move(init));
-
-    // Wait for the worker to finish init; up to 10 s for slow disk / first-run
-    // codec resolution. If the worker dies before signalling, join will work.
-    DWORD wr = WaitForSingleObject(g_initDoneEvent, 10000);
-    if (wr != WAIT_OBJECT_0) {
-        // Best-effort tear-down: signal stop and join.
-        std::unique_lock<std::mutex> stopLock(g_mtx);   /* see stopWorker */
-        g_stopRequested = true;
-        stopLock.unlock();
-        g_cv.notify_one();
-        if (g_worker.joinable()) g_worker.join();
-        recorderVideoPoolTeardown();
-        return 0;
-    }
-
-    if (!g_initOk.load()) {
-        // Init failed; worker has already cleaned up and exited. Surface the
-        // specific error to the user from the main (UI) thread.
+    InitResult ir = init.get();
+    if (!ir.ok) {
+        // The worker has already cleaned up and is ending. Surface the
+        // specific error to the user from the UI thread.
         char tagUtf8[256] = {};
-        WideCharToMultiByte(CP_UTF8, 0, g_initErrTag.c_str(), -1,
+        WideCharToMultiByte(CP_UTF8, 0, ir.tag.c_str(), -1,
                             tagUtf8, sizeof(tagUtf8), NULL, NULL);
         char msg[512];
         _snprintf_s(msg, sizeof(msg), _TRUNCATE,
-                    "%s\nHRESULT = 0x%08lX",
-                    tagUtf8, (long)g_initErrHr);
+                    "%s\nHRESULT = 0x%08lX", tagUtf8, (long)ir.hr);
         MessageBoxU(g_hwnd, msg, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
-        if (g_worker.joinable()) g_worker.join();
-        recorderVideoPoolTeardown();
-        return 0;
+        s->worker.join();
+        delete s;
+        return NULL;
     }
 
-    g_recActive = true;
-    return 1;
+    {
+        std::lock_guard<std::mutex> lock(s->mtx);
+        s->accepting = true;
+    }
+    return s;
 }
 
-// Signals the worker to drain and exit, then joins.
-static void stopWorker(void)
+// Drains, finalizes and frees a session already withdrawn from producers.
+static void endSession(RecSession* s)
 {
-    if (!g_worker.joinable()) return;
-    /* Under g_mtx: the worker and producers test these in their wait
-    ** predicates; a store between test and sleep would lose the wake-up. */
-    std::unique_lock<std::mutex> stopLock(g_mtx);
-    g_recActive     = false;
-    g_stopRequested = true;
-    stopLock.unlock();
-    g_cv.notify_one();
-    g_qSpace.notify_all();   // unblock any producer waiting for queue space
-    g_worker.join();
-    recorderVideoPoolTeardown();
+    requestStop(*s, STOP_DRAIN);
+    if (s->worker.joinable()) s->worker.join();
+    delete s;
+}
+
+// Builds a session's settings; filename is UTF-8, as the app keeps paths.
+static RecConfig makeConfig(RecKind kind, const char* filename, int fps,
+                            int width, int height, bool hdr, int codec)
+{
+    RecConfig cfg;
+    wchar_t   wpath[1024];
+    PathToWide(filename, wpath, (int)_countof(wpath));
+    cfg.kind   = kind;
+    cfg.path   = wpath;
+    cfg.name   = filename;
+    cfg.fps    = fps;
+    cfg.width  = width;
+    cfg.height = height;
+    cfg.hdr    = hdr;
+    /* HDR forces HEVC; otherwise honour the user's videoCodec choice. */
+    cfg.codec  = hdr ? CAP_VIDEO_HEVC : codec;
+    return cfg;
 }
 
 // --- Mixer sink wiring (recorder's audio capture path) -----------------------
@@ -848,7 +823,8 @@ static Int32 recorderSoundWrite(void* dummy, Int16* buffer, UInt32 count)
     // Mixer reports `count` as individual Int16 samples; convert to stereo frames.
     count /= 2;
     // Offline render: replay-paced producer, sequential PTS, block-on-full.
-    recorderAddSound(buffer, (int)count, /*dropOnFull=*/false, /*time100ns=*/-1);
+    RecSession* s = g_session.load();
+    if (s) recorderAddSound(*s, buffer, (int)count, /*dropOnFull=*/false);
     return 0;
 }
 
@@ -877,27 +853,30 @@ extern "C" void recorderSoundResume (RecorderSound* s) { (void)s; }
 static void recorderVideoCallback(void* dummy, UInt32 time)
 {
     (void)dummy; (void)time;
-    int width        = 320 * g_zoom;
-    int height       = 240 * g_zoom;
-    int displayPitch = width * 4;
+    RecSession* s = g_session.load();
+    if (s) {
+        int width        = s->cfg.width;
+        int height       = s->cfg.height;
+        int displayPitch = width * 4;
 
-    // mixFrames=0: skip inter-frame blend so the source is frame-accurate
-    // and isolated from any main-thread live render racing on mixFrame's
-    // static dst buffer.
-    FrameBuffer* fb = frameBufferFlipViewFrame(0);
-    if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
-    if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
-                                    g_postRenderBuf.data(), displayPitch)) {
-        recorderAddFrame(g_postRenderBuf.data(), width * height * 4,
-                         /*dropOnFull=*/false, /*time100ns=*/-1);
-        if (g_recHdrActive) {
-            /* HDR preview: blit g12_recRT to dialog's HDR swap chain
-            ** (decimated to ~6 fps for GPU/CPU cost). */
-            if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
-                D3D12HdrPreviewBlit();
+        // mixFrames=0: skip inter-frame blend so the source is frame-accurate
+        // and isolated from any main-thread live render racing on mixFrame's
+        // static dst buffer.
+        FrameBuffer* fb = frameBufferFlipViewFrame(0);
+        if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
+        if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
+                                        s->readback.data(), displayPitch)) {
+            recorderAddFrame(*s, s->readback.data(), width * height * 4,
+                             /*dropOnFull=*/false, /*time100ns=*/-1);
+            if (g_recHdrActive) {
+                /* HDR preview: blit g12_recRT to dialog's HDR swap chain
+                ** (decimated to ~6 fps for GPU/CPU cost). */
+                if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
+                    D3D12HdrPreviewBlit();
+                }
+            } else {
+                recorderSnapshotPreview(s->readback.data(), width, height);
             }
-        } else {
-            recorderSnapshotPreview(g_postRenderBuf.data(), width, height);
         }
     }
     /* Polling here per frame bounds replay overrun to one frame
@@ -1348,8 +1327,8 @@ static BOOL_DLG_RET CALLBACK statusDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, 
             if (g_previewHdrChild) {
                 /* Swap chain at recording resolution -- DXGI_SCALING_STRETCH
                 ** scales it to the child HWND on Present. */
-                int recW = 320 * g_zoom;
-                int recH = 240 * g_zoom;
+                int recW = g_rec ? g_rec->cfg.width  : 1280;
+                int recH = g_rec ? g_rec->cfg.height : 960;
                 if (!D3D12HdrPreviewBegin(g_previewHdrChild, recW, recH)) {
                     DestroyWindow(g_previewHdrChild);
                     g_previewHdrChild = NULL;
@@ -1392,13 +1371,11 @@ static int recorderEnsureDX12Device(void)
 // --- Public lifecycle (replaces aviStartRender / aviStopRender) --------------
 extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid)
 {
-    // Offline render and live recording share the MF worker, post-render
-    // buffer, and DX12 capture resources -- stop live first to avoid a crash.
-    if (g_liveActive.load(std::memory_order_acquire)) {
-        recorderStopLive();
-    }
+    // Offline render and live recording share the DX12 capture resources,
+    // so one session runs at a time -- stop live first.
+    recorderStopLive();
     /* Asked from inside a stop's message pump: that worker is still running. */
-    if (g_stoppingLive.load(std::memory_order_acquire)) return;
+    if (g_rec) return;
 
     if (!recorderEnsureDX12Driver(hwndOwner, prop)) return;
 
@@ -1412,10 +1389,6 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     g_previewSeq.store(0, std::memory_order_release);
     g_previewW = 0;
     g_previewH = 0;
-    // x4 zoom (1280x960) -- scanline / PAL / monitor effects need that pixel
-    // density to survive the encode without aliasing.
-    g_zoom     = 4;
-    g_fps      = prop->video.captureFps;
 
     // Pick the source replay (.cap) here and derive the matching .mp4
     // path next to it.  Cancelling at any step bails out before any emu
@@ -1427,8 +1400,10 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     actionEmuStop();
     if (emulatorGetState() != EMU_STOPPED) return;
 
-    int width  = 320 * g_zoom;
-    int height = 240 * g_zoom;
+    // x4 zoom (1280x960) -- scanline / PAL / monitor effects need that pixel
+    // density to survive the encode without aliasing.
+    int width  = 320 * 4;
+    int height = 240 * 4;
 
     boardSetPeriodicCallback(recorderVideoCallback, NULL, prop->video.captureFps);
     prop->emulation.syncMethod = P_EMU_SYNCIGNORE;
@@ -1443,8 +1418,10 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     ** of the live swap chain so HDR mode is picked per-capture via cb.hdrMode. */
     int recHdr = (prop->video.recordHdr && prop->video.hdrEnable) ? 1 : 0;
     g_recHdrActive = recHdr;
-    if (!startWorker(filename, prop->video.captureFps, width, height, recHdr != 0,
-                     prop->capture.videoCodec)) {
+    RecSession* s = startSession(makeConfig(RecKind::Offline, filename,
+                                            prop->video.captureFps, width, height,
+                                            recHdr != 0, prop->capture.videoCodec));
+    if (!s) {
         // Worker failed to init; restore emu state and bail.
         boardSetPeriodicCallback(NULL, NULL, 0);
         prop->emulation.syncMethod = g_syncMethod;
@@ -1458,11 +1435,9 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     // guarantees the driver is DX12; failure here is a hard system error
     // (out of GPU memory, etc.) so abort cleanly instead of silently
     // dropping to a sub-quality path.
-    g_postRenderBuf.assign((size_t)width * (size_t)height * 4, 0);
+    s->readback.assign((size_t)width * (size_t)height * 4, 0);
     if (!D3D12RecordBegin(width, height, recHdr)) {
-        g_postRenderBuf.clear();
-        g_postRenderBuf.shrink_to_fit();
-        stopWorker();
+        endSession(s);
         boardSetPeriodicCallback(NULL, NULL, 0);
         prop->emulation.syncMethod = g_syncMethod;
         soundDriverConfig(g_hwnd, (SoundDriver)prop->sound.driver);
@@ -1477,6 +1452,9 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     // never sees a moving pointer.
     g_previewBufBytes = (size_t)width * (size_t)height * 4;
     g_previewBuf.assign(g_previewBufBytes, 0);
+
+    g_rec = s;
+    g_session.store(s);
 
     /* Set g_rendering before play so recorderStopRender can fully roll
     ** back if replay state-load fails (missing ROM / disk / BIOS). */
@@ -1515,9 +1493,8 @@ extern "C" void recorderStopRender(void)
     if (!g_rendering) return;
     g_rendering = 0;
 
+    g_session.store(NULL);
     D3D12RecordEnd();
-    g_postRenderBuf.clear();
-    g_postRenderBuf.shrink_to_fit();
 
     // Tear down the seqlock preview buffer. Bumping the seq to 1 (odd)
     // would force any concurrent paint to retry; we instead rely on the
@@ -1532,7 +1509,8 @@ extern "C" void recorderStopRender(void)
 
     // Drain + finalize on worker, then join. Worker handles MFShutdown +
     // CoUninitialize for its thread; main STA stays untouched.
-    stopWorker();
+    endSession(g_rec);
+    g_rec = NULL;
 
     soundDriverConfig(g_hwnd, (SoundDriver)g_properties->sound.driver);
     emulatorRestartSound();
@@ -1574,10 +1552,11 @@ extern "C" void recorderStopRender(void)
 static Int32 recorderLiveAudioTap(void* dummy, Int16* buffer, UInt32 count)
 {
     (void)dummy;
-    if (!g_liveActive.load(std::memory_order_acquire)) return 0;
+    RecSession* s = g_session.load();
+    if (!s) return 0;
     int frames = (int)(count / 2);
     if (frames > 0) {
-        recorderAddSound(buffer, frames, /*dropOnFull=*/true, /*time100ns=*/-1);
+        recorderAddSound(*s, buffer, frames, /*dropOnFull=*/true);
     }
     return 0;
 }
@@ -1596,65 +1575,61 @@ static Int32 recorderLiveAudioTap(void* dummy, Int16* buffer, UInt32 count)
 // arbitrary-length recordings -- same pattern as boardSystemTime64() in
 // Board.c, and the same lesson applied to .cap replay progress in
 // commit e540bb8d.
-static UInt32 g_liveEmuPrev       = 0;
-static UInt64 g_liveCyclesAccum   = 0;
-static int    g_liveEmuOriginSet  = 0;
-
-static LONGLONG liveEmuTime100ns(UInt32 emuTime)
+static LONGLONG liveEmuTime100ns(RecSession& s, UInt32 emuTime)
 {
-    if (!g_liveEmuOriginSet) {
-        g_liveEmuPrev      = emuTime;
-        g_liveCyclesAccum  = 0;
-        g_liveEmuOriginSet = 1;
+    if (!s.originSet) {
+        s.emuPrev     = emuTime;
+        s.cyclesAccum = 0;
+        s.originSet   = true;
         return 0;
     }
     /* Hard reset restarts boardSystemTime near 0; bridge any >0.5 sec
     ** delta with one frame so the video timeline keeps advancing. */
     UInt32 freq  = boardFrequency();
-    UInt32 delta = (UInt32)(emuTime - g_liveEmuPrev);
+    UInt32 delta = (UInt32)(emuTime - s.emuPrev);
     if (freq != 0 && delta > freq / 2) {
-        delta = (g_fps > 0) ? (freq / (UInt32)g_fps) : 0;
+        delta = (s.cfg.fps > 0) ? (freq / (UInt32)s.cfg.fps) : 0;
     }
-    g_liveCyclesAccum += delta;
-    g_liveEmuPrev      = emuTime;
+    s.cyclesAccum += delta;
+    s.emuPrev      = emuTime;
 
     if (freq == 0) return 0;
     /* 100ns ticks = cycles * 10^7 / freq; split secs/sub-secs to avoid
     ** UInt64 overflow on long recordings. */
-    UInt64 secs    = g_liveCyclesAccum / freq;
-    UInt64 subSecs = g_liveCyclesAccum % freq;
+    UInt64 secs    = s.cyclesAccum / freq;
+    UInt64 subSecs = s.cyclesAccum % freq;
     return (LONGLONG)(secs * 10000000ULL + subSecs * 10000000ULL / (UInt64)freq);
 }
 
 // Periodic video callback. Same capture as recorderVideoCallback -- offline
-// and live differ in their lifecycle (replay vs. live emu)
-// but converge on the capture path. Drives video frame capture via the board
-// periodic timer at emu-time 60Hz; PTS is derived from emu-time so menu /
-// window-move suspends produce no freeze frame in the recorded MP4.
+// and live differ in their lifecycle (replay vs. live emu) but converge on
+// the capture path. Drives video frame capture via the board periodic timer
+// at emu-time 60Hz; PTS is derived from emu-time so menu / window-move
+// suspends produce no freeze frame in the recorded MP4.
 static void recorderLiveVideoCallback(void* dummy, UInt32 time)
 {
     (void)dummy;
-    if (!g_liveActive.load(std::memory_order_acquire)) return;
+    RecSession* s = g_session.load();
+    if (!s) return;
 
-    int width  = g_liveW;
-    int height = g_liveH;
+    int width  = s->cfg.width;
+    int height = s->cfg.height;
     int displayPitch = width * 4;
 
     FrameBuffer* fb = frameBufferFlipViewFrame(0);
     if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
     if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
-                                    g_postRenderBuf.data(), displayPitch)) {
-        recorderAddFrame(g_postRenderBuf.data(), width * height * 4,
-                         /*dropOnFull=*/true, liveEmuTime100ns(time));
+                                    s->readback.data(), displayPitch)) {
+        recorderAddFrame(*s, s->readback.data(), width * height * 4,
+                         /*dropOnFull=*/true, liveEmuTime100ns(*s, time));
     }
 }
 
 extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
                                   const char* overrideFilename)
 {
-    if (g_liveActive.load(std::memory_order_acquire)) return 0;
-    if (g_stoppingLive.load(std::memory_order_acquire)) return 0;  // teardown in progress
-    if (g_rendering) return 0;          // offline render in progress
+    // A recording, its teardown, or an offline render is in progress.
+    if (g_rec) return 0;
 
     // Live recording captures through the DX12 post-render path. Offer to
     // switch the driver if the user is on DD/GDI; cancel the start otherwise.
@@ -1668,26 +1643,22 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // MSX 4:3 aspect. Encoder-friendly and independent of window size, so
     // the encoder pipeline stays in step with realtime regardless of how
     // big the user's window is.
-    g_zoom       = 4;
-    g_fps        = 60;
-    int width  = 320 * g_zoom;
-    int height = 240 * g_zoom;
-    g_liveW = width;
-    g_liveH = height;
+    const int fps    = 60;
+    const int width  = 320 * 4;
+    const int height = 240 * 4;
 
     // Filename: Save-As override wins, otherwise auto-name under the
     // Video Capture directory.
+    std::string filename;
     if (overrideFilename && overrideFilename[0]) {
-        strncpy(g_liveFilename, overrideFilename, sizeof(g_liveFilename) - 1);
-        g_liveFilename[sizeof(g_liveFilename) - 1] = 0;
+        filename = overrideFilename;
     } else {
         /* Auto-name "<machine>_NN.mp4" (matching .wav / .cap convention). */
         const char* vdir = actionGetVideoCaptureDir();
         if (!vdir || !vdir[0]) vdir = ".";
         char* fn = generateSaveFilename(prop, (char*)vdir, (char*)"", (char*)".mp4", 2);
         if (!fn || !fn[0]) return 0;
-        strncpy(g_liveFilename, fn, sizeof(g_liveFilename) - 1);
-        g_liveFilename[sizeof(g_liveFilename) - 1] = 0;
+        filename = fn;
     }
 
     if (!recorderEnsureDX12Device()) return 0;
@@ -1698,51 +1669,45 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // recording valid (just SDR) instead of failing.
     int recHdr = (prop->video.recordHdr && prop->video.hdrEnable && D3D12IsHdrActive()) ? 1 : 0;
 
-    // Pre-allocate the post-render readback buffer (1280x960 ~= 5 MB
-    // regardless of HDR -- 4 bytes/pixel for both BGRA8 and R10G10B10A2).
-    g_postRenderBuf.assign((size_t)width * (size_t)height * 4, 0);
-
     // Bring up the DX12 capture resources (capture-owned RT / source texture
     // / SRV heap / cmd allocator + fence) at the recording resolution.
-    if (!D3D12RecordBegin(width, height, recHdr)) {
-        g_postRenderBuf.clear();
-        g_postRenderBuf.shrink_to_fit();
-        return 0;
-    }
+    if (!D3D12RecordBegin(width, height, recHdr)) return 0;
 
     // Spawn the MF worker.
-    if (!startWorker(g_liveFilename, g_fps, width, height, recHdr != 0,
-                     prop->capture.videoCodec)) {
+    RecSession* s = startSession(makeConfig(RecKind::Live, filename.c_str(), fps,
+                                            width, height, recHdr != 0,
+                                            prop->capture.videoCodec));
+    if (!s) {
         D3D12RecordEnd();
-        g_postRenderBuf.clear();
-        g_postRenderBuf.shrink_to_fit();
-        g_liveW = g_liveH = 0;
         return 0;
     }
+    // Post-render readback buffer (1280x960 ~= 5 MB regardless of HDR --
+    // 4 bytes/pixel for both BGRA8 and R10G10B10A2).
+    s->readback.assign((size_t)width * (size_t)height * 4, 0);
+    g_rec = s;
+    g_session.store(s);
 
     // Hook the global Mixer for audio + the emu board timer for video.
     // The board periodic timer is rearmed unconditionally (Board.c keeps
     // it alive even when no callback is installed) so a mid-emulation
     // install -- which is what live recording does -- takes effect on
-    // the next tick.
+    // the next tick. The first video callback samples emu time as origin.
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, recorderLiveAudioTap, NULL);
-    g_liveEmuOriginSet = 0;       /* first video callback samples emu time as origin */
-    boardSetPeriodicCallback(recorderLiveVideoCallback, NULL, g_fps);
-
-    g_liveActive.store(1, std::memory_order_release);
+    boardSetPeriodicCallback(recorderLiveVideoCallback, NULL, fps);
     return 1;
 }
 
 extern "C" void recorderStopLive(void)
 {
-    if (!g_liveActive.load(std::memory_order_acquire)) return;
-    g_liveActive.store(0, std::memory_order_release);
-    /* Guard against a new recording racing the still-tearing-down session;
-    ** checked by recorderStartLive / recorderIsLiveRecording. */
-    g_stoppingLive.store(1, std::memory_order_release);
+    RecSession* s = g_rec;
+    if (!s || s->cfg.kind != RecKind::Live || s->state != RecState::Running) return;
+    /* Stopping keeps a new recording from racing the still-tearing-down
+    ** session; see recorderStartLive / recorderIsLiveRecording. */
+    s->state = RecState::Stopping;
 
     // Unhook first so no more frames / audio enter the queue while we drain.
+    g_session.store(NULL);
     boardSetPeriodicCallback(NULL, NULL, 0);
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, NULL, NULL);
@@ -1751,18 +1716,11 @@ extern "C" void recorderStopLive(void)
     ** join on a side thread and pump messages so the UI stays responsive. */
     HCURSOR oldC = SetCursor(LoadCursor(NULL, IDC_WAIT));
 
-    if (g_worker.joinable()) {
-        std::unique_lock<std::mutex> stopLock(g_mtx);   /* see stopWorker */
-        g_recActive     = false;
-        g_abandonQueue  = true;   /* fast stop: drop what is still queued */
-        g_stopRequested = true;
-        stopLock.unlock();
-        g_cv.notify_one();
-        g_qSpace.notify_all();   // unblock any producer waiting for queue space
-
+    requestStop(*s, STOP_ABANDON);   /* fast stop: drop what is still queued */
+    {
         HANDLE done = CreateEventW(NULL, TRUE, FALSE, NULL);
-        std::thread joiner([done]() {
-            if (g_worker.joinable()) g_worker.join();
+        std::thread joiner([s, done]() {
+            if (s->worker.joinable()) s->worker.join();
             SetEvent(done);
         });
 
@@ -1787,36 +1745,31 @@ extern "C" void recorderStopLive(void)
         if (joiner.joinable()) joiner.join();
         if (quit) PostQuitMessage(quitCode);   /* for the main loop once we return */
         CloseHandle(done);
-        recorderVideoPoolTeardown();
     }
 
     SetCursor(oldC);
 
     // Tear down DX12 capture resources.
     D3D12RecordEnd();
-    g_postRenderBuf.clear();
-    g_postRenderBuf.shrink_to_fit();
 
     // Tell the user where the file landed. Toast (non-modal) when the user
     // has it enabled in Capture properties; otherwise stay silent so the
     // toggle hotkey UX isn't interrupted.
     if (g_properties && g_properties->capture.showCompletionToast) {
         /* Anchor on emu hwnd so toast lands over the video, not the theme. */
-        toastShowSaved(g_hwnd, getEmuHwnd(), g_liveFilename);
+        toastShowSaved(g_hwnd, getEmuHwnd(), s->cfg.name.c_str());
     }
 
-    g_liveW = g_liveH = 0;
-
-    /* All teardown complete: clear the guard so a new recording can start. */
-    g_stoppingLive.store(0, std::memory_order_release);
+    /* All teardown complete: a new recording can start. */
+    g_rec = NULL;
+    delete s;
 }
 
 extern "C" int recorderIsLiveRecording(void)
 {
     /* True while stopping is in flight too, so the "Already recording"
     ** toast + menu Stop/Record state stays consistent during teardown. */
-    return g_liveActive.load(std::memory_order_acquire)
-        || g_stoppingLive.load(std::memory_order_acquire);
+    return g_rec != NULL && g_rec->cfg.kind == RecKind::Live;
 }
 
 extern "C" void recorderRestorePropsAtExit(void)
