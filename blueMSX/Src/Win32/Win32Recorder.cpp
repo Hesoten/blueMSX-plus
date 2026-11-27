@@ -147,12 +147,6 @@ static int         g_emuSpeed   = 0;
 static int         g_rendering  = 0;
 static int         g_zoom       = 2;
 static int         g_fps        = 60;
-// Post-render readback path: enabled when the user is on the DX12 driver, so
-// recorded MP4s carry the same shader effects (PAL filter, scanlines, monitor
-// colour, etc.) as the live window. Disabled otherwise -- the legacy CPU
-// framebuffer path stays as the fallback for DD / GDI users. Driven by
-// recorderStartRender; the callback uses g_postRender as a runtime selector.
-static int         g_postRender = 0;
 /* 1 while a session uses the HDR capture path (PQ readback + P010 BT.2020);
 ** skips the SDR-only preview which assumes BGRA8 bottom-up. */
 static int         g_recHdrActive = 0;
@@ -879,48 +873,10 @@ extern "C" void recorderSoundDestroy(RecorderSound* s)
 extern "C" void recorderSoundSuspend(RecorderSound* s) { (void)s; }
 extern "C" void recorderSoundResume (RecorderSound* s) { (void)s; }
 
-// --- Pixel stretch helpers (unchanged from Win32Avi.c) -----------------------
-#define stretchLine(TYPE, dst, dstLen, src, srcLen, M, N, R) do {           \
-    TYPE*  d = (TYPE*)(dst);                                                \
-    TYPE*  s = (TYPE*)(src);                                                \
-    UInt32 a = *s++;                                                        \
-    UInt32 b = *s++;                                                        \
-    int    n = 0;                                                           \
-    int    w;                                                               \
-    for (w = 0; w < (dstLen); w++) {                                        \
-        int q = (R) * n / (dstLen);                                         \
-        int p = (R) - q;                                                    \
-        d[w] = (TYPE)(((((a&(M))*p+(b&(M))*q)/(R))&(M))                     \
-                    |((((a&(N))*p+(b&(N))*q)/(R))&(N)));                    \
-        n += (srcLen);                                                      \
-        if (n >= (dstLen)) {                                                \
-            n -= (dstLen);                                                  \
-            a = b;                                                          \
-            b = *s++;                                                       \
-        }                                                                   \
-    }                                                                       \
-} while (0)
-
-static void stretchImage(char* dst, int dstWidth, char* src, int srcWidth,
-                         int pitch, int height, int bitDepth)
-{
-    for (int h = 0; h < height; h++) {
-        if (bitDepth == 16)
-            stretchLine(UInt16, dst, dstWidth, src, srcWidth, 0xf81f, 0x07e0, 32);
-        else
-            stretchLine(UInt32, dst, dstWidth, src, srcWidth, 0x00ff00ff, 0x0000ff00, 256);
-        dst += pitch;
-        src += pitch;
-    }
-}
-
 // --- Periodic frame callback (offline render path) ---------------------------
 static void recorderVideoCallback(void* dummy, UInt32 time)
 {
     (void)dummy; (void)time;
-    // 4 BGRA bytes * max 640 * (480 + 1 spare row for stretchImage src offset)
-    static char displayData[4 * 640 * (480 + 1)];
-
     int width        = 320 * g_zoom;
     int height       = 240 * g_zoom;
     int displayPitch = width * 4;
@@ -928,70 +884,25 @@ static void recorderVideoCallback(void* dummy, UInt32 time)
     // mixFrames=0: skip inter-frame blend so the source is frame-accurate
     // and isolated from any main-thread live render racing on mixFrame's
     // static dst buffer.
-    if (g_postRender) {
-        FrameBuffer* fb = frameBufferFlipViewFrame(0);
-        if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
-        if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
-                                        g_postRenderBuf.data(), displayPitch)) {
-            recorderAddFrame(g_postRenderBuf.data(), width * height * 4,
-                             /*dropOnFull=*/false, /*time100ns=*/-1);
-            if (g_recHdrActive) {
-                /* HDR preview: blit g12_recRT to dialog's HDR swap chain
-                ** (decimated to ~6 fps for GPU/CPU cost). */
-                if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
-                    D3D12HdrPreviewBlit();
-                }
-            } else {
-                recorderSnapshotPreview(g_postRenderBuf.data(), width, height);
+    FrameBuffer* fb = frameBufferFlipViewFrame(0);
+    if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
+    if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
+                                    g_postRenderBuf.data(), displayPitch)) {
+        recorderAddFrame(g_postRenderBuf.data(), width * height * 4,
+                         /*dropOnFull=*/false, /*time100ns=*/-1);
+        if (g_recHdrActive) {
+            /* HDR preview: blit g12_recRT to dialog's HDR swap chain
+            ** (decimated to ~6 fps for GPU/CPU cost). */
+            if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
+                D3D12HdrPreviewBlit();
             }
-        }
-        /* Polling here per frame bounds replay overrun to one frame
-        ** (cap.timer alone reschedules at ~50 emu-sec resolution). */
-        boardCaptureCheckFinish();
-        return;
-    }
-
-    int bitDepth      = 32;
-    int bytesPerPixel = bitDepth / 8;
-    char* dpyData     = displayData;
-
-    FrameBuffer* frameBuffer = frameBufferFlipViewFrame(0);
-    if (frameBuffer == NULL) frameBuffer = frameBufferGetWhiteNoiseFrame();
-
-    int borderWidth = (320 - frameBuffer->maxWidth) * g_zoom / 2;
-
-    if (g_properties->video.horizontalStretch) {
-        if (borderWidth > 0) {
-            // Render one row lower so stretchImage can pull from displayPitch offset.
-            videoRender(g_video, frameBuffer, bitDepth, g_zoom,
-                        dpyData + (height - 1 + 1) * displayPitch, 0,
-                        -1 * displayPitch, -1);
-            stretchImage(dpyData, width, dpyData + displayPitch,
-                         width - 2 * borderWidth, displayPitch, height, bitDepth);
-            borderWidth = 0;
         } else {
-            videoRender(g_video, frameBuffer, bitDepth, g_zoom,
-                        dpyData + (height - 1) * displayPitch, 0,
-                        -1 * displayPitch, -1);
-        }
-    } else {
-        videoRender(g_video, frameBuffer, bitDepth, g_zoom,
-                    dpyData + (height - 1) * displayPitch + borderWidth * bytesPerPixel,
-                    0, -1 * displayPitch, -1);
-        if (borderWidth > 0) {
-            int h = height;
-            char* p = dpyData;
-            while (h--) {
-                memset(p, 0, borderWidth * bytesPerPixel);
-                memset(p + (width - borderWidth) * bytesPerPixel, 0, borderWidth * bytesPerPixel);
-                p += displayPitch;
-            }
+            recorderSnapshotPreview(g_postRenderBuf.data(), width, height);
         }
     }
-
-    recorderAddFrame(displayData, width * height * 4,
-                     /*dropOnFull=*/false, /*time100ns=*/-1);
-    recorderSnapshotPreview(displayData, width, height);
+    /* Polling here per frame bounds replay overrun to one frame
+    ** (cap.timer alone reschedules at ~50 emu-sec resolution). */
+    boardCaptureCheckFinish();
 }
 
 // --- File dialog -------------------------------------------------------------
@@ -1495,13 +1406,12 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     g_syncMethod = prop->emulation.syncMethod;
     g_emuSpeed   = prop->emulation.speed;
 
-    // Post-render at x4 zoom (1280x960) -- scanline / PAL / monitor effects
-    // need that pixel density to survive the encode without aliasing.
-    g_postRender = 1;
     g_previewSnapCnt = 0;
     g_previewSeq.store(0, std::memory_order_release);
     g_previewW = 0;
     g_previewH = 0;
+    // x4 zoom (1280x960) -- scanline / PAL / monitor effects need that pixel
+    // density to survive the encode without aliasing.
     g_zoom     = 4;
     g_fps      = prop->video.captureFps;
 
@@ -1603,12 +1513,9 @@ extern "C" void recorderStopRender(void)
     if (!g_rendering) return;
     g_rendering = 0;
 
-    if (g_postRender) {
-        D3D12RecordEnd();
-        g_postRender = 0;
-        g_postRenderBuf.clear();
-        g_postRenderBuf.shrink_to_fit();
-    }
+    D3D12RecordEnd();
+    g_postRenderBuf.clear();
+    g_postRenderBuf.shrink_to_fit();
 
     // Tear down the seqlock preview buffer. Bumping the seq to 1 (odd)
     // would force any concurrent paint to retry; we instead rely on the
@@ -1717,8 +1624,8 @@ static LONGLONG liveEmuTime100ns(UInt32 emuTime)
     return (LONGLONG)(secs * 10000000ULL + subSecs * 10000000ULL / (UInt64)freq);
 }
 
-// Periodic video callback. Same body as recorderVideoCallback's post-render
-// branch -- offline and live differ in their lifecycle (replay vs. live emu)
+// Periodic video callback. Same capture as recorderVideoCallback -- offline
+// and live differ in their lifecycle (replay vs. live emu)
 // but converge on the capture path. Drives video frame capture via the board
 // periodic timer at emu-time 60Hz; PTS is derived from emu-time so menu /
 // window-move suspends produce no freeze frame in the recorded MP4.
@@ -1759,7 +1666,6 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // MSX 4:3 aspect. Encoder-friendly and independent of window size, so
     // the encoder pipeline stays in step with realtime regardless of how
     // big the user's window is.
-    g_postRender = 1;
     g_zoom       = 4;
     g_fps        = 60;
     int width  = 320 * g_zoom;
@@ -1886,7 +1792,6 @@ extern "C" void recorderStopLive(void)
 
     // Tear down DX12 capture resources.
     D3D12RecordEnd();
-    g_postRender = 0;
     g_postRenderBuf.clear();
     g_postRenderBuf.shrink_to_fit();
 
