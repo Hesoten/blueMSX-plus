@@ -8192,11 +8192,12 @@ void archMinimizeWindow() {
     }
 }
 
-/* A minimized window stops drawing to save CPU, unless an agent may ask for the screen.
-** The window's state comes from WM_SIZE. */
+/* A minimized window stops drawing to save CPU, unless an agent may ask for the screen
+** or a live recording takes the frames. The window's state comes from WM_SIZE. */
 void updateMinimizedDrawing(void)
 {
-    vdpSetDisplayEnable(!st.minimized || ctrlGateLevel() != CTRL_GATE_OFF);
+    vdpSetDisplayEnable(!st.minimized || ctrlGateLevel() != CTRL_GATE_OFF ||
+                        recorderIsLiveRecording());
 }
 
 void archCloseWindow() {

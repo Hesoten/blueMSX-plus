@@ -1949,6 +1949,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, recorderLiveAudioTap, NULL);
     boardSetPeriodicCallback(recorderLiveVideoCallback, NULL, fps);
+    updateMinimizedDrawing();
     return 1;
 }
 
@@ -2003,6 +2004,7 @@ static void finishLive(RecSession* s, bool notify)
     /* All teardown complete: a new recording can start. */
     g_rec = NULL;
     delete s;
+    updateMinimizedDrawing();
     if (notify) archUpdateMenu(0);
 }
 
