@@ -30,6 +30,7 @@
 #include <mfreadwrite.h>
 #include <codecapi.h>
 #include <wrl/client.h>
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -162,8 +163,43 @@ struct RecSession {
 
 // UI thread only: the session from its start until it is freed.
 static RecSession*              g_rec = NULL;
-// What producers see; cleared when the session stops taking input.
-static std::atomic<RecSession*> g_session{NULL};
+// What producers see, under g_sessionLock; cleared when the session stops
+// taking input.
+static RecSession*              g_session = NULL;
+
+/* Producers hold it shared for one capture or one push, the UI thread takes it
+** exclusive to withdraw the session, so nothing is freed under a producer still
+** in flight. Taken only at a producer's entry: shared is not reentrant. */
+static SRWLOCK g_sessionLock = SRWLOCK_INIT;
+#ifdef _DEBUG
+static thread_local int t_sessionRefs = 0;
+#endif
+
+struct SessionRef {
+    RecSession* s;
+    SessionRef()
+    {
+#ifdef _DEBUG
+        assert(t_sessionRefs++ == 0);
+#endif
+        AcquireSRWLockShared(&g_sessionLock);
+        s = g_session;
+    }
+    ~SessionRef()
+    {
+        ReleaseSRWLockShared(&g_sessionLock);
+#ifdef _DEBUG
+        t_sessionRefs--;
+#endif
+    }
+};
+
+static void publishSession(RecSession* s)
+{
+    AcquireSRWLockExclusive(&g_sessionLock);
+    g_session = s;
+    ReleaseSRWLockExclusive(&g_sessionLock);
+}
 
 // Set at start on the UI thread.
 static HWND        g_hwnd       = NULL;
@@ -823,8 +859,8 @@ static Int32 recorderSoundWrite(void* dummy, Int16* buffer, UInt32 count)
     // Mixer reports `count` as individual Int16 samples; convert to stereo frames.
     count /= 2;
     // Offline render: replay-paced producer, sequential PTS, block-on-full.
-    RecSession* s = g_session.load();
-    if (s) recorderAddSound(*s, buffer, (int)count, /*dropOnFull=*/false);
+    SessionRef ref;
+    if (ref.s) recorderAddSound(*ref.s, buffer, (int)count, /*dropOnFull=*/false);
     return 0;
 }
 
@@ -850,34 +886,39 @@ extern "C" void recorderSoundSuspend(RecorderSound* s) { (void)s; }
 extern "C" void recorderSoundResume (RecorderSound* s) { (void)s; }
 
 // --- Periodic frame callback (offline render path) ---------------------------
+static void captureOfflineFrame(RecSession& s)
+{
+    int width        = s.cfg.width;
+    int height       = s.cfg.height;
+    int displayPitch = width * 4;
+
+    // mixFrames=0: skip inter-frame blend so the source is frame-accurate
+    // and isolated from any main-thread live render racing on mixFrame's
+    // static dst buffer.
+    FrameBuffer* fb = frameBufferFlipViewFrame(0);
+    if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
+    if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
+                                    s.readback.data(), displayPitch)) {
+        recorderAddFrame(s, s.readback.data(), width * height * 4,
+                         /*dropOnFull=*/false, /*time100ns=*/-1);
+        if (g_recHdrActive) {
+            /* HDR preview: blit g12_recRT to dialog's HDR swap chain
+            ** (decimated to ~6 fps for GPU/CPU cost). */
+            if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
+                D3D12HdrPreviewBlit();
+            }
+        } else {
+            recorderSnapshotPreview(s.readback.data(), width, height);
+        }
+    }
+}
+
 static void recorderVideoCallback(void* dummy, UInt32 time)
 {
     (void)dummy; (void)time;
-    RecSession* s = g_session.load();
-    if (s) {
-        int width        = s->cfg.width;
-        int height       = s->cfg.height;
-        int displayPitch = width * 4;
-
-        // mixFrames=0: skip inter-frame blend so the source is frame-accurate
-        // and isolated from any main-thread live render racing on mixFrame's
-        // static dst buffer.
-        FrameBuffer* fb = frameBufferFlipViewFrame(0);
-        if (fb == NULL) fb = frameBufferGetWhiteNoiseFrame();
-        if (D3D12RecordCaptureFromFrame(fb, g_video, &g_properties->video.d3d,
-                                        s->readback.data(), displayPitch)) {
-            recorderAddFrame(*s, s->readback.data(), width * height * 4,
-                             /*dropOnFull=*/false, /*time100ns=*/-1);
-            if (g_recHdrActive) {
-                /* HDR preview: blit g12_recRT to dialog's HDR swap chain
-                ** (decimated to ~6 fps for GPU/CPU cost). */
-                if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
-                    D3D12HdrPreviewBlit();
-                }
-            } else {
-                recorderSnapshotPreview(s->readback.data(), width, height);
-            }
-        }
+    {
+        SessionRef ref;
+        if (ref.s) captureOfflineFrame(*ref.s);
     }
     /* Polling here per frame bounds replay overrun to one frame
     ** (cap.timer alone reschedules at ~50 emu-sec resolution). */
@@ -1454,7 +1495,7 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     g_previewBuf.assign(g_previewBufBytes, 0);
 
     g_rec = s;
-    g_session.store(s);
+    publishSession(s);
 
     /* Set g_rendering before play so recorderStopRender can fully roll
     ** back if replay state-load fails (missing ROM / disk / BIOS). */
@@ -1493,7 +1534,9 @@ extern "C" void recorderStopRender(void)
     if (!g_rendering) return;
     g_rendering = 0;
 
-    g_session.store(NULL);
+    /* Input stops first: a replay producer may wait for a slot under the lock. */
+    requestStop(*g_rec, STOP_DRAIN);
+    publishSession(NULL);
     D3D12RecordEnd();
 
     // Tear down the seqlock preview buffer. Bumping the seq to 1 (odd)
@@ -1552,11 +1595,11 @@ extern "C" void recorderStopRender(void)
 static Int32 recorderLiveAudioTap(void* dummy, Int16* buffer, UInt32 count)
 {
     (void)dummy;
-    RecSession* s = g_session.load();
-    if (!s) return 0;
+    SessionRef ref;
+    if (!ref.s) return 0;
     int frames = (int)(count / 2);
     if (frames > 0) {
-        recorderAddSound(*s, buffer, frames, /*dropOnFull=*/true);
+        recorderAddSound(*ref.s, buffer, frames, /*dropOnFull=*/true);
     }
     return 0;
 }
@@ -1609,7 +1652,8 @@ static LONGLONG liveEmuTime100ns(RecSession& s, UInt32 emuTime)
 static void recorderLiveVideoCallback(void* dummy, UInt32 time)
 {
     (void)dummy;
-    RecSession* s = g_session.load();
+    SessionRef  ref;
+    RecSession* s = ref.s;
     if (!s) return;
 
     int width  = s->cfg.width;
@@ -1685,7 +1729,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // 4 bytes/pixel for both BGRA8 and R10G10B10A2).
     s->readback.assign((size_t)width * (size_t)height * 4, 0);
     g_rec = s;
-    g_session.store(s);
+    publishSession(s);
 
     // Hook the global Mixer for audio + the emu board timer for video.
     // The board periodic timer is rearmed unconditionally (Board.c keeps
@@ -1706,8 +1750,10 @@ extern "C" void recorderStopLive(void)
     ** session; see recorderStartLive / recorderIsLiveRecording. */
     s->state = RecState::Stopping;
 
-    // Unhook first so no more frames / audio enter the queue while we drain.
-    g_session.store(NULL);
+    /* Withdrawn before the unhook: the exclusive lock waits out a capture or
+    ** tap in flight, and one that starts later finds no session. */
+    requestStop(*s, STOP_ABANDON);   /* fast stop: drop what is still queued */
+    publishSession(NULL);
     boardSetPeriodicCallback(NULL, NULL, 0);
     Mixer* mixer = mixerGetGlobalMixer();
     if (mixer) mixerSetTapCallback(mixer, NULL, NULL);
@@ -1716,7 +1762,6 @@ extern "C" void recorderStopLive(void)
     ** join on a side thread and pump messages so the UI stays responsive. */
     HCURSOR oldC = SetCursor(LoadCursor(NULL, IDC_WAIT));
 
-    requestStop(*s, STOP_ABANDON);   /* fast stop: drop what is still queued */
     {
         HANDLE done = CreateEventW(NULL, TRUE, FALSE, NULL);
         std::thread joiner([s, done]() {

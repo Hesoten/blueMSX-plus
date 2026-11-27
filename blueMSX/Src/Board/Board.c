@@ -287,8 +287,10 @@ void boardTimerCleanup();
 
 static void boardPeriodicCallback(void* ref, UInt32 time)
 {
-    if (periodicCb != NULL && periodicInterval > 0) {
-        periodicCb(periodicRef, time);
+    /* Read once: the UI thread clears it while a recording stops. */
+    BoardTimerCb cb = periodicCb;
+    if (cb != NULL && periodicInterval > 0) {
+        cb(periodicRef, time);
         boardTimerAdd(periodicTimer, time + periodicInterval);
     }
     else {

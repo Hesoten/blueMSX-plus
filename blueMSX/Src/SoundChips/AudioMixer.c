@@ -1592,6 +1592,7 @@ void mixerSync(Mixer* mixer)
     UInt32 systemTime = boardSystemTime();
     Int16* buffer   = mixer->buffer;
     Int32* chBuff[MAX_CHANNELS];
+    MixerWriteCallback tap;
     UInt32 count;
     UInt64 elapsed;
     int i;
@@ -1677,8 +1678,10 @@ void mixerSync(Mixer* mixer)
                 mixer->writeCallback(mixer->writeRef, buffer, mixer->fragmentSize);
             }
             mixer->meterDelivered = mixer->meterFrames;
-            if (mixer->tapCallback != NULL) {
-                mixer->tapCallback(mixer->tapRef, buffer, mixer->fragmentSize);
+            /* Read once: the UI thread clears it while a recording stops. */
+            tap = mixer->tapCallback;
+            if (tap != NULL) {
+                tap(mixer->tapRef, buffer, mixer->fragmentSize);
             }
             if (mixer->logging) {
                 fwrite(buffer, 2 * mixer->fragmentSize, 1, mixer->file);
