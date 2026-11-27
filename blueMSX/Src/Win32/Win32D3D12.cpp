@@ -582,40 +582,40 @@ static void vApplyHdrMetadata(void);  /* defined alongside vD3D12RebuildBuffers 
 // texture + upload buffer + noise resources, builds its own CB (full-source-
 // region quad with scanUvPeriod = 1/TEX_H), and runs on the emu thread so
 // modal dialogs blocking the main thread don't stall it.
-static ComPtr<ID3D12Resource>            g12_recRT;
-static ComPtr<ID3D12DescriptorHeap>      g12_recRtvHeap;
-static ComPtr<ID3D12Resource>            g12_recReadback;
-static ComPtr<ID3D12CommandAllocator>    g12_recCmdAlloc;
-static ComPtr<ID3D12GraphicsCommandList> g12_recCmdList;
-static ComPtr<ID3D12Fence>               g12_recFence;
-static HANDLE                            g12_recFenceEvent = NULL;
-static UINT64                            g12_recFenceCtr = 0;
-static ComPtr<ID3D12Resource>            g12_recVtxBuf;
-static UINT8*                            g12_recVtxPtr  = nullptr;
-static D3D12_VERTEX_BUFFER_VIEW          g12_recVtxView = {};
-static ComPtr<ID3D12Resource>            g12_recCbuf;
-static UINT8*                            g12_recCbufPtr = nullptr;
-static int                               g12_recW = 0;
-static int                               g12_recH = 0;
-static UINT                              g12_recRowPitchAligned = 0;
-
-// Capture-owned source/noise textures + upload buffers, kept independent of
-// the live g12_texture / g12_noiseTexture state.
-static ComPtr<ID3D12Resource>            g12_recSrcTexture;
-static UINT                              g12_recTexUsedW = TEX_W_MAX;
-static ComPtr<ID3D12Resource>            g12_recUploadBuf;
-static UINT8*                            g12_recUploadPtr = nullptr;
-static UINT                              g12_recUploadRowPitch = 0;
-static ComPtr<ID3D12Resource>            g12_recNoiseTexture;
-static ComPtr<ID3D12Resource>            g12_recNoiseUploadBuf;
-static UINT8*                            g12_recNoiseUploadPtr = nullptr;
-static UINT                              g12_recNoiseUploadRowPitch = 0;
-static UINT32                            g12_recNoiseRndVal = 51;
-static ComPtr<ID3D12DescriptorHeap>      g12_recSrvHeap;
+struct RecPath {
+    ComPtr<ID3D12Resource>            rt;
+    ComPtr<ID3D12DescriptorHeap>      rtvHeap;
+    ComPtr<ID3D12Resource>            readback;
+    ComPtr<ID3D12CommandAllocator>    cmdAlloc;
+    ComPtr<ID3D12GraphicsCommandList> cmdList;
+    ComPtr<ID3D12Fence>               fence;
+    HANDLE                            fenceEvent;
+    UINT64                            fenceCtr;
+    ComPtr<ID3D12Resource>            vtxBuf;
+    UINT8*                            vtxPtr;
+    D3D12_VERTEX_BUFFER_VIEW          vtxView;
+    ComPtr<ID3D12Resource>            cbuf;
+    UINT8*                            cbufPtr;
+    UINT                              rowPitchAligned;
+    ComPtr<ID3D12Resource>            srcTexture;
+    UINT                              texUsedW;
+    ComPtr<ID3D12Resource>            uploadBuf;
+    UINT8*                            uploadPtr;
+    UINT                              uploadRowPitch;
+    ComPtr<ID3D12Resource>            noiseTexture;
+    ComPtr<ID3D12Resource>            noiseUploadBuf;
+    UINT8*                            noiseUploadPtr;
+    UINT                              noiseUploadRowPitch;
+    UINT32                            noiseRndVal;
+    ComPtr<ID3D12DescriptorHeap>      srvHeap;
+};
+static RecPath g12_recEmu;
+static int     g12_recW = 0;
+static int     g12_recH = 0;
 
 // HDR offline-preview swap chain: a small R10G10B10A2 PQ swap chain bound to
 // a child HWND inside the modal render dialog, fed by CopyResource from
-// g12_recRT after each capture.  Lifetime is the dialog's lifetime; sized at
+// g12_recEmu.rt after each capture.  Lifetime is the dialog's lifetime; sized at
 // recording resolution (1280x960) and DXGI-stretched to the dialog's preview
 // rect (PREVIEW_W x PREVIEW_H).
 static ComPtr<IDXGISwapChain3>           g12_previewSwap;
@@ -2485,252 +2485,122 @@ extern "C" int D3D12RecordBegin(int width, int height, int hdr)
     return 1;
 }
 
-static int allocRecordResources(int width, int height, int hdr)
+/* The recording's render target, at the recording size. */
+static bool createRecTarget(UINT width, UINT height, DXGI_FORMAT fmt, ComPtr<ID3D12Resource>& out)
 {
-    // If a previous recording session left state behind, clean it up first.
-    releaseRecordResources();
+    D3D12_HEAP_PROPERTIES hp = {};
+    hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC rd = {};
+    rd.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width            = width;
+    rd.Height           = height;
+    rd.DepthOrArraySize = 1;
+    rd.MipLevels        = 1;
+    rd.Format           = fmt;
+    rd.SampleDesc.Count = 1;
+    rd.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    rd.Flags            = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE cv = {};
+    cv.Format   = fmt;
+    cv.Color[3] = 1.0f;
+    return SUCCEEDED(g12_device->CreateCommittedResource(
+        &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        &cv, IID_PPV_ARGS(&out)));
+}
 
-    HRESULT hr;
+static void releasePath(RecPath& p)
+{
+    // Make sure no pending GPU work is referencing what we're about to free.
+    // Capped at 1 second so a zombie record session cannot hang the next
+    // "Render to video" attempt.
+    if (p.fence && p.fenceCtr > 0 && p.fence->GetCompletedValue() < p.fenceCtr) {
+        p.fence->SetEventOnCompletion(p.fenceCtr, p.fenceEvent);
+        WaitForSingleObject(p.fenceEvent, 1000);
+    }
+    if (p.fenceEvent) CloseHandle(p.fenceEvent);
+    p = RecPath();
+}
 
-    // ---- Render target (DEFAULT heap) -----
+static bool allocPath(RecPath& p, int width, int height, int hdr)
+{
+    p = RecPath();
+    p.noiseRndVal = 51;
+
     // SDR: B8G8R8A8 -- the readback maps directly to MFVideoFormat_RGB32.
-    // HDR: R10G10B10A2_UNORM -- the shader writes PQ-encoded values; the
-    //      DXGI native bit layout (bits 0-9 R, 10-19 G, 20-29 B, 30-31 A)
-    //      matches MFVideoFormat_A2R10G10B10's underlying D3DFMT_A2B10G10R10
-    //      so the readback memory can be fed directly to MF without swizzle.
+    // HDR: R10G10B10A2_UNORM -- the shader writes PQ-encoded values, which
+    //      the worker converts to P010.
     DXGI_FORMAT recFormat = hdr ? DXGI_FORMAT_R10G10B10A2_UNORM
                                 : DXGI_FORMAT_B8G8R8A8_UNORM;
-    {
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension          = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        rd.Width              = (UINT64)width;
-        rd.Height             = (UINT)height;
-        rd.DepthOrArraySize   = 1;
-        rd.MipLevels          = 1;
-        rd.Format             = recFormat;
-        rd.SampleDesc.Count   = 1;
-        rd.Layout             = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-        rd.Flags              = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-        D3D12_CLEAR_VALUE cv  = {};
-        cv.Format             = recFormat;
-        cv.Color[3]           = 1.0f;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-            &cv, IID_PPV_ARGS(&g12_recRT));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-    }
-
-    // ---- RTV heap with one slot for the record RT -----
+    if (!createRecTarget((UINT)width, (UINT)height, recFormat, p.rt)) return false;
     {
         D3D12_DESCRIPTOR_HEAP_DESC hd = {};
         hd.NumDescriptors = 1;
         hd.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        hr = g12_device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g12_recRtvHeap));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-        g12_device->CreateRenderTargetView(
-            g12_recRT.Get(), nullptr,
-            g12_recRtvHeap->GetCPUDescriptorHandleForHeapStart());
+        if (FAILED(g12_device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&p.rtvHeap)))) return false;
+        g12_device->CreateRenderTargetView(p.rt.Get(), nullptr,
+                                           p.rtvHeap->GetCPUDescriptorHandleForHeapStart());
     }
 
     // ---- READBACK buffer big enough for one frame -----
-    g12_recRowPitchAligned =
-        (UINT)((width * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1)
-               & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1));
+    p.rowPitchAligned = uploadPitch((UINT)width * 4);
     {
         D3D12_HEAP_PROPERTIES hp = {};
         hp.Type = D3D12_HEAP_TYPE_READBACK;
         D3D12_RESOURCE_DESC rd = {};
         rd.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width            = (UINT64)g12_recRowPitchAligned * (UINT64)height;
+        rd.Width            = (UINT64)p.rowPitchAligned * (UINT64)height;
         rd.Height           = 1;
         rd.DepthOrArraySize = 1;
         rd.MipLevels        = 1;
         rd.Format           = DXGI_FORMAT_UNKNOWN;
         rd.SampleDesc.Count = 1;
         rd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-            IID_PPV_ARGS(&g12_recReadback));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
+        if (FAILED(g12_device->CreateCommittedResource(
+                &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                IID_PPV_ARGS(&p.readback)))) return false;
     }
 
-    // ---- Dedicated cmd allocator + cmd list -----
-    hr = g12_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                            IID_PPV_ARGS(&g12_recCmdAlloc));
-    if (FAILED(hr)) { releaseRecordResources(); return 0; }
-    hr = g12_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                       g12_recCmdAlloc.Get(), nullptr,
-                                       IID_PPV_ARGS(&g12_recCmdList));
-    if (FAILED(hr)) { releaseRecordResources(); return 0; }
-    g12_recCmdList->Close();
+    if (FAILED(g12_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                  IID_PPV_ARGS(&p.cmdAlloc)))) return false;
+    if (FAILED(g12_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                             p.cmdAlloc.Get(), nullptr,
+                                             IID_PPV_ARGS(&p.cmdList)))) return false;
+    p.cmdList->Close();
+    if (FAILED(g12_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&p.fence)))) return false;
+    p.fenceEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (!p.fenceEvent) return false;
 
-    // ---- Dedicated fence -----
-    hr = g12_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g12_recFence));
-    if (FAILED(hr)) { releaseRecordResources(); return 0; }
-    g12_recFenceCtr   = 0;
-    g12_recFenceEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if (!g12_recFenceEvent) { releaseRecordResources(); return 0; }
+    // Vertex buffer (4 verts, full-NDC quad; UVs filled per capture) and CB.
+    if (!createUploadBuf(sizeof(Vtx12) * 4, p.vtxBuf, &p.vtxPtr)) return false;
+    p.vtxView.BufferLocation = p.vtxBuf->GetGPUVirtualAddress();
+    p.vtxView.SizeInBytes    = sizeof(Vtx12) * 4;
+    p.vtxView.StrideInBytes  = sizeof(Vtx12);
+    if (!createUploadBuf(CB_SIZE, p.cbuf, &p.cbufPtr)) return false;
 
-    // ---- Vertex buffer (4 verts, full-NDC quad; UVs filled per-capture) -----
-    {
-        const UINT vtxSize = sizeof(Vtx12) * 4;
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width            = vtxSize;
-        rd.Height           = 1;
-        rd.DepthOrArraySize = 1;
-        rd.MipLevels        = 1;
-        rd.SampleDesc.Count = 1;
-        rd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&g12_recVtxBuf));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-        D3D12_RANGE rr = { 0, 0 };  // never read on CPU
-        hr = g12_recVtxBuf->Map(0, &rr, (void**)&g12_recVtxPtr);
-        if (FAILED(hr) || !g12_recVtxPtr) { releaseRecordResources(); return 0; }
-        g12_recVtxView.BufferLocation = g12_recVtxBuf->GetGPUVirtualAddress();
-        g12_recVtxView.SizeInBytes    = vtxSize;
-        g12_recVtxView.StrideInBytes  = sizeof(Vtx12);
-    }
+    // Source texture (TEX_W_MAX x TEX_H BGRA8) and its upload buffer.
+    if (!createTex2D(TEX_W_MAX, DXGI_FORMAT_B8G8R8A8_UNORM, p.srcTexture)) return false;
+    p.texUsedW = TEX_W_MAX;
+    p.uploadRowPitch = uploadPitch(TEX_W_MAX * 4);
+    if (!createUploadBuf(p.uploadRowPitch * TEX_H, p.uploadBuf, &p.uploadPtr)) return false;
 
-    // ---- Record-specific CBV (CB_SIZE bytes, persistently CPU-mapped) -----
-    {
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width            = CB_SIZE;
-        rd.Height           = 1;
-        rd.DepthOrArraySize = 1;
-        rd.MipLevels        = 1;
-        rd.SampleDesc.Count = 1;
-        rd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&g12_recCbuf));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-        D3D12_RANGE rr = { 0, 0 };
-        hr = g12_recCbuf->Map(0, &rr, (void**)&g12_recCbufPtr);
-        if (FAILED(hr) || !g12_recCbufPtr) { releaseRecordResources(); return 0; }
-    }
+    // Noise mask texture (R8) and its upload buffer.
+    if (!createTex2D(TEX_W_MAX, DXGI_FORMAT_R8_UNORM, p.noiseTexture)) return false;
+    p.noiseUploadRowPitch = uploadPitch(TEX_W_MAX);
+    if (!createUploadBuf(p.noiseUploadRowPitch * TEX_H, p.noiseUploadBuf,
+                         &p.noiseUploadPtr)) return false;
 
-    // ---- Capture-owned source texture (TEX_W_MAX x TEX_H BGRA8) -----
-    {
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        rd.Width            = TEX_W_MAX;
-        rd.Height           = TEX_H;
-        rd.DepthOrArraySize = 1;
-        rd.MipLevels        = 1;
-        rd.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
-        rd.SampleDesc.Count = 1;
-        rd.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
-            IID_PPV_ARGS(&g12_recSrcTexture));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-        g12_recTexUsedW = TEX_W_MAX;
-    }
-
-    // ---- Upload buffer for the source texture (CPU-mapped, 256-aligned rows) --
-    g12_recUploadRowPitch =
-        (UINT)((TEX_W_MAX * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1)
-               & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1));
-    {
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width            = (UINT64)g12_recUploadRowPitch * TEX_H;
-        rd.Height           = 1;
-        rd.DepthOrArraySize = 1;
-        rd.MipLevels        = 1;
-        rd.SampleDesc.Count = 1;
-        rd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&g12_recUploadBuf));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-        D3D12_RANGE rr = { 0, 0 };
-        hr = g12_recUploadBuf->Map(0, &rr, (void**)&g12_recUploadPtr);
-        if (FAILED(hr) || !g12_recUploadPtr) { releaseRecordResources(); return 0; }
-    }
-
-    // ---- Capture-owned noise mask texture (R8) -----
-    {
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        rd.Width            = TEX_W_MAX;
-        rd.Height           = TEX_H;
-        rd.DepthOrArraySize = 1;
-        rd.MipLevels        = 1;
-        rd.Format           = DXGI_FORMAT_R8_UNORM;
-        rd.SampleDesc.Count = 1;
-        rd.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
-            IID_PPV_ARGS(&g12_recNoiseTexture));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-    }
-
-    // ---- Noise upload buffer -----
-    g12_recNoiseUploadRowPitch =
-        (UINT)((TEX_W_MAX + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1)
-               & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1));
-    {
-        D3D12_HEAP_PROPERTIES hp = {};
-        hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC rd = {};
-        rd.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width            = (UINT64)g12_recNoiseUploadRowPitch * TEX_H;
-        rd.Height           = 1;
-        rd.DepthOrArraySize = 1;
-        rd.MipLevels        = 1;
-        rd.SampleDesc.Count = 1;
-        rd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        hr = g12_device->CreateCommittedResource(
-            &hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&g12_recNoiseUploadBuf));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
-        D3D12_RANGE rr = { 0, 0 };
-        hr = g12_recNoiseUploadBuf->Map(0, &rr, (void**)&g12_recNoiseUploadPtr);
-        if (FAILED(hr) || !g12_recNoiseUploadPtr) { releaseRecordResources(); return 0; }
-    }
-
-    // ---- Capture SRV heap: 3 slots matching the live root signature --------
-    // slot 0: recSrcTexture (current frame source)
-    // slot 1: recSrcTexture (dummy; recording always sets blendFrames=0 so the
-    //         shader never samples this slot, but the descriptor must point at
-    //         a real PSR resource for binding validity)
-    // slot 2: recNoiseTexture (own PRNG state, advanced per capture)
+    // SRV heap: 3 slots matching the live root signature -- source, the frame
+    // before (the source itself: recording never blends) and the noise mask.
     {
         D3D12_DESCRIPTOR_HEAP_DESC d = {};
         d.NumDescriptors = 3;
         d.Type  = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         d.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        hr = g12_device->CreateDescriptorHeap(&d, IID_PPV_ARGS(&g12_recSrvHeap));
-        if (FAILED(hr)) { releaseRecordResources(); return 0; }
+        if (FAILED(g12_device->CreateDescriptorHeap(&d, IID_PPV_ARGS(&p.srvHeap)))) return false;
 
         UINT srvSize = g12_device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        D3D12_CPU_DESCRIPTOR_HANDLE h = g12_recSrvHeap->GetCPUDescriptorHandleForHeapStart();
+        D3D12_CPU_DESCRIPTOR_HANDLE h = p.srvHeap->GetCPUDescriptorHandleForHeapStart();
 
         D3D12_SHADER_RESOURCE_VIEW_DESC srvBgra = {};
         srvBgra.Format                  = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -2738,9 +2608,9 @@ static int allocRecordResources(int width, int height, int hdr)
         srvBgra.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srvBgra.Texture2D.MipLevels     = 1;
 
-        g12_device->CreateShaderResourceView(g12_recSrcTexture.Get(), &srvBgra, h);
+        g12_device->CreateShaderResourceView(p.srcTexture.Get(), &srvBgra, h);
         h.ptr += srvSize;
-        g12_device->CreateShaderResourceView(g12_recSrcTexture.Get(), &srvBgra, h);
+        g12_device->CreateShaderResourceView(p.srcTexture.Get(), &srvBgra, h);
         h.ptr += srvSize;
 
         D3D12_SHADER_RESOURCE_VIEW_DESC srvR8 = {};
@@ -2748,24 +2618,34 @@ static int allocRecordResources(int width, int height, int hdr)
         srvR8.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
         srvR8.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srvR8.Texture2D.MipLevels     = 1;
-        g12_device->CreateShaderResourceView(g12_recNoiseTexture.Get(), &srvR8, h);
+        g12_device->CreateShaderResourceView(p.noiseTexture.Get(), &srvR8, h);
     }
+    return true;
+}
 
+static int allocRecordResources(int width, int height, int hdr)
+{
+    // If a previous recording session left state behind, clean it up first.
+    releaseRecordResources();
+    if (!allocPath(g12_recEmu, width, height, hdr)) {
+        releaseRecordResources();
+        return 0;
+    }
     g12_recW = width;
     g12_recH = height;
     return 1;
 }
 
-extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
-                                           D3DProperties* props,
-                                           void* dstBgra32, int dstPitch)
+/* Draws fb as the window does into p's target at the recording size, reads it
+** back and submits; the fence value to wait for, 0 when nothing ran. With
+** g12_recLock. */
+static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperties* props)
 {
-    RecLockShared recLock;
-    if (!g12_ready || !g12_device || !g12_recRT || !g12_recSrcTexture) return 0;
+    if (!g12_ready || !g12_device || !p.rt || !p.srcTexture) return 0;
     // Mapped upload pointers must be valid -- a Map failure during alloc would
     // leave them null even with the resources non-null.
-    if (!g12_recUploadPtr || !g12_recCbufPtr || !g12_recVtxPtr) return 0;
-    if (!fb || !pVideo || !props || !dstBgra32) return 0;
+    if (!p.uploadPtr || !p.cbufPtr || !p.vtxPtr) return 0;
+    if (!fb || !pVideo || !props) return 0;
 
     // 1) Source extent + deinterlace (mirrors live D3D12UpdateSurface).
     bool isInterlacedSource = (fb->interlace != INTERLACE_NONE);
@@ -2780,9 +2660,8 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
     int srcH = fb->lines;
 
     // 2) ARGB1555 -> BGRA8 into the capture-owned upload buffer.
-    UINT copyW = clearUploadColumns(g12_recUploadPtr, g12_recUploadRowPitch,
-                                    srcW, &g12_recTexUsedW, TEX_W_MAX);
-    uploadFrameRows(fb, frameShift, g12_recUploadPtr, g12_recUploadRowPitch, TEX_W_MAX);
+    UINT copyW = clearUploadColumns(p.uploadPtr, p.uploadRowPitch, srcW, &p.texUsedW, TEX_W_MAX);
+    uploadFrameRows(fb, frameShift, p.uploadPtr, p.uploadRowPitch, TEX_W_MAX);
 
     // 3) Noise mask (only when palMode requests it). Same PRNG mechanic as
     //    live render, but advanced by a capture-local counter so the live
@@ -2790,17 +2669,17 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
     bool needsNoise = (pVideo->palMode == VIDEO_PAL_SHARP_NOISE ||
                        pVideo->palMode == VIDEO_PAL_BLUR_NOISE);
     if (needsNoise) {
-        g12_recNoiseRndVal *= 13;
-        UINT32 rnd      = g12_recNoiseRndVal;
-        UINT8* noiseDst = g12_recNoiseUploadPtr;
-        int    nPitch   = (int)g12_recNoiseUploadRowPitch;
+        p.noiseRndVal *= 13;
+        UINT32 rnd      = p.noiseRndVal;
+        UINT8* noiseDst = p.noiseUploadPtr;
+        int    nPitch   = (int)p.noiseUploadRowPitch;
         if (frameDoubleWidth) {
             for (int y = 0; y < srcH; y++) {
                 UINT8* row = noiseDst + y * nPitch;
-                for (int p = 0; p + 1 < srcW; p += 2) {
+                for (int x = 0; x + 1 < srcW; x += 2) {
                     UINT8 n = (UINT8)((rnd >> 29) & 0x07);
-                    row[p    ] = n;
-                    row[p + 1] = n;
+                    row[x    ] = n;
+                    row[x + 1] = n;
                     rnd *= 23;
                 }
                 if ((srcW & 1) != 0) {
@@ -2811,8 +2690,8 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
         } else {
             for (int y = 0; y < srcH; y++) {
                 UINT8* row = noiseDst + y * nPitch;
-                for (int p = 0; p < srcW; p++) {
-                    row[p] = (UINT8)((rnd >> 29) & 0x07);
+                for (int x = 0; x < srcW; x++) {
+                    row[x] = (UINT8)((rnd >> 29) & 0x07);
                     rnd *= 23;
                 }
             }
@@ -2930,7 +2809,7 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
         cb.texHf           = (float)TEX_H;
         cb.doubleWidthFlag = frameDoubleWidth ? 1.0f : 0.0f;
 
-        memcpy(g12_recCbufPtr, &cb, sizeof(cb));
+        memcpy(p.cbufPtr, &cb, sizeof(cb));
 
         // Vertex buffer: full-NDC quad with the AR-corrected UV bounds. UV
         // values outside [srcUvMinU,srcUvMaxU] x [srcUvMinV,srcUvMaxV] are
@@ -2942,7 +2821,7 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
             { -1.0f, -1.0f, uv.u0, uv.v1 },
             { +1.0f, -1.0f, uv.u1, uv.v1 },
         };
-        memcpy(g12_recVtxPtr, verts, sizeof(verts));
+        memcpy(p.vtxPtr, verts, sizeof(verts));
     }
 
     // 5) Build the command list.
@@ -2955,8 +2834,8 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
     ID3D12PipelineState* recPso = g12_recSavedHdr ? g12_psoRecHdr.Get()
                                                   : (g12_hdrActive ? g12_psoRec.Get()
                                                                    : g12_pso.Get());
-    g12_recCmdAlloc->Reset();
-    g12_recCmdList->Reset(g12_recCmdAlloc.Get(), recPso);
+    p.cmdAlloc->Reset();
+    p.cmdList->Reset(p.cmdAlloc.Get(), recPso);
 
     auto barrier = [&](ID3D12Resource* res,
                        D3D12_RESOURCE_STATES before,
@@ -2967,92 +2846,91 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
         rb.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         rb.Transition.StateBefore = before;
         rb.Transition.StateAfter  = after;
-        g12_recCmdList->ResourceBarrier(1, &rb);
+        p.cmdList->ResourceBarrier(1, &rb);
     };
 
     // -- Source texture: PSR -> COPY_DEST, upload, COPY_DEST -> PSR ---------
-    barrier(g12_recSrcTexture.Get(),
+    barrier(p.srcTexture.Get(),
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATE_COPY_DEST);
     {
         D3D12_TEXTURE_COPY_LOCATION dl = {};
-        dl.pResource        = g12_recSrcTexture.Get();
+        dl.pResource        = p.srcTexture.Get();
         dl.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         dl.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION sl = {};
-        sl.pResource                          = g12_recUploadBuf.Get();
+        sl.pResource                          = p.uploadBuf.Get();
         sl.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         sl.PlacedFootprint.Footprint.Format   = DXGI_FORMAT_B8G8R8A8_UNORM;
         sl.PlacedFootprint.Footprint.Width    = TEX_W_MAX;
         sl.PlacedFootprint.Footprint.Height   = TEX_H;
         sl.PlacedFootprint.Footprint.Depth    = 1;
-        sl.PlacedFootprint.Footprint.RowPitch = g12_recUploadRowPitch;
+        sl.PlacedFootprint.Footprint.RowPitch = p.uploadRowPitch;
         D3D12_BOX box = { 0, 0, 0, copyW, TEX_H, 1 };
-        g12_recCmdList->CopyTextureRegion(&dl, 0, 0, 0, &sl, &box);
+        p.cmdList->CopyTextureRegion(&dl, 0, 0, 0, &sl, &box);
     }
-    barrier(g12_recSrcTexture.Get(),
+    barrier(p.srcTexture.Get(),
             D3D12_RESOURCE_STATE_COPY_DEST,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     // -- Optional noise upload ----------------------------------------------
     if (needsNoise) {
-        barrier(g12_recNoiseTexture.Get(),
+        barrier(p.noiseTexture.Get(),
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                 D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_TEXTURE_COPY_LOCATION dl = {};
-        dl.pResource        = g12_recNoiseTexture.Get();
+        dl.pResource        = p.noiseTexture.Get();
         dl.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         dl.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION sl = {};
-        sl.pResource                          = g12_recNoiseUploadBuf.Get();
+        sl.pResource                          = p.noiseUploadBuf.Get();
         sl.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         sl.PlacedFootprint.Footprint.Format   = DXGI_FORMAT_R8_UNORM;
         sl.PlacedFootprint.Footprint.Width    = TEX_W_MAX;
         sl.PlacedFootprint.Footprint.Height   = TEX_H;
         sl.PlacedFootprint.Footprint.Depth    = 1;
-        sl.PlacedFootprint.Footprint.RowPitch = g12_recNoiseUploadRowPitch;
+        sl.PlacedFootprint.Footprint.RowPitch = p.noiseUploadRowPitch;
         D3D12_BOX box = { 0, 0, 0, (UINT)srcW, TEX_H, 1 };
-        g12_recCmdList->CopyTextureRegion(&dl, 0, 0, 0, &sl, &box);
-        barrier(g12_recNoiseTexture.Get(),
+        p.cmdList->CopyTextureRegion(&dl, 0, 0, 0, &sl, &box);
+        barrier(p.noiseTexture.Get(),
                 D3D12_RESOURCE_STATE_COPY_DEST,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 
     // -- Record RT: PSR -> RENDER_TARGET, draw, RT -> COPY_SOURCE -----------
-    barrier(g12_recRT.Get(),
+    barrier(p.rt.Get(),
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g12_recRtvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = p.rtvHeap->GetCPUDescriptorHandleForHeapStart();
     float clearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-    g12_recCmdList->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
-    g12_recCmdList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    p.cmdList->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
+    p.cmdList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 
     D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)g12_recW, (float)g12_recH, 0.0f, 1.0f };
     D3D12_RECT     sc = { 0, 0, (LONG)g12_recW, (LONG)g12_recH };
-    g12_recCmdList->RSSetViewports(1, &vp);
-    g12_recCmdList->RSSetScissorRects(1, &sc);
+    p.cmdList->RSSetViewports(1, &vp);
+    p.cmdList->RSSetScissorRects(1, &sc);
 
-    g12_recCmdList->SetPipelineState(recPso);
-    g12_recCmdList->SetGraphicsRootSignature(g12_rootSig.Get());
+    p.cmdList->SetPipelineState(recPso);
+    p.cmdList->SetGraphicsRootSignature(g12_rootSig.Get());
 
-    ID3D12DescriptorHeap* heaps[] = { g12_recSrvHeap.Get(), g12_samplerHeap.Get() };
-    g12_recCmdList->SetDescriptorHeaps(2, heaps);
-    g12_recCmdList->SetGraphicsRootDescriptorTable(
-        0, g12_recSrvHeap->GetGPUDescriptorHandleForHeapStart());
+    ID3D12DescriptorHeap* heaps[] = { p.srvHeap.Get(), g12_samplerHeap.Get() };
+    p.cmdList->SetDescriptorHeaps(2, heaps);
+    p.cmdList->SetGraphicsRootDescriptorTable(
+        0, p.srvHeap->GetGPUDescriptorHandleForHeapStart());
 
     D3D12_GPU_DESCRIPTOR_HANDLE samp = g12_samplerHeap->GetGPUDescriptorHandleForHeapStart();
     if (props->scalingFilter == P_D3D_SCALE_BILINEAR) samp.ptr += g12_samplerSize;
-    g12_recCmdList->SetGraphicsRootDescriptorTable(1, samp);
+    p.cmdList->SetGraphicsRootDescriptorTable(1, samp);
 
-    g12_recCmdList->SetGraphicsRootConstantBufferView(
-        2, g12_recCbuf->GetGPUVirtualAddress());
+    p.cmdList->SetGraphicsRootConstantBufferView(2, p.cbuf->GetGPUVirtualAddress());
 
-    g12_recCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    g12_recCmdList->IASetVertexBuffers(0, 1, &g12_recVtxView);
-    g12_recCmdList->DrawInstanced(4, 1, 0, 0);
+    p.cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    p.cmdList->IASetVertexBuffers(0, 1, &p.vtxView);
+    p.cmdList->DrawInstanced(4, 1, 0, 0);
 
-    barrier(g12_recRT.Get(),
+    barrier(p.rt.Get(),
             D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_COPY_SOURCE);
 
@@ -3061,11 +2939,11 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
     // otherwise D3D12 validation rejects the copy and the GPU can TDR.
     {
         D3D12_TEXTURE_COPY_LOCATION sl = {};
-        sl.pResource        = g12_recRT.Get();
+        sl.pResource        = p.rt.Get();
         sl.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         sl.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION dl = {};
-        dl.pResource                          = g12_recReadback.Get();
+        dl.pResource                          = p.readback.Get();
         dl.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         dl.PlacedFootprint.Footprint.Format   = g12_recSavedHdr
                                                 ? DXGI_FORMAT_R10G10B10A2_UNORM
@@ -3073,62 +2951,73 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
         dl.PlacedFootprint.Footprint.Width    = (UINT)g12_recW;
         dl.PlacedFootprint.Footprint.Height   = (UINT)g12_recH;
         dl.PlacedFootprint.Footprint.Depth    = 1;
-        dl.PlacedFootprint.Footprint.RowPitch = g12_recRowPitchAligned;
-        g12_recCmdList->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
+        dl.PlacedFootprint.Footprint.RowPitch = p.rowPitchAligned;
+        p.cmdList->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
     }
 
-    barrier(g12_recRT.Get(),
+    barrier(p.rt.Get(),
             D3D12_RESOURCE_STATE_COPY_SOURCE,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-    g12_recCmdList->Close();
+    p.cmdList->Close();
 
-    // 6) Submit + wait. The shared g12_cmdQueue serialises against live
-    //    render submissions; we use our own fence so live's WaitForFrame
-    //    isn't perturbed.
+    // 6) Submit. The shared g12_cmdQueue serialises against live render
+    //    submissions; the path's own fence leaves live's WaitForFrame alone.
     {
-        ID3D12CommandList* lists[] = { g12_recCmdList.Get() };
+        ID3D12CommandList* lists[] = { p.cmdList.Get() };
         g12_cmdQueue->ExecuteCommandLists(1, lists);
     }
+    ++p.fenceCtr;
+    g12_cmdQueue->Signal(p.fence.Get(), p.fenceCtr);
+    return p.fenceCtr;
+}
 
-    ++g12_recFenceCtr;
-    g12_cmdQueue->Signal(g12_recFence.Get(), g12_recFenceCtr);
-    if (g12_recFence->GetCompletedValue() < g12_recFenceCtr) {
-        g12_recFence->SetEventOnCompletion(g12_recFenceCtr, g12_recFenceEvent);
-        DWORD wr = WaitForSingleObject(g12_recFenceEvent, 1000);
-        if (wr != WAIT_OBJECT_0) return 0;
-    }
+static bool waitPathFence(RecPath& p, UINT64 value)
+{
+    if (p.fence->GetCompletedValue() >= value) return true;
+    p.fence->SetEventOnCompletion(value, p.fenceEvent);
+    return WaitForSingleObject(p.fenceEvent, 1000) == WAIT_OBJECT_0;
+}
 
-    // 7) Map readback, memcpy bottom-up to the caller. MF SinkWriter's
-    //    negative MF_MT_DEFAULT_STRIDE consumes the inverted layout.
-    D3D12_RANGE readRange = { 0, (SIZE_T)g12_recRowPitchAligned * (SIZE_T)g12_recH };
+/* Maps a finished readback and copies it out: bottom-up for SDR, which MF's
+** negative stride takes, top-down for HDR, which the P010 conversion takes. */
+static bool copyReadback(RecPath& p, void* dstBgra32, int dstPitch)
+{
+    D3D12_RANGE readRange = { 0, (SIZE_T)p.rowPitchAligned * (SIZE_T)g12_recH };
     void* mapped = nullptr;
-    HRESULT hr = g12_recReadback->Map(0, &readRange, &mapped);
-    if (FAILED(hr)) return 0;
+    if (FAILED(p.readback->Map(0, &readRange, &mapped))) return false;
 
     const UINT rowBytes = (UINT)g12_recW * 4;
-    UINT8*       dstRow = (UINT8*)dstBgra32;
+    UINT8*     dstRow   = (UINT8*)dstBgra32;
     if (g12_recSavedHdr) {
-        /* HDR: copy top-down (MF A2R10G10B10 input ignores negative stride). */
         const UINT8* srcRow = (const UINT8*)mapped;
         for (int y = 0; y < g12_recH; y++) {
             memcpy(dstRow, srcRow, rowBytes);
-            srcRow += g12_recRowPitchAligned;
+            srcRow += p.rowPitchAligned;
             dstRow += dstPitch;
         }
     } else {
-        /* SDR: copy bottom-up (MF SinkWriter's negative stride takes inverted). */
-        const UINT8* srcRow = (const UINT8*)mapped + (UINT)(g12_recH - 1) * g12_recRowPitchAligned;
+        const UINT8* srcRow = (const UINT8*)mapped + (UINT)(g12_recH - 1) * p.rowPitchAligned;
         for (int y = 0; y < g12_recH; y++) {
             memcpy(dstRow, srcRow, rowBytes);
-            srcRow -= g12_recRowPitchAligned;
+            srcRow -= p.rowPitchAligned;
             dstRow += dstPitch;
         }
     }
-
     D3D12_RANGE writeRange = { 0, 0 };
-    g12_recReadback->Unmap(0, &writeRange);
-    return 1;
+    p.readback->Unmap(0, &writeRange);
+    return true;
+}
+
+extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
+                                           D3DProperties* props,
+                                           void* dstBgra32, int dstPitch)
+{
+    if (!dstBgra32) return 0;
+    RecLockShared recLock;
+    UINT64 value = drawRecord(g12_recEmu, fb, pVideo, props);
+    if (value == 0 || !waitPathFence(g12_recEmu, value)) return 0;
+    return copyReadback(g12_recEmu, dstBgra32, dstPitch) ? 1 : 0;
 }
 
 extern "C" void D3D12RecordEnd(void)
@@ -3146,14 +3035,14 @@ extern "C" void D3D12RecordEnd(void)
 //
 // Bound to a child HWND in the render-progress dialog so the user can see
 // HDR-encoded captured frames as actual HDR (GDI's preview path is SDR-only).
-// Sized at recording resolution (= g12_recRT) so a single CopyResource into
+// Sized at recording resolution (= g12_recEmu.rt) so a single CopyResource into
 // the swap chain backbuffer is exact; DXGI_SCALING_STRETCH at Present time
 // scales to whatever the visible HWND size is.
 
 extern "C" int D3D12HdrPreviewBegin(HWND hwnd, int width, int height)
 {
     if (!g12_ready || !g12_device || !hwnd) return 0;
-    if (!g12_recRT || g12_recSavedHdr == 0) return 0;
+    if (!g12_recEmu.rt || g12_recSavedHdr == 0) return 0;
     if (g12_previewActive.load(std::memory_order_acquire)) return 1;  /* already running */
 
     HRESULT hr;
@@ -3221,7 +3110,7 @@ extern "C" int D3D12HdrPreviewBlit(void)
     /* Acquire-load pairs with End's release store; previewSwap check
     ** guards against a null-swap teardown that skips the flag flip. */
     if (!g12_previewActive.load(std::memory_order_acquire)
-        || !g12_recRT || !g12_previewSwap) return 0;
+        || !g12_recEmu.rt || !g12_previewSwap) return 0;
 
     UINT idx = g12_previewSwap->GetCurrentBackBufferIndex();
     ID3D12Resource* back = g12_previewBackbuffers[idx].Get();
@@ -3242,20 +3131,20 @@ extern "C" int D3D12HdrPreviewBlit(void)
         g12_previewCmdList->ResourceBarrier(1, &rb);
     };
 
-    /* g12_recRT was left in PIXEL_SHADER_RESOURCE by D3D12RecordCaptureFromFrame. */
-    barrier(g12_recRT.Get(),
+    /* g12_recEmu.rt was left in PIXEL_SHADER_RESOURCE by D3D12RecordCaptureFromFrame. */
+    barrier(g12_recEmu.rt.Get(),
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATE_COPY_SOURCE);
     barrier(back,
             D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATE_COPY_DEST);
 
-    g12_previewCmdList->CopyResource(back, g12_recRT.Get());
+    g12_previewCmdList->CopyResource(back, g12_recEmu.rt.Get());
 
     barrier(back,
             D3D12_RESOURCE_STATE_COPY_DEST,
             D3D12_RESOURCE_STATE_PRESENT);
-    barrier(g12_recRT.Get(),
+    barrier(g12_recEmu.rt.Get(),
             D3D12_RESOURCE_STATE_COPY_SOURCE,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
@@ -3301,37 +3190,7 @@ extern "C" void D3D12HdrPreviewEnd(void)
 
 static void releaseRecordResources(void)
 {
-    // Make sure no pending GPU work is referencing what we're about to free.
-    // Capture's own internal fence wait already returns synchronously, so
-    // GetCompletedValue should already match -- but if a Capture failed
-    // mid-flight (e.g. Map() failed) the Signal may have raced ahead. Cap
-    // the wait at 1 second to avoid a zombie record session hanging the
-    // next "Render to video" attempt.
-    if (g12_recFence && g12_recFenceCtr > 0
-        && g12_recFence->GetCompletedValue() < g12_recFenceCtr) {
-        g12_recFence->SetEventOnCompletion(g12_recFenceCtr, g12_recFenceEvent);
-        WaitForSingleObject(g12_recFenceEvent, 1000);
-    }
-
-    g12_recVtxBuf.Reset();         g12_recVtxPtr  = nullptr;
-    g12_recCbuf.Reset();           g12_recCbufPtr = nullptr;
-    g12_recUploadBuf.Reset();      g12_recUploadPtr = nullptr;
-    g12_recNoiseUploadBuf.Reset(); g12_recNoiseUploadPtr = nullptr;
-    g12_recSrcTexture.Reset();
-    g12_recNoiseTexture.Reset();
-    g12_recSrvHeap.Reset();
-    g12_recReadback.Reset();
-    g12_recRT.Reset();
-    g12_recRtvHeap.Reset();
-    g12_recCmdList.Reset();
-    g12_recCmdAlloc.Reset();
-    if (g12_recFenceEvent) { CloseHandle(g12_recFenceEvent); g12_recFenceEvent = NULL; }
-    g12_recFence.Reset();
-    g12_recFenceCtr            = 0;
-    g12_recRowPitchAligned     = 0;
-    g12_recUploadRowPitch      = 0;
-    g12_recNoiseUploadRowPitch = 0;
-    g12_recNoiseRndVal         = 51;
+    releasePath(g12_recEmu);
     g12_recW = 0;
     g12_recH = 0;
 }

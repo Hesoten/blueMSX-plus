@@ -1350,7 +1350,7 @@ static void captureOfflineFrame(RecSession& s)
         recorderAddFrame(s, s.readback.data(), width * height * 4,
                          /*dropOnFull=*/false, /*mark=*/0);
         if (g_recHdrActive) {
-            /* HDR preview: blit g12_recRT to dialog's HDR swap chain
+            /* HDR preview: blit the capture target to dialog's HDR swap chain
             ** (decimated to ~6 fps for GPU/CPU cost). */
             if ((g_previewSnapCnt++ % PREVIEW_DECIMATE) == 0) {
                 D3D12HdrPreviewBlit();
