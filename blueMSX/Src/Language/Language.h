@@ -191,6 +191,9 @@ char* langPropCaptureCodec();
 char* langPropCaptureAutoName();
 char* langPropCapturePromptName();
 char* langPropCaptureShowToast();
+char* langPropCaptureSpeed();
+char* langPropCaptureSpeedShown();
+char* langPropCaptureSpeedNormal();
 
 
 //----------------------

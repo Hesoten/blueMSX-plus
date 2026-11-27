@@ -186,12 +186,13 @@ int  emulatorIsEmuThread(void);
 ** the end of its active display, inside their own access or timer: the hook must not sync them. */
 void emulatorTap(EmuTapPoint point);
 
-/* How a live recording takes the run a sync hands out; all but FORWARD are silent. */
+/* How a live recording takes the run a sync hands out; HOLD_REV, BACKSTEP and STEP are silent. */
 typedef enum {
     EMU_REC_FORWARD,    /* the sound it makes and the frames it shows */
     EMU_REC_HOLD_REV,   /* reverse play: by the wall clock */
     EMU_REC_BACKSTEP,   /* a step back: one frame slot at its end */
-    EMU_REC_STEP        /* a step: one frame slot for each frame it shows */
+    EMU_REC_STEP,       /* a step: one frame slot for each frame it shows */
+    EMU_REC_FAST        /* max speed or a load boost: as seen, or as FORWARD */
 } EmuRecMode;
 /* Called on the emulation thread as each sync hands out a run. */
 typedef void (*EmuRecordFn)(EmuRecMode mode);
@@ -200,6 +201,10 @@ void emulatorSetRecordHook(EmuRecordFn fn);
 ** screen (shown) and where a step back ends, which takes a frame slot (slot). */
 typedef void (*EmuRecordArriveFn)(int shown, int slot);
 void emulatorSetRecordArrive(EmuRecordArriveFn fn);
+/* Non-zero for a live recording taken as if run at normal speed: the sound is made at
+** normal tempo and pitch whatever the speed, and a sync hands out at most sliceMs of
+** emulated time. 0 ends it; the change takes effect at the next sync. */
+void emulatorSetRecordNormalSpeed(int sliceMs);
 /* Goes up whenever the emulation thread waits for a resume, so a wall clock restarts. */
 UInt32 emulatorWaitGeneration(void);
 

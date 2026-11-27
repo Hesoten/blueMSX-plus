@@ -166,6 +166,9 @@ void langInitSwedish(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Automatiskt filnamn";
     ls->propCapturePromptName       = "Fråga efter filnamn";
     ls->propCaptureShowToast        = "Visa avisering vid avslutning";
+    ls->propCaptureSpeed            = "Vid ändrad hastighet:";
+    ls->propCaptureSpeedShown       = "Spela in med visad hastighet";
+    ls->propCaptureSpeedNormal      = "Spela in i normal hastighet";
 
 
     //----------------------

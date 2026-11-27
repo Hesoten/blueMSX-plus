@@ -48,6 +48,7 @@
 
 #include "Win32Recorder.h"
 #include "Win32D3D12.h"
+#include "Win32WasapiSound.h"
 #include "Win32MediaFoundation.h"
 
 extern "C" {
@@ -110,6 +111,7 @@ struct RecConfig {
     int          codec;      // CAP_VIDEO_H264 or CAP_VIDEO_HEVC; HDR forces HEVC
     unsigned     id;         // sent with each event, so a late one is ignored
     HWND         notify;     // receives WM_RECORDER_EVENT
+    bool         normalSpeed = false;  // live: CAP_SPEED_NORMAL, taken at the start
 };
 
 // Video frames live in the session's pre-allocated pool (no per-push
@@ -128,6 +130,8 @@ struct RecItem {
 };
 
 static const int    VIDEO_POOL_SLOTS = 64;
+/* Frames a sync runs at most while recording at normal speed, so one run fits the pool. */
+static const int    NORMAL_SLICE_FRAMES = VIDEO_POOL_SLOTS / 4;
 // Audio chunk cap (live): video is bounded by the pool, audio by this count,
 // so the queue cannot grow without limit when the encoder falls behind.
 static const size_t AUDIO_QUEUE_MAX  = 64;
@@ -137,6 +141,8 @@ static const UInt64 STAGE_FRAMES     = 1024;
 static const UInt64 GRID_MARGIN      = 10;
 /* One wall clock step longer than this is a sleep or a hibernation, not play. */
 static const UInt64 WALL_STEP_MAX    = 2 * AUDIO_SAMPLE_RATE;
+/* Leaving fast-forward for play, the sound still in the ring plays out, at most this. */
+static const UInt32 FF_TAIL_MAX      = AUDIO_SAMPLE_RATE / 10;
 
 enum StopMode { STOP_NONE, STOP_DRAIN, STOP_ABANDON };
 
@@ -165,6 +171,15 @@ struct LiveTimeline {
     std::atomic<UInt64>  clock{0};
     std::vector<uint8_t> stage;
     UInt64               stageSilence = 0;
+    /* Fast-forward as seen is heard through the output ring, which takes the sound
+    ** made faster than it plays out as it can and drops the rest; this one stands
+    ** for it, drained by the wall clock. Also under mtx. */
+    std::vector<Int16>   ffRing;
+    UInt32               ffRead     = 0;   // samples
+    UInt32               ffAvail    = 0;   // samples
+    BOOL                 ffSkipping = FALSE;
+    Int16                ffLast[2]  = {};  // the last frame put
+    UInt32               ffSplice   = 0;   // frames still to ramp after a skip
     // Set by each sync on the emulation thread; the tap reads the mode.
     std::atomic<int>     mode{EMU_REC_FORWARD};
     /* The time the emulation thread has reached. Each live sound item carries it in
@@ -1089,14 +1104,12 @@ static void flushStageLocked(RecSession& s)
     s.cv.notify_one();
 }
 
-// Live sound or, with samples NULL, silence put on the timeline: the clock goes
-// up with the queueing, in one step under s.mtx. Gathered first, so the queue
+// With s.mtx held: live sound or, with samples NULL, silence put on the timeline;
+// the clock goes up with the queueing, in one step. Gathered first, so the queue
 // holds more than a few syncs.
-static void liveAddSound(RecSession& s, const Int16* samples, UInt64 frames)
+static void liveAddSoundLocked(RecSession& s, const Int16* samples, UInt64 frames)
 {
-    if (frames == 0) return;
-    std::lock_guard<std::mutex> lock(s.mtx);
-    if (!s.accepting) return;
+    if (frames == 0 || !s.accepting) return;
     LiveTimeline& tl = s.tl;
     tl.clock.store(tl.clock.load() + frames);
     if (samples != NULL) {
@@ -1109,6 +1122,63 @@ static void liveAddSound(RecSession& s, const Int16* samples, UInt64 frames)
         tl.stageSilence += frames;
         if (tl.stageSilence >= STAGE_FRAMES) flushStageLocked(s);
     }
+}
+
+static void liveAddSound(RecSession& s, const Int16* samples, UInt64 frames)
+{
+    std::lock_guard<std::mutex> lock(s.mtx);
+    liveAddSoundLocked(s, samples, frames);
+}
+
+static void ffRingPut(RecSession& s, const Int16* samples, UInt32 count)
+{
+    std::lock_guard<std::mutex> lock(s.mtx);
+    LiveTimeline& tl = s.tl;
+    UInt32 size = (UInt32)tl.ffRing.size();
+    UInt32 end  = tl.ffRead + tl.ffAvail;
+    BOOL   resumed;
+    if (count == 0 || !wasapiRingTakes(tl.ffAvail, size, 2, emulatorIsFastForwarding(), count,
+                                       &tl.ffSkipping, &resumed)) return;
+    /* After a skip the output ramps in from the frame before it; so does this. */
+    if (resumed) tl.ffSplice = WASAPI_SPLICE_FRAMES;
+    Int16  ramp[WASAPI_SPLICE_FRAMES * 2];
+    UInt32 n = tl.ffSplice > 0
+             ? wasapiSpliceRamp(ramp, samples, count / 2, 2, tl.ffLast, &tl.ffSplice) : 0;
+    for (UInt32 i = 0; i < count; i++) {
+        tl.ffRing[(end + i) % size] = i < n * 2 ? ramp[i] : samples[i];
+    }
+    tl.ffAvail  += count;
+    tl.ffLast[0] = samples[count - 2];
+    tl.ffLast[1] = samples[count - 1];
+}
+
+/* Up to frames of the ring onto the timeline; returns the frames taken. */
+static UInt64 ffRingTake(RecSession& s, UInt64 frames)
+{
+    std::lock_guard<std::mutex> lock(s.mtx);
+    LiveTimeline& tl = s.tl;
+    UInt32 size = (UInt32)tl.ffRing.size();
+    UInt64 n    = frames < tl.ffAvail / 2 ? frames : tl.ffAvail / 2;
+    UInt32 left = (UInt32)n * 2;
+    while (left > 0) {
+        UInt32 run = size - tl.ffRead < left ? size - tl.ffRead : left;
+        liveAddSoundLocked(s, tl.ffRing.data() + tl.ffRead, run / 2);
+        tl.ffRead   = (tl.ffRead + run) % size;
+        tl.ffAvail -= run;
+        left       -= run;
+    }
+    return n;
+}
+
+static void ffRingClear(RecSession& s)
+{
+    std::lock_guard<std::mutex> lock(s.mtx);
+    LiveTimeline& tl = s.tl;
+    tl.ffRead     = 0;
+    tl.ffAvail    = 0;
+    tl.ffSkipping = FALSE;
+    tl.ffSplice   = 0;
+    tl.ffLast[0]  = tl.ffLast[1] = 0;
 }
 
 // Stops the session taking input and asks its worker to end: STOP_DRAIN
@@ -1997,16 +2067,21 @@ static UInt64 recWallFrames(const LiveTimeline& tl, LONGLONG now)
     return frames > WALL_STEP_MAX ? WALL_STEP_MAX : frames;
 }
 
+static bool recWallTimed(int mode)
+{
+    return mode == EMU_REC_HOLD_REV || mode == EMU_REC_FAST;
+}
+
 /* The timeline now: the sound queued, plus in a recorded run what the mix owes
-** for the time run since its last sync, or in reverse play the wall clock since
-** it was last counted. Never goes back. Emulation thread. */
+** for the time run since its last sync, or in reverse play and fast-forward as
+** seen the wall clock since it was last counted. Never goes back. Emulation thread. */
 static UInt64 recPosNow(LiveTimeline& tl)
 {
     UInt64 pos   = tl.clock.load();
     Mixer* mixer = mixerGetGlobalMixer();
     int    mode  = tl.mode.load();
     if (mode == EMU_REC_FORWARD && mixer) pos += mixerPendingFrames(mixer);
-    if (mode == EMU_REC_HOLD_REV && tl.wallGen == emulatorWaitGeneration()) {
+    if (recWallTimed(mode) && tl.wallGen == emulatorWaitGeneration()) {
         pos += recWallFrames(tl, recWallNow());
     }
     if (pos < tl.posLast) pos = tl.posLast;
@@ -2030,6 +2105,9 @@ static void recorderLiveSync(EmuRecMode mode)
     LONGLONG      now  = recWallNow();
     UInt32        gen  = emulatorWaitGeneration();
     int           prev = tl.mode.load();
+    if (mode == EMU_REC_FAST && s.cfg.normalSpeed) {
+        mode = EMU_REC_FORWARD;
+    }
     /* After a pause, load or rewind the first frame may share the slot of the last
     ** one before; it is read back as well and replaces it on the grid. */
     if (mode != prev || gen != tl.wallGen) tl.emuSlot = ~0ULL;
@@ -2037,15 +2115,23 @@ static void recorderLiveSync(EmuRecMode mode)
     ** once it has caught up with the frames stamped before the wait. */
     if (gen != tl.wallGen) {
         UInt64 clock = tl.clock.load();
-        if (prev == EMU_REC_HOLD_REV && tl.posLast > clock) {
+        if (recWallTimed(prev) && tl.posLast > clock) {
             liveAddSound(s, NULL, tl.posLast - clock);
         }
         tl.wallGen  = gen;
         tl.wallBase = now;
+        ffRingClear(s);
     }
-    if (prev == EMU_REC_HOLD_REV) {
+    if (recWallTimed(prev)) {
         UInt64 frames = recWallFrames(tl, now);
+        if (prev == EMU_REC_FAST) frames -= ffRingTake(s, frames);
         liveAddSound(s, NULL, frames);
+    }
+    /* Out of fast-forward the output ring plays out on, unless reverse play or a step
+    ** silences it. */
+    if (prev == EMU_REC_FAST && mode != EMU_REC_FAST) {
+        if (mode == EMU_REC_FORWARD) ffRingTake(s, FF_TAIL_MAX);
+        ffRingClear(s);
     }
     tl.wallBase = now;
     tl.mode.store(mode);
@@ -2058,9 +2144,10 @@ static Int32 recorderLiveAudioTap(void* dummy, Int16* buffer, UInt32 count)
 {
     (void)dummy;
     SessionRef ref;
-    if (ref.s && ref.s->tl.mode.load() == EMU_REC_FORWARD) {
-        liveAddSound(*ref.s, buffer, count / 2);
-    }
+    if (!ref.s) return 0;
+    int mode = ref.s->tl.mode.load();
+    if (mode == EMU_REC_FORWARD) liveAddSound(*ref.s, buffer, count / 2);
+    if (mode == EMU_REC_FAST)    ffRingPut(*ref.s, buffer, count & ~1u);
     return 0;
 }
 
@@ -2077,6 +2164,7 @@ static UInt64 recorderLiveMark(void)
     switch (s.tl.mode.load()) {
     case EMU_REC_FORWARD:
     case EMU_REC_HOLD_REV:
+    case EMU_REC_FAST:
         return recStamp(s.tl);
     case EMU_REC_STEP:
         mark = recStamp(s.tl);
@@ -2171,9 +2259,10 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     if (!D3D12RecordBegin(width, height, recHdr)) return 0;
 
     // Spawn the MF worker.
-    RecSession* s = startSession(makeConfig(RecKind::Live, filename.c_str(), fps,
-                                            width, height, recHdr != 0,
-                                            prop->capture.videoCodec));
+    RecConfig cfg = makeConfig(RecKind::Live, filename.c_str(), fps, width, height,
+                               recHdr != 0, prop->capture.videoCodec);
+    cfg.normalSpeed = prop->capture.speedRecording == CAP_SPEED_NORMAL;
+    RecSession* s = startSession(cfg);
     if (!s) {
         D3D12RecordEnd();
         return 0;
@@ -2182,6 +2271,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // 4 bytes/pixel for both BGRA8 and R10G10B10A2).
     s->readback.assign((size_t)width * (size_t)height * 4, 0);
     s->tl.wallGen = emulatorWaitGeneration() - 1;
+    s->tl.ffRing.assign((size_t)WASAPI_RING_FRAMES * 2, 0);
     g_rec = s;
     publishSession(s);
 
@@ -2191,6 +2281,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     if (mixer) mixerSetTapCallback(mixer, recorderLiveAudioTap, NULL);
     emulatorSetRecordArrive(recorderLiveArrive);
     emulatorSetRecordHook(recorderLiveSync);
+    emulatorSetRecordNormalSpeed(cfg.normalSpeed ? NORMAL_SLICE_FRAMES * 1000 / fps : 0);
     frameBufferSetRecordHooks(recorderLiveMark, recorderLiveShown);
     updateMinimizedDrawing();
     return 1;
@@ -2198,6 +2289,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
 
 static void unhookLive(void)
 {
+    emulatorSetRecordNormalSpeed(0);
     emulatorSetRecordHook(NULL);
     emulatorSetRecordArrive(NULL);
     frameBufferSetRecordHooks(NULL, NULL);

@@ -77,6 +77,7 @@ static volatile EmuTapFn emuTap;
 static volatile EmuRewindLeadFn emuRewindLead;
 static volatile EmuRecordFn emuRecord;
 static volatile EmuRecordArriveFn emuRecordArrive;
+static volatile int emuRecNormalMs;
 /* A step under way since it left a pause, a debugger step back to its arrival, and a step
 ** back that showed a frame; for a recording's mode and arrivals. */
 static volatile int    stepActive;
@@ -127,6 +128,10 @@ void emulatorSetRecordHook(EmuRecordFn fn) {
 
 void emulatorSetRecordArrive(EmuRecordArriveFn fn) {
     emuRecordArrive = fn;
+}
+
+void emulatorSetRecordNormalSpeed(int sliceMs) {
+    emuRecNormalMs = sliceMs;
 }
 
 UInt32 emulatorWaitGeneration(void) {
@@ -1793,6 +1798,58 @@ static int WaitForSync(int maxSpeed, int breakpointHit)
 /* WaitReverse returns it to have WaitForSync go on as it does when running. */
 #define RW_RUN_ON 0x7fffffff
 
+/* A disk boost goes off and on with every sector; a recording keeps it on until it has
+** been off this long, so its mode does not flutter. */
+#define REC_FAST_HOLD_MS 200
+
+static int recordFast(void)
+{
+    static int    fast;
+    static UInt32 lastFast;
+    UInt32 now = archGetSystemUpTime(1000);
+
+    if (emuMaxSpeed || emuMaxEmuSpeed) {
+        fast = 1;
+        lastFast = now;
+    }
+    else if (fast && now - lastFast >= REC_FAST_HOLD_MS) {
+        fast = 0;
+    }
+    return fast;
+}
+
+/* Holds the mix at normal speed while a recording asks for it, from this thread so it
+** never changes mid-run. Non-zero while the board runs faster than the mix, so the
+** output drops what it cannot play, as in fast-forward. */
+static int recordNormalSpeed(void)
+{
+    static int held;
+    int on = emuRecNormalMs > 0;
+
+    if (on != held) {
+        held = on;
+        mixerSetRecordFrequency(on ? 3579545 : 0);
+    }
+    return on && emuFrequency > 3579545;
+}
+
+/* Wall ms a sync may hand out while a recording at normal speed holds runs to sliceMs
+** of emulated time; the board converts them at the speed setting. */
+static UInt32 recordNormalLimit(UInt32 diffTime)
+{
+    int    sliceMs = emuRecNormalMs;
+    UInt32 limit;
+
+    if (sliceMs <= 0) {
+        return diffTime;
+    }
+    limit = (UInt32)((UInt64)sliceMs * 3579545 / emuFrequency);
+    if (limit == 0) {
+        limit = 1;
+    }
+    return diffTime < limit ? diffTime : limit;
+}
+
 /* The mode a live recording takes for the run handed out now. */
 static EmuRecMode recordMode(void)
 {
@@ -1802,7 +1859,10 @@ static EmuRecMode recordMode(void)
     if (emulatorDropsStops()) {
         return EMU_REC_HOLD_REV;
     }
-    return stepActive ? EMU_REC_STEP : EMU_REC_FORWARD;
+    if (stepActive) {
+        return EMU_REC_STEP;
+    }
+    return recordFast() ? EMU_REC_FAST : EMU_REC_FORWARD;
 }
 
 /* Board ticks as the ms a negative WaitForSync result covers, rounded up: the sync
@@ -2094,6 +2154,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     static UInt32 boostYieldTime = 0;
     static int soundFastForward = 0;
     int boost;
+    int soundFast;
 
     boardSetReplaySlice(0);
     /* A debugger step back has replayed up to its instruction, or was ended by something
@@ -2135,10 +2196,6 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     emuMaxEmuSpeed = maxSpeed;
     boost = emulatorIsFastForwarding();
     boardThinSnapshots(boost);
-    if (boost != soundFastForward) {
-        soundFastForward = boost;
-        archSoundSetFastForward(boost);
-    }
     li1 = archGetHiresTimer();
 
     RACE_TEST_POINT(RACE_PARK_DELAY);
@@ -2235,6 +2292,12 @@ static int WaitForSync(int maxSpeed, int stopCause) {
         EMU_TAP_IF_IDLE();
     }
     setTimerParked(0);
+    /* After the last park, as the limit on the run, so the mix and the sound agree with it. */
+    soundFast = recordNormalSpeed() || boost;
+    if (soundFast != soundFastForward) {
+        soundFastForward = soundFast;
+        archSoundSetFastForward(soundFast);
+    }
     li2 = archGetHiresTimer();
 
     emuTimeIdle  += li2 - li1;
@@ -2271,6 +2334,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
         ** read as zero. A fixed slice is what the loop runs on instead. */
         diffTime = EMU_BOOST_SLICE_MS;
     }
+    diffTime = recordNormalLimit(diffTime);
 
     emuUsageCurrent += diffTime;
 

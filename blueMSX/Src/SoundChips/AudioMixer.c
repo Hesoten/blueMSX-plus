@@ -85,29 +85,32 @@
 #define LAYOUT_TRIES 1000
 
 
-static int mixerCPUFrequency;
 static int mixerConnector;
-static int mixerCPUFrequencyFixed;
+/* Set from different threads, so the one in force is worked out at each read. */
+static volatile int mixerCPUFrequencyFixed;
+static volatile int mixerCPUFrequencyRecord;
+static volatile int mixerCPUFrequencyBoard;
 
 void mixerSetBoardFrequency(int CPUFrequency)
 {
-    if (mixerCPUFrequencyFixed != 0) {
-    	mixerCPUFrequency = mixerCPUFrequencyFixed;
-    }
-    else {
-    	mixerCPUFrequency = CPUFrequency;
-    }
+    mixerCPUFrequencyBoard = CPUFrequency;
 }
 
 void mixerSetBoardFrequencyFixed(int CPUFrequency)
 {
-	mixerCPUFrequencyFixed = CPUFrequency;
-    mixerCPUFrequency = mixerCPUFrequencyFixed;
+    mixerCPUFrequencyFixed = CPUFrequency;
+}
+
+void mixerSetRecordFrequency(int CPUFrequency)
+{
+    mixerCPUFrequencyRecord = CPUFrequency;
 }
 
 int mixerGetBoardFrequency(void)
 {
-    return mixerCPUFrequency;
+    int fixed  = mixerCPUFrequencyFixed;
+    int record = mixerCPUFrequencyRecord;
+    return fixed != 0 ? fixed : record != 0 ? record : mixerCPUFrequencyBoard;
 }
 
 typedef struct {
@@ -1155,7 +1158,7 @@ UInt32 mixerGetSampleRate(Mixer* mixer)
 /* Board cycles times rate per output sample: the step of the grid mixerSync counts on. */
 static UInt32 mixerSampleDivisor(void)
 {
-    return mixerCPUFrequency * (boardFrequency() / 3579545);
+    return mixerGetBoardFrequency() * (boardFrequency() / 3579545);
 }
 
 Int32 mixerSamplePhase(Mixer* mixer, UInt32 time, int phaseBits)

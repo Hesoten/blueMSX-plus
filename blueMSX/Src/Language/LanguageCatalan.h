@@ -166,6 +166,9 @@ void langInitCatalan(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Nom fitxer automàtic";
     ls->propCapturePromptName       = "Demana el nom del fitxer";
     ls->propCaptureShowToast        = "Mostra un avís en finalitzar la captura";
+    ls->propCaptureSpeed            = "Velocitat d'emulació canviada:";
+    ls->propCaptureSpeedShown       = "Enregistra a la velocitat vista";
+    ls->propCaptureSpeedNormal      = "Enregistra a velocitat normal";
 
 
     //----------------------

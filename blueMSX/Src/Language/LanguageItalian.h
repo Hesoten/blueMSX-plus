@@ -167,6 +167,9 @@ void langInitItalian(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Nome file automatico";
     ls->propCapturePromptName       = "Chiedi nome file";
     ls->propCaptureShowToast        = "Mostra avviso al termine";
+    ls->propCaptureSpeed            = "Velocità di emulazione cambiata:";
+    ls->propCaptureSpeedShown       = "Registra alla velocità vista";
+    ls->propCaptureSpeedNormal      = "Registra a velocità normale";
 
 
     //--------------------

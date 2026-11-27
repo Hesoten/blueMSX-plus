@@ -166,6 +166,9 @@ void langInitDutch(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Bestandsnaam automatisch";
     ls->propCapturePromptName       = "Vraag om bestandsnaam";
     ls->propCaptureShowToast        = "Toon melding bij voltooien";
+    ls->propCaptureSpeed            = "Bij andere emulatiesnelheid:";
+    ls->propCaptureSpeedShown       = "Opnemen zoals getoond";
+    ls->propCaptureSpeedNormal      = "Opnemen op normaal tempo";
 
 
     //----------------------

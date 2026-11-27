@@ -268,7 +268,10 @@ void mixerGetInstanceSetting(Mixer* mixer, Int32 type, Int32 slot, Int32 sslot, 
 UInt32 mixerGetPartlyMutedTypes(Mixer* mixer);
 
 void mixerSetBoardFrequency(int CPUFrequency);
+/* Hold the mixer at CPUFrequency whatever the board is set to, for a render and for a
+** live recording, the render's first; 0 lets go. */
 void mixerSetBoardFrequencyFixed(int CPUFrequency);
+void mixerSetRecordFrequency(int CPUFrequency);
 /* The clock the mixer counts samples by; 3579545 at normal speed. */
 int  mixerGetBoardFrequency(void);
 
