@@ -577,15 +577,17 @@ static DXGI_COLOR_SPACE_TYPE g12_hdrColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_N
 static void vApplyHdrMetadata(void);  /* defined alongside vD3D12RebuildBuffers */
 
 // --- Recording-readback state (post-render BGRA32 capture for MP4) -----------
-// Allocated on demand by D3D12RecordBegin and torn down by D3D12RecordEnd.
-// The capture path is independent of the live render: it owns its own source
-// texture + upload buffer + noise resources, builds its own CB (full-source-
-// region quad with scanUvPeriod = 1/TEX_H), and runs on the emu thread so
-// modal dialogs blocking the main thread don't stall it.
+// From D3D12RecordBegin to D3D12RecordEnd; each capture path has resources of its
+// own, apart from the live render. The emu path draws on the emu thread; the UI path
+// draws what the window shows into a ring of readbacks the recorder's worker copies.
+static const int UI_RING = 4;
 struct RecPath {
     ComPtr<ID3D12Resource>            rt;
     ComPtr<ID3D12DescriptorHeap>      rtvHeap;
-    ComPtr<ID3D12Resource>            readback;
+    ComPtr<ID3D12Resource>            readback[UI_RING];
+    UINT64                            slotFence[UI_RING];
+    volatile LONG                     slotBusy[UI_RING];   // drawn, not copied out yet
+    int                               ring;
     ComPtr<ID3D12CommandAllocator>    cmdAlloc;
     ComPtr<ID3D12GraphicsCommandList> cmdList;
     ComPtr<ID3D12Fence>               fence;
@@ -608,10 +610,21 @@ struct RecPath {
     UINT                              noiseUploadRowPitch;
     UINT32                            noiseRndVal;
     ComPtr<ID3D12DescriptorHeap>      srvHeap;
+    /* The frame before, for frame blending on the UI path, and its width. */
+    ComPtr<ID3D12Resource>            prevTexture;
+    int                               prevFrameW;
 };
-static RecPath g12_recEmu;
-static int     g12_recW = 0;
-static int     g12_recH = 0;
+static RecPath  g12_recEmu;
+static RecPath  g12_recUi;
+/* UI thread: the mark of the frame the window showed last, and whether the UI path
+** drew that frame, so its frame before is the window's. */
+static UInt64   g12_recUiShownMark = 0;
+static bool     g12_recUiPrevShown = false;
+/* Goes up with each allocation, so that a readback slot queued before a display reset
+** is not taken for one of the new set. */
+static unsigned g12_recEpoch = 0;
+static int      g12_recW = 0;
+static int      g12_recH = 0;
 
 // HDR offline-preview swap chain: a small R10G10B10A2 PQ swap chain bound to
 // a child HWND inside the modal render dialog, fed by CopyResource from
@@ -644,10 +657,11 @@ static bool g12_recAutoRebind = false;
 static int  g12_recSavedW     = 0;
 static int  g12_recSavedH     = 0;
 static int  g12_recSavedHdr   = 0;     /* 0 = BGRA8, 1 = R10G10B10A2_UNORM (HDR PQ) */
+static int  g12_recSavedShown = 0;     /* 1: the UI path too (a live recording) */
 
-/* A capture runs on the emulator thread while the UI thread may tear the device
-** down or build it again. Captures (one thread at a time) hold it shared from start
-** to readback; only the UI thread takes it exclusive. After the recorder's lock. */
+/* Captures hold it shared from start to readback, each on its path's own resources:
+** emu path (emulator thread), UI path (UI thread), its copy out (recorder's worker).
+** Only the UI thread takes it exclusive, for device resets. After the recorder's lock. */
 static SRWLOCK g12_recLock = SRWLOCK_INIT;
 struct RecLockShared {
     RecLockShared()  { AcquireSRWLockShared(&g12_recLock); }
@@ -672,6 +686,8 @@ static void recordCaptureLost(void)
 // recorder lifecycle stays grouped at the bottom of the file.
 static void releaseRecordResources(void);
 static int  allocRecordResources(int width, int height, int hdr);
+static void osdPass(ID3D12GraphicsCommandList* cl, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+                    int width, int height);
 
 // Child window hosts the DXGI swap chain: presenting on the caller's HWND
 // would leave a DWM redirection surface that blocks DDraw/GDI later.
@@ -1794,6 +1810,8 @@ int D3D12UpdateSurface(HWND hWnd, Video* pVideo, int syncVblank, D3DProperties* 
     // -- Acquire framebuffer ---------------------------------------------------
     FrameBuffer* fb = frameBufferFlipViewFrame(syncVblank);
     if (!fb) fb = frameBufferGetWhiteNoiseFrame();
+    /* As flipped: a recording draws it again at its own size. */
+    FrameBuffer* shownFb = fb;
     // Capture interlace state BEFORE deinterlace, to disable scanlines
     // on 480i content (matches VideoRender.c CPU path).
     bool isInterlacedSource = (fb->interlace != INTERLACE_NONE);
@@ -2179,6 +2197,7 @@ int D3D12UpdateSurface(HWND hWnd, Video* pVideo, int syncVblank, D3DProperties* 
         g12_cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         g12_cmdList->IASetVertexBuffers(0, 1, &g12_vtxView[g12_frameIndex]);
         g12_cmdList->DrawInstanced(4, 1, 0, 0);
+        osdPass(g12_cmdList.Get(), rtvH, w, h);
 
         rb.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
         rb.Transition.StateAfter  = D3D12_RESOURCE_STATE_PRESENT;
@@ -2203,6 +2222,11 @@ int D3D12UpdateSurface(HWND hWnd, Video* pVideo, int syncVblank, D3DProperties* 
         vApplyHdrMetadata();
     }
 
+    /* Queued ahead of the Present, so the recording's draw does not delay the
+    ** window's next Presents. */
+    UInt64 shownMark  = shownFb->recMark;
+    int    shownTaken = recorderCaptureShown(shownFb, pVideo, props);
+
     // Present(1, 0): wait for 1 VBlank (vsync).  No separate syncVblank=1
     // (manual raster check) path -- Present(1) covers both sync modes.
     g12_swapChain->Present(1, 0);
@@ -2213,6 +2237,11 @@ int D3D12UpdateSurface(HWND hWnd, Video* pVideo, int syncVblank, D3DProperties* 
     g12_cmdQueue->Signal(g12_fence.Get(), g12_fenceCtr);
 
     g12_frameIndex = g12_swapChain->GetCurrentBackBufferIndex();
+
+    /* A new frame shown but not drawn for the recording: the UI path's frame before
+    ** is then not the window's, and is not blended with. */
+    if (shownMark != g12_recUiShownMark && !shownTaken) g12_recUiPrevShown = false;
+    g12_recUiShownMark = shownMark;
 
     if (!syncVblank)
         archPollInput();
@@ -2464,7 +2493,7 @@ int D3D12UpdateWindowedMode(HWND /*hwnd*/, int width, int height,
 // CB. That means the recording RT sees the same MSX 4:3 native frame regardless
 // of whatever aspect ratio the visible window is using.
 
-extern "C" int D3D12RecordBegin(int width, int height, int hdr)
+extern "C" int D3D12RecordBegin(int width, int height, int hdr, int shown)
 {
     if (!g12_ready || !g12_device) return 0;
     if (width <= 0 || height <= 0) return 0;
@@ -2475,6 +2504,7 @@ extern "C" int D3D12RecordBegin(int width, int height, int hdr)
     g12_recSavedW     = width;
     g12_recSavedH     = height;
     g12_recSavedHdr   = hdr ? 1 : 0;
+    g12_recSavedShown = shown;
     g12_recAutoRebind = true;
 
     RecLockExclusive recLock;
@@ -2521,9 +2551,10 @@ static void releasePath(RecPath& p)
     p = RecPath();
 }
 
-static bool allocPath(RecPath& p, int width, int height, int hdr)
+static bool allocPath(RecPath& p, int width, int height, int hdr, int ring)
 {
     p = RecPath();
+    p.ring        = ring;
     p.noiseRndVal = 51;
 
     // SDR: B8G8R8A8 -- the readback maps directly to MFVideoFormat_RGB32.
@@ -2541,9 +2572,9 @@ static bool allocPath(RecPath& p, int width, int height, int hdr)
                                            p.rtvHeap->GetCPUDescriptorHandleForHeapStart());
     }
 
-    // ---- READBACK buffer big enough for one frame -----
+    // ---- READBACK buffers, one frame each -----
     p.rowPitchAligned = uploadPitch((UINT)width * 4);
-    {
+    for (int i = 0; i < ring; i++) {
         D3D12_HEAP_PROPERTIES hp = {};
         hp.Type = D3D12_HEAP_TYPE_READBACK;
         D3D12_RESOURCE_DESC rd = {};
@@ -2557,7 +2588,7 @@ static bool allocPath(RecPath& p, int width, int height, int hdr)
         rd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
         if (FAILED(g12_device->CreateCommittedResource(
                 &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                IID_PPV_ARGS(&p.readback)))) return false;
+                IID_PPV_ARGS(&p.readback[i])))) return false;
     }
 
     if (FAILED(g12_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -2589,8 +2620,14 @@ static bool allocPath(RecPath& p, int width, int height, int hdr)
     if (!createUploadBuf(p.noiseUploadRowPitch * TEX_H, p.noiseUploadBuf,
                          &p.noiseUploadPtr)) return false;
 
+    // The UI path blends with the frame before, as the window does.
+    if (ring > 1 &&
+        !createTex2D(TEX_W_MAX, DXGI_FORMAT_B8G8R8A8_UNORM, p.prevTexture)) {
+        return false;
+    }
+
     // SRV heap: 3 slots matching the live root signature -- source, the frame
-    // before (the source itself: recording never blends) and the noise mask.
+    // before (the source itself where there is none) and the noise mask.
     {
         D3D12_DESCRIPTOR_HEAP_DESC d = {};
         d.NumDescriptors = 3;
@@ -2610,7 +2647,8 @@ static bool allocPath(RecPath& p, int width, int height, int hdr)
 
         g12_device->CreateShaderResourceView(p.srcTexture.Get(), &srvBgra, h);
         h.ptr += srvSize;
-        g12_device->CreateShaderResourceView(p.srcTexture.Get(), &srvBgra, h);
+        g12_device->CreateShaderResourceView(p.prevTexture ? p.prevTexture.Get()
+                                                           : p.srcTexture.Get(), &srvBgra, h);
         h.ptr += srvSize;
 
         D3D12_SHADER_RESOURCE_VIEW_DESC srvR8 = {};
@@ -2627,19 +2665,30 @@ static int allocRecordResources(int width, int height, int hdr)
 {
     // If a previous recording session left state behind, clean it up first.
     releaseRecordResources();
-    if (!allocPath(g12_recEmu, width, height, hdr)) {
+    if (!allocPath(g12_recEmu, width, height, hdr, 1) ||
+        (g12_recSavedShown && !allocPath(g12_recUi, width, height, hdr, UI_RING))) {
         releaseRecordResources();
         return 0;
     }
     g12_recW = width;
     g12_recH = height;
+    ++g12_recEpoch;
     return 1;
 }
 
+/* The OSD, drawn over the window's image and over each recording's alike, so a
+** recording shows it as the screen does. Nothing to draw yet. */
+static void osdPass(ID3D12GraphicsCommandList* cl, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+                    int width, int height)
+{
+    (void)cl; (void)rtv; (void)width; (void)height;
+}
+
 /* Draws fb as the window does into p's target at the recording size, reads it
-** back and submits; the fence value to wait for, 0 when nothing ran. With
-** g12_recLock. */
-static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperties* props)
+** back into slot and submits; the fence value to wait for, 0 when nothing ran.
+** blend: the UI path's frame blending with the frame before. With g12_recLock. */
+static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperties* props,
+                         int slot, bool blend, bool prevShown)
 {
     if (!g12_ready || !g12_device || !p.rt || !p.srcTexture) return 0;
     // Mapped upload pointers must be valid -- a Map failure during alloc would
@@ -2658,6 +2707,11 @@ static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperti
     bool frameDoubleWidth = frameShift >= 1;
     if (srcW > (int)TEX_W_MAX) srcW = (int)TEX_W_MAX;
     int srcH = fb->lines;
+
+    // The frame before is blended only when it lines up, as on screen.
+    bool blendPrev = blend && prevShown && p.prevTexture && p.prevFrameW == fb->maxWidth;
+    bool copyPrev  = blend && p.prevTexture && p.prevFrameW != 0;
+    p.prevFrameW   = blend ? fb->maxWidth : 0;
 
     // 2) ARGB1555 -> BGRA8 into the capture-owned upload buffer.
     UINT copyW = clearUploadColumns(p.uploadPtr, p.uploadRowPitch, srcW, &p.texUsedW, TEX_W_MAX);
@@ -2699,7 +2753,7 @@ static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperti
     }
 
     // 4) Build CB. Most fields mirror live; recording-specific overrides:
-    //    - blendFramesEnable = 0 (no prev-frame state across captures)
+    //    - blendFramesEnable = the UI path's blend with the frame before only
     //    - UV / scanUvPeriod come from the same AR + crop helper the live
     //      path uses, so the user's Properties->Video aspect-ratio setting
     //      (NTSC PAR / PAL PAR / 1:1 / Auto / Stretch) is honoured. The
@@ -2774,7 +2828,7 @@ static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperti
             cb.scanShapeP = (float)spct / 100.0f * 4.0f;
         }
         cb.scalingFilter = (float)props->scalingFilter;
-        cb.blendFramesEnable  = 0.0f;
+        cb.blendFramesEnable  = blendPrev ? 1.0f : 0.0f;
         cb.gammaExp           = (float)pVideo->gamma;
         cb.contrast           = (float)pVideo->contrast;
         cb.saturation         = (float)pVideo->saturation;
@@ -2848,6 +2902,19 @@ static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperti
         rb.Transition.StateAfter  = after;
         p.cmdList->ResourceBarrier(1, &rb);
     };
+
+    // -- The frame before, kept before the source is overwritten -------------
+    if (copyPrev) {
+        barrier(p.srcTexture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barrier(p.prevTexture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_COPY_DEST);
+        p.cmdList->CopyResource(p.prevTexture.Get(), p.srcTexture.Get());
+        barrier(p.prevTexture.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        barrier(p.srcTexture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
 
     // -- Source texture: PSR -> COPY_DEST, upload, COPY_DEST -> PSR ---------
     barrier(p.srcTexture.Get(),
@@ -2929,6 +2996,7 @@ static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperti
     p.cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     p.cmdList->IASetVertexBuffers(0, 1, &p.vtxView);
     p.cmdList->DrawInstanced(4, 1, 0, 0);
+    osdPass(p.cmdList.Get(), rtv, g12_recW, g12_recH);
 
     barrier(p.rt.Get(),
             D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -2943,7 +3011,7 @@ static UINT64 drawRecord(RecPath& p, FrameBuffer* fb, Video* pVideo, D3DProperti
         sl.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         sl.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION dl = {};
-        dl.pResource                          = p.readback.Get();
+        dl.pResource                          = p.readback[slot].Get();
         dl.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         dl.PlacedFootprint.Footprint.Format   = g12_recSavedHdr
                                                 ? DXGI_FORMAT_R10G10B10A2_UNORM
@@ -2981,11 +3049,11 @@ static bool waitPathFence(RecPath& p, UINT64 value)
 
 /* Maps a finished readback and copies it out: bottom-up for SDR, which MF's
 ** negative stride takes, top-down for HDR, which the P010 conversion takes. */
-static bool copyReadback(RecPath& p, void* dstBgra32, int dstPitch)
+static bool copyReadback(RecPath& p, int slot, void* dstBgra32, int dstPitch)
 {
     D3D12_RANGE readRange = { 0, (SIZE_T)p.rowPitchAligned * (SIZE_T)g12_recH };
     void* mapped = nullptr;
-    if (FAILED(p.readback->Map(0, &readRange, &mapped))) return false;
+    if (FAILED(p.readback[slot]->Map(0, &readRange, &mapped))) return false;
 
     const UINT rowBytes = (UINT)g12_recW * 4;
     UINT8*     dstRow   = (UINT8*)dstBgra32;
@@ -3005,7 +3073,7 @@ static bool copyReadback(RecPath& p, void* dstBgra32, int dstPitch)
         }
     }
     D3D12_RANGE writeRange = { 0, 0 };
-    p.readback->Unmap(0, &writeRange);
+    p.readback[slot]->Unmap(0, &writeRange);
     return true;
 }
 
@@ -3015,9 +3083,48 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
 {
     if (!dstBgra32) return 0;
     RecLockShared recLock;
-    UINT64 value = drawRecord(g12_recEmu, fb, pVideo, props);
+    UINT64 value = drawRecord(g12_recEmu, fb, pVideo, props, 0, false, false);
     if (value == 0 || !waitPathFence(g12_recEmu, value)) return 0;
-    return copyReadback(g12_recEmu, dstBgra32, dstPitch) ? 1 : 0;
+    return copyReadback(g12_recEmu, 0, dstBgra32, dstPitch) ? 1 : 0;
+}
+
+extern "C" int D3D12RecordCaptureShown(FrameBuffer* fb, Video* pVideo, D3DProperties* props,
+                                       int* slot, unsigned* epoch)
+{
+    /* Never waits: a reset under way, the frame before still being drawn, or no
+    ** readback slot the worker has copied out passes this frame by. */
+    if (!TryAcquireSRWLockShared(&g12_recLock)) return 0;
+    RecPath& p    = g12_recUi;
+    int      free = -1;
+    if (p.rt && p.fence && p.fence->GetCompletedValue() >= p.fenceCtr) {
+        for (int i = 0; i < p.ring; i++) {
+            if (p.slotBusy[i] == 0) { free = i; break; }
+        }
+    }
+    Properties* gp    = propGetGlobalProperties();
+    UINT64      value = free < 0 ? 0 : drawRecord(p, fb, pVideo, props, free,
+                                                  gp && gp->video.blendFrames,
+                                                  g12_recUiPrevShown);
+    if (value != 0) {
+        g12_recUiPrevShown = true;
+        p.slotFence[free]  = value;
+        InterlockedExchange(&p.slotBusy[free], 1);
+        *slot  = free;
+        *epoch = g12_recEpoch;
+    }
+    ReleaseSRWLockShared(&g12_recLock);
+    return value != 0;
+}
+
+extern "C" int D3D12RecordFetchShown(int slot, unsigned epoch, void* dstBgra32, int dstPitch)
+{
+    RecLockShared recLock;
+    RecPath&      p = g12_recUi;
+    if (epoch != g12_recEpoch || slot < 0 || slot >= p.ring || p.slotBusy[slot] == 0) return 0;
+    int ok = dstBgra32 && waitPathFence(p, p.slotFence[slot]) &&
+             copyReadback(p, slot, dstBgra32, dstPitch) ? 1 : 0;
+    InterlockedExchange(&p.slotBusy[slot], 0);
+    return ok;
 }
 
 extern "C" void D3D12RecordEnd(void)
@@ -3191,6 +3298,7 @@ extern "C" void D3D12HdrPreviewEnd(void)
 static void releaseRecordResources(void)
 {
     releasePath(g12_recEmu);
+    releasePath(g12_recUi);
     g12_recW = 0;
     g12_recH = 0;
 }

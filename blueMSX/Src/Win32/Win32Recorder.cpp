@@ -117,16 +117,18 @@ struct RecConfig {
 // Video frames live in the session's pre-allocated pool (no per-push
 // multi-MB alloc). Audio chunks stay inline -- small enough that pooling
 // is not worthwhile. Silence stands for time with no sound, or for sound that
-// could not be queued.
+// could not be queued. Shown is a frame the window showed, still in the display's
+// readback slot.
 struct RecItem {
-    enum Kind { Video, Audio, Silence } kind = Video;
-    int                  slot        = -1;  // video: index into the pool
+    enum Kind { Video, Audio, Silence, Shown } kind = Video;
+    int                  slot        = -1;  // video: index into the pool; shown: readback slot
+    unsigned             epoch       = 0;   // shown: the display's set the slot belongs to
     size_t               videoSize   = 0;   // video: valid bytes in pool[slot]
     std::vector<uint8_t> pcm;               // audio: 16-bit stereo samples
     int                  audioFrames = 0;   // audio: # of stereo frames
     UInt64               silence     = 0;   // silence: # of stereo frames
-    UInt64               mark        = 0;   // live video: its stamp; live sound: the
-                                            // time reached when queued; 0 offline
+    UInt64               mark        = 0;   // live video and shown: its stamp; live sound:
+                                            // the time reached when queued; 0 offline
 };
 
 static const int    VIDEO_POOL_SLOTS = 64;
@@ -141,6 +143,10 @@ static const UInt64 STAGE_FRAMES     = 1024;
 static const UInt64 GRID_MARGIN      = 10;
 /* One wall clock step longer than this is a sleep or a hibernation, not play. */
 static const UInt64 WALL_STEP_MAX    = 2 * AUDIO_SAMPLE_RATE;
+/* Lag in grid slots past which the window is too late, and at or under which it
+** keeps up again; and how many times in a row either must be seen. */
+static const UInt64 LAG_LATE = 6, LAG_FINE = 2;
+static const int    LAG_LATE_RUN = 3, LAG_FINE_RUN = 30;
 /* Leaving fast-forward for play, the sound still in the ring plays out, at most this. */
 static const UInt32 FF_TAIL_MAX      = AUDIO_SAMPLE_RATE / 10;
 
@@ -193,13 +199,24 @@ struct LiveTimeline {
     ** ticks), restarted whenever the emulation waited. */
     LONGLONG             wallBase = 0;
     UInt32               wallGen  = 0;
+    /* The window's frames are recorded; emuPath, set by the worker, has the
+    ** emulation thread read frames back too while the window lags. */
+    std::atomic<bool>    emuPath{true};
+    std::atomic<UInt64>  emuPos{0};   // the newest stamp on the emulation thread
+    std::atomic<UInt64>  uiPos{0};    // the newest stamp the window got recorded
+    UInt64               uiLast = 0;  // UI thread: the last mark it took
+    UInt8                tag    = 0;  // in each stamp, for the frames of this recording
 };
 
-/* A frame's stamp: where on the timeline it completed, and a count that is never 0,
-** so a stamped frame is told from one that is not. */
-static UInt64 makeMark(UInt64 pos, UInt16 seq) { return pos << 16 | seq; }
-static UInt64 markPos(UInt64 mark)             { return mark >> 16; }
-static UInt16 markSeq(UInt64 mark)             { return (UInt16)mark; }
+/* A frame's stamp: the recording it is of, where on its timeline the frame completed,
+** and a count that is never 0, so a stamped frame is told from one that is not. */
+static UInt64 makeMark(UInt8 tag, UInt64 pos, UInt16 seq)
+{
+    return (UInt64)tag << 56 | (pos & 0xFFFFFFFFFFULL) << 16 | seq;
+}
+static UInt64 markPos(UInt64 mark) { return mark >> 16 & 0xFFFFFFFFFFULL; }
+static UInt16 markSeq(UInt64 mark) { return (UInt16)mark; }
+static UInt8  markTag(UInt64 mark) { return (UInt8)(mark >> 56); }
 
 struct RecSession {
     explicit RecSession(const RecConfig& c) : cfg(c) {}
@@ -836,8 +853,9 @@ static void returnSlot(RecSession& s, int slot)
 class VideoGrid {
 public:
     VideoGrid(RecSession& s, MediaSink& sink) : s_(s), sink_(sink) {}
-    // A frame in pool slot, stamped mark; of two in one grid slot the newer stays.
-    void place(int slot, size_t size, UInt64 mark);
+    // A frame in pool slot, stamped mark; of two in one grid slot the newer stays,
+    // and of the same frame the window's (shown), blended as the window blends.
+    void place(int slot, size_t size, UInt64 mark, bool shown);
     // The emulation has reached w: what lies GRID_MARGIN slots before it is settled.
     void reach(UInt64 w);
     // Settles everything; the last frame lasts until end.
@@ -846,7 +864,7 @@ public:
     LONGLONG end() const { return placed_ ? slotTime(lastAt_ + 1) : 0; }
 
 private:
-    struct Frame { int slot; size_t size; UInt16 seq; };
+    struct Frame { int slot; size_t size; UInt16 seq; bool shown; };
     LONGLONG slotTime(UInt64 at) const { return ticks100nsFromCount(at, (UINT32)s_.cfg.fps); }
     void settleTo(UInt64 limit);
     void writeHeld(LONGLONG end);
@@ -862,7 +880,7 @@ private:
     UInt64                  lastAt_   = 0;    // the latest grid slot given a frame
 };
 
-void VideoGrid::place(int slot, size_t size, UInt64 mark)
+void VideoGrid::place(int slot, size_t size, UInt64 mark, bool shown)
 {
     UInt64 at  = markPos(mark) / recSlotFrames(s_);
     UInt16 seq = markSeq(mark);
@@ -873,11 +891,12 @@ void VideoGrid::place(int slot, size_t size, UInt64 mark)
     if (!placed_ || at > lastAt_) lastAt_ = at;
     placed_ = true;
     auto it = grid_.find(at);
+    Int16 newer = (Int16)(UInt16)(seq - (it == grid_.end() ? 0 : it->second.seq));
     if (it == grid_.end()) {
-        grid_[at] = Frame{ slot, size, seq };
-    } else if ((Int16)(UInt16)(seq - it->second.seq) > 0) {
+        grid_[at] = Frame{ slot, size, seq, shown };
+    } else if (newer > 0 || (newer == 0 && shown && !it->second.shown)) {
         returnSlot(s_, it->second.slot);
-        it->second = Frame{ slot, size, seq };
+        it->second = Frame{ slot, size, seq, shown };
     } else {
         returnSlot(s_, slot);
     }
@@ -917,6 +936,51 @@ void VideoGrid::writeHeld(LONGLONG end)
     held_ = -1;
 }
 
+/* Live: whether the window keeps up with the emulation thread, measured on the
+** worker as a window that stops drawing stops capturing too. Too late, the emulation
+** thread reads frames back as well until the window keeps up again. */
+class LagWatch {
+public:
+    void check(RecSession& s)
+    {
+        LiveTimeline& tl    = s.tl;
+        UInt64        emuAt = tl.emuPos.load() / recSlotFrames(s);
+        if (emuAt == lastAt_) return;
+        UInt64        uiAt  = tl.uiPos.load() / recSlotFrames(s);
+        UInt64        lag   = emuAt > uiAt ? emuAt - uiAt : 0;
+        lastAt_  = emuAt;
+        lateRun_ = lag > LAG_LATE  ? lateRun_ + 1 : 0;
+        fineRun_ = lag <= LAG_FINE ? fineRun_ + 1 : 0;
+        if (lateRun_ >= LAG_LATE_RUN) tl.emuPath = true;
+        if (fineRun_ >= LAG_FINE_RUN) tl.emuPath = false;
+    }
+
+private:
+    UInt64 lastAt_  = 0;
+    int    lateRun_ = 0;
+    int    fineRun_ = 0;
+};
+
+/* A frame the window showed, copied out of the display's readback here, off the UI
+** thread, and put on the grid. */
+static void placeShown(RecSession& s, VideoGrid& grid, const RecItem& item)
+{
+    int pool = -1;
+    {
+        std::lock_guard<std::mutex> lock(s.mtx);
+        if (!s.freeSlots.empty()) {
+            pool = s.freeSlots.front();
+            s.freeSlots.pop_front();
+        }
+    }
+    void* dst = pool < 0 ? NULL : s.pool[pool].data();
+    if (D3D12RecordFetchShown(item.slot, item.epoch, dst, s.cfg.width * 4)) {
+        grid.place(pool, (size_t)s.cfg.width * (size_t)s.cfg.height * 4, item.mark, true);
+    } else if (pool >= 0) {
+        returnSlot(s, pool);
+    }
+}
+
 // --- Worker thread entry: all IMF* activity is contained here. -------------
 static void recWorker(RecSession* s)
 {
@@ -931,6 +995,7 @@ static void recWorker(RecSession* s)
         s->init.set_value(std::move(ir));   // releases the UI thread
         bool       live = s->cfg.kind == RecKind::Live;
         VideoGrid  grid(*s, sink);
+        LagWatch   lag;
 
         // Drain the queue until a stop is requested and the queue is empty.
         UInt64 dropped = 0;
@@ -947,7 +1012,7 @@ static void recWorker(RecSession* s)
                     ** when the encoder is throttling WriteSample. */
                     for (const RecItem& d : s->q) {
                         if (d.kind == RecItem::Video) s->freeSlots.push_back(d.slot);
-                        else dropped += (UInt64)d.audioFrames + d.silence;
+                        else if (d.kind != RecItem::Shown) dropped += (UInt64)d.audioFrames + d.silence;
                     }
                     s->q.clear();
                     s->audioQueued = 0;
@@ -958,8 +1023,10 @@ static void recWorker(RecSession* s)
                 s->q.pop_front();
             }
 
-            if (item.kind == RecItem::Video && live) {
-                grid.place(item.slot, item.videoSize, item.mark);
+            if (item.kind == RecItem::Shown) {
+                placeShown(*s, grid, item);
+            } else if (item.kind == RecItem::Video && live) {
+                grid.place(item.slot, item.videoSize, item.mark, false);
             } else if (item.kind == RecItem::Video) {
                 // Offline: the replay drives the clock; deterministic.
                 UInt64   n  = (UInt64)sink.videoFrames();
@@ -974,7 +1041,10 @@ static void recWorker(RecSession* s)
             } else {
                 sink.writeSilence(item.silence);
             }
-            if (live && item.kind != RecItem::Video) grid.reach(item.mark);
+            if (live && (item.kind == RecItem::Audio || item.kind == RecItem::Silence)) {
+                grid.reach(item.mark);
+            }
+            if (live) lag.check(*s);
         }
         if (ok) {
             /* Dropped sound still had its time, so the stop leaves no short track;
@@ -1957,7 +2027,7 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     // (out of GPU memory, etc.) so abort cleanly instead of silently
     // dropping to a sub-quality path.
     s->readback.assign((size_t)width * (size_t)height * 4, 0);
-    if (!D3D12RecordBegin(width, height, recHdr)) {
+    if (!D3D12RecordBegin(width, height, recHdr, 0)) {
         endSession(s);
         restoreRenderSettings();
         return;
@@ -2089,11 +2159,13 @@ static UInt64 recPosNow(LiveTimeline& tl)
     return pos;
 }
 
+/* A frame's stamp for now; the newest is kept, for the window's lag. */
 static UInt64 recStamp(LiveTimeline& tl)
 {
     UInt64 pos = recPosNow(tl);
+    tl.emuPos.store(pos);
     if (++tl.seq == 0) tl.seq = 1;
-    return makeMark(pos, tl.seq);
+    return makeMark(tl.tag, pos, tl.seq);
 }
 
 static void recorderLiveSync(EmuRecMode mode)
@@ -2175,6 +2247,13 @@ static UInt64 recorderLiveMark(void)
     }
 }
 
+/* The emulation thread reads back every frame: with frames skipped, and in a
+** recording as normal-speed video, where the window misses the frames it skips. */
+static bool liveEmuOnly(RecSession& s)
+{
+    return g_properties->video.frameSkip > 0 || s.cfg.normalSpeed;
+}
+
 static void liveReadBack(RecSession& s, FrameBuffer* fb)
 {
     /* Only the first of a slot: the grid keeps one, and a readback costs the emulation. */
@@ -2190,11 +2269,19 @@ static void liveReadBack(RecSession& s, FrameBuffer* fb)
     }
 }
 
+/* Frames the emulation thread reads back itself rather than leave to the window:
+** while the window lags, skips frames or is not shown, and in a recording as
+** normal-speed video. */
+static bool liveOnEmuPath(RecSession& s)
+{
+    return s.tl.emuPath.load() || liveEmuOnly(s) || IsIconic(g_hwnd) || !IsWindowVisible(g_hwnd);
+}
+
 static void recorderLiveShown(FrameBuffer* fb)
 {
     if (!emulatorIsEmuThread()) return;
     SessionRef ref;
-    if (ref.s) liveReadBack(*ref.s, fb);
+    if (ref.s && liveOnEmuPath(*ref.s)) liveReadBack(*ref.s, fb);
 }
 
 /* Where reverse play or a step back put a frame on screen, that frame is stamped
@@ -2207,7 +2294,41 @@ static void recorderLiveArrive(int shown, int slot)
     FrameBuffer* fb = shown ? frameBufferGetLastCompletedOf(frameBufferGetActive()) : NULL;
     if (fb != NULL) fb->recMark = recStamp(s.tl);
     if (slot) liveAddSound(s, NULL, recSlotFrames(s));
+    /* Read back whatever the path: the window may have drawn it before the stamp. */
     if (fb != NULL) liveReadBack(s, fb);
+}
+
+extern "C" int recorderCaptureShown(FrameBuffer* fb, Video* pVideo, D3DProperties* props)
+{
+    SessionRef ref;
+    if (!ref.s) return 0;
+    RecSession&   s    = *ref.s;
+    LiveTimeline& tl   = s.tl;
+    UInt64        mark = fb->recMark;
+    /* Not stamped, stamped for an earlier recording, taken already, or read back
+    ** by the emulation thread anyway, where drawing it too would be lost work. */
+    if (markSeq(mark) == 0 || markTag(mark) != tl.tag || mark == tl.uiLast || liveEmuOnly(s)) {
+        return 0;
+    }
+    int      slot;
+    unsigned epoch;
+    if (!D3D12RecordCaptureShown(fb, pVideo, props, &slot, &epoch)) return 0;
+    RecItem item;
+    item.kind  = RecItem::Shown;
+    item.slot  = slot;
+    item.epoch = epoch;
+    item.mark  = mark;
+    {
+        std::lock_guard<std::mutex> lock(s.mtx);
+        if (!s.accepting) return 1;
+        s.q.push_back(std::move(item));
+    }
+    s.cv.notify_one();
+    /* What the window got into the recording, not what it drew, tells its lag; a
+    ** frame it could not draw is tried again if shown again. */
+    tl.uiLast = mark;
+    tl.uiPos.store(markPos(mark));
+    return 1;
 }
 
 extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
@@ -2256,7 +2377,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
 
     // Bring up the DX12 capture resources (capture-owned RT / source texture
     // / SRV heap / cmd allocator + fence) at the recording resolution.
-    if (!D3D12RecordBegin(width, height, recHdr)) return 0;
+    if (!D3D12RecordBegin(width, height, recHdr, 1)) return 0;
 
     // Spawn the MF worker.
     RecConfig cfg = makeConfig(RecKind::Live, filename.c_str(), fps, width, height,
@@ -2271,6 +2392,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // 4 bytes/pixel for both BGRA8 and R10G10B10A2).
     s->readback.assign((size_t)width * (size_t)height * 4, 0);
     s->tl.wallGen = emulatorWaitGeneration() - 1;
+    s->tl.tag     = (UInt8)(s->cfg.id % 255 + 1);
     s->tl.ffRing.assign((size_t)WASAPI_RING_FRAMES * 2, 0);
     g_rec = s;
     publishSession(s);
