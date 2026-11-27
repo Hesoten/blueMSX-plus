@@ -186,12 +186,22 @@ int  emulatorIsEmuThread(void);
 ** the end of its active display, inside their own access or timer: the hook must not sync them. */
 void emulatorTap(EmuTapPoint point);
 
-/* How a live recording takes the run a sync hands out: WAIT leaves it out, FORWARD
-** records the sound it makes and the frames it shows. */
-typedef enum { EMU_REC_WAIT, EMU_REC_FORWARD } EmuRecMode;
+/* How a live recording takes the run a sync hands out; all but FORWARD are silent. */
+typedef enum {
+    EMU_REC_FORWARD,    /* the sound it makes and the frames it shows */
+    EMU_REC_HOLD_REV,   /* reverse play: by the wall clock */
+    EMU_REC_BACKSTEP,   /* a step back: one frame slot at its end */
+    EMU_REC_STEP        /* a step: one frame slot for each frame it shows */
+} EmuRecMode;
 /* Called on the emulation thread as each sync hands out a run. */
 typedef void (*EmuRecordFn)(EmuRecMode mode);
 void emulatorSetRecordHook(EmuRecordFn fn);
+/* Called on the emulation thread where reverse play or a step back has put a frame on
+** screen (shown) and where a step back ends, which takes a frame slot (slot). */
+typedef void (*EmuRecordArriveFn)(int shown, int slot);
+void emulatorSetRecordArrive(EmuRecordArriveFn fn);
+/* Goes up whenever the emulation thread waits for a resume, so a wall clock restarts. */
+UInt32 emulatorWaitGeneration(void);
 
 /* Waits for a capture running on the emulator thread to end. Call it after
 ** unpublishing a chip and before freeing it, never while the tap's lock is

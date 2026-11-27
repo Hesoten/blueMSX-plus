@@ -76,6 +76,13 @@ static EMU_THREAD_LOCAL int emuOnThisThread;
 static volatile EmuTapFn emuTap;
 static volatile EmuRewindLeadFn emuRewindLead;
 static volatile EmuRecordFn emuRecord;
+static volatile EmuRecordArriveFn emuRecordArrive;
+/* A step under way since it left a pause, a debugger step back to its arrival, and a step
+** back that showed a frame; for a recording's mode and arrivals. */
+static volatile int    stepActive;
+static volatile int    recStepBack;
+static int             recBackShown;
+static volatile UInt32 emuWaitGen;
 
 /* Reverse play, on the emulation thread: 0 idle, 1 running a snapshot on to the frame
 ** before the one shown (or a set one), 2 arrived. Board times: rwShownVint the end of active display of
@@ -118,11 +125,27 @@ void emulatorSetRecordHook(EmuRecordFn fn) {
     emuRecord = fn;
 }
 
+void emulatorSetRecordArrive(EmuRecordArriveFn fn) {
+    emuRecordArrive = fn;
+}
+
+UInt32 emulatorWaitGeneration(void) {
+    return emuWaitGen;
+}
+
 static void recordRun(EmuRecMode mode)
 {
     EmuRecordFn fn = emuRecord;
     if (fn) {
         fn(mode);
+    }
+}
+
+static void recordArrive(int shown, int slot)
+{
+    EmuRecordArriveFn fn = emuRecordArrive;
+    if (fn) {
+        fn(shown, slot);
     }
 }
 
@@ -434,6 +457,7 @@ static void writeHeld(EmuState state, int setsDebugger)
     /* Before the state: the woken thread must not draw a step's frame under the old count. */
     if (emuState == EMU_PAUSED && state == EMU_RUNNING && (frameStopReq || emuSingleStep || backStep)) {
         emuStepSeq++;
+        stepActive = 1;
     }
     emuState = state;
     emuStateSeq = emuStateSeq + 1 != 0 ? emuStateSeq + 1 : 1;
@@ -445,6 +469,7 @@ static void writeHeld(EmuState state, int setsDebugger)
     /* A suspend (menu, window move, mode switch) keeps a frame stop: the machine
     ** runs on to it after the resume rather than running free. */
     if (state != EMU_RUNNING && state != EMU_SUSPENDED) {
+        stepActive = 0;
         frameStopReq = 0;
         frameStopNow = 0;
         frameStopWait = 0;
@@ -681,6 +706,7 @@ void emulatorRequestBackStep(int picture)
         }
         backFromCut = rwCut;
         backArrived = 0;
+        recBackShown = 0;
         backFrames = 0;
         backGaveUp = 0;
         /* Set before the state, so the thread woken never runs on forward. */
@@ -738,6 +764,7 @@ int emulatorRewindToVint(UInt32 vintTime)
         backTarget = vintTime;
         backFromCut = rwCut;
         backArrived = 0;
+        recBackShown = 0;
         backFrames = 0;
         backGaveUp = 0;
         /* Set before the state, so the thread woken never runs on forward. */
@@ -838,6 +865,10 @@ void emulatorSetState(EmuState state) {
         }
         if (!boardRewindOne()) {
             state = oldState;
+        }
+        else {
+            /* The replay up to the instruction is not shown; its arrival is. */
+            recStepBack = 1;
         }
         
     }
@@ -1129,6 +1160,8 @@ void emulatorStart(const char* stateName) {
     /* The emulation thread is not running: a reverse play step of the last machine ends. */
     rwPhase = 0;
     rwCut = 0;
+    recStepBack = 0;
+    emuWaitGen++;
     writeState(EMU_PAUSED, 0);
     emulationStartFailure = 0;
 
@@ -1268,6 +1301,7 @@ static int stayParked(void)
         return 0;
     }
     emuSuspendFlag = 1;
+    emuWaitGen++;
     return 1;
 }
 
@@ -1336,6 +1370,7 @@ static void waitSyncTick(void)
 int emuWaitForResume(void) {
     int wasParked = emuSuspendFlag;
     emuSuspendFlag = 1;
+    emuWaitGen++;
     /* Inside WaitForSync the thread is still parked when this returns, so the flag stays. */
     do {
         while (emuState != EMU_RUNNING && !emuExitFlag) {
@@ -1486,7 +1521,9 @@ void emulatorHoldBegin(int reverse)
     }
     archSemaphoreWait(emuStateLock, -1);
     if (emuState == EMU_RUNNING && (frameStopReq || frameStopNow || backStep)) {
-        /* A frame step under way is taken over, and ends as a hold from a pause does. */
+        /* A frame step under way is taken over, and ends as a hold from a pause does;
+        ** max speed is heard then, so it is no longer a step. */
+        stepActive = 0;
         frameStopReq = 0;
         frameStopNow = 0;
         frameStopWait = 0;
@@ -1694,6 +1731,13 @@ int emulatorShownDisplayEnded(int ready, int shown, void (*show)(void* ref), voi
         rwCut = 0;
         rwPhase = 2;
         backArrived = backStep != 0;
+        /* A step back only knows at its end whether this is the frame it stops at. */
+        if (backStep) {
+            recBackShown = 1;
+        }
+        else {
+            recordArrive(1, 0);
+        }
         boardSyncSoon();
         return 1;
     }
@@ -1749,6 +1793,18 @@ static int WaitForSync(int maxSpeed, int breakpointHit)
 /* WaitReverse returns it to have WaitForSync go on as it does when running. */
 #define RW_RUN_ON 0x7fffffff
 
+/* The mode a live recording takes for the run handed out now. */
+static EmuRecMode recordMode(void)
+{
+    if (backStep) {
+        return EMU_REC_BACKSTEP;
+    }
+    if (emulatorDropsStops()) {
+        return EMU_REC_HOLD_REV;
+    }
+    return stepActive ? EMU_REC_STEP : EMU_REC_FORWARD;
+}
+
 /* Board ticks as the ms a negative WaitForSync result covers, rounded up: the sync
 ** converts them with the board clock, which follows the speed setting. */
 static int rwTicksToMs(UInt32 ticks)
@@ -1771,6 +1827,8 @@ static void takeReversePause(void)
 /* A step back that cannot go on pauses at the sync, on the frame shown. */
 static void backStepGivesUp(void)
 {
+    int ended = 0;
+
     archSemaphoreWait(emuStateLock, -1);
     if (backStep && emuState == EMU_RUNNING) {
         /* A redo that cannot go on leaves the frame found on screen. */
@@ -1779,8 +1837,12 @@ static void backStepGivesUp(void)
         }
         frameStopNow = 1;
         endBackStep();
+        ended = 1;
     }
     archSemaphoreSignal(emuStateLock);
+    if (ended) {
+        recordArrive(recBackShown, 1);
+    }
 }
 
 /* A step back went a frame further, to one it showed or, ranOut, to one it could not reach.
@@ -1903,6 +1965,7 @@ static int WaitReverse(void)
     }
     if (backStep && (backArrived || ranOut) && backStepEnds(ranOut)) {
         rwPhase = 0;
+        recordArrive(recBackShown, 1);
         return RW_RUN_ON;
     }
     backArrived = 0;
@@ -1972,12 +2035,17 @@ static int WaitReverse(void)
     loadAt = fallback || backKind == 2 ? usual : rewindLoadAt(rwLo, usual);
     if (backRedo && loadAt == usual) {
         /* The lead needs nothing earlier: the frame found stays as it is. */
+        int ended = 0;
         archSemaphoreWait(emuStateLock, -1);
         if (backStep && emuState == EMU_RUNNING) {
             frameStopNow = 1;
             endBackStep();
+            ended = 1;
         }
         archSemaphoreSignal(emuStateLock);
+        if (ended) {
+            recordArrive(1, 1);
+        }
         return RW_RUN_ON;
     }
     if (fallback ? !boardRewind() : !boardRewindTo(loadAt, usual)) {
@@ -2028,13 +2096,19 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     int boost;
 
     boardSetReplaySlice(0);
+    /* A debugger step back has replayed up to its instruction, or was ended by something
+    ** else; first, as anything after may park or pass the stop over. */
+    if (recStepBack && !boardIsSkippingSync()) {
+        recStepBack = 0;
+        recordArrive(1, 1);
+    }
     if (emulatorDropsStops()) {
         int reverseTime = WaitReverse();
         if (reverseTime != RW_RUN_ON) {
             /* Every run WaitReverse hands out replays from a snapshot, the 50 ms
             ** fallback steps included. */
             boardSetReplaySlice(1);
-            recordRun(EMU_REC_WAIT);
+            recordRun(recordMode());
             return reverseTime;
         }
         /* Breakpoints and watches hit on the way back are passed over, as ever. */
@@ -2093,6 +2167,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     if (emuState != EMU_RUNNING) {
         archEventSet(emuStartEvent);
         emuSysTime = 0;
+        emuWaitGen++;
     }
 
 #ifdef SINGLE_THREADED
@@ -2108,6 +2183,9 @@ static int WaitForSync(int maxSpeed, int stopCause) {
         while ((!emuExitFlag && emuState != EMU_RUNNING) || overflowCount > 0) {
             waitSyncTick();
             EMU_TAP_IF_IDLE();
+            if (emuState != EMU_RUNNING) {
+                emuWaitGen++;
+            }
 #ifdef NO_TIMERS
             while (timerCallback(NULL) == 0) emuExitFlag |= archPollEvent();
 #endif
@@ -2136,6 +2214,9 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 #endif
             waitSyncTick();
             EMU_TAP_IF_IDLE();
+            if (emuState != EMU_RUNNING) {
+                emuWaitGen++;
+            }
             if (overflowCount > 0) {
 #ifdef NO_TIMERS
                 while (timerCallback(NULL) == 0) emuExitFlag |= archPollEvent();
@@ -2193,7 +2274,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 
     emuUsageCurrent += diffTime;
 
-    recordRun(emulatorDropsStops() ? EMU_REC_WAIT : EMU_REC_FORWARD);
+    recordRun(recordMode());
     return emuExitFlag ? -99 : diffTime;
 }
 #endif
