@@ -180,7 +180,17 @@ int insertCartridge(Properties* properties, int drive, const char* fname, const 
             memcpy(fileList + sizeRom + sizeMx1 + sizeMx2 + sizeSms + sizeCol + sizeRi, fileListSg, sizeSg);
             memcpy(fileList + sizeRom + sizeMx1 + sizeMx2 + sizeSms + sizeCol + sizeRi + sizeSg, fileListSc, sizeSc);
 
+            if(fileListRom) free(fileListRom);
+            if(fileListRi)  free(fileListRi);
+            if(fileListMx1) free(fileListMx1);
+            if(fileListMx2) free(fileListMx2);
+            if(fileListSms) free(fileListSms);
+            if(fileListCol) free(fileListCol);
+            if(fileListSg)  free(fileListSg);
+            if(fileListSc)  free(fileListSc);
+
             if (count == 0) {
+                free(fileList);
                 archShowNoRomInZipDialog();
                 launchAnswered = 1;
                 return 0;
@@ -198,15 +208,6 @@ int insertCartridge(Properties* properties, int drive, const char* fname, const 
                 }
                 strcpy(romName, filename);
             }
-
-            if(fileListRom) free(fileListRom);
-            if(fileListRi)  free(fileListRi);
-            if(fileListMx1) free(fileListMx1);
-            if(fileListMx2) free(fileListMx2);
-            if(fileListSms) free(fileListSms);
-            if(fileListCol) free(fileListCol);
-            if(fileListSg)  free(fileListSg);
-            if(fileListSc)  free(fileListSc);
             free(fileList);
         }
     }
@@ -355,7 +356,15 @@ int insertDiskette(Properties* properties, int drive, const char* fname, const c
             memcpy(fileList + sizeDsk + sizeDi1 + sizeDi2 + size360, fileList720, size720);
             memcpy(fileList + sizeDsk + sizeDi1 + sizeDi2 + size360 + size720, fileListSf7, sizeSf7);
 
+            if(fileListDsk) free(fileListDsk);
+            if(fileListDi1) free(fileListDi1);
+            if(fileListDi2) free(fileListDi2);
+            if(fileList360) free(fileList360);
+            if(fileList720) free(fileList720);
+            if(fileListSf7) free(fileListSf7);
+
             if (count == 0) {
+                free(fileList);
                 archShowNoDiskInZipDialog();
                 launchAnswered = 1;
                 return 0;
@@ -373,13 +382,6 @@ int insertDiskette(Properties* properties, int drive, const char* fname, const c
                 }
                 strcpy(diskName, filename);
             }
-
-            if(fileListDsk) free(fileListDsk);
-            if(fileListDi1) free(fileListDi1);
-            if(fileListDi2) free(fileListDi2);
-            if(fileList360) free(fileList360);
-            if(fileList720) free(fileList720);
-            if(fileListSf7) free(fileListSf7);
             free(fileList);
         }
     }
@@ -626,6 +628,12 @@ static int insertDisketteOrCartridge(Properties* properties, int drive, const ch
         memcpy(fileListDsk + sizeDsx + sizeDi1 + sizeDi2 + size360, fileList720, size720);
         memcpy(fileListDsk + sizeDsx + sizeDi1 + sizeDi2 + size360 + size720, fileListSf7, sizeSf7);
     }
+    if(fileListDsx) free(fileListDsx);
+    if(fileListDi1) free(fileListDi1);
+    if(fileListDi2) free(fileListDi2);
+    if(fileList360) free(fileList360);
+    if(fileList720) free(fileList720);
+    if(fileListSf7) free(fileListSf7);
 
     // Then merge different dsk formats into one list
     for (i = 0; i < countRox; i++) {
@@ -664,6 +672,14 @@ static int insertDisketteOrCartridge(Properties* properties, int drive, const ch
         memcpy(fileListRom + sizeRox + sizeMx1 + sizeMx2 + sizeSms + sizeCol + sizeRi, fileListSg, sizeSg);
         memcpy(fileListRom + sizeRox + sizeMx1 + sizeMx2 + sizeSms + sizeCol + sizeRi + sizeSg, fileListSc, sizeSc);
     }
+    if(fileListRox) free(fileListRox);
+    if(fileListRi)  free(fileListRi);
+    if(fileListMx1) free(fileListMx1);
+    if(fileListMx2) free(fileListMx2);
+    if(fileListSms) free(fileListSms);
+    if(fileListCol) free(fileListCol);
+    if(fileListSg)  free(fileListSg);
+    if(fileListSc)  free(fileListSc);
 
     // Finally check different types...
     if (fileListDsk == NULL && fileListRom == NULL && fileListCas == NULL) {
@@ -729,20 +745,7 @@ static int insertDisketteOrCartridge(Properties* properties, int drive, const ch
     }
 
     if(fileListDsk) free(fileListDsk);
-    if(fileListDi1) free(fileListDi1);
-    if(fileListDi2) free(fileListDi2);
-    if(fileList360) free(fileList360);
-    if(fileList720) free(fileList720);
-    if(fileListSf7) free(fileListSf7);
     if(fileListRom) free(fileListRom);
-    if(fileListRox) free(fileListRox);
-    if(fileListRi)  free(fileListRi);
-    if(fileListMx1) free(fileListMx1);
-    if(fileListMx2) free(fileListMx2);
-    if(fileListSms) free(fileListSms);
-    if(fileListCol) free(fileListCol);
-    if(fileListSg)  free(fileListSg);
-    if(fileListSc)  free(fileListSc);
     if(fileListCas) free(fileListCas);
     if(fileList) free(fileList);
 
