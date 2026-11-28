@@ -44,6 +44,7 @@ static RecorderSound* recorderSnd = NULL;
 
 static HWND        cfgHwnd   = NULL;
 static SoundDriver cfgDriver = SOUND_DRV_NONE;
+static int         fastForward = 0;
 
 void soundDriverConfig(HWND hwnd, SoundDriver driver)
 {
@@ -67,6 +68,7 @@ void archSoundCreate(Mixer* mixer, UInt32 sampleRate, UInt32 bufferSize, Int16 c
             /* Fall back to DirectSound if WASAPI initialisation fails. */
             dxSound = dxSoundCreate(cfgHwnd, mixer, sampleRate, bufferSize, channels);
         }
+        wasapiSoundSetFastForward(wasapiSound, fastForward);
         break;
     case SOUND_DRV_AVI:
         /* Legacy enum name kept for INI-file compatibility; routes to the MF recorder. */
@@ -104,6 +106,12 @@ void archSoundResume(void)
     }
 }
 
+
+void archSoundSetFastForward(int enable)
+{
+    fastForward = enable;
+    wasapiSoundSetFastForward(wasapiSound, enable);
+}
 
 void archSoundSuspend(void)
 {

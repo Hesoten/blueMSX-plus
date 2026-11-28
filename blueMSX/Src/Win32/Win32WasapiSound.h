@@ -37,6 +37,7 @@ WasapiSound* wasapiSoundCreate(HWND hwnd, Mixer* mixer, UInt32 sampleRate, UInt3
 void wasapiSoundDestroy(WasapiSound* ws);
 void wasapiSoundSuspend(WasapiSound* ws);
 void wasapiSoundResume(WasapiSound* ws);
+void wasapiSoundSetFastForward(WasapiSound* ws, int enable);
 
 /* Actual endpoint buffer size in ms (rounded), 0 if WASAPI not active. */
 UInt32 wasapiSoundGetActualBufferMs(void);
