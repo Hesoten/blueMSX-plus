@@ -22,7 +22,7 @@
 */
 /* Holds per-slot backends; only the Properties-active one drives the
 ** mixer, but all enabled backends are kept in lockstep via reg-write
-** broadcast so switching is glitch-free. */
+** broadcast so switching is glitch-free, but for notes after a fast-forward. */
 #ifndef Y8950_MULTI_BACKEND_H
 #define Y8950_MULTI_BACKEND_H
 
@@ -64,11 +64,13 @@ private:
     Y8950BackendBase* pickRamSourceBackend() const;
     void resyncIrqLine(bool force);
     void              replayRegistersTo(Y8950BackendBase* b);
+    void              restartNotes(Y8950BackendBase* b);
 
     Y8950BackendBase* backends[Y8950_BACKEND_COUNT];
     UInt8          latchedAddr;
     unsigned       seenGen;     /* s_activeGen the IRQ line was last set for */
     UInt8          regCache[256];  /* last bus-side value per address */
+    unsigned       stale;          /* bit per backend left unrun during a fast-forward */
 };
 
 #ifdef __cplusplus

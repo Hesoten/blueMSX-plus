@@ -67,7 +67,8 @@ struct YM_2413 {
         ** slot. */
         Properties* p = propGetGlobalProperties();
         if (p) ym2413BackendActiveSet(p->sound.chip.ym2413BackendActive);
-        ym2413 = new Ym2413MultiBackend(100);
+        memset(registers, 0, sizeof(registers));
+        ym2413 = new Ym2413MultiBackend(100, registers);
         memset(defaultBuffer, 0, sizeof(defaultBuffer));
 
         analogSampleRate = AUDIO_SAMPLERATE;
@@ -133,6 +134,7 @@ void ym2413Reset(YM_2413* ref)
 {
     YM_2413* ym2413 = (YM_2413*)ref;
 
+    memset(ym2413->registers, 0, sizeof(ym2413->registers));
     ym2413->ym2413->reset(boardSystemTime());
     analogFilterReset(&ym2413->analog);
 }
@@ -147,6 +149,10 @@ void ym2413WriteData(YM_2413* ym2413, UInt8 data)
     UInt32 systemTime = boardSystemTime();
     mixerSync(ym2413->mixer);
     ym2413->registers[ym2413->address & 0xff] = data;
+    /* A mirror address writes the register it mirrors, as the chip does. */
+    if (ym2413->address >= 0x19 && (ym2413->address & 0x0f) >= 9) {
+        ym2413->registers[ym2413->address - 9] = data;
+    }
     ym2413->ym2413->writeReg(ym2413->address, data, systemTime);
 }
 

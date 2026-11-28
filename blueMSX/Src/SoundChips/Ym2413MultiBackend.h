@@ -26,7 +26,8 @@
 ** instantiated -- disabled slots stay NULL.  Of the enabled set, the
 ** active one (Properties->sound.chip.ym2413BackendActive) feeds the
 ** mixer; all other live backends are kept in lockstep on every register
-** write so the user can flip the active selection glitch-free. */
+** write so the user can flip the active selection glitch-free, except in
+** a fast-forward, after which they are set up again from the registers. */
 #ifndef YM2413_MULTI_BACKEND_H
 #define YM2413_MULTI_BACKEND_H
 
@@ -40,7 +41,8 @@ extern "C" {
 class Ym2413MultiBackend : public OpenYM2413Base
 {
 public:
-    Ym2413MultiBackend(short volume);
+    /* registers: the chip's registers as written, by address, kept by the caller. */
+    Ym2413MultiBackend(short volume, const byte* registers);
     virtual ~Ym2413MultiBackend();
 
     virtual void reset(const EmuTime& time);
@@ -58,8 +60,12 @@ public:
     virtual bool setVoices(struct MixerVoices* voices, bool active);
 
 private:
+    void resync(int idx);
+
     OpenYM2413Base* backends[YM2413_BACKEND_COUNT];
     struct MixerVoices* voices;
+    const byte* registers;
+    unsigned    stale;  /* bit per backend left unrun during a fast-forward */
 };
 
 extern "C" {

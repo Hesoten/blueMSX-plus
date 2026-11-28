@@ -117,6 +117,7 @@ int boardRewindReplaying(void);
 ** was being replayed. Emulation thread. */
 UInt32 boardRewindTakeOver(int requeue);
 void boardEnableSnapshots(int enable);
+void boardThinSnapshots(int enable);
 
 BoardType boardGetType();
 
@@ -346,9 +347,8 @@ void boardSetCasBoostEnable(int enable);
 void boardSetCasActive(void);
 int  boardGetCasActive(void);
 
-/* Boost level handed to the sync callback. Disk keeps the historic rate limit
-** because its boost also has to carry the game's own post-load work; a tape
-** load is pure waiting, so it runs at whatever the host manages. */
+/* Boost level handed to the sync callback. Either runs at whatever the host
+** manages; the disk boost's tail also carries the game's own post-load work. */
 #define BOARD_BOOST_NONE  0
 #define BOARD_BOOST_DISK  1
 #define BOARD_BOOST_TAPE  2
