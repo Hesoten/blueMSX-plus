@@ -106,6 +106,7 @@ static int casActive        = 0;
 static BoardTimer* fdcTimer;
 static BoardTimer* casTimer;
 static BoardTimer* syncTimer;
+static UInt32 inPlaceLoads;
 static BoardTimer* mixerTimer;
 static BoardTimer* stateTimer;
 static BoardTimer* breakpointTimer;
@@ -1148,6 +1149,7 @@ void boardSetReplaySlice(int replay)
 static void doSync(UInt32 time, int cause)
 {
     int execTime = 10;
+    UInt32 loads = inPlaceLoads;
     if (!skipSync) {
         /* What ran since the last sync goes to the WAV under the gate it ran
         ** with, before the sync may load an earlier snapshot. */
@@ -1167,6 +1169,10 @@ static void doSync(UInt32 time, int cause)
     }
 
     boardSystemTime64();
+    /* An in-place load during the park moved the clock; the cadence restarts from it. */
+    if (inPlaceLoads != loads) {
+        time = boardSystemTime();
+    }
 
     if (execTime == 0) {
         boardTimerAdd(syncTimer, boardSystemTime() + 1);
@@ -1548,6 +1554,7 @@ static int boardLoadStateInPlace(const char* stateFile, int traceReason)
 
     debugTraceBreak(traceReason);
     boardTimerCleanup();
+    inPlaceLoads++;
     /* The cleanup drops fdcTimer without ever running onFdcDone, so the boost
     ** would stay engaged with no timer to release it. */
     fdcKillBoost();
@@ -1597,7 +1604,8 @@ static int boardLoadStateInPlace(const char* stateFile, int traceReason)
     if (stateFrequency > 0) {
         boardTimerAdd(stateTimer, boardSystemTime() + stateFrequency);
     }
-    //boardTimerAdd(syncTimer, boardSystemTime() + 1);
+    /* A load inside a sync park is re-armed by that sync; this covers a load made anywhere else. */
+    boardTimerAdd(syncTimer, boardSystemTime() + 1);
     boardTimerAdd(mixerTimer, boardSystemTime() + boardFrequency() / 50);
     
     if (boardPeriodicCallback != NULL) {
