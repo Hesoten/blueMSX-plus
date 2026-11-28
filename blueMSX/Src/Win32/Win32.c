@@ -6041,18 +6041,30 @@ void archShowAboutDialog()
 }
 
 void archShowNoRomInZipDialog() {
+    if (st.hidden) {
+        commandLineReport(langErrorNoRomInZip());
+        return;
+    }
     enterDialogShow();
     MessageBoxU(NULL, langErrorNoRomInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
 void archShowNoDiskInZipDialog() {
+    if (st.hidden) {
+        commandLineReport(langErrorNoDskInZip());
+        return;
+    }
     enterDialogShow();
     MessageBoxU(NULL, langErrorNoDskInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
 void archShowNoCasInZipDialog() {
+    if (st.hidden) {
+        commandLineReport(langErrorNoCasInZip());
+        return;
+    }
     enterDialogShow();
     MessageBoxU(NULL, langErrorNoCasInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
@@ -7714,10 +7726,34 @@ void archQuit() {
     PostMessage(getMainHwnd(), WM_CLOSE, 0, 0);
 }
 
+/* Nonzero when a hidden run cannot ask which file of the zip to use. entry is
+** the option naming one, given along with file, or NULL when there is none. */
+static int zipChoiceUnattended(const char* zipName, const char* entry, const char* file)
+{
+    char text[700];
+
+    if (!st.hidden) {
+        return 0;
+    }
+    if (entry != NULL) {
+        snprintf(text, sizeof(text), "%s holds several files to choose from; name one with %s "
+                 "along with %s", zipName, entry, file);
+    }
+    else {
+        snprintf(text, sizeof(text), "%s holds several files to choose from", zipName);
+    }
+    commandLineReport(text);
+    return 1;
+}
+
 char* archFilenameGetOpenAnyZip(Properties* properties, const char* fname, const char* fileList, int count, int* autostart, int* romType)
 {
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
+
+    if (zipChoiceUnattended(fname, NULL, NULL)) {
+        return NULL;
+    }
 
     sprintf(dlgInfo.title, "%s", langDlgLoadRomDskCas());
     sprintf(dlgInfo.description, "%s", langDlgLoadRomDskCasDesc());
@@ -7746,6 +7782,11 @@ char* archFilenameGetOpenDiskZip(Properties* properties, int drive, const char* 
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
 
+    if (zipChoiceUnattended(fname, drive == 0 ? "/diskAzip" : drive == 1 ? "/diskBzip" : NULL,
+                            drive == 0 ? "/diskA" : "/diskB")) {
+        return NULL;
+    }
+
     sprintf(dlgInfo.title, "%s", langDlgLoadDsk());
     sprintf(dlgInfo.description, "%s", langDlgLoadDskDesc());
     strcpy(dlgInfo.zipFileName, fname);
@@ -7773,6 +7814,10 @@ char* archFilenameGetOpenCasZip(Properties* properties, const char* fname, const
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
 
+    if (zipChoiceUnattended(fname, "/caszip", "/cas")) {
+        return NULL;
+    }
+
     sprintf(dlgInfo.title, "%s", langDlgLoadCas());
     sprintf(dlgInfo.description, "%s", langDlgLoadCasDesc());
     strcpy(dlgInfo.zipFileName, fname);
@@ -7799,6 +7844,10 @@ char* archFilenameGetOpenRomZip(Properties* properties, int cartSlot, const char
 {
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
+
+    if (zipChoiceUnattended(fname, cartSlot == 0 ? "/rom1zip" : "/rom2zip", cartSlot == 0 ? "/rom1" : "/rom2")) {
+        return NULL;
+    }
 
     sprintf(dlgInfo.title, "%s", langDlgLoadRom());
     sprintf(dlgInfo.description, "%s", langDlgLoadRomDesc());

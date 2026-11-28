@@ -43,6 +43,7 @@
 #include "Actions.h"
 #include "StrcmpNoCase.h"
 #include "AppConfig.h"
+#include "ArchDialog.h"
 #include "ArchFile.h"
 #include "SaveState.h"
 #include "GameReader.h"
@@ -1054,6 +1055,7 @@ static int checkWriteBack(const char* option, const char* mediaOption, int given
 
 static int launchBareFile(Properties* properties, char* fileName) {
     int i;
+    int launched;
 
     if (*fileName == '\"') fileName++;
     if (*fileName == 0) {
@@ -1083,8 +1085,10 @@ static int launchBareFile(Properties* properties, char* fileName) {
     }
 
     /* Only a plain refusal is reported: -1 means the user was asked and
-    ** declined, and saying so again over the dialog would read as a fault. */
-    if (tryLaunchUnknownFile(properties, fileName, 1) == 0) {
+    ** declined, and saying so again over the dialog would read as a fault.
+    ** An unattended run asks no one, so its -1 is a refusal already reported. */
+    launched = tryLaunchUnknownFile(properties, fileName, 1);
+    if (launched == 0 || (launched < 0 && archUnattended())) {
         return argError(NULL, "Cannot open:", fileName);
     }
 
