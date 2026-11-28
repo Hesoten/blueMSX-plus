@@ -7712,7 +7712,7 @@ char* archFilenameGetOpenAnyZip(Properties* properties, const char* fname, const
 
     sprintf(dlgInfo.title, "%s", langDlgLoadRomDskCas());
     sprintf(dlgInfo.description, "%s", langDlgLoadRomDskCasDesc());
-    strcpy(dlgInfo.zipFileName, filename);
+    strcpy(dlgInfo.zipFileName, fname);
     dlgInfo.fileList = fileList;
     dlgInfo.fileListCount = count;
     dlgInfo.autoReset = properties->diskdrive.autostartA || properties->cartridge.autoReset || *autostart;
