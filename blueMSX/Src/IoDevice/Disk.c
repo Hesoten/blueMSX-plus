@@ -580,6 +580,35 @@ UInt8 diskWrite(int driveId, UInt8 *buffer, int sector)
     return 0;
 }
 
+/* Re-read the geometry when the boot or first FAT sector is written, as
+** diskWrite does for sector 0, so a blank image follows a fresh format. The
+** 512-byte MSX layout is kept and the medium is not reported as changed. */
+static void diskRefreshFormatGeometry(int driveId, int sector, int side, int track)
+{
+    int wasChanged, oldSpt, oldSides, oldTracks, oldMaxSector;
+
+    if (track != 0 || side != 0 || (sector != 1 && sector != 2) ||
+        driveId >= MAX_FDC_COUNT || diskType[driveId] != MSX_DISK ||
+        sectorSize[driveId] != 512) {
+        return;
+    }
+    wasChanged   = changed[driveId];
+    oldSpt       = sectorsPerTrack[driveId];
+    oldSides     = sides[driveId];
+    oldTracks    = tracks[driveId];
+    oldMaxSector = maxSector[driveId];
+    diskUpdateInfo(driveId);
+    if (diskType[driveId] != MSX_DISK || sectorSize[driveId] != 512) {
+        diskType[driveId]        = MSX_DISK;
+        sectorSize[driveId]      = 512;
+        sectorsPerTrack[driveId] = oldSpt;
+        sides[driveId]           = oldSides;
+        tracks[driveId]          = oldTracks;
+        maxSector[driveId]       = oldMaxSector;
+    }
+    changed[driveId] = wasChanged;
+}
+
 UInt8 diskWriteSector(int driveId, UInt8 *buffer, int sector, int side, int track, int density)
 {
     int secSize;
@@ -608,12 +637,16 @@ UInt8 diskWriteSector(int driveId, UInt8 *buffer, int sector, int side, int trac
         }
 
         memcpy(ramImageBuffer[driveId] + offset, buffer, secSize);
+        diskRefreshFormatGeometry(driveId, sector, side, track);
         return 1;
     }
     else {
         if (drives[driveId] != NULL && !RdOnly[driveId]) {
             if (0 == disk_fseek(drives[driveId], offset, SEEK_SET)) {
                 UInt8 success = fwrite(buffer, 1, secSize, drives[driveId]) == secSize;
+                if (success) {
+                    diskRefreshFormatGeometry(driveId, sector, side, track);
+                }
                 return success;
             }
         }
