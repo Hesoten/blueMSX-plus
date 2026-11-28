@@ -138,6 +138,9 @@ void langInitFinnish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Videotiedosto tallennettu:\n  %s";
     ls->infoToastSaved          = "Tallennettu: %s";
     ls->infoToastAlreadyRecording   = "Tallennus jo käynnissä";
+    ls->errorRecorderStopped        = "Videotallennus pysähtyi virheen vuoksi";
+    ls->infoRecorderNothingSaved    = "Mitään ei tallentunut, joten tiedostoa ei tallennettu.";
+    ls->errorRecorderStillSaving    = "Videotallennusta tallennetaan vielä, joten uusinnasta ei voitu tehdä videota.";
     ls->infoToastMouseConnected    = "PC-hiiri yhdistetty MSX:aan";
     ls->infoToastMouseDisconnected = "PC-hiiri katkaistu MSX:sta";
     ls->propControlsMouseSens      = "Herkkyys:";

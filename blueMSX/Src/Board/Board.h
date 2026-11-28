@@ -319,6 +319,9 @@ UInt32 boardCalcRelativeTimeout(UInt32 timerFrequency, UInt32 nextTimeout);
 void   boardOnBreakpoint(int cause);
 /* Brings the next sync with the real clock forward to the next tick. Emulation thread only. */
 void   boardSyncSoon(void);
+/* Called by the sync for the run it hands out: 1 when that run replays time already run,
+** as reverse play and a step back do. Emulation thread only. */
+void   boardSetReplaySlice(int replay);
 
 int boardInsertExternalDevices();
 int boardRemoveExternalDevices();

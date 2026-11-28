@@ -42,6 +42,7 @@
 #include "PacketFileSystem.h"
 
 #define BITSPERSAMPLE     16
+#define LOG_BUFFER_FRAMES 512
 
 #define str2ul(s) ((UInt32)s[0]<<0|(UInt32)s[1]<<8|(UInt32)s[2]<<16|(UInt32)s[3]<<24)
 
@@ -247,6 +248,11 @@ struct Mixer
     Int32   channelCount;
     Int32   handleCount;
     Int32   logging;
+    /* WAV capture is gathered here frame by frame, so a replay can be left out
+    ** exactly; replay is set by the emulation thread at each sync. */
+    Int16   logBuffer[LOG_BUFFER_FRAMES * 2];
+    UInt32  logIndex;
+    Int32   replay;
     Int32   stereo;
     UInt32  rate;
     DoubleT  masterVolume;
@@ -1592,6 +1598,7 @@ void mixerSync(Mixer* mixer)
     UInt32 systemTime = boardSystemTime();
     Int16* buffer   = mixer->buffer;
     Int32* chBuff[MAX_CHANNELS];
+    MixerWriteCallback tap;
     UInt32 count;
     UInt64 elapsed;
     int i;
@@ -1671,17 +1678,25 @@ void mixerSync(Mixer* mixer)
         buffer[mixer->index++] = (Int16)left;
         buffer[mixer->index++] = (Int16)right;
 
+        if (mixer->logging && !mixer->replay) {
+            mixer->logBuffer[mixer->logIndex++] = (Int16)left;
+            mixer->logBuffer[mixer->logIndex++] = (Int16)right;
+            if (mixer->logIndex == LOG_BUFFER_FRAMES * 2) {
+                fwrite(mixer->logBuffer, 2 * mixer->logIndex, 1, mixer->file);
+                mixer->logIndex = 0;
+            }
+        }
+
         meterCountFrame(mixer);
         if (mixer->index == mixer->fragmentSize) {
             if (mixer->writeCallback != NULL) {
                 mixer->writeCallback(mixer->writeRef, buffer, mixer->fragmentSize);
             }
             mixer->meterDelivered = mixer->meterFrames;
-            if (mixer->tapCallback != NULL) {
-                mixer->tapCallback(mixer->tapRef, buffer, mixer->fragmentSize);
-            }
-            if (mixer->logging) {
-                fwrite(buffer, 2 * mixer->fragmentSize, 1, mixer->file);
+            /* Read once: the UI thread clears it while a recording stops. */
+            tap = mixer->tapCallback;
+            if (tap != NULL) {
+                tap(mixer->tapRef, buffer, mixer->fragmentSize);
             }
             mixer->index = 0;
         }
@@ -1709,12 +1724,18 @@ void mixerStartLog(Mixer* mixer, char* fileName)
     mixer->file = fopen(fileName, "wb");
     if (mixer->file != NULL) {
         fseek(mixer->file, sizeof(WavHeader), SEEK_SET);
+        mixer->logIndex = 0;
         mixer->logging = 1;
     }
 }
 
 int mixerIsLogging(Mixer* mixer) {
     return mixer->logging;
+}
+
+void mixerSetReplay(Mixer* mixer, int replay)
+{
+    mixer->replay = replay;
 }
 
 void mixerStopLog(Mixer* mixer) 
@@ -1727,6 +1748,10 @@ void mixerStopLog(Mixer* mixer)
     }
 
     mixer->logging = 0;
+    if (mixer->logIndex > 0) {
+        fwrite(mixer->logBuffer, 2 * mixer->logIndex, 1, mixer->file);
+        mixer->logIndex = 0;
+    }
     
     fileSize = ftell(mixer->file);
     

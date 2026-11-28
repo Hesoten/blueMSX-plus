@@ -1999,9 +1999,13 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     static UInt32 boostYieldTime = 0;
     int boost;
 
+    boardSetReplaySlice(0);
     if (emulatorDropsStops()) {
         int reverseTime = WaitReverse();
         if (reverseTime != RW_RUN_ON) {
+            /* Every run WaitReverse hands out replays from a snapshot, the 50 ms
+            ** fallback steps included. */
+            boardSetReplaySlice(1);
             return reverseTime;
         }
         /* Breakpoints and watches hit on the way back are passed over, as ever. */

@@ -32,6 +32,7 @@
 #include <math.h>
 
 #include "Win32D3D12.h"
+#include "Win32Recorder.h"
 #include "FrameBuffer.h"
 #include "AppConfig.h"
 
@@ -644,6 +645,28 @@ static int  g12_recSavedW     = 0;
 static int  g12_recSavedH     = 0;
 static int  g12_recSavedHdr   = 0;     /* 0 = BGRA8, 1 = R10G10B10A2_UNORM (HDR PQ) */
 
+/* A capture runs on the emulator thread while the UI thread may tear the device
+** down or build it again. Captures (one thread at a time) hold it shared from start
+** to readback; only the UI thread takes it exclusive. After the recorder's lock. */
+static SRWLOCK g12_recLock = SRWLOCK_INIT;
+struct RecLockShared {
+    RecLockShared()  { AcquireSRWLockShared(&g12_recLock); }
+    ~RecLockShared() { ReleaseSRWLockShared(&g12_recLock); }
+};
+struct RecLockExclusive {
+    RecLockExclusive()  { AcquireSRWLockExclusive(&g12_recLock); }
+    ~RecLockExclusive() { ReleaseSRWLockExclusive(&g12_recLock); }
+};
+
+/* A recording whose capture could not come back would go on as sound alone.
+** Only tells the recorder, which stops it from its own message. */
+static void recordCaptureLost(void)
+{
+    if (!g12_recAutoRebind) return;
+    g12_recAutoRebind = false;
+    recorderCaptureLost();
+}
+
 // Forward decls -- recorder helpers are referenced by vD3D12Cleanup and
 // bD3D12Init below; the bodies live next to D3D12RecordBegin / End so the
 // recorder lifecycle stays grouped at the bottom of the file.
@@ -1189,6 +1212,7 @@ static void vD3D12Cleanup()
 {
     if (!g12_ready && !g12_device) return;
 
+    AcquireSRWLockExclusive(&g12_recLock);
     if (g12_device && g12_cmdQueue && g12_fence && g12_fenceEvent)
         WaitForGpu();
 
@@ -1231,6 +1255,7 @@ static void vD3D12Cleanup()
     g12_swapChain.Reset();
     g12_cmdQueue.Reset();
     g12_device.Reset();
+    ReleaseSRWLockExclusive(&g12_recLock);
 
     // DestroyWindow AFTER swap-chain release drops the FLIP redirection
     // surface; releasing the swap chain alone leaves it on the HWND.
@@ -1648,8 +1673,9 @@ static bool bD3D12Init(HWND hWnd, int w, int h, int syncVblank)
     // the recorder doesn't see a gap (the MF SinkWriter session is unaware
     // of DX12 lifecycle and keeps producing the same MP4).
     if (g12_recAutoRebind && g12_recSavedW > 0 && g12_recSavedH > 0) {
+        RecLockExclusive recLock;
         if (!allocRecordResources(g12_recSavedW, g12_recSavedH, g12_recSavedHdr)) {
-            g12_recAutoRebind = false;
+            recordCaptureLost();
         }
     }
     return true;
@@ -1747,6 +1773,7 @@ int D3D12UpdateSurface(HWND hWnd, Video* pVideo, int syncVblank, D3DProperties* 
     if (!g12_ready) {
         if (!bD3D12Init(hWnd, w, h, syncVblank)) {
             g12_needCleanup = true;
+            recordCaptureLost();
             return 0;
         }
     }
@@ -2399,6 +2426,7 @@ extern "C" int D3D12EnsureReady(HWND hwnd, int syncVblank)
 
     if (!bD3D12Init(hwnd, w, h, syncVblank)) {
         g12_needCleanup = true;
+        recordCaptureLost();
         return 0;
     }
     return 1;
@@ -2449,6 +2477,7 @@ extern "C" int D3D12RecordBegin(int width, int height, int hdr)
     g12_recSavedHdr   = hdr ? 1 : 0;
     g12_recAutoRebind = true;
 
+    RecLockExclusive recLock;
     if (!allocRecordResources(width, height, g12_recSavedHdr)) {
         g12_recAutoRebind = false;
         return 0;
@@ -2731,6 +2760,7 @@ extern "C" int D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
                                            D3DProperties* props,
                                            void* dstBgra32, int dstPitch)
 {
+    RecLockShared recLock;
     if (!g12_ready || !g12_device || !g12_recRT || !g12_recSrcTexture) return 0;
     // Mapped upload pointers must be valid -- a Map failure during alloc would
     // leave them null even with the resources non-null.
@@ -3105,6 +3135,7 @@ extern "C" void D3D12RecordEnd(void)
 {
     // User-explicit stop: release resources AND clear the auto-rebind hook so
     // a later device teardown / re-init doesn't zombie the recorder back in.
+    RecLockExclusive recLock;
     g12_recAutoRebind = false;
     g12_recSavedW     = 0;
     g12_recSavedH     = 0;
@@ -3186,6 +3217,7 @@ extern "C" int D3D12HdrPreviewBegin(HWND hwnd, int width, int height)
 
 extern "C" int D3D12HdrPreviewBlit(void)
 {
+    RecLockShared recLock;
     /* Acquire-load pairs with End's release store; previewSwap check
     ** guards against a null-swap teardown that skips the flag flip. */
     if (!g12_previewActive.load(std::memory_order_acquire)

@@ -136,6 +136,9 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->infoRecorderComplete    = "視訊檔案已儲存：\n  %s";
     ls->infoToastSaved          = "已儲存：%s";
     ls->infoToastAlreadyRecording   = "已在錄製中";
+    ls->errorRecorderStopped        = "錄影因錯誤而停止";
+    ls->infoRecorderNothingSaved    = "未錄製到任何內容，因此未儲存檔案。";
+    ls->errorRecorderStillSaving    = "視訊錄製仍在儲存中，因此無法將回放轉換為視訊。";
     ls->infoToastMouseConnected    = "PC 滑鼠已連接到 MSX";
     ls->infoToastMouseDisconnected = "PC 滑鼠已從 MSX 中斷連接";
     ls->propControlsMouseSens      = "靈敏度:";

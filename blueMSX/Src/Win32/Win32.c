@@ -3328,7 +3328,8 @@ void archUpdateWindow() {
     if (liveSurvivesTransition &&
         (pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12 || !dx12Ready))
     {
-        recorderStopLive();
+        recorderRequestStop(pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12
+                            ? REC_STOP_DRIVER_CHANGED : REC_STOP_CAPTURE_LOST);
     }
 
     emulatorResume();
@@ -4434,9 +4435,22 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
             return 0;
         }
         emulatorStop();
+        /* Before the destroy, which leads to the exit: an unfinished MP4 cannot be played. */
+        recorderFinishForExit();
         /* Before the destroy: in fullscreen it takes the deck, owned by this window, first. */
         controlDeckAppExit();
         DestroyWindow(hwnd);
+        return 0;
+
+    case WM_RECORDER_EVENT:
+        recorderOnEvent((unsigned)wParam, (int)lParam);
+        return 0;
+
+    case WM_ENDSESSION:
+        /* The process is ended once this returns: finish the file first. */
+        if (wParam) {
+            recorderFinishForExit();
+        }
         return 0;
 
     case WM_QUERYENDSESSION:

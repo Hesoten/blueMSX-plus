@@ -82,6 +82,7 @@ static void AnyToUtf8(const char* src, char* dst, int dstCap) {
 extern void PatchReset(BoardType boardType);
 
 static int skipSync;
+static int replaySlice;
 static int parkedInBreakpointStop;
 static int pendingInt;
 /* Who holds each BOARD_INT_UNIT_BITS bit; emptied when a new machine is built
@@ -287,8 +288,10 @@ void boardTimerCleanup();
 
 static void boardPeriodicCallback(void* ref, UInt32 time)
 {
-    if (periodicCb != NULL && periodicInterval > 0) {
-        periodicCb(periodicRef, time);
+    /* Read once: the UI thread clears it while a recording stops. */
+    BoardTimerCb cb = periodicCb;
+    if (cb != NULL && periodicInterval > 0) {
+        cb(periodicRef, time);
         boardTimerAdd(periodicTimer, time + periodicInterval);
     }
     else {
@@ -1136,15 +1139,28 @@ static void onFdcDone(void* ref, UInt32 time)
     fdcActive = 0;
 }
 
+void boardSetReplaySlice(int replay)
+{
+    replaySlice = replay;
+}
+
 /* cause is DBG_STOP_NONE for a plain sync, else why the machine is to stop there. */
 static void doSync(UInt32 time, int cause)
 {
     int execTime = 10;
     if (!skipSync) {
+        /* What ran since the last sync goes to the WAV under the gate it ran
+        ** with, before the sync may load an earlier snapshot. */
+        if (mixerIsLogging(boardMixer)) {
+            mixerSync(boardMixer);
+        }
         execTime = syncToRealClock(casActive ? BOARD_BOOST_TAPE :
                                    fdcActive ? BOARD_BOOST_DISK : BOARD_BOOST_NONE,
                                    cause);
     }
+    /* A replay of time already run stays out of a WAV capture; a step back runs
+    ** its replay with the sync skipped. */
+    mixerSetReplay(boardMixer, replaySlice || skipSync);
     if (execTime == -99) {
         boardInfo.stop(boardInfo.cpuRef);
         return;
@@ -1624,6 +1640,8 @@ int boardRun(Machine* machine,
     debugDeviceManagerReset();
 
     boardMixer      = mixer;
+    replaySlice     = 0;
+    mixerSetReplay(mixer, 0);
     boardDeviceInfo = deviceInfo;
     boardMachine    = machine;
 

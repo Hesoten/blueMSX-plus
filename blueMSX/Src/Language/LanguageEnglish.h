@@ -136,6 +136,9 @@ void langInitEnglish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Video file saved:\n  %s";
     ls->infoToastSaved          = "Saved: %s";
     ls->infoToastAlreadyRecording  = "Already recording";
+    ls->errorRecorderStopped       = "Video recording stopped because of an error";
+    ls->infoRecorderNothingSaved   = "Nothing was recorded, so no file was saved.";
+    ls->errorRecorderStillSaving   = "The video recording is still being saved, so the replay could not be rendered to video.";
     ls->infoToastMouseConnected    = "PC mouse connected to MSX";
     ls->infoToastMouseDisconnected = "PC mouse disconnected from MSX";
     ls->propControlsMouseSens      = "Sensitivity:";

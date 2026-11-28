@@ -45,8 +45,29 @@ void recorderStopRender(void);
 ** non-NULL uses the given path (Save-As). Returns 1 on success. */
 int  recorderStartLive(HWND hwnd, Properties* properties, Video* video,
                        const char* overrideFilename);
+/* Asks a live recording to stop; the file is finished in the background and
+** the recording counts as active until then. */
 void recorderStopLive(void);
 int  recorderIsLiveRecording(void);
+/* For closing the app or ending the session: stops a live recording and waits
+** a few seconds at most, without pumping messages, for its file. No toast. */
+void recorderFinishForExit(void);
+
+/* Posted by a recording to its owner window: wParam is the session it came
+** from, lParam a REC_EVENT_* value. Pass both to recorderOnEvent. */
+#define WM_RECORDER_EVENT (WM_USER + 1261)
+#define REC_EVENT_FAILED  1   /* the file could not be written; the recording stops */
+#define REC_EVENT_DONE    2   /* the worker is done with the file */
+void recorderOnEvent(unsigned id, int event);
+
+/* From the display code when a live recording cannot go on: the driver is no
+** longer DX12, or the device could not be brought back. Does nothing while stopping. */
+#define REC_STOP_DRIVER_CHANGED 0   /* the file is saved as usual */
+#define REC_STOP_CAPTURE_LOST   1   /* the stop is reported as an error */
+void recorderRequestStop(int reason);
+/* From the display device, on the UI thread: the recording lost its capture
+** for good. Posts the stop rather than stopping inside the device reset. */
+void recorderCaptureLost(void);
 
 /* Call from the app's shutdown path (just before propDestroy / propSave).
 ** Restores syncMethod/speed snapshot if a render is still active so the
