@@ -749,7 +749,11 @@ RecResult MediaSink::finish()
     /* A track with no samples makes Finalize fail and leaves an empty file, so
     ** the missing one is made up: silence as long as the video, or one black frame. */
     bool nothing = videoFrames_ == 0 && audioFrames_ == 0;
-    if (FAILED(hr_)) {
+    /* A live recording stopped before it held a second frame or 0.1 s of sound
+    ** has nothing to play either, so it is dropped the same way. */
+    bool drop = nothing || (cfg_.kind == RecKind::Live && SUCCEEDED(hr_) &&
+                            videoFrames_ <= 1 && audioFrames_ < AUDIO_SAMPLE_RATE / 10);
+    if (FAILED(hr_) || drop) {
         /* Nothing more is written. */
     } else if (videoFrames_ > 0 && audioFrames_ == 0) {
         writeSilence(((UInt64)videoEnd100ns_ * AUDIO_SAMPLE_RATE + 9999999) / 10000000);
@@ -760,15 +764,14 @@ RecResult MediaSink::finish()
     ** No Flush first: it would drop the end of the file that MF still holds, and
     ** with throttling on that is too little to make a stop any faster. */
     HRESULT finHr = writer_->Finalize();
-    /* With nothing written Finalize fails by design; that is not an error. */
-    if (SUCCEEDED(hr_) && !nothing) hr_ = finHr;
+    /* A file that is dropped does not need Finalize to succeed. */
+    if (SUCCEEDED(hr_) && !drop) hr_ = finHr;
     r.hr = hr_;
     writer_.Reset();
     file_->Close();
     file_.Reset();
-    /* With neither frames nor sound written there is nothing to play: no file
-    ** at all. A failed delete leaves an empty file, as before. */
-    if (nothing) {
+    /* Nothing to play: no file at all. A failed delete leaves an empty file. */
+    if (drop) {
         r.empty = true;
         DeleteFileW(cfg_.path.c_str());
     }
