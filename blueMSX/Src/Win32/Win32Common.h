@@ -64,6 +64,10 @@ void updateMinimizedDrawing(void);
 #define WM_CTRLGUICOMMAND (WM_USER + 1251)
 
 
+/* Writes the message to the error stream, each line prefixed with the program name;
+** a box when there is none and the window is shown. */
+void commandLineReport(const char* message);
+
 void enterDialogShow();
 void enterModalLoop();
 void exitDialogShow();

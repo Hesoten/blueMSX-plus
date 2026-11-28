@@ -2628,8 +2628,6 @@ void exitDialogShow() {
     }
 }
 
-static void commandLineReport(const char* message);
-
 static BoardDeviceFile deviceFilesPending[16];
 static int             deviceFilesPendingCount;
 static BoardDeviceFile deviceFilesShown[256];
@@ -4552,7 +4550,6 @@ void updateEmuWindow() {
     }
 }
 
-static void commandLineReport(const char* message);
 static void commandLineFail(const char* message);
 
 static char launchDir[512];
@@ -5047,7 +5044,7 @@ static int commandLinePrintLists(char* cmdLine)
 
 /* A rejected line has to reach whoever typed it even from a shortcut, so this
 ** falls back to a box. */
-static void commandLineReport(const char* message)
+void commandLineReport(const char* message)
 {
     char text[700];
     const char* line = message;
@@ -6107,7 +6104,7 @@ void archShowDirUnreadable(const char* directory) {
     exitDialogShow();
 }
 
-int archDirUnattended(void) {
+int archUnattended(void) {
     return st.hidden;
 }
 
@@ -8033,6 +8030,10 @@ void archReplaySaveFailure(const char* fileName) {
     ** video" looks empty/broken without any clue why. */
     _snprintf_s(buf, sizeof(buf), _TRUNCATE, langErrorRecorderSaveReplay(),
                 fileName ? fileName : "");
+    if (st.hidden) {
+        commandLineReport(buf);
+        return;
+    }
     MessageBoxU(NULL, buf, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
 }
 
@@ -8042,6 +8043,10 @@ void archReplayMissing(const char* fileName) {
     ** Surface a modal warning instead of silently stopping the emulator. */
     _snprintf_s(buf, sizeof(buf), _TRUNCATE, langErrorRecorderReplayMissing(),
                 (fileName && fileName[0]) ? fileName : "");
+    if (st.hidden) {
+        commandLineReport(buf);
+        return;
+    }
     MessageBoxU(NULL, buf, langErrorRecorderTitle(), MB_ICONWARNING | MB_OK);
 }
 
