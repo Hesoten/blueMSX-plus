@@ -55,7 +55,6 @@ extern "C" {
 #include "Board.h"
 #include "Win32Sound.h"
 #include "Win32TextUtf8.h"
-#include "Win32Toast.h"
 #include "Win32Common.h"
 #include "ArchFile.h"
 #include "ArchNotifications.h"
@@ -1981,14 +1980,13 @@ static void finishLive(RecSession* s, bool notify)
         /* The app is closing. */
     }
     else if (recFailed(s->result)) {
-        toastShowMessage(g_hwnd, getEmuHwnd(), langErrorRecorderStopped());
+        archCaptureToastInfo(langErrorRecorderStopped());
     }
     else if (s->result.empty) {
-        toastShowMessage(g_hwnd, getEmuHwnd(), langInfoRecorderNothingSaved());
+        archCaptureToastInfo(langInfoRecorderNothingSaved());
     }
     else if (g_properties && g_properties->capture.showCompletionToast) {
-        /* Anchor on emu hwnd so toast lands over the video, not the theme. */
-        toastShowSaved(g_hwnd, getEmuHwnd(), s->cfg.name.c_str());
+        archCaptureToastSaved(s->cfg.name.c_str());
     }
 
     /* All teardown complete: a new recording can start. */

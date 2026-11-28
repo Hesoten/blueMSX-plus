@@ -5488,7 +5488,8 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
     }
 
     /* Nothing a hidden run does may wait on a person: files get their
-    ** automatic names, no toast pops up, and full screen would show. */
+    ** automatic names, no saved-file toast pops up (other notices go to the
+    ** error stream), and full screen would show. */
     if (st.hidden) {
         emuCommandLineOverrideInt(&pProperties->capture.audioPromptFilename, 0);
         emuCommandLineOverrideInt(&pProperties->capture.videoPromptFilename, 0);
@@ -5965,9 +5966,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         /* Covers record-end paths that never hit emulatorStop (RLE buffer
         ** overflow inside boardCaptureUInt8); no-op when nothing pending. */
         actionReplayFlushCompletionToast();
-        if (!st.hidden) {
-            actionDirMemoryNotice();
-        }
+        actionDirMemoryNotice();
         deviceFilesFlush();
     }
 
@@ -6169,10 +6168,6 @@ int archAskDirHostError(const char* directory) {
 }
 
 void archShowDirStateLoaded(void) {
-    if (st.hidden) {
-        commandLineReport(langInfoDirWriteState());
-        return;
-    }
     archCaptureToastInfo(langInfoDirWriteState());
 }
 
@@ -8077,6 +8072,11 @@ void archCaptureToastSaved(const char* savedPath) {
 }
 
 void archCaptureToastInfo(const char* message) {
+    /* The toast is a window of its own and would show in a hidden run. */
+    if (st.hidden) {
+        commandLineReport(message);
+        return;
+    }
     toastShowMessage(getMainHwnd(), getEmuHwnd(), message);
 }
 
