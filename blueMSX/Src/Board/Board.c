@@ -860,6 +860,16 @@ static void fdcKillBoost(void) {
     boardTimerRemove(casTimer);
 }
 
+/* For the kill list: also ends the boosted sync slice, so whatever ended the
+** boost already runs at real speed. */
+static void fdcKillBoostNow(void) {
+    int boosted = fdcActive || casActive;
+    fdcKillBoost();
+    if (boosted) {
+        boardSyncSoon();
+    }
+}
+
 void boardSetFdcActive() {
     if (!fdcTimingEnable) {
         fdcScheduleTail();
@@ -987,7 +997,7 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         /* A palette write during a load is the signature of a visible fade.
         ** Drop the boost so the fade animates at real speed; the next FDC
         ** access re-engages the boost if the load continues. */
-        fdcKillBoost();
+        fdcKillBoostNow();
         return;
     }
     if (p == 0xa5) {                                    /* Turbo-R PCM status */
@@ -995,7 +1005,7 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         ** first 0xA4 sample after it, so no PCM frame slips out at
         ** fast-forward. */
         if (value & 0x02) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
@@ -1004,7 +1014,7 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         ** (DAC mid-level = silence) so an explicit-silence write is not a
         ** false positive. */
         if ((pcmStatus & 0x02) && value != 0x80) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
@@ -1012,7 +1022,7 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         if ((ym2413LatchedReg >= 0x20 && ym2413LatchedReg <= 0x28 && (value & 0x10)) ||
             (ym2413LatchedReg >= 0x30 && ym2413LatchedReg <= 0x38 && (value & 0x0f) != 0x0f) ||
             (ym2413LatchedReg == 0x0e && (value & 0x1f))) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
@@ -1021,7 +1031,7 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
             (y8950LatchedReg >= 0x40 && y8950LatchedReg <= 0x55 && (value & 0x3f) != 0x3f) ||
             (y8950LatchedReg == 0xbd && (value & 0x1f)) ||
             (y8950LatchedReg == 0x07 && (value & 0x80) && !(value & 0x40))) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
@@ -1031,14 +1041,14 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         if ((reg >= 0xb0 && reg <= 0xb8 && (value & 0x20)) ||
             (reg >= 0x40 && reg <= 0x55 && (value & 0x3f) != 0x3f) ||
             (!bank1 && reg == 0xbd && (value & 0x1f))) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
     if (p == 0x7f) {                                    /* YMF278 data */
         UInt8 r = ymf278LatchedReg;
         if (r >= 0x68 && r <= 0x7f && (value & 0xc0) == 0x80) {
-            fdcKillBoost();                             /* key on, damp off */
+            fdcKillBoostNow();                          /* key on, damp off */
             return;
         }
         /* Sounds on a keyed-on channel without a key-on write: wave number
@@ -1047,7 +1057,7 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         if (r >= 0x08 && r <= 0x67 &&
             (ymf278KeyOn & (1ul << ((UInt8)(r - 0x08) % 24)))) {
             if (r < 0x50 || (value & 0xfe) != 0xfe) {
-                fdcKillBoost();
+                fdcKillBoostNow();
             }
             return;
         }
@@ -1055,13 +1065,13 @@ void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
         ** mix (F8h) cannot be gated on the wave key-on mask, so it is left
         ** to the YMF262 key-on / TL tests above. */
         if (r == 0xf9 && ymf278KeyOn) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
     if (p == 0xa1) {                                    /* PSG data */
         if (psgAudible) {
-            fdcKillBoost();
+            fdcKillBoostNow();
         }
         return;
     }
@@ -1090,7 +1100,7 @@ void boardCheckOpnaBoostKill(UInt8 offset, UInt8 value) {
         (reg >= 0x40 && reg <= 0x4f && (value & 0x7f) != 0x7f) ||        /* FM TL */
         (!bank1 && reg == 0x10 && !(value & 0x80) && (value & 0x3f)) ||  /* rhythm key on */
         (bank1 && reg == 0x00 && (value & 0x80) && !(value & 0x40))) {   /* ADPCM-B start */
-        fdcKillBoost();
+        fdcKillBoostNow();
     }
 }
 
@@ -1102,7 +1112,7 @@ void boardCheckSccBoostKill(UInt8 address, UInt8 value)
     ** 0-15); 0x0f = channel enable bitmask (bit 0-4 = ch A-E). */
     if ((address >= 0x0a && address <= 0x0e && (value & 0x0f)) ||
         (address == 0x0f && (value & 0x1f))) {
-        fdcKillBoost();
+        fdcKillBoostNow();
     }
 }
 
@@ -1118,7 +1128,7 @@ void boardCheckVdpBoostKill(UInt32 origin)
     if (!fdcActive && !casActive) return;
 
     if (origin != prevOrigin) {
-        fdcKillBoost();
+        fdcKillBoostNow();
     }
 }
 
