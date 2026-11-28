@@ -1581,6 +1581,11 @@ static BOOL_DLG_RET CALLBACK statusDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, 
 static int recorderEnsureDX12Driver(HWND owner, Properties* prop)
 {
     if (prop->video.driver == P_VIDEO_DRVDIRECTX_D3D12) return 1;
+    /* The switch would be saved with the settings, so it is never made unasked. */
+    if (archUnattended()) {
+        commandLineReport("Cannot record video: the video driver is not Direct3D 12");
+        return 0;
+    }
 
     int rv = MessageBoxU(owner, langErrorRecorderRequiresDX12(),
                          langErrorRecorderRequiresDX12Title(),
