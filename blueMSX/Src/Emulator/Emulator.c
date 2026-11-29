@@ -1997,6 +1997,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     static int overflowCount = 0;
     static UInt32 kbdPollCnt = 0;
     static UInt32 boostYieldTime = 0;
+    static int soundFastForward = 0;
     int boost;
 
     boardSetReplaySlice(0);
@@ -2032,6 +2033,10 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     emuMaxEmuSpeed = maxSpeed;
     boost = emulatorIsFastForwarding();
     boardThinSnapshots(boost);
+    if (boost != soundFastForward) {
+        soundFastForward = boost;
+        archSoundSetFastForward(boost);
+    }
     li1 = archGetHiresTimer();
 
     RACE_TEST_POINT(RACE_PARK_DELAY);

@@ -57,6 +57,13 @@ extern "C" {
 // (about 46 ms); prevents click flutter from a struggling producer.
 #define PRIME_FRAMES    2048
 
+// Largest mixer fragment handed to wasapiWrite, in samples.
+#define MAX_FRAGMENT_SAMPLES  1024
+
+// Samples over the prime backlog the ring may hold while fast-forwarding; at
+// least one fragment, so a reader waiting to prime can always resume.
+#define FAST_FORWARD_HEADROOM  (2 * MAX_FRAGMENT_SAMPLES)
+
 // Frames to ramp back in after an overflow skip splice (about 3 ms).
 #define SPLICE_FRAMES   128
 
@@ -85,6 +92,7 @@ struct WasapiSound {
 
     // overflow skip hysteresis (emulator thread only)
     BOOL                skipping;
+    BOOL                fastForward;
     UINT32              spliceFrames;
     Int16               lastWritten[2];
 
@@ -207,16 +215,19 @@ static Int32 wasapiWrite(void* ref, Int16* buf, UInt32 count)
     WasapiSound* ws = (WasapiSound*)ref;
     if (ws->suspended || count == 0) return 0;
 
-    // Overflow hysteresis: a producer ahead of real time (disk boost in
-    // silent loads, catch-up bursts, clock drift) overruns the ring; skip
-    // until half-drained so it yields one splice, not a rapid-fire chop.
-    UINT32 avail = ringAvail(ws);
+    // Overflow hysteresis: a producer ahead of real time skips until the ring
+    // drains, so it yields one splice, not a chop. Fast-forwarding keeps the
+    // ring shallow so the sound after it is neither late nor overrunning.
+    UINT32 avail  = ringAvail(ws);
+    UINT32 prime  = PRIME_FRAMES * ws->channels;
+    UINT32 limit  = ws->fastForward ? prime + FAST_FORWARD_HEADROOM : ws->ringSize - 1;
+    UINT32 resume = ws->fastForward ? prime : ws->ringSize / 2;
     if (ws->skipping) {
-        if (avail > ws->ringSize / 2) return 0;
+        if (avail > resume) return 0;
         ws->skipping     = FALSE;
         ws->spliceFrames = SPLICE_FRAMES;
     }
-    if (ws->ringSize - avail <= count) {
+    if (avail + count > limit) {
         ws->skipping = TRUE;
         return 0;
     }
@@ -455,7 +466,7 @@ WasapiSound* wasapiSoundCreate(HWND /*hwnd*/, Mixer* mixer,
     // well-filled between WASAPI events (which fire every ~10 ms).
     UINT32 fragmentSamples = sampleRate / 100 * (UINT32)channels; // 10 ms
     if (fragmentSamples < 64)   fragmentSamples = 64;
-    if (fragmentSamples > 1024) fragmentSamples = 1024;
+    if (fragmentSamples > MAX_FRAGMENT_SAMPLES) fragmentSamples = MAX_FRAGMENT_SAMPLES;
 
     /* Driver always runs 2ch; mixer stereo flag is a user preference. */
     mixerSetWriteCallback(mixer, wasapiWrite, ws, (int)fragmentSamples);
@@ -514,6 +525,12 @@ void wasapiSoundSuspend(WasapiSound* ws)
     ws->lastWritten[0] = 0;
     ws->lastWritten[1] = 0;
     ws->suspended = TRUE;
+}
+
+void wasapiSoundSetFastForward(WasapiSound* ws, int enable)
+{
+    if (!ws) return;
+    ws->fastForward = enable ? TRUE : FALSE;
 }
 
 void wasapiSoundResume(WasapiSound* ws)
