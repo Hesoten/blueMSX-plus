@@ -1441,6 +1441,10 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (opt->value != NULL && extractToken(cmdLine, ++i) == NULL) {
             return argError(option, "needs a value", NULL);
         }
+        /* A line that has to quit by itself needs a machine to count frames on. */
+        if (strcmp(opt->name, "exitafter") == 0) {
+            startEmu = 1;
+        }
     }
 
     /* Only the settled values are meaningful: one of these can be written
