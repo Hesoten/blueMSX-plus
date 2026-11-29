@@ -1209,11 +1209,10 @@ void Geo3DPanel::drawTab(const VdpDebugState* s, Focus& f, const VdpRasterView& 
     }
 
     /* The engine's Y wraps at its rows; the picture starts at its page, as high as the screen
-    ** and as far down as a RUN's YPAGE within the page moves it. Not H: a game may change it
-    ** for each RUN. */
-    int down = 0, lines = (s->regs[9] & 0x80) ? 212 : 192;
-    for (const RunRef& r : set) down = std::max(down, r.shift);
-    int h = std::min(lines + down, rows);
+    ** and as far down as a RUN draws: the H rows it had, from its YPAGE within the page. */
+    int lines = (s->regs[9] & 0x80) ? 212 : 192, h = lines;
+    for (const RunRef& r : set) h = std::max(h, r.shift + (int)std::max(0, r.run->cfg[17]));
+    h = std::min(h, rows);
     /* Woven, the screen is twice its display lines high; no more, as the rest is not shown. */
     if (pair) h = std::min(2 * lines, rows);
     VdpLayout l = vdpLayoutOf(s);
