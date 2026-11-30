@@ -38,13 +38,15 @@ extern "C" {
 
 Emu8950Backend::Emu8950Backend()
     : opl(NULL), voices(NULL), voicesActive(false), voicesMetered(false), mixerRate(SAMPLERATE),
-      off(0), e1(0), e2(0), eosTimer(NULL), eosAddr(0), eosStep(0), eosArmed(false)
+      off(0), e1(0), e2(0), eosTimer(NULL),
+      curPlay(0), curDelta(0), curStart(0), curBase(boardSystemTime()), curRem(0)
 {
     memset(buffer, 0, sizeof(buffer));
     opl = (struct __OPL*)OPL_new((uint32_t)FREQUENCY, (uint32_t)SAMPLERATE);
     OPL_setChipType((OPL*)opl, 0);  /* 0 = Y8950 */
     OPL_reset((OPL*)opl);
     eosTimer = boardTimerCreate(onEosTimer, this);
+    restartCursor();
 }
 
 Emu8950Backend::~Emu8950Backend()
@@ -53,75 +55,96 @@ Emu8950Backend::~Emu8950Backend()
     if (opl) OPL_delete((OPL*)opl);
 }
 
-/* The ADPCM advances only as audio is rendered, so its end is predicted
-** from its position and the timer brings the audio up to date first.
-** It steps once per 72 chip clocks, which is 432 board cycles. */
-void Emu8950Backend::armEos()
+void Emu8950Backend::restartCursor()
 {
-    OPL* p = (OPL*)opl;
-    OPL_ADPCM* a = p->adpcm;
-    if (!a || !a->play_start || a->delta_n == 0 || (a->reg[0x07] & 0x18)) {
-        boardTimerRemove(eosTimer);
-        eosArmed = false;
-        return;
-    }
-    UInt32 m = a->play_addr_mask;
-    UInt64 left = ((a->stop_addr & m) - a->play_addr) & m;
-    if (left == 0) left = (UInt64)m + 1;
-    UInt64 steps = ((left << 16) - a->delta_addr + a->delta_n - 1) / a->delta_n;
-    if (steps > SAMPLERATE + 1) steps = SAMPLERATE + 1;
-    UInt64 ticks = steps * boardFrequency() * 72 / FREQUENCY + boardFrequency() / mixerRate + 1;
-    if (ticks > boardFrequency()) ticks = boardFrequency();
-    eosAddr  = a->play_addr;
-    eosStep  = a->delta_addr;
-    eosArmed = true;
-    boardTimerAdd(eosTimer, boardSystemTime() + (UInt32)ticks);
+    OPL_ADPCM* a = ((OPL*)opl)->adpcm;
+    if (!a) return;
+    curPlay  = a->play_addr;
+    curDelta = a->delta_addr;
+    curStart = a->play_start;
 }
 
-/* Raises the EOS a watched sample has reached, whether the timer finds it
-** or a register write gets there first, since the mixer may have rendered
-** past the end before the timer is due. */
-bool Emu8950Backend::deliverEos()
+/* Steps the CPU-side ADPCM position as OPL_ADPCM_calc would, once per 72
+** chip clocks (432 board cycles), so the end of a sample follows emulated
+** time. */
+void Emu8950Backend::syncAdpcm()
 {
     OPL* p = (OPL*)opl;
     OPL_ADPCM* a = p->adpcm;
-    if (!eosArmed || !a || a->play_start || !(a->status & 0x10)) return false;
-    eosArmed = false;
-    boardTimerRemove(eosTimer);
-    if (!(p->reg[0x04] & 0x10)) {
-        y8950BackendIrq(PROP_Y8950_BACKEND_EMU8950, 1);
+    UInt32 now = boardSystemTime();
+    UInt64 total = (UInt64)(now - curBase) + curRem;
+    UInt64 n = total / 432;
+    curRem  = (UInt32)(total % 432);
+    curBase = now;
+    if (!a) return;
+
+    while (n > 0 && curStart && !(a->reg[0x07] & 0x08) && a->delta_n != 0) {
+        UInt64 dn = a->delta_n;
+        UInt64 s  = curDelta + n * dn;
+        UInt32 m  = a->play_addr_mask;
+        UInt64 k  = ((a->stop_addr & m) - curPlay) & m;
+        if (k == 0) k = (UInt64)m + 1;
+        if ((s >> 16) < k) {
+            if (s >> 16) curPlay = (UInt32)((curPlay + (s >> 16)) & m);
+            curDelta = (UInt32)(s & 0xffff);
+            break;
+        }
+        UInt64 c = ((k << 16) - curDelta + dn - 1) / dn;
+        curDelta = (UInt32)((curDelta + c * dn) & 0xffff);
+        curPlay  = a->stop_addr & m;
+        n -= c;
+        if (a->reg[0x07] & 0x10) {
+            curPlay = a->start_addr & m;
+        }
+        else {
+            curStart = 0;
+            a->status |= 0x10;
+            if (!(p->reg[0x04] & 0x10)) {
+                y8950BackendIrq(PROP_Y8950_BACKEND_EMU8950, 1);
+            }
+        }
     }
-    return true;
+}
+
+/* Wakes at the end of the sample, and at least once a second while it plays
+** so the 32-bit board time never wraps unseen. */
+void Emu8950Backend::armEos()
+{
+    OPL_ADPCM* a = ((OPL*)opl)->adpcm;
+    boardTimerRemove(eosTimer);
+    if (!a || !curStart || (a->reg[0x07] & 0x08) || a->delta_n == 0) return;
+    UInt64 ticks = boardFrequency();
+    if (!(a->reg[0x07] & 0x10)) {
+        UInt64 dn = a->delta_n;
+        UInt32 m  = a->play_addr_mask;
+        UInt64 k  = ((a->stop_addr & m) - curPlay) & m;
+        if (k == 0) k = (UInt64)m + 1;
+        UInt64 c = ((k << 16) - curDelta + dn - 1) / dn;
+        if (c <= SAMPLERATE * 2) {
+            UInt64 t = c * 432 - curRem;
+            if (t < ticks) ticks = t;
+        }
+    }
+    boardTimerAdd(eosTimer, curBase + (UInt32)ticks);
 }
 
 void Emu8950Backend::onEosTimer(void* ref, UInt32 /*time*/)
 {
     Emu8950Backend* self = (Emu8950Backend*)ref;
-    OPL_ADPCM* a = ((OPL*)self->opl)->adpcm;
-
-    mixerSync(boardGetMixer());
-    if (self->deliverEos()) return;
-    if (!a || !a->play_start) {
-        self->eosArmed = false;
-        return;
-    }
-    /* No progress means nothing was rendered since the timer was set:
-    ** look again a mixer period later instead of every chip step. */
-    if (a->play_addr != self->eosAddr || a->delta_addr != self->eosStep) {
-        self->armEos();
-    } else {
-        boardTimerAdd(self->eosTimer, boardSystemTime() + boardFrequency() / 50);
-    }
+    self->syncAdpcm();
+    self->armEos();
 }
 
 void Emu8950Backend::reset()
 {
     boardTimerRemove(eosTimer);
-    eosArmed = false;
     OPL_reset((OPL*)opl);
     off = 0;
     e1  = 0;
     e2  = 0;
+    restartCursor();
+    curBase = boardSystemTime();
+    curRem  = 0;
 }
 
 void Emu8950Backend::setSampleRate(UInt32 rate)
@@ -169,6 +192,9 @@ Int32* Emu8950Backend::updateBuffer(UInt32 count)
         /* Rhythm mode takes FM 7-9; without it the rhythm voices are idle. */
         voices->idle  = ((OPL*)opl)->rhythm_mode ? 0x1C0u : 0x3E00u;
     }
+    /* The CPU sees the end of a sample when the cursor gets there. */
+    OPL_ADPCM* a = ((OPL*)opl)->adpcm;
+    UInt8 eos = a ? (UInt8)(a->status & 0x10) : 0;
     for (UInt32 i = 0; i < count; i++) {
         if (SAMPLERATE > mixerRate) {
             off -= SAMPLERATE - (Int32)mixerRate;
@@ -185,30 +211,46 @@ Int32* Emu8950Backend::updateBuffer(UInt32 count)
             buffer[i] = (Int32)OPL_calc((OPL*)opl) * 32;
         }
     }
+    if (a) a->status = (uint8_t)((a->status & ~0x10) | eos);
     return buffer;
 }
 
 void Emu8950Backend::writeIo(int port, UInt8 value)
 {
     OPL* p = (OPL*)opl;
-    bool adpcmReg = (port & 1) && p->adr >= 0x07 && p->adr <= 0x12;
-    if (adpcmReg) deliverEos();
+    UInt8 reg = (UInt8)p->adr;
+    bool adpcmReg = (port & 1) && reg >= 0x07 && reg <= 0x12;
+    if (adpcmReg || ((port & 1) && reg == 0x04)) syncAdpcm();
     OPL_writeIO(p, (uint32_t)port, value);
-    if (adpcmReg) armEos();
+    if ((port & 1) && reg == 0x04 && (value & 0x80)) {
+        /* The host lowered the line before this write, but the sync above
+        ** may have raised it again for the EOS this write clears. */
+        y8950BackendIrq(PROP_Y8950_BACKEND_EMU8950, 0);
+    }
+    if (adpcmReg && p->adpcm) {
+        OPL_ADPCM* a = p->adpcm;
+        /* Any write here without START stops the sample. */
+        if (reg == 0x07) restartCursor();
+        if (reg == 0x0f && (a->reg[0x07] & 0x60) == 0x60) {
+            curPlay = (curPlay + 2) & a->play_addr_mask;
+        }
+        armEos();
+    }
 }
 
 UInt8 Emu8950Backend::readIo(int port)
+{
+    if ((port & 1) == 0) syncAdpcm();
+    return peekIo(port);
+}
+
+UInt8 Emu8950Backend::peekIo(int port)
 {
     /* emu8950 exposes status via OPL_status (port 0) and register data
     ** via OPL_readIO (port 1).  Port 0 reads must consult OPL_status to
     ** include the ADPCM EOS / BUF-RDY bits. */
     if ((port & 1) == 0) return (UInt8)OPL_status((OPL*)opl);
     return (UInt8)OPL_readIO((OPL*)opl);
-}
-
-UInt8 Emu8950Backend::peekIo(int port)
-{
-    return readIo(port);
 }
 
 UInt8 Emu8950Backend::readReg(int reg)
@@ -337,11 +379,17 @@ void Emu8950Backend::saveState()
         saveStateSet      (s, "a_status", a->status);
         saveStateSet      (s, "a_start",  a->start_addr);
         saveStateSet      (s, "a_stop",   a->stop_addr);
-        saveStateSet      (s, "a_play",   a->play_addr);
-        saveStateSet      (s, "a_delta",  a->delta_addr);
+        saveStateSet      (s, "a_play",   curPlay);
+        saveStateSet      (s, "a_delta",  curDelta);
         saveStateSet      (s, "a_dn",     a->delta_n);
         saveStateSet      (s, "a_pamask", a->play_addr_mask);
-        saveStateSet      (s, "a_pstart", a->play_start);
+        saveStateSet      (s, "a_pstart", curStart);
+        saveStateSet      (s, "au_valid",  1);
+        saveStateSet      (s, "au_play",   a->play_addr);
+        saveStateSet      (s, "au_delta",  a->delta_addr);
+        saveStateSet      (s, "au_pstart", a->play_start);
+        saveStateSet      (s, "cur_rem",   curRem);
+        saveStateSet      (s, "cur_base",  curBase);
         saveStateSet      (s, "a_out0",   (UInt32)a->output[0]);
         saveStateSet      (s, "a_out1",   (UInt32)a->output[1]);
         saveStateSet      (s, "a_diff",   a->diff);
@@ -365,10 +413,16 @@ void Emu8950Backend::loadState()
     char t[24];
     int i;
 
+    UInt32 now = boardSystemTime();
+    UInt32 rem = 0, base = now;
+
     if (!saveStateGet(s, "hasChip", 0)) {
         saveStateClose(s);
         OPL_reset(p);
         loadHadOwnState_ = false;
+        restartCursor();
+        curBase = now;
+        curRem  = 0;
         armEos();
         return;
     }
@@ -461,10 +515,24 @@ void Emu8950Backend::loadState()
         a->diff           = saveStateGet(s, "a_diff",   a->diff);
 
         a->wave = (a->reg[0x08] & 0x01) ? a->memory[1] : a->memory[0];
+
+        /* a_* hold the position the CPU sees; older states have no au_*. */
+        restartCursor();
+        if (saveStateGet(s, "au_valid", 0)) {
+            a->play_addr  = saveStateGet(s, "au_play",   a->play_addr);
+            a->delta_addr = saveStateGet(s, "au_delta",  a->delta_addr);
+            a->play_start = (uint8_t)saveStateGet(s, "au_pstart", a->play_start);
+            rem  = saveStateGet(s, "cur_rem",  0);
+            base = saveStateGet(s, "cur_base", now);
+        }
     }
 
     saveStateClose(s);
 
+    if (rem >= 432) rem = 0;
+    curBase = base;
+    curRem  = rem;
     /* The timer is not saved; a rewind has also dropped it. */
+    syncAdpcm();
     armEos();
 }
