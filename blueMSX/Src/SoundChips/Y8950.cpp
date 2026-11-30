@@ -282,8 +282,7 @@ static Int32* y8950Sync(void* ref, UInt32 count)
 
 
 /* msxaudio1 = pre-multi-backend layout (address + timer + fmopl
-** globals).  Load also reads fmopl_host as the abstract-refactor
-** interim fallback. */
+** globals). */
 void y8950SaveState(Y8950* y8950)
 {
     SaveState* state = saveStateOpenForWrite("msxaudio1");
@@ -334,21 +333,6 @@ void y8950LoadState(Y8950* y8950)
     ams       = saveStateGet(state, "ams",       0);
     vib       = saveStateGet(state, "vib",       0);
     feedback2 = saveStateGet(state, "feedback2", 0);
-    saveStateClose(state);
-
-    /* Abstract-refactor fallback: timer + fmopl globals were in
-    ** fmopl_host then.  Override with anything present there. */
-    state = saveStateOpenForRead("fmopl_host");
-    y8950->timerValue1   = saveStateGet(state, "timerValue1",   y8950->timerValue1);
-    y8950->timerValue2   = saveStateGet(state, "timerValue2",   y8950->timerValue2);
-    y8950->timerRunning1 = saveStateGet(state, "timerRunning1", y8950->timerRunning1);
-    y8950->timerRunning2 = saveStateGet(state, "timerRunning2", y8950->timerRunning2);
-    y8950->timeout1      = saveStateGet(state, "timeout1",      y8950->timeout1);
-    y8950->timeout2      = saveStateGet(state, "timeout2",      y8950->timeout2);
-    outd      = saveStateGet(state, "outd",      outd);
-    ams       = saveStateGet(state, "ams",       ams);
-    vib       = saveStateGet(state, "vib",       vib);
-    feedback2 = saveStateGet(state, "feedback2", feedback2);
     saveStateClose(state);
 
     if (y8950->backend) y8950->backend->loadState();
