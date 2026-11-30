@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -59,6 +62,9 @@ struct TC8566AF {
     UInt8 number;
     UInt8 currentTrack;
     UInt8 sectorsPerCylinder;
+
+    int   formatPassDrive;
+    UInt8 formatNextTrack;
 
     int    sectorOffset;
     UInt32 dataTransferTime;
@@ -131,6 +137,14 @@ struct TC8566AF {
 #define ST3_RDY    0x20
 #define ST3_WP     0x40
 #define ST3_FLT    0x80
+
+/* Head 0 tracks formatted in order from track 0 are a single-sided format,
+** but the image keeps two-sided geometry until the boot sector is written,
+** so that pass's filler and verify reads put track t at t sectors-per-track. */
+static int tc8566afSingleSidedPass(TC8566AF* tc)
+{
+    return tc->formatPassDrive == tc->drive + 1;
+}
 
 static UInt8 tc8566afExecutionPhasePeek(TC8566AF* tc)
 {
@@ -285,7 +299,11 @@ void tc8566afIdlePhaseWrite(TC8566AF* tc, UInt8 value)
 	tc->phase       = PHASE_COMMAND;
 	tc->phaseStep   = 0;
     tc->mainStatus |= STM_CB;
-    
+
+    if (tc->command == CMD_WRITE_DATA || tc->command == CMD_WRITE_DELETED_DATA) {
+        tc->formatPassDrive = 0;
+    }
+
     switch (tc->command) {
 	case CMD_READ_DATA:
 	case CMD_WRITE_DATA:
@@ -347,8 +365,19 @@ static void tc8566afCommandPhaseWrite(TC8566AF* tc, UInt8 value)
 		case 7:
             if (tc->command == CMD_READ_DATA) {
                 int sectorSize;
-        		DSKE rv = diskReadSector(tc->drive, tc->sectorBuf, tc->sectorNumber, tc->side, 
-                                         tc->currentTrack, 0, &sectorSize);
+                int track = tc->currentTrack;
+                int side  = tc->side;
+                DSKE rv;
+                if (tc8566afSingleSidedPass(tc) && side != 0) {
+                    tc->formatPassDrive = 0;
+                }
+                if (tc8566afSingleSidedPass(tc) && side == 0 && track < tc->formatNextTrack &&
+                    diskGetSides(tc->drive) == 2) {
+                    side    = track & 1;
+                    track >>= 1;
+                }
+                rv = diskReadSector(tc->drive, tc->sectorBuf, tc->sectorNumber, side,
+                                    track, 0, &sectorSize);
                 fdcAudioSetReadWrite(tc->fdcAudio);
                 boardSetFdcActive();
                 if (rv == DSKE_NO_DATA) {
@@ -504,9 +533,23 @@ static void tc8566afExecutionPhaseWrite(TC8566AF* tc, UInt8 value)
             tc->currentTrack = value;
             break;
         case 1:
+            if (tc->phaseStep == 1) {
+                if (tc->currentTrack == 0 && value == 0) {
+                    tc->formatPassDrive = tc->drive + 1;
+                    tc->formatNextTrack = 1;
+                }
+                else if (tc->formatPassDrive == tc->drive + 1 && value == 0 &&
+                         tc->currentTrack == tc->formatNextTrack) {
+                    tc->formatNextTrack++;
+                }
+                else {
+                    tc->formatPassDrive = 0;
+                }
+            }
             memset(tc->sectorBuf, tc->fillerByte, 512);
             rv = diskWrite(tc->drive, tc->sectorBuf, tc->sectorNumber - 1 +
-                      diskGetSectorsPerTrack(tc->drive) * (tc->currentTrack * diskGetSides(tc->drive) + value));
+                      diskGetSectorsPerTrack(tc->drive) * (tc->currentTrack *
+                      (tc8566afSingleSidedPass(tc) ? 1 : diskGetSides(tc->drive)) + value));
             if (!rv) {
                 tc->status1 |= ST1_NW;
             }
@@ -661,7 +704,9 @@ void tc8566afLoadState(TC8566AF* tc)
     tc->sectorsPerCylinder  = (UInt8) saveStateGet(state, "sectorsPerCylinder", 0);
     tc->sectorOffset        =         saveStateGet(state, "sectorOffset",       0);
     tc->dataTransferTime    =         saveStateGet(state, "dataTransferTime",   0);
-    
+    tc->formatPassDrive     =         saveStateGet(state, "formatPassDrive",    0);
+    tc->formatNextTrack     = (UInt8) saveStateGet(state, "formatNextTrack",    0);
+
     saveStateGetBuffer(state, "sectorBuf", tc->sectorBuf, 512);
 
     saveStateClose(state);
@@ -689,6 +734,8 @@ void tc8566afSaveState(TC8566AF* tc)
     saveStateSet(state, "sectorsPerCylinder", tc->sectorsPerCylinder);
     saveStateSet(state, "sectorOffset",       tc->sectorOffset);
     saveStateSet(state, "dataTransferTime",   tc->dataTransferTime);
+    saveStateSet(state, "formatPassDrive",    tc->formatPassDrive);
+    saveStateSet(state, "formatNextTrack",    tc->formatNextTrack);
     
     saveStateSetBuffer(state, "sectorBuf", tc->sectorBuf, 512);
 
