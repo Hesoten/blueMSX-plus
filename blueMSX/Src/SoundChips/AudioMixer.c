@@ -104,6 +104,11 @@ void mixerSetBoardFrequencyFixed(int CPUFrequency)
     mixerCPUFrequency = mixerCPUFrequencyFixed;
 }
 
+int mixerGetBoardFrequency(void)
+{
+    return mixerCPUFrequency;
+}
+
 typedef struct {
     UInt32 riff;
     UInt32 fileSize;
