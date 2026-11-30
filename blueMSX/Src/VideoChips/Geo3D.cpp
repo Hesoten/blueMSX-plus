@@ -281,7 +281,12 @@ static void debugCopyRun(const Geo3DCore& c, const Geo3DCore::DebugRun& r, Geo3D
             d.sy[j] = it->sy[j];
             d.cx[j] = it->cx[j];
             d.cz[j] = it->cz[j];
+            memcpy(d.m[j], it->m[j], sizeof(d.m[j]));
         }
+        d.noProj   = it->noProj;
+        d.unknown  = it->unknown;
+        memcpy(d.n, it->n, sizeof(d.n));
+        memcpy(d.uv, it->uv, sizeof(d.uv));
         d.ymin     = it->ymin;
         d.ymax     = it->ymax;
         /* the part of its commands inside [lo, hi) */
@@ -394,14 +399,4 @@ extern "C" int geo3dDebugCopyRun(Geo3D* geo3d, UInt32 seq, Geo3DDebugRun* run,
     }
     debugCopyRun(geo3d->core, *r, run, items, itemRoom, &itemAt, cmds, cmdRoom, &cmdAt);
     return 1;
-}
-
-extern "C" Geo3DDebugProj geo3dDebugProject(const Int32* cfg, const Int16* v)
-{
-    std::array<int64_t, 18> c;
-    std::array<int64_t, 3> x = { v[0], v[1], v[2] };
-    for (int i = 0; i < 18; i++) {
-        c[i] = cfg[i];
-    }
-    return debugProj(Geo3DCore::project(c, x));
 }

@@ -117,7 +117,6 @@ private:
     void selectionBody(const VdpDebugState* s);
     void pinItem(UInt32 seq, int index);
     bool findItem(UInt32 seq, int index, const RunRec** rec, int* k) const;
-    bool placed(const VdpDebugState* s, const RunRec& rec);
     bool topPrepare(const VdpDebugState* s);
     void topDraw(ImDrawList* dl, ImVec2 a, ImVec2 b);
     void lightPicture(const VdpDebugState* s, const Geo3DDebugRun& run, const Geo3DDebugItem& it);
@@ -184,11 +183,6 @@ private:
     UInt32          pinEpoch = 0;       /* cacheEpoch when pinSeq was last right */
     bool            pinRenumbered = false;
     bool            newPin = false;
-    /* placed() for the RUN and picture it was worked out for. */
-    bool            placedPrimed = false;
-    unsigned        placedVer = 0;
-    UInt32          placedSeq = 0;
-    bool            placedOk = false;
     char            sum[160] = "";
     char            cmdText[256] = "";
     RegFade         regFade;

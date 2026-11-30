@@ -104,6 +104,9 @@ public:
 	struct Proj { int64_t sx, sy, z; unsigned flags; };
 	[[nodiscard]] static Proj project(const std::array<int64_t, 18>& cfg,
 	                                  const std::array<int64_t, 3>& v);
+	// The same, also giving the camera x and z before dividing.
+	static Proj project(const std::array<int64_t, 18>& cfg, const std::array<int64_t, 3>& v,
+	                    std::array<int32_t, 2>& cam);
 
 private:
 	template<typename IO, typename U8, typename I64>
@@ -162,7 +165,7 @@ private:
 
 public:
 	// Debug record of the latest RUNs, for tools. Not in the state and with no
-	// effect on the model; reset() and loadState() clear it.
+	// effect on the model; reset() and loadState() clear or rebuild it.
 	enum Outcome : uint8_t { ITEM_DRAWN, ITEM_NEAR, ITEM_BACK, ITEM_OFFSCREEN, ITEM_UNCUT };
 	struct DebugItem {                     // one face or edge of a RUN
 		uint16_t index;
@@ -172,7 +175,12 @@ public:
 		uint16_t order;                    // paint order of a drawn face
 		uint16_t v[4];                     // vertex numbers (an edge uses two)
 		int16_t sx[4], sy[4];              // their projections at the RUN
-		int32_t cx[4], cz[4];              // their camera x and z at the RUN
+		int32_t cx[4], cz[4];              // their camera x and z as last transformed
+		int16_t m[4][3];                   // their model x, y, z as last transformed
+		uint8_t noProj;                    // bit j: vertex j behind the near plane or saturated
+		uint8_t unknown;                   // bit j: m[j] not known (vertex untransformed since a state load)
+		int16_t n[3];                      // normal of a face at the RUN
+		uint8_t uv[8];                     // texture coordinates of a textured face at the RUN
 		int16_t ymin, ymax;                // rows drawn; ymin > ymax for none
 		uint32_t cmdFirst, cmdCount;       // in the command pool
 	};
@@ -227,10 +235,15 @@ public:
 
 private:
 	void debugClear();
-	// camera x and z of vertex k, as project() has them before dividing
-	void debugCamera(DebugItem& d, int j, unsigned k) const;
+	// dbgCam and dbgModel of every vertex from cfg and vmem as they are now; with
+	// check, a vertex whose pmem they do not give is marked unknown
+	void debugVertexAll(bool check);
+	void debugVertex(DebugItem& d, int j, unsigned k) const;
 	DebugItem& debugPush(uint16_t index, Outcome outcome);
 
+	std::array<std::array<int32_t, 2>, NMEM> dbgCam;   // camera x and z of each vertex as last transformed
+	std::array<std::array<int16_t, 3>, NMEM> dbgModel; // and its model x, y, z then
+	std::array<bool, NMEM> dbgKnown;                   // false: dbgModel is a guess
 	std::vector<DebugRun> dbgRuns;         // DEBUG_RUNS, by seq
 	std::vector<DebugItem> dbgItems;       // DEBUG_ITEMS, a ring
 	std::vector<Command> dbgCmds;          // DEBUG_CMDS, a ring
