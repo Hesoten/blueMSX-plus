@@ -264,6 +264,11 @@ void Ym2413MultiBackend::loadState()
     SaveState* s = saveStateOpenForRead("ym2413_multi");
     stale = saveStateGet(s, "stale", 0);
     saveStateClose(s);
+
+    /* An engine that was off when the state was saved starts from the registers. */
+    for (int i = 0; i < YM2413_BACKEND_COUNT; i++) {
+        if (backends[i] && !backends[i]->lastLoadHadOwnState()) resync(i);
+    }
 }
 
 void Ym2413MultiBackend::saveState()

@@ -49,7 +49,7 @@ class SoundDevice
 class OpenYM2413Base : public SoundDevice
 {
 public:
-    OpenYM2413Base() {}
+    OpenYM2413Base() : loadHadOwnState_(true) {}
     virtual ~OpenYM2413Base() {}
 		
 	virtual void reset(const EmuTime &time) = 0;
@@ -66,6 +66,12 @@ public:
     /* Detailed mixer: per-voice gain and levels, taken only by the engine
     ** that is heard (active). Returns false if this engine cannot. */
     virtual bool setVoices(struct MixerVoices*, bool) { return false; }
+
+    /* False when the last loadState() found no section of this engine's own. */
+    bool lastLoadHadOwnState() const { return loadHadOwnState_; }
+
+protected:
+    bool loadHadOwnState_;
 };
 
 #endif

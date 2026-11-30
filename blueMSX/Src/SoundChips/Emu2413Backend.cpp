@@ -133,8 +133,8 @@ void Emu2413Backend::setSampleRate(int sampleRate, int oversampling)
 }
 
 /* Field-by-field. Skips pointers; OPLL_relinkAfterRestore rebuilds them.
-** Load uses hasChip==0 as "no new-format section" so the caller falls back
-** to register replay (covers v8, pre-fix bulk v10, and disabled-chip).
+** Load reports hasChip==0 as no own state; Ym2413MultiBackend then sets
+** the chip up from the registers (v8, pre-fix bulk v10, disabled-chip).
 **
 ** Save takes an atomic-ish snapshot first because the chip is read by
 ** the audio thread; field-by-field reads spread over many saveStateSet
@@ -226,7 +226,8 @@ void Emu2413Backend::loadState()
     SaveState* sBack = saveStateOpenForRead("emu2413");
     char t[24];
 
-    if (saveStateGet(sBack, "hasChip", 0)) {
+    loadHadOwnState_ = saveStateGet(sBack, "hasChip", 0) != 0;
+    if (loadHadOwnState_) {
         OPLL* p = opll;
         /* The clock, rate and steps keep the values this build set up, not
         ** the file's: the resampler was built for them. out_time must lie
@@ -301,31 +302,4 @@ void Emu2413Backend::loadState()
         return;
     }
     saveStateClose(sBack);
-
-    /* Fallback: register-replay. Prefer emu2413/regs over msxmusic/regs;
-    ** transient state (eg phase, pg phase, LFO) is reinitialised. */
-    byte fromBackend[64];
-    byte fromWrapper[256];
-    memset(fromBackend, 0, sizeof(fromBackend));
-    memset(fromWrapper, 0, sizeof(fromWrapper));
-
-    sBack = saveStateOpenForRead("emu2413");
-    saveStateGetBuffer(sBack, "regs", fromBackend, sizeof(fromBackend));
-    saveStateClose(sBack);
-
-    SaveState* sWrap = saveStateOpenForRead("msxmusic");
-    saveStateGetBuffer(sWrap, "regs", fromWrapper, sizeof(fromWrapper));
-    saveStateClose(sWrap);
-
-    int allZeroBackend = 1;
-    for (int i = 0; i < 64; i++) {
-        if (fromBackend[i] != 0) { allZeroBackend = 0; break; }
-    }
-    const byte* src = allZeroBackend ? fromWrapper : fromBackend;
-
-    OPLL_reset(opll);
-    for (int r = 0; r < 64; r++) {
-        regCache[r] = src[r];
-        OPLL_writeReg(opll, r, src[r]);
-    }
 }
