@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -40,6 +43,8 @@ typedef struct SamplePlayer SamplePlayer;
 SamplePlayer* samplePlayerCreate(Mixer* mixer, int mixerChannel, int bitDepth, int frequency);
 void samplePlayerDestroy(SamplePlayer* samplePlayer);
 void samplePlayerReset(SamplePlayer* samplePlayer);
+void samplePlayerLoadState(SamplePlayer* samplePlayer);
+void samplePlayerSaveState(SamplePlayer* samplePlayer);
 
 /* Register read/write methods */
 void samplePlayerWrite(SamplePlayer* samplePlayer, 
@@ -47,6 +52,8 @@ void samplePlayerWrite(SamplePlayer* samplePlayer,
                        const void* loopBuffer, UInt32 loopBufferSize);
 void samplePlayerStopAfter(SamplePlayer* samplePlayer, int loops);
 int samplePlayerIsIdle(SamplePlayer* samplePlayer);
+/* Idle at the end of the sample in emulated time, whatever the speed */
+int samplePlayerIsIdleOnBoard(SamplePlayer* samplePlayer);
 int samplePlayerIsLooping(SamplePlayer* samplePlayer);
 void samplePlayerSetIndex(SamplePlayer* samplePlayer, int index);
 int samplePlayerGetIndex(SamplePlayer* samplePlayer);
