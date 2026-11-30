@@ -5050,18 +5050,35 @@ static int commandLinePrintLists(char* cmdLine)
 static void commandLineReport(const char* message)
 {
     char text[700];
+    const char* line = message;
 
     if (message == NULL || message[0] == 0) {
         return;
     }
 
-    _snprintf(text, sizeof(text) - 1, "blueMSX+: %s\r\n", message);
-    text[sizeof(text) - 1] = 0;
-    /* This goes to the error stream, or a redirected listing would collect the
-    ** complaint too. */
-    if (!consoleWriteTo(STD_ERROR_HANDLE, text) && !st.hidden) {
-        /* Not langErrorTitle(): the language table is not built this early. */
-        MessageBoxU(NULL, message, "blueMSX+", MB_OK | MB_ICONERROR);
+    /* Every line is named, so a message of several lines stays told apart from
+    ** the output of other programs. */
+    while (*line != 0) {
+        const char* end = strchr(line, '\n');
+        int length = end != NULL ? (int)(end - line) : (int)strlen(line);
+
+        if (length > 0 && line[length - 1] == '\r') {
+            length--;
+        }
+        if (length > 0) {
+            _snprintf(text, sizeof(text) - 1, "blueMSX+: %.*s\r\n", length, line);
+            text[sizeof(text) - 1] = 0;
+            /* This goes to the error stream, or a redirected listing would collect
+            ** the complaint too. */
+            if (!consoleWriteTo(STD_ERROR_HANDLE, text)) {
+                if (!st.hidden) {
+                    /* Not langErrorTitle(): the language table is not built this early. */
+                    MessageBoxU(NULL, message, "blueMSX+", MB_OK | MB_ICONERROR);
+                }
+                return;
+            }
+        }
+        line = end != NULL ? end + 1 : line + strlen(line);
     }
 }
 
