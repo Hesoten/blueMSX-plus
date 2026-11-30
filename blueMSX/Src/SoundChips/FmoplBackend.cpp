@@ -232,8 +232,7 @@ void FmoplBackend::saveState()
     saveStateClose(state);
 
     /* The audio's ADPCM position; the chip sections hold the one the CPU sees,
-    ** which older builds also read. Not in fmopl_host: y8950LoadState opens it
-    ** first, so a second open here would read an empty section. */
+    ** which older builds also read. */
     state = saveStateOpenForWrite("fmopl_adpcm");
     saveStateSet(state, "au_valid",    1);
     saveStateSet(state, "au_now_addr", d->now_addr);
