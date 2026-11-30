@@ -725,11 +725,11 @@ void *vlm5030_start(int clock)
 	return chip;
 }
 
-void vlm5030_LoadState()
+void vlm5030_SaveState(const char *section)
 {
 	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
     int i;
-    SaveState* state = saveStateOpenForWrite("vlm_5030");
+    SaveState* state = saveStateOpenForWrite(section);
     
     saveStateSet(state, "address",       chip->address);
     saveStateSet(state, "pin_ST",        chip->pin_ST);
@@ -747,6 +747,9 @@ void vlm5030_LoadState()
     saveStateSet(state, "old_pitch",     chip->old_pitch);
     saveStateSet(state, "target_energy", chip->target_energy);
     saveStateSet(state, "target_pitch",  chip->target_pitch);
+    saveStateSet(state, "new_energy",    chip->new_energy);
+    saveStateSet(state, "new_pitch",     chip->new_pitch);
+    saveStateSet(state, "current_pitch", chip->current_pitch);
 
     for (i = 0; i < 10; i++) {
         char txt[32];
@@ -756,6 +759,9 @@ void vlm5030_LoadState()
         sprintf(txt, "target_k%d", i);
         saveStateSet(state, txt, chip->target_k[i]);
         
+        sprintf(txt, "new_k%d", i);
+        saveStateSet(state, txt, chip->new_k[i]);
+        
         sprintf(txt, "x%d", i);
         saveStateSet(state, txt, chip->x[i]);
     }
@@ -763,11 +769,16 @@ void vlm5030_LoadState()
     saveStateClose(state);
 }
 
-void vlm5030_SaveState()
+int vlm5030_LoadState(const char *section)
 {
 	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
     int i;
-    SaveState* state = saveStateOpenForRead("vlm_5030");
+    SaveState* state = saveStateOpenForRead(section);
+
+    if (saveStateGet(state, "phase", 0x100) == 0x100) {
+        saveStateClose(state);
+        return 0;
+    }
     
     chip->address       = (UInt16)saveStateGet(state, "address",       0);
     chip->pin_ST        = (UInt8)saveStateGet(state, "pin_ST",        0);
@@ -785,6 +796,9 @@ void vlm5030_SaveState()
     chip->old_pitch     = (UInt8)saveStateGet(state, "old_pitch",     0);
     chip->target_energy = (UInt16)saveStateGet(state, "target_energy", 0);
     chip->target_pitch  = (UInt8)saveStateGet(state, "target_pitch",  0);
+    chip->new_energy    = (UInt16)saveStateGet(state, "new_energy",    0);
+    chip->new_pitch     = (UInt8)saveStateGet(state, "new_pitch",     0);
+    chip->current_pitch = saveStateGet(state, "current_pitch", 0);
 
     for (i = 0; i < 10; i++) {
         char txt[32];
@@ -794,11 +808,17 @@ void vlm5030_SaveState()
         sprintf(txt, "target_k%d", i);
         chip->target_k[i] = (Int16)saveStateGet(state, txt, 0);
         
+        sprintf(txt, "new_k%d", i);
+        chip->new_k[i] = (Int16)saveStateGet(state, txt, 0);
+        
         sprintf(txt, "x%d", i);
         chip->x[i] = saveStateGet(state, txt, 0);
     }
 
     saveStateClose(state);
+
+    VLM5030_restore_state(chip);
+    return 1;
 }
 
 /**************************************************************************

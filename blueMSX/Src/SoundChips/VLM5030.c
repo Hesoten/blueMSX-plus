@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -133,6 +136,8 @@ void vlm5030SaveState(VLM5030* vlm5030)
     saveStateSet(state, "daVolume",        vlm5030->daVolume);
 
     saveStateClose(state);
+
+    vlm5030_SaveState("vlm_5030");
 }
 
 void vlm5030LoadState(VLM5030* vlm5030)
@@ -146,6 +151,8 @@ void vlm5030LoadState(VLM5030* vlm5030)
     vlm5030->daVolume         = saveStateGet(state, "daVolume",        0);
 
     saveStateClose(state);
+
+    vlm5030_LoadState("vlm_5030");
 }
 
 void vlm5030Destroy(VLM5030* vlm5030) 

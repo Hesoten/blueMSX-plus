@@ -11,8 +11,9 @@ void vlm5030_update_callback(stream_sample_t *_buffer, int length);
 
 void *vlm5030_start(int clock);
 
-void vlm5030_LoadState();
-void vlm5030_SaveState();
+/* LoadState returns 0 when the state has no such section */
+int  vlm5030_LoadState(const char *section);
+void vlm5030_SaveState(const char *section);
 
 
 struct VLM5030interface
