@@ -316,13 +316,6 @@ bool faceCovers(const Geo3DDebugCmd* cmd, const Geo3DDebugRun& run, const Geo3DD
 }
 
 
-/* A face's light level as the RUN works it out from its normal n and the light lm. */
-int lightLevel(const Int16* n, const Int32* lm)
-{
-    long long shade = ((long long)lm[0] * n[0] + (long long)lm[1] * n[1] + (long long)lm[2] * n[2]) >> 14;
-    return shade <= 0 ? 0 : (int)std::min(6LL, (shade * 7) >> 14);
-}
-
 /* The fields of a command as the VDP registers take them: DX, DY, NX, NY and, for LRMM, SX, SY. */
 void commandFields(const Geo3DDebugCmd& c, int* dx, int* dy, int* nx, int* ny, int* sx, int* sy)
 {
@@ -1695,15 +1688,15 @@ void Geo3DPanel::selectionBody(const VdpDebugState* s)
     }
 
     /* The RAM may have moved on since the RUN: the face's or edge's entry, the model of
-    ** its vertices as they were transformed, and for a drawn face the normal its level was
-    ** worked out from. */
+    ** its vertices as they were transformed, and a face's normal and UVs. */
     int nv = faces ? 4 : 2;
     bool same = true;
     for (int j = 0; j < nv; j++) {
         same = same && (faces ? g.fmem[it.index & mask].i[j] : g.emem[it.index & mask][j]) == it.v[j];
         same = same && !((it.unknown >> j) & 1) && memcmp(g.vmem[it.v[j] & mask], it.m[j], sizeof(it.m[j])) == 0;
     }
-    if (faces && it.outcome == GEO3D_ITEM_DRAWN) same = same && lightLevel(g.fmem[it.index & mask].n, run.lm) == it.lvl;
+    if (faces) same = same && memcmp(g.fmem[it.index & mask].n, it.n, sizeof(it.n)) == 0;
+    if (it.textured) same = same && memcmp(g.tmem[it.index & mask], it.uv, sizeof(it.uv)) == 0;
     if (!same) ui::TextFitItem(ts(TS_G3D_SEL_STALE_SHORT), t.caution, true, ts(TS_G3D_SEL_STALE));
     if (faces && it.outcome == GEO3D_ITEM_DRAWN && ui::BeginKeyValue("g3dsel")) {
         ui::KeyValue(ts(TS_G3D_KV_ORDER), ts(TS_G3D_ORDER_VALUE), it.order + 1, (int)run.drawn);

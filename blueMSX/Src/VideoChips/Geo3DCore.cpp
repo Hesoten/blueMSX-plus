@@ -755,6 +755,7 @@ void Geo3DCore::renderFaces(bool texOn)
 			d.sy[j] = int16_t(pv[j]->sy);
 			debugVertex(d, j, d.v[j]);
 		}
+		for (int j = 0; j < 3; ++j) d.n[j] = int16_t(f.n[j]);
 		// F_ADDR..F_W2, V_A1..V_A5, F_CHK, F_NEXT
 		clk += 10;
 		if (near) { d.outcome = ITEM_NEAR; ++cntSkip; continue; }
@@ -771,6 +772,7 @@ void Geo3DCore::renderFaces(bool texOn)
 		d.col = uint8_t((f.base + lvl) & 0xFF);
 		d.lvl = uint8_t(lvl);
 		d.textured = texOn && (f.base & 0x80);
+		if (d.textured) std::copy(tmem[fidx].begin(), tmem[fidx].end(), d.uv);
 		// The visible face goes into the heap as the RTL's does (v2.0):
 		// from the first free place up, while it is painted before its
 		// parent. H_UP, H_UP1, H_UP2 per parent looked at; H_UP alone

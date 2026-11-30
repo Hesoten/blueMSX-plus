@@ -285,6 +285,8 @@ static void debugCopyRun(const Geo3DCore& c, const Geo3DCore::DebugRun& r, Geo3D
         }
         d.noProj   = it->noProj;
         d.unknown  = it->unknown;
+        memcpy(d.n, it->n, sizeof(d.n));
+        memcpy(d.uv, it->uv, sizeof(d.uv));
         d.ymin     = it->ymin;
         d.ymax     = it->ymax;
         /* the part of its commands inside [lo, hi) */

@@ -179,6 +179,8 @@ public:
 		int16_t m[4][3];                   // their model x, y, z as last transformed
 		uint8_t noProj;                    // bit j: vertex j behind the near plane or saturated
 		uint8_t unknown;                   // bit j: m[j] not known (vertex untransformed since a state load)
+		int16_t n[3];                      // normal of a face at the RUN
+		uint8_t uv[8];                     // texture coordinates of a textured face at the RUN
 		int16_t ymin, ymax;                // rows drawn; ymin > ymax for none
 		uint32_t cmdFirst, cmdCount;       // in the command pool
 	};

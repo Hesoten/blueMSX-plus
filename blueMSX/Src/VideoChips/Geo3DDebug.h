@@ -74,6 +74,8 @@ typedef struct {
     Int16  m[4][3];         /* their model x, y, z as last transformed */
     UInt8  noProj;          /* bit j: vertex j behind the near plane or saturated */
     UInt8  unknown;         /* bit j: m[j] not known (vertex untransformed since a state load) */
+    Int16  n[3];            /* normal of a face at the RUN */
+    UInt8  uv[8];           /* texture coordinates of a textured face at the RUN */
     Int16  ymin, ymax;      /* rows drawn; ymin > ymax for none */
     UInt16 cmdFirst;        /* in cmd[] */
     UInt16 cmdCount;        /* of them in cmd[] */
