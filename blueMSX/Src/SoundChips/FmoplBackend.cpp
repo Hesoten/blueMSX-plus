@@ -299,6 +299,14 @@ void FmoplBackend::loadState()
     YM_DELTAT_ADPCM_LoadState(d);
     loadHadOwnState_ = (loadedChip != 0);
 
+    /* States saved by earlier builds after a machine restart can hold a step
+    ** slowed by the oversampling, so it is derived from delta again; a step
+    ** of 0 means a reset since the last delta write and stays. */
+    if (d->step != 0) {
+        d->step = (UINT32)((DoubleT)(d->delta * (1 << (YM_DELTAT_SHIFT - 16))) * d->freqbase);
+        d->volume_w_step = (INT32)((DoubleT)d->volume * d->step / (1 << YM_DELTAT_SHIFT));
+    }
+
     if (loadedChip) {
         /* Recover save's oversampling from FN_TABLE[256] (=262144/osc)
         ** so chip rate matches the loaded tables -- ctor races

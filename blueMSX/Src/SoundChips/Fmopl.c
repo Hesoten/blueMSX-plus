@@ -1150,7 +1150,7 @@ void OPLResetChip(FM_OPL *OPL)
 	{
 		YM_DELTAT *DELTAT =	OPL->deltat;
 
-		DELTAT->freqbase = OPL->freqbase;
+		DELTAT->freqbase = OPL->freqbase * (OPL->rate / OPL->baseRate);
 		DELTAT->output_pointer = &outd;
 #ifdef MSX_AUDIO
 		DELTAT->portshift =	2;
