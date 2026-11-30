@@ -57,7 +57,7 @@ void archShowStartEmuFailDialog(const char* machineName);
 void archShowDirDiskSkippedDialog(int tooLarge, int onlineOnly, int subDirs);
 void archShowDirUnreadable(const char* directory);
 /* Nonzero when there is no one to ask, as in a run without a window. */
-int  archDirUnattended(void);
+int  archUnattended(void);
 void archReportDirUnattended(const char* directory, int written);
 /* The questions around writing the changes of the MSX back to a directory.
 ** Win32 only. Changes: 1 write, 2 discard, 0 cancel. The others: nonzero to go on. */

@@ -2628,8 +2628,6 @@ void exitDialogShow() {
     }
 }
 
-static void commandLineReport(const char* message);
-
 static BoardDeviceFile deviceFilesPending[16];
 static int             deviceFilesPendingCount;
 static BoardDeviceFile deviceFilesShown[256];
@@ -4552,7 +4550,6 @@ void updateEmuWindow() {
     }
 }
 
-static void commandLineReport(const char* message);
 static void commandLineFail(const char* message);
 
 static char launchDir[512];
@@ -5047,21 +5044,38 @@ static int commandLinePrintLists(char* cmdLine)
 
 /* A rejected line has to reach whoever typed it even from a shortcut, so this
 ** falls back to a box. */
-static void commandLineReport(const char* message)
+void commandLineReport(const char* message)
 {
     char text[700];
+    const char* line = message;
 
     if (message == NULL || message[0] == 0) {
         return;
     }
 
-    _snprintf(text, sizeof(text) - 1, "blueMSX+: %s\r\n", message);
-    text[sizeof(text) - 1] = 0;
-    /* This goes to the error stream, or a redirected listing would collect the
-    ** complaint too. */
-    if (!consoleWriteTo(STD_ERROR_HANDLE, text) && !st.hidden) {
-        /* Not langErrorTitle(): the language table is not built this early. */
-        MessageBoxU(NULL, message, "blueMSX+", MB_OK | MB_ICONERROR);
+    /* Every line is named, so a message of several lines stays told apart from
+    ** the output of other programs. */
+    while (*line != 0) {
+        const char* end = strchr(line, '\n');
+        int length = end != NULL ? (int)(end - line) : (int)strlen(line);
+
+        if (length > 0 && line[length - 1] == '\r') {
+            length--;
+        }
+        if (length > 0) {
+            _snprintf(text, sizeof(text) - 1, "blueMSX+: %.*s\r\n", length, line);
+            text[sizeof(text) - 1] = 0;
+            /* This goes to the error stream, or a redirected listing would collect
+            ** the complaint too. */
+            if (!consoleWriteTo(STD_ERROR_HANDLE, text)) {
+                if (!st.hidden) {
+                    /* Not langErrorTitle(): the language table is not built this early. */
+                    MessageBoxU(NULL, message, "blueMSX+", MB_OK | MB_ICONERROR);
+                }
+                return;
+            }
+        }
+        line = end != NULL ? end + 1 : line + strlen(line);
     }
 }
 
@@ -5471,7 +5485,8 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
     }
 
     /* Nothing a hidden run does may wait on a person: files get their
-    ** automatic names, no toast pops up, and full screen would show. */
+    ** automatic names, no saved-file toast pops up (other notices go to the
+    ** error stream), and full screen would show. */
     if (st.hidden) {
         emuCommandLineOverrideInt(&pProperties->capture.audioPromptFilename, 0);
         emuCommandLineOverrideInt(&pProperties->capture.videoPromptFilename, 0);
@@ -5948,9 +5963,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         /* Covers record-end paths that never hit emulatorStop (RLE buffer
         ** overflow inside boardCaptureUInt8); no-op when nothing pending. */
         actionReplayFlushCompletionToast();
-        if (!st.hidden) {
-            actionDirMemoryNotice();
-        }
+        actionDirMemoryNotice();
         deviceFilesFlush();
     }
 
@@ -6028,18 +6041,30 @@ void archShowAboutDialog()
 }
 
 void archShowNoRomInZipDialog() {
+    if (st.hidden) {
+        commandLineReport(langErrorNoRomInZip());
+        return;
+    }
     enterDialogShow();
     MessageBoxU(NULL, langErrorNoRomInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
 void archShowNoDiskInZipDialog() {
+    if (st.hidden) {
+        commandLineReport(langErrorNoDskInZip());
+        return;
+    }
     enterDialogShow();
     MessageBoxU(NULL, langErrorNoDskInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
 void archShowNoCasInZipDialog() {
+    if (st.hidden) {
+        commandLineReport(langErrorNoCasInZip());
+        return;
+    }
     enterDialogShow();
     MessageBoxU(NULL, langErrorNoCasInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
@@ -6091,7 +6116,7 @@ void archShowDirUnreadable(const char* directory) {
     exitDialogShow();
 }
 
-int archDirUnattended(void) {
+int archUnattended(void) {
     return st.hidden;
 }
 
@@ -6152,10 +6177,6 @@ int archAskDirHostError(const char* directory) {
 }
 
 void archShowDirStateLoaded(void) {
-    if (st.hidden) {
-        commandLineReport(langInfoDirWriteState());
-        return;
-    }
     archCaptureToastInfo(langInfoDirWriteState());
 }
 
@@ -7705,10 +7726,34 @@ void archQuit() {
     PostMessage(getMainHwnd(), WM_CLOSE, 0, 0);
 }
 
+/* Nonzero when a hidden run cannot ask which file of the zip to use. entry is
+** the option naming one, given along with file, or NULL when there is none. */
+static int zipChoiceUnattended(const char* zipName, const char* entry, const char* file)
+{
+    char text[700];
+
+    if (!st.hidden) {
+        return 0;
+    }
+    if (entry != NULL) {
+        snprintf(text, sizeof(text), "%s holds several files to choose from; name one with %s "
+                 "along with %s", zipName, entry, file);
+    }
+    else {
+        snprintf(text, sizeof(text), "%s holds several files to choose from", zipName);
+    }
+    commandLineReport(text);
+    return 1;
+}
+
 char* archFilenameGetOpenAnyZip(Properties* properties, const char* fname, const char* fileList, int count, int* autostart, int* romType)
 {
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
+
+    if (zipChoiceUnattended(fname, NULL, NULL)) {
+        return NULL;
+    }
 
     sprintf(dlgInfo.title, "%s", langDlgLoadRomDskCas());
     sprintf(dlgInfo.description, "%s", langDlgLoadRomDskCasDesc());
@@ -7737,6 +7782,11 @@ char* archFilenameGetOpenDiskZip(Properties* properties, int drive, const char* 
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
 
+    if (zipChoiceUnattended(fname, drive == 0 ? "/diskAzip" : drive == 1 ? "/diskBzip" : NULL,
+                            drive == 0 ? "/diskA" : "/diskB")) {
+        return NULL;
+    }
+
     sprintf(dlgInfo.title, "%s", langDlgLoadDsk());
     sprintf(dlgInfo.description, "%s", langDlgLoadDskDesc());
     strcpy(dlgInfo.zipFileName, fname);
@@ -7764,6 +7814,10 @@ char* archFilenameGetOpenCasZip(Properties* properties, const char* fname, const
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
 
+    if (zipChoiceUnattended(fname, "/caszip", "/cas")) {
+        return NULL;
+    }
+
     sprintf(dlgInfo.title, "%s", langDlgLoadCas());
     sprintf(dlgInfo.description, "%s", langDlgLoadCasDesc());
     strcpy(dlgInfo.zipFileName, fname);
@@ -7790,6 +7844,10 @@ char* archFilenameGetOpenRomZip(Properties* properties, int cartSlot, const char
 {
     static char filename[512];
     ZipFileDlgInfo dlgInfo;
+
+    if (zipChoiceUnattended(fname, cartSlot == 0 ? "/rom1zip" : "/rom2zip", cartSlot == 0 ? "/rom1" : "/rom2")) {
+        return NULL;
+    }
 
     sprintf(dlgInfo.title, "%s", langDlgLoadRom());
     sprintf(dlgInfo.description, "%s", langDlgLoadRomDesc());
@@ -8021,6 +8079,10 @@ void archReplaySaveFailure(const char* fileName) {
     ** video" looks empty/broken without any clue why. */
     _snprintf_s(buf, sizeof(buf), _TRUNCATE, langErrorRecorderSaveReplay(),
                 fileName ? fileName : "");
+    if (st.hidden) {
+        commandLineReport(buf);
+        return;
+    }
     MessageBoxU(NULL, buf, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
 }
 
@@ -8030,6 +8092,10 @@ void archReplayMissing(const char* fileName) {
     ** Surface a modal warning instead of silently stopping the emulator. */
     _snprintf_s(buf, sizeof(buf), _TRUNCATE, langErrorRecorderReplayMissing(),
                 (fileName && fileName[0]) ? fileName : "");
+    if (st.hidden) {
+        commandLineReport(buf);
+        return;
+    }
     MessageBoxU(NULL, buf, langErrorRecorderTitle(), MB_ICONWARNING | MB_OK);
 }
 
@@ -8060,6 +8126,11 @@ void archCaptureToastSaved(const char* savedPath) {
 }
 
 void archCaptureToastInfo(const char* message) {
+    /* The toast is a window of its own and would show in a hidden run. */
+    if (st.hidden) {
+        commandLineReport(message);
+        return;
+    }
     toastShowMessage(getMainHwnd(), getEmuHwnd(), message);
 }
 

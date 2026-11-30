@@ -55,8 +55,8 @@ extern "C" {
 #include "Board.h"
 #include "Win32Sound.h"
 #include "Win32TextUtf8.h"
-#include "Win32Toast.h"
 #include "Win32Common.h"
+#include "ArchDialog.h"
 #include "ArchFile.h"
 #include "ArchNotifications.h"
 #include "Emulator.h"
@@ -946,7 +946,7 @@ static void requestStop(RecSession& s, int mode)
 }
 
 // Spawns the session's worker and blocks until its writer is built. Returns
-// NULL on failure, with the error MessageBox already shown.
+// NULL on failure, with the error already shown or reported.
 static RecSession* startSession(const RecConfig& cfg)
 {
     // Ensure MF runtime is up; idempotent across recordings.
@@ -982,7 +982,12 @@ static RecSession* startSession(const RecConfig& cfg)
         char msg[512];
         _snprintf_s(msg, sizeof(msg), _TRUNCATE,
                     "%s\nHRESULT = 0x%08lX", tagUtf8, (long)ir.hr);
-        MessageBoxU(g_hwnd, msg, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
+        if (archUnattended()) {
+            commandLineReport(msg);
+        }
+        else {
+            MessageBoxU(g_hwnd, msg, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
+        }
         s->worker.join();
         delete s;
         return NULL;
@@ -1576,6 +1581,11 @@ static BOOL_DLG_RET CALLBACK statusDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, 
 static int recorderEnsureDX12Driver(HWND owner, Properties* prop)
 {
     if (prop->video.driver == P_VIDEO_DRVDIRECTX_D3D12) return 1;
+    /* The switch would be saved with the settings, so it is never made unasked. */
+    if (archUnattended()) {
+        commandLineReport("Cannot record video: the video driver is not Direct3D 12");
+        return 0;
+    }
 
     int rv = MessageBoxU(owner, langErrorRecorderRequiresDX12(),
                          langErrorRecorderRequiresDX12Title(),
@@ -1981,14 +1991,13 @@ static void finishLive(RecSession* s, bool notify)
         /* The app is closing. */
     }
     else if (recFailed(s->result)) {
-        toastShowMessage(g_hwnd, getEmuHwnd(), langErrorRecorderStopped());
+        archCaptureToastInfo(langErrorRecorderStopped());
     }
     else if (s->result.empty) {
-        toastShowMessage(g_hwnd, getEmuHwnd(), langInfoRecorderNothingSaved());
+        archCaptureToastInfo(langInfoRecorderNothingSaved());
     }
     else if (g_properties && g_properties->capture.showCompletionToast) {
-        /* Anchor on emu hwnd so toast lands over the video, not the theme. */
-        toastShowSaved(g_hwnd, getEmuHwnd(), s->cfg.name.c_str());
+        archCaptureToastSaved(s->cfg.name.c_str());
     }
 
     /* All teardown complete: a new recording can start. */

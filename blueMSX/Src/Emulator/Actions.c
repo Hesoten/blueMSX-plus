@@ -301,7 +301,7 @@ int actionDirWriteBack(int diskNo)
             goOn = archAskDirHostError(directory);
             answers[i] = 2;
         }
-        else if (archDirUnattended()) {
+        else if (archUnattended()) {
             plans[i] = plan;
             answers[i] = dirUnattendedWrite[i] ? 1 : 2;
             archReportDirUnattended(directory, answers[i] == 1);
