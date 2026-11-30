@@ -210,8 +210,8 @@ void NukedOpllBackend::setSampleRate(int sr, int /*oversampling*/)
 }
 
 /* Field-by-field. Skips patchrom (re-derived from current chipMem).
-** Load uses hasChip==0 as "no new-format section" so the caller falls back
-** to register replay (covers v8, pre-fix bulk v10, and disabled-chip). */
+** Load reports hasChip==0 as no own state; Ym2413MultiBackend then sets
+** the chip up from the registers (v8, pre-fix bulk v10, disabled-chip). */
 void NukedOpllBackend::saveState()
 {
     SaveState* s = saveStateOpenForWrite("nukedopll");
@@ -364,7 +364,8 @@ void NukedOpllBackend::loadState()
 
     std::memset(voiceFrame, 0, sizeof(voiceFrame));  /* meter only, not saved */
 
-    if (saveStateGet(sBack, "hasChip", 0)) {
+    loadHadOwnState_ = saveStateGet(sBack, "hasChip", 0) != 0;
+    if (loadHadOwnState_) {
         opll_t* p = (opll_t*)chipMem;
 
         p->chip_type    = saveStateGet(sBack, "chip_type", p->chip_type);
@@ -508,36 +509,4 @@ void NukedOpllBackend::loadState()
         return;
     }
     saveStateClose(sBack);
-
-    /* Fallback: register-replay. Transient state (eg, pg, LFO) reinitialised. */
-    byte src[64];
-    std::memset(src, 0, sizeof(src));
-    sBack = saveStateOpenForRead("nukedopll");
-    saveStateGetBuffer(sBack, "regs", src, sizeof(src));
-    saveStateClose(sBack);
-
-    int allZero = 1;
-    for (int i = 0; i < 64; i++) {
-        if (src[i] != 0) { allZero = 0; break; }
-    }
-    if (allZero) {
-        byte fromWrap[256];
-        std::memset(fromWrap, 0, sizeof(fromWrap));
-        SaveState* sWrap = saveStateOpenForRead("msxmusic");
-        saveStateGetBuffer(sWrap, "regs", fromWrap, sizeof(fromWrap));
-        saveStateClose(sWrap);
-        std::memcpy(src, fromWrap, 64);
-    }
-
-    opll_t* chip = (opll_t*)chipMem;
-    OPLL_Reset(chip, opll_type_ym2413);
-    if (convMem) OPLL_RateConv_reset((OPLL_RateConv*)convMem);
-    outTime = 0.0;
-    for (int r = 0; r < 64; r++) {
-        regCache[r] = src[r];
-        OPLL_Write(chip, 0, r);
-        for (int i = 0; i < WRITE_SETTLE_BETWEEN; i++) clockAndFeed();
-        OPLL_Write(chip, 1, src[r]);
-        for (int i = 0; i < WRITE_SETTLE_AFTER;  i++) clockAndFeed();
-    }
 }
