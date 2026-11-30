@@ -486,7 +486,6 @@ void Geo3DPanel::clearCache()
     cacheLast = wholeTo = 0;
     logTaken = 0;
     fitOn = false;
-    placedPrimed = false;
 }
 
 void Geo3DPanel::leave()
@@ -775,29 +774,6 @@ bool Geo3DPanel::findInSet(UInt32 seq, int index, int* r, int* k) const
         }
     }
     return false;
-}
-
-/* The RUN's items still project, with its words, where it put them from the RAM as it is
-** now, so the model RAM the card shows is still the RUN's. Worked out once a picture. */
-bool Geo3DPanel::placed(const VdpDebugState* s, const RunRec& rec)
-{
-    const Geo3DDebugState& g = s->geo3d;
-    unsigned v = shell::pictureVersion();
-    if (placedPrimed && placedVer == v && placedSeq == rec.run.seq) return placedOk;
-    placedPrimed = true;
-    placedVer = v;
-    placedSeq = rec.run.seq;
-    int nv = rec.run.faces ? 4 : 2;
-    bool ok = !rec.items.empty();
-    for (size_t k = 0; ok && k < rec.items.size(); k++) {
-        const Geo3DDebugItem& it = rec.items[k];
-        for (int j = 0; ok && j < nv; j++) {
-            Geo3DDebugProj p = geo3dDebugProject(rec.run.cfg, g.vmem[it.v[j] & (GEO3D_DEBUG_ENTRIES - 1)]);
-            ok = p.sx == it.sx[j] && p.sy == it.sy[j];
-        }
-    }
-    placedOk = ok;
-    return ok;
 }
 
 void Geo3DPanel::facts(const VdpDebugState* s, char* out, size_t size) const
@@ -1718,12 +1694,14 @@ void Geo3DPanel::selectionBody(const VdpDebugState* s)
         return;
     }
 
-    /* The RAM may have moved on since the RUN: its vertices, the face's or edge's entry,
-    ** and for a drawn face the normal its level was worked out from. */
+    /* The RAM may have moved on since the RUN: the face's or edge's entry, the model of
+    ** its vertices as they were transformed, and for a drawn face the normal its level was
+    ** worked out from. */
     int nv = faces ? 4 : 2;
-    bool same = placed(s, *rec);
+    bool same = true;
     for (int j = 0; j < nv; j++) {
         same = same && (faces ? g.fmem[it.index & mask].i[j] : g.emem[it.index & mask][j]) == it.v[j];
+        same = same && !((it.unknown >> j) & 1) && memcmp(g.vmem[it.v[j] & mask], it.m[j], sizeof(it.m[j])) == 0;
     }
     if (faces && it.outcome == GEO3D_ITEM_DRAWN) same = same && lightLevel(g.fmem[it.index & mask].n, run.lm) == it.lvl;
     if (!same) ui::TextFitItem(ts(TS_G3D_SEL_STALE_SHORT), t.caution, true, ts(TS_G3D_SEL_STALE));
@@ -1741,7 +1719,7 @@ void Geo3DPanel::selectionBody(const VdpDebugState* s)
         ImGui::TableHeadersRow();
         for (int j = 0; j < nv; j++) {
             const Int16* m = g.vmem[it.v[j] & mask];
-            bool lost = it.outcome == GEO3D_ITEM_NEAR && (geo3dDebugProject(run.cfg, m).flags & 7) != 0;
+            bool lost = (it.noProj >> j) & 1;
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::Text("%d: %d", j, it.v[j]);

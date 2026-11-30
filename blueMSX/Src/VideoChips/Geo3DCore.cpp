@@ -60,6 +60,7 @@ void Geo3DCore::reset()
 	running = false;
 	cntSkip = cntDraw = cntCull = 0;
 	debugClear();
+	debugVertexAll(false);
 }
 
 void Geo3DCore::writeIndex(uint8_t value)
@@ -323,16 +324,24 @@ const Geo3DCore::Command* Geo3DCore::debugCommand(uint32_t n) const
 	return &dbgCmds[n % DEBUG_CMDS];
 }
 
-void Geo3DCore::debugCamera(DebugItem& d, int j, unsigned k) const
+void Geo3DCore::debugVertexAll(bool check)
 {
-	const auto& v = vmem[k & MASK];
-	int64_t xyz[3];
-	for (int r = 0; r < 3; r += 2) {
-		int64_t acc = cfg[3 * r] * v[0] + cfg[3 * r + 1] * v[1] + cfg[3 * r + 2] * v[2];
-		xyz[r] = sat((acc >> 14) + cfg[9 + r], -131071, 131071);
+	for (unsigned k = 0; k < NMEM; ++k) {
+		Proj p = project(cfg, vmem[k], dbgCam[k]);
+		for (int i = 0; i < 3; ++i) dbgModel[k][i] = int16_t(vmem[k][i]);
+		dbgKnown[k] = !check || (p.sx == pmem[k].sx && p.sy == pmem[k].sy && p.z == pmem[k].z &&
+		                         p.flags == pmem[k].flags && !(p.flags & 1));
 	}
-	d.cx[j] = int32_t(xyz[0]);
-	d.cz[j] = int32_t(xyz[2]);
+}
+
+void Geo3DCore::debugVertex(DebugItem& d, int j, unsigned k) const
+{
+	k &= MASK;
+	d.cx[j] = dbgCam[k][0];
+	d.cz[j] = dbgCam[k][1];
+	for (int i = 0; i < 3; ++i) d.m[j][i] = dbgModel[k][i];
+	if (pmem[k].flags & 7) d.noProj |= uint8_t(1u << j);
+	if (!dbgKnown[k]) d.unknown |= uint8_t(1u << j);
 }
 
 Geo3DCore::DebugItem& Geo3DCore::debugPush(uint16_t index, Outcome outcome)
@@ -465,18 +474,31 @@ void Geo3DCore::loadState(const std::vector<uint8_t>& data, int layout)
 	visitState(tmp, r,
 	           [](Reader& i, uint8_t& x) { x = i.u8(); },
 	           [](Reader& i, int64_t& x) { x = i.i64(); }, layout);
-	if (r.ok && r.pos == data.size()) *this = tmp;
+	if (r.ok && r.pos == data.size()) {
+		*this = tmp;
+		// what each vertex was transformed from is not saved; take the RAM as loaded
+		// where it still gives pmem (a vertex behind the near plane never proves it)
+		debugVertexAll(true);
+	}
 }
 
 // ---------------------------------------------------------------- transform
 Geo3DCore::Proj Geo3DCore::project(const std::array<int64_t, 18>& c,
                                    const std::array<int64_t, 3>& v)
 {
+	std::array<int32_t, 2> cam;
+	return project(c, v, cam);
+}
+
+Geo3DCore::Proj Geo3DCore::project(const std::array<int64_t, 18>& c,
+                                   const std::array<int64_t, 3>& v, std::array<int32_t, 2>& cam)
+{
 	int64_t xyz[3];
 	for (int r = 0; r < 3; ++r) {
 		int64_t acc = c[3 * r] * v[0] + c[3 * r + 1] * v[1] + c[3 * r + 2] * v[2];
 		xyz[r] = sat((acc >> 14) + c[9 + r], -131071, 131071);
 	}
+	cam = {int32_t(xyz[0]), int32_t(xyz[2])};
 	int64_t f = c[12], cx = c[13], cy = c[14], znear = c[15], w = c[16], h = c[17];
 	int64_t zc = xyz[2];
 	int64_t zout = sat(zc, -32768, 32767);
@@ -517,7 +539,9 @@ void Geo3DCore::startRun(uint8_t ctrl)
 	// NVERT vertices from VFIRST on (around the end of the RAM)
 	for (unsigned k = 0; k < nvert; ++k) {
 		unsigned vi = (vfirst + k) & MASK;
-		pmem[vi] = project(cfg, vmem[vi]);
+		pmem[vi] = project(cfg, vmem[vi], dbgCam[vi]);
+		for (int i = 0; i < 3; ++i) dbgModel[vi][i] = int16_t(vmem[vi][i]);
+		dbgKnown[vi] = true;
 		// the core stops early behind the near plane and per saturated axis
 		unsigned f = pmem[vi].flags;
 		clk += (f & 1) ? 13 : 52 - 16 * (((f >> 1) & 1) + ((f >> 2) & 1));
@@ -653,8 +677,8 @@ void Geo3DCore::renderEdges()
 		d.v[1] = emem[e][1];
 		d.sx[0] = int16_t(pa.sx); d.sy[0] = int16_t(pa.sy);
 		d.sx[1] = int16_t(pb.sx); d.sy[1] = int16_t(pb.sy);
-		debugCamera(d, 0, d.v[0]);
-		debugCamera(d, 1, d.v[1]);
+		debugVertex(d, 0, d.v[0]);
+		debugVertex(d, 1, d.v[1]);
 		if ((pa.flags & 7) || (pb.flags & 7)) {
 			d.outcome = ITEM_NEAR;
 			clk += 9;
@@ -729,7 +753,7 @@ void Geo3DCore::renderFaces(bool texOn)
 			d.v[j] = f.i[j];
 			d.sx[j] = int16_t(pv[j]->sx);
 			d.sy[j] = int16_t(pv[j]->sy);
-			debugCamera(d, j, d.v[j]);
+			debugVertex(d, j, d.v[j]);
 		}
 		// F_ADDR..F_W2, V_A1..V_A5, F_CHK, F_NEXT
 		clk += 10;
