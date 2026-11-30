@@ -283,7 +283,7 @@ static BoardTimer*  periodicTimer;
 
 void boardTimerCleanup();
 
-#define HIRES_CYCLES_PER_LORES_CYCLE (UInt64)100000
+#define HIRES_CYCLES_PER_LORES_CYCLE (UInt64)BOARD_TIME64_PER_TICK
 #define boardFrequency64() (HIRES_CYCLES_PER_LORES_CYCLE * boardFrequency())
 
 
