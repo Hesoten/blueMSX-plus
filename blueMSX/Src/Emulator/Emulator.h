@@ -205,6 +205,10 @@ void emulatorSetRecordArrive(EmuRecordArriveFn fn);
 ** normal tempo and pitch whatever the speed, and a sync hands out at most sliceMs of
 ** emulated time. 0 ends it; the change takes effect at the next sync. */
 void emulatorSetRecordNormalSpeed(int sliceMs);
+/* Waits up to ms for a recording at normal speed to have room for the next run; non-zero
+** once it has, or once it takes no more frames. A sync waits on it while it runs. */
+typedef int (*EmuRecordRoomFn)(int ms);
+void emulatorSetRecordRoom(EmuRecordRoomFn fn);
 /* Goes up whenever the emulation thread waits for a resume, so a wall clock restarts. */
 UInt32 emulatorWaitGeneration(void);
 

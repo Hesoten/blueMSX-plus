@@ -2269,6 +2269,23 @@ static void liveReadBack(RecSession& s, FrameBuffer* fb)
     }
 }
 
+/* Room for a sync's run at normal speed: more free pool slots than it can fill, and
+** queue room for the sound chunks it makes. */
+static int recorderLiveRoom(int ms)
+{
+    SessionRef ref;
+    if (!ref.s) return 1;
+    RecSession& s = *ref.s;
+    size_t sound = (size_t)((UInt64)NORMAL_SLICE_FRAMES * AUDIO_SAMPLE_RATE
+                            / ((UInt64)s.cfg.fps * STAGE_FRAMES)) + 2;
+    if (sound > AUDIO_QUEUE_MAX) sound = AUDIO_QUEUE_MAX;
+    std::unique_lock<std::mutex> lock(s.mtx);
+    return s.space.wait_for(lock, std::chrono::milliseconds(ms), [&s, sound] {
+        return !s.accepting || (s.freeSlots.size() > (size_t)NORMAL_SLICE_FRAMES
+                                && s.audioQueued + sound <= AUDIO_QUEUE_MAX);
+    }) ? 1 : 0;
+}
+
 /* Frames the emulation thread reads back itself rather than leave to the window:
 ** while the window lags, skips frames or is not shown, and in a recording as
 ** normal-speed video. */
@@ -2404,6 +2421,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     emulatorSetRecordArrive(recorderLiveArrive);
     emulatorSetRecordHook(recorderLiveSync);
     emulatorSetRecordNormalSpeed(cfg.normalSpeed ? NORMAL_SLICE_FRAMES * 1000 / fps : 0);
+    emulatorSetRecordRoom(cfg.normalSpeed ? recorderLiveRoom : NULL);
     frameBufferSetRecordHooks(recorderLiveMark, recorderLiveShown);
     updateMinimizedDrawing();
     return 1;
@@ -2412,6 +2430,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
 static void unhookLive(void)
 {
     emulatorSetRecordNormalSpeed(0);
+    emulatorSetRecordRoom(NULL);
     emulatorSetRecordHook(NULL);
     emulatorSetRecordArrive(NULL);
     frameBufferSetRecordHooks(NULL, NULL);

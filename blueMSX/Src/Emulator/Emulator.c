@@ -78,6 +78,7 @@ static volatile EmuRewindLeadFn emuRewindLead;
 static volatile EmuRecordFn emuRecord;
 static volatile EmuRecordArriveFn emuRecordArrive;
 static volatile int emuRecNormalMs;
+static volatile EmuRecordRoomFn emuRecordRoom;
 /* A step under way since it left a pause, a debugger step back to its arrival, and a step
 ** back that showed a frame; for a recording's mode and arrivals. */
 static volatile int    stepActive;
@@ -132,6 +133,10 @@ void emulatorSetRecordArrive(EmuRecordArriveFn fn) {
 
 void emulatorSetRecordNormalSpeed(int sliceMs) {
     emuRecNormalMs = sliceMs;
+}
+
+void emulatorSetRecordRoom(EmuRecordRoomFn fn) {
+    emuRecordRoom = fn;
 }
 
 UInt32 emulatorWaitGeneration(void) {
@@ -1821,10 +1826,10 @@ static int recordFast(void)
 /* Holds the mix at normal speed while a recording asks for it, from this thread so it
 ** never changes mid-run. Non-zero while the board runs faster than the mix, so the
 ** output drops what it cannot play, as in fast-forward. */
-static int recordNormalSpeed(void)
+static int recordNormalSpeed(int sliceMs)
 {
     static int held;
-    int on = emuRecNormalMs > 0;
+    int on = sliceMs > 0;
 
     if (on != held) {
         held = on;
@@ -1835,9 +1840,8 @@ static int recordNormalSpeed(void)
 
 /* Wall ms a sync may hand out while a recording at normal speed holds runs to sliceMs
 ** of emulated time; the board converts them at the speed setting. */
-static UInt32 recordNormalLimit(UInt32 diffTime)
+static UInt32 recordNormalLimit(UInt32 diffTime, int sliceMs)
 {
-    int    sliceMs = emuRecNormalMs;
     UInt32 limit;
 
     if (sliceMs <= 0) {
@@ -1848,6 +1852,33 @@ static UInt32 recordNormalLimit(UInt32 diffTime)
         limit = 1;
     }
     return diffTime < limit ? diffTime : limit;
+}
+
+/* How long a sync waits for a recording at normal speed to make room; after it the run
+** goes on and the frames that do not fit are dropped. */
+#define REC_ROOM_WAIT_MS 500
+
+/* A recording at normal speed holds the emulation to its encoder's pace: the next run
+** waits for room, until a pause or the exit is asked, or the limit. Non-zero when it
+** waited and is still running, so the time waited is not taken for an overrun. */
+static int recordWaitRoom(int sliceMs)
+{
+    EmuRecordRoomFn fn = emuRecordRoom;
+    UInt32 start;
+
+    if (fn == NULL || sliceMs <= 0 || fn(0)) {
+        return 0;
+    }
+    start = archGetSystemUpTime(1000);
+    while (!fn(10)) {
+        if (emuExitFlag || emuState != EMU_RUNNING) {
+            return 0;
+        }
+        if (archGetSystemUpTime(1000) - start >= REC_ROOM_WAIT_MS) {
+            break;
+        }
+    }
+    return 1;
 }
 
 /* The mode a live recording takes for the run handed out now. */
@@ -2155,6 +2186,8 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     static int soundFastForward = 0;
     int boost;
     int soundFast;
+    int waited;
+    int recSliceMs;
 
     boardSetReplaySlice(0);
     /* A debugger step back has replayed up to its instruction, or was ended by something
@@ -2284,16 +2317,24 @@ static int WaitForSync(int maxSpeed, int stopCause) {
         } while (!emuExitFlag && emuState != EMU_RUNNING);
     }
 
+    waited = recordWaitRoom(emuRecNormalMs);
     RACE_TEST_POINT(RACE_PARK_TAIL);
     /* A pause that came after the loop last looked at the state, or on the boost
     ** branch that waits only now and then, is waited out here. */
     while (stayParked()) {
         waitSyncTick();
         EMU_TAP_IF_IDLE();
+        /* Parked after the wait: the time paused is never run. */
+        waited = 0;
     }
     setTimerParked(0);
-    /* After the last park, as the limit on the run, so the mix and the sound agree with it. */
-    soundFast = recordNormalSpeed() || boost;
+    /* Read after the last park, so the mix, the sound and the limit on the run agree; a
+    ** recording stopped during the wait leaves the time waited to the overrun rule. */
+    recSliceMs = emuRecNormalMs;
+    if (recSliceMs <= 0) {
+        waited = 0;
+    }
+    soundFast = recordNormalSpeed(recSliceMs) || boost;
     if (soundFast != soundFastForward) {
         soundFastForward = soundFast;
         archSoundSetFastForward(soundFast);
@@ -2318,12 +2359,12 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 
     overflowCount = emulatorGetCpuOverflow() ? 1 : 0;
 #ifdef NO_HIRES_TIMERS
-    if (diffTime > 50U) {
+    if (diffTime > 50U && !waited) {
         overflowCount = 1;
         diffTime = 0;
     }
 #else
-    if (diffTime > 100U) {
+    if (diffTime > 100U && !waited) {
         overflowCount = 1;
         diffTime = 0;
     }
@@ -2334,7 +2375,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
         ** read as zero. A fixed slice is what the loop runs on instead. */
         diffTime = EMU_BOOST_SLICE_MS;
     }
-    diffTime = recordNormalLimit(diffTime);
+    diffTime = recordNormalLimit(diffTime, recSliceMs);
 
     emuUsageCurrent += diffTime;
 
