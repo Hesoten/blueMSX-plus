@@ -1155,6 +1155,25 @@ static void traceFrameClose(VDP* vdp, UInt32 time, int lineAt)
                 vdpGetMachineFrame(), best < 0 ? 0xffffffff : (UInt32)best, lines);
 }
 
+int vdpNominalFramePeriod(int pal)
+{
+    return HPERIOD * (pal ? 313 : 262);
+}
+
+int vdpGetFramePeriodOf(VDP* vdp)
+{
+    /* Before the first frame, from the VDP's 50 or 60 Hz setting. */
+    if (vdp->lastLine <= 0) {
+        return vdpNominalFramePeriod(vdpIsVideoPal(vdp));
+    }
+    return HPERIOD * vdp->lastLine;
+}
+
+int vdpGetFramePeriod()
+{
+    return theVdp != NULL ? vdpGetFramePeriodOf(theVdp) : 0;
+}
+
 static void onDisplay(VDP* vdp, UInt32 time)
 {
     int isPal = vdpIsVideoPal(vdp); 

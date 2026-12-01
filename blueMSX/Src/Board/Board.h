@@ -198,6 +198,7 @@ int boardIsParkedInBreakpointStop(void);
 
 void boardSetFrequency(int frequency);
 int  boardGetRefreshRate();
+UInt32 boardGetFramePeriod(int* frames);
 
 void boardSetBreakpoint(UInt16 address);
 void boardClearBreakpoint(UInt16 address);

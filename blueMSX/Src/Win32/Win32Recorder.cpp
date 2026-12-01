@@ -104,7 +104,8 @@ struct RecConfig {
     RecKind      kind;
     std::wstring path;
     std::string  name;       // path as given, for the saved toast
-    int          fps;
+    UINT32       fpsNum;     // frames a second: fpsNum / fpsDen
+    UINT32       fpsDen;
     int          width;
     int          height;
     bool         hdr;        // true = HEVC main10 + BT.2020 + PQ + P010 input
@@ -206,6 +207,10 @@ struct LiveTimeline {
     std::atomic<UInt64>  uiPos{0};    // the newest stamp the window got recorded
     UInt64               uiLast = 0;  // UI thread: the last mark it took
     UInt8                tag    = 0;  // in each stamp, for the frames of this recording
+    /* Frames moved along the grid, so the first frame stamped sits mid-slot; set once,
+    ** by the emulation thread, before its first stamp is seen. */
+    std::atomic<UInt64>  shift{0};
+    bool                 anchored = false;   // emulation thread
 };
 
 /* A frame's stamp: the recording it is of, where on its timeline the frame completed,
@@ -245,9 +250,35 @@ struct RecSession {
     LiveTimeline         tl;
 };
 
-static UInt64 recSlotFrames(const RecSession& s)
+/* A live recording's grid: slot k is the k-th 1/fps of the timeline, moved by the
+** shift, and holds the frames stamped in it. A slot need not start on a sound frame. */
+static UInt64 slotAt(const RecSession& s, UInt64 pos)
 {
-    return AUDIO_SAMPLE_RATE / (UINT32)s.cfg.fps;
+    const UInt64 n = s.cfg.fpsNum;
+    const UInt64 c = (UInt64)AUDIO_SAMPLE_RATE * s.cfg.fpsDen;
+    UInt64       p = pos + s.tl.shift.load();
+    return p / c * n + p % c * n / c;
+}
+
+/* The first timeline position in slot k. */
+static UInt64 slotStart(const RecSession& s, UInt64 k)
+{
+    const UInt64 n     = s.cfg.fpsNum;
+    const UInt64 c     = (UInt64)AUDIO_SAMPLE_RATE * s.cfg.fpsDen;
+    UInt64       p     = k / n * c + (k % n * c + n - 1) / n;
+    UInt64       shift = s.tl.shift.load();
+    return p > shift ? p - shift : 0;
+}
+
+/* The timeline position in the middle of slot k. */
+static UInt64 slotMid(const RecSession& s, UInt64 k)
+{
+    const UInt64 n2    = 2 * (UInt64)s.cfg.fpsNum;
+    const UInt64 c     = (UInt64)AUDIO_SAMPLE_RATE * s.cfg.fpsDen;
+    const UInt64 m     = 2 * k + 1;
+    UInt64       p     = m / n2 * c + m % n2 * c / n2;
+    UInt64       shift = s.tl.shift.load();
+    return p > shift ? p - shift : 0;
 }
 
 // UI thread only: the session from its start until it is freed.
@@ -369,12 +400,12 @@ static void recorderSnapshotPreview(const void* bgraBuf, int width, int height)
     if (dlg) PostMessageW(dlg, WM_RECORDER_FRAME_READY, 0, 0);
 }
 
-// 100-ns tick at sample index `count` for stream rate `rate`; the
-// 64-bit form (count*1e7)/rate avoids the drift the obvious 1e7/rate
-// truncation accumulates.
+// 100-ns tick at sample index `count` for stream rate `rate`: count*1e7/rate
+// exactly, without the drift of 1e7/rate truncated, and split so that no
+// product overflows 64 bits.
 static LONGLONG ticks100nsFromCount(UInt64 count, UINT32 rate)
 {
-    return (LONGLONG)((count * 10000000ULL) / (UInt64)rate);
+    return (LONGLONG)(count / rate * 10000000ULL + count % rate * 10000000ULL / rate);
 }
 
 // --- Worker: build IMFSample from raw bytes and call WriteSample -------------
@@ -574,17 +605,11 @@ InitResult MediaSink::open()
     if (SUCCEEDED(hr)) {
         writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     }
-    hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_DELETE_IF_EXIST, MF_FILEFLAGS_NONE,
-                      cfg_.path.c_str(), &file_);
-    if (FAILED(hr)) return fail(L"MFCreateFile failed", hr);
-    hr = MFCreateSinkWriterFromURL(cfg_.path.c_str(), file_.Get(), writerAttrs.Get(), &writer_);
-    if (FAILED(hr)) return fail(L"MFCreateSinkWriterFromURL failed", hr);
-
     // ----- Video output -----
     // SDR: H.264 High BT.709.  HDR: HEVC main10 BT.2020 + PQ with HDR10
     // metadata.  Bitrate ~0.08 bpp SDR / ~0.10 bpp HDR.
-    {
-        const UINT64 bppfTotal = (UINT64)cfg_.width * (UINT64)cfg_.height * (UINT64)cfg_.fps;
+    auto addVideo = [&](UINT32 fpsNum, UINT32 fpsDen, const wchar_t*& tag) -> HRESULT {
+        const UINT64 bppfTotal = (UINT64)cfg_.width * (UINT64)cfg_.height * cfg_.fpsNum / cfg_.fpsDen;
         UINT32 videoBitrate;
         if (cfg_.hdr) {
             videoBitrate = (UINT32)((bppfTotal * 8) / 80);   // ~0.10 bpp
@@ -598,7 +623,10 @@ InitResult MediaSink::open()
 
         ComPtr<IMFMediaType> outVid;
         hr = MFCreateMediaType(&outVid);
-        if (FAILED(hr)) return fail(L"MFCreateMediaType (out video) failed", hr);
+        if (FAILED(hr)) {
+            tag = L"MFCreateMediaType (out video) failed";
+            return hr;
+        }
         outVid->SetGUID  (MF_MT_MAJOR_TYPE,     MFMediaType_Video);
         if (cfg_.hdr) {
             outVid->SetGUID  (MF_MT_SUBTYPE,             MFVideoFormat_HEVC);
@@ -645,25 +673,26 @@ InitResult MediaSink::open()
         outVid->SetUINT32(MF_MT_AVG_BITRATE,    videoBitrate);
         outVid->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         MFSetAttributeSize (outVid.Get(), MF_MT_FRAME_SIZE, (UINT32)cfg_.width, (UINT32)cfg_.height);
-        MFSetAttributeRatio(outVid.Get(), MF_MT_FRAME_RATE, (UINT32)cfg_.fps, 1);
+        MFSetAttributeRatio(outVid.Get(), MF_MT_FRAME_RATE, fpsNum, fpsDen);
         MFSetAttributeRatio(outVid.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
         hr = writer_->AddStream(outVid.Get(), &videoStream_);
         if (FAILED(hr)) {
-            const wchar_t* tag = cfg_.hdr                       ? L"AddStream (video HEVC main10) failed"
-                              : (cfg_.codec == CAP_VIDEO_HEVC)  ? L"AddStream (video HEVC main) failed"
-                                                                : L"AddStream (video H.264) failed";
-            return fail(tag, hr);
+            tag = cfg_.hdr                       ? L"AddStream (video HEVC main10) failed"
+                : (cfg_.codec == CAP_VIDEO_HEVC)  ? L"AddStream (video HEVC main) failed"
+                                                  : L"AddStream (video H.264) failed";
+            return hr;
         }
-    }
 
-    // ----- Video input -----
-    // SDR: BGRA32 bottom-up.  HDR: P010 top-down; MF's A2R10G10B10
-    // auto-converter is broken, so we hand the encoder its native
-    // P010 BT.2020 directly via convertR10G10B10A2_PQ_to_P010_BT2020.
-    {
+        // ----- Video input -----
+        // SDR: BGRA32 bottom-up.  HDR: P010 top-down; MF's A2R10G10B10
+        // auto-converter is broken, so we hand the encoder its native
+        // P010 BT.2020 directly via convertR10G10B10A2_PQ_to_P010_BT2020.
         ComPtr<IMFMediaType> inVid;
         hr = MFCreateMediaType(&inVid);
-        if (FAILED(hr)) return fail(L"MFCreateMediaType (in video) failed", hr);
+        if (FAILED(hr)) {
+            tag = L"MFCreateMediaType (in video) failed";
+            return hr;
+        }
         inVid->SetGUID  (MF_MT_MAJOR_TYPE,     MFMediaType_Video);
         if (cfg_.hdr) {
             inVid->SetGUID  (MF_MT_SUBTYPE,            MFVideoFormat_P010);
@@ -678,11 +707,35 @@ InitResult MediaSink::open()
         }
         inVid->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         MFSetAttributeSize (inVid.Get(), MF_MT_FRAME_SIZE, (UINT32)cfg_.width, (UINT32)cfg_.height);
-        MFSetAttributeRatio(inVid.Get(), MF_MT_FRAME_RATE, (UINT32)cfg_.fps, 1);
+        MFSetAttributeRatio(inVid.Get(), MF_MT_FRAME_RATE, fpsNum, fpsDen);
         MFSetAttributeRatio(inVid.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
         hr = writer_->SetInputMediaType(videoStream_, inVid.Get(), NULL);
-        if (FAILED(hr)) return fail(cfg_.hdr ? L"SetInputMediaType (video A2R10G10B10) failed"
-                                             : L"SetInputMediaType (video BGRA32) failed", hr);
+        if (FAILED(hr)) {
+            tag = cfg_.hdr ? L"SetInputMediaType (video A2R10G10B10) failed"
+                           : L"SetInputMediaType (video BGRA32) failed";
+        }
+        return hr;
+    };
+
+    /* If the video stream cannot be set up at the exact rate, it is tried once more
+    ** at the nearest whole rate; the frames keep their times. */
+    UINT32 fpsNum = cfg_.fpsNum;
+    UINT32 fpsDen = cfg_.fpsDen;
+    for (;;) {
+        hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_DELETE_IF_EXIST, MF_FILEFLAGS_NONE,
+                          cfg_.path.c_str(), &file_);
+        if (FAILED(hr)) return fail(L"MFCreateFile failed", hr);
+        hr = MFCreateSinkWriterFromURL(cfg_.path.c_str(), file_.Get(), writerAttrs.Get(), &writer_);
+        if (FAILED(hr)) return fail(L"MFCreateSinkWriterFromURL failed", hr);
+        const wchar_t* tag = NULL;
+        hr = addVideo(fpsNum, fpsDen, tag);
+        if (SUCCEEDED(hr)) break;
+        if (fpsDen == 1) return fail(tag, hr);
+        fpsNum = (fpsNum + fpsDen / 2) / fpsDen;
+        fpsDen = 1;
+        writer_.Reset();
+        file_->Close();
+        file_.Reset();
     }
 
     // ----- Audio output: AAC -----
@@ -865,7 +918,11 @@ public:
 
 private:
     struct Frame { int slot; size_t size; UInt16 seq; bool shown; };
-    LONGLONG slotTime(UInt64 at) const { return ticks100nsFromCount(at, (UINT32)s_.cfg.fps); }
+    // Where a grid slot starts in the file, on the sound's time.
+    LONGLONG slotTime(UInt64 at) const
+    {
+        return ticks100nsFromCount(slotStart(s_, at), AUDIO_SAMPLE_RATE);
+    }
     void settleTo(UInt64 limit);
     void writeHeld(LONGLONG end);
 
@@ -882,7 +939,7 @@ private:
 
 void VideoGrid::place(int slot, size_t size, UInt64 mark, bool shown)
 {
-    UInt64 at  = markPos(mark) / recSlotFrames(s_);
+    UInt64 at  = slotAt(s_, markPos(mark));
     UInt16 seq = markSeq(mark);
     if (at < done_) {
         returnSlot(s_, slot);
@@ -904,7 +961,7 @@ void VideoGrid::place(int slot, size_t size, UInt64 mark, bool shown)
 
 void VideoGrid::reach(UInt64 w)
 {
-    UInt64 at = w / recSlotFrames(s_);
+    UInt64 at = slotAt(s_, w);
     settleTo(at > GRID_MARGIN ? at - GRID_MARGIN : 0);
 }
 
@@ -931,7 +988,8 @@ void VideoGrid::writeHeld(LONGLONG end)
 {
     /* The first frame from 0, so the video does not start after the sound. */
     LONGLONG t0 = sink_.videoFrames() == 0 ? 0 : slotTime(heldAt_);
-    sink_.writeVideo(s_.pool[held_].data(), heldSize_, t0, end > t0 ? end - t0 : slotTime(1));
+    LONGLONG slotLen = slotTime(heldAt_ + 1) - slotTime(heldAt_);
+    sink_.writeVideo(s_.pool[held_].data(), heldSize_, t0, end > t0 ? end - t0 : slotLen);
     returnSlot(s_, held_);
     held_ = -1;
 }
@@ -944,9 +1002,9 @@ public:
     void check(RecSession& s)
     {
         LiveTimeline& tl    = s.tl;
-        UInt64        emuAt = tl.emuPos.load() / recSlotFrames(s);
+        UInt64        emuAt = slotAt(s, tl.emuPos.load());
         if (emuAt == lastAt_) return;
-        UInt64        uiAt  = tl.uiPos.load() / recSlotFrames(s);
+        UInt64        uiAt  = slotAt(s, tl.uiPos.load());
         UInt64        lag   = emuAt > uiAt ? emuAt - uiAt : 0;
         lastAt_  = emuAt;
         lateRun_ = lag > LAG_LATE  ? lateRun_ + 1 : 0;
@@ -1030,8 +1088,8 @@ static void recWorker(RecSession* s)
             } else if (item.kind == RecItem::Video) {
                 // Offline: the replay drives the clock; deterministic.
                 UInt64   n  = (UInt64)sink.videoFrames();
-                LONGLONG t0 = ticks100nsFromCount(n, (UINT32)s->cfg.fps);
-                LONGLONG t1 = ticks100nsFromCount(n + 1, (UINT32)s->cfg.fps);
+                LONGLONG t0 = ticks100nsFromCount(n * s->cfg.fpsDen, s->cfg.fpsNum);
+                LONGLONG t1 = ticks100nsFromCount((n + 1) * s->cfg.fpsDen, s->cfg.fpsNum);
                 sink.writeVideo(s->pool[item.slot].data(), item.videoSize, t0, t1 - t0);
                 returnSlot(*s, item.slot);
             } else if (item.kind == RecItem::Audio) {
@@ -1346,7 +1404,7 @@ static RecResult endSession(RecSession* s)
 }
 
 // Builds a session's settings; filename is UTF-8, as the app keeps paths.
-static RecConfig makeConfig(RecKind kind, const char* filename, int fps,
+static RecConfig makeConfig(RecKind kind, const char* filename, UINT32 fpsNum, UINT32 fpsDen,
                             int width, int height, bool hdr, int codec)
 {
     RecConfig cfg;
@@ -1355,7 +1413,8 @@ static RecConfig makeConfig(RecKind kind, const char* filename, int fps,
     cfg.kind   = kind;
     cfg.path   = wpath;
     cfg.name   = filename;
-    cfg.fps    = fps;
+    cfg.fpsNum = fpsNum;
+    cfg.fpsDen = fpsDen;
     cfg.width  = width;
     cfg.height = height;
     cfg.hdr    = hdr;
@@ -2013,7 +2072,7 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     int recHdr = (prop->video.recordHdr && prop->video.hdrEnable) ? 1 : 0;
     g_recHdrActive = recHdr;
     RecSession* s = startSession(makeConfig(RecKind::Offline, filename,
-                                            prop->video.captureFps, width, height,
+                                            (UINT32)prop->video.captureFps, 1, width, height,
                                             recHdr != 0, prop->capture.videoCodec));
     if (!s) {
         // Worker failed to init; restore emu state and bail.
@@ -2159,13 +2218,37 @@ static UInt64 recPosNow(LiveTimeline& tl)
     return pos;
 }
 
-/* A frame's stamp for now; the newest is kept, for the window's lag. */
-static UInt64 recStamp(LiveTimeline& tl)
+/* Once, at the first stamp or step: the grid is moved so pos lies mid-slot, where
+** the frames that follow a slot apart stay clear of the slot edges. */
+static void liveAnchor(RecSession& s, UInt64 pos)
 {
-    UInt64 pos = recPosNow(tl);
+    LiveTimeline& tl = s.tl;
+    if (tl.anchored) return;
+    const UInt64 n    = s.cfg.fpsNum;
+    const UInt64 c    = (UInt64)AUDIO_SAMPLE_RATE * s.cfg.fpsDen;
+    UInt64       into = pos % c * n % c;   // where pos lies in its slot, in 1/n frames
+    tl.shift.store((c / 2 + c - into) % c / n);
+    tl.anchored = true;
+}
+
+/* A frame's stamp for now; the newest is kept, for the window's lag. */
+static UInt64 recStamp(RecSession& s)
+{
+    LiveTimeline& tl  = s.tl;
+    UInt64        pos = recPosNow(tl);
+    liveAnchor(s, pos);
     tl.emuPos.store(pos);
     if (++tl.seq == 0) tl.seq = 1;
     return makeMark(tl.tag, pos, tl.seq);
+}
+
+/* The timeline from now to the middle of the next grid slot: the time a step takes.
+** The next frame, stepped or run to, is then stamped mid-slot, clear of the slot edges. */
+static UInt64 liveSlotRest(RecSession& s)
+{
+    UInt64 pos = recPosNow(s.tl);
+    liveAnchor(s, pos);
+    return slotMid(s, slotAt(s, pos) + 1) - pos;
 }
 
 static void recorderLiveSync(EmuRecMode mode)
@@ -2237,10 +2320,10 @@ static UInt64 recorderLiveMark(void)
     case EMU_REC_FORWARD:
     case EMU_REC_HOLD_REV:
     case EMU_REC_FAST:
-        return recStamp(s.tl);
+        return recStamp(s);
     case EMU_REC_STEP:
-        mark = recStamp(s.tl);
-        liveAddSound(s, NULL, recSlotFrames(s));
+        mark = recStamp(s);
+        liveAddSound(s, NULL, liveSlotRest(s));
         return mark;
     default:
         return 0;
@@ -2257,7 +2340,7 @@ static bool liveEmuOnly(RecSession& s)
 static void liveReadBack(RecSession& s, FrameBuffer* fb)
 {
     /* Only the first of a slot: the grid keeps one, and a readback costs the emulation. */
-    UInt64 slot = markPos(fb->recMark) / recSlotFrames(s);
+    UInt64 slot = slotAt(s, markPos(fb->recMark));
     if (slot == s.tl.emuSlot) return;
     s.tl.emuSlot = slot;
     int width  = s.cfg.width;
@@ -2276,8 +2359,8 @@ static int recorderLiveRoom(int ms)
     SessionRef ref;
     if (!ref.s) return 1;
     RecSession& s = *ref.s;
-    size_t sound = (size_t)((UInt64)NORMAL_SLICE_FRAMES * AUDIO_SAMPLE_RATE
-                            / ((UInt64)s.cfg.fps * STAGE_FRAMES)) + 2;
+    size_t sound = (size_t)((UInt64)NORMAL_SLICE_FRAMES * AUDIO_SAMPLE_RATE * s.cfg.fpsDen
+                            / ((UInt64)s.cfg.fpsNum * STAGE_FRAMES)) + 2;
     if (sound > AUDIO_QUEUE_MAX) sound = AUDIO_QUEUE_MAX;
     std::unique_lock<std::mutex> lock(s.mtx);
     return s.space.wait_for(lock, std::chrono::milliseconds(ms), [&s, sound] {
@@ -2309,8 +2392,8 @@ static void recorderLiveArrive(int shown, int slot)
     if (!ref.s) return;
     RecSession&  s  = *ref.s;
     FrameBuffer* fb = shown ? frameBufferGetLastCompletedOf(frameBufferGetActive()) : NULL;
-    if (fb != NULL) fb->recMark = recStamp(s.tl);
-    if (slot) liveAddSound(s, NULL, recSlotFrames(s));
+    if (fb != NULL) fb->recMark = recStamp(s);
+    if (slot) liveAddSound(s, NULL, liveSlotRest(s));
     /* Read back whatever the path: the window may have drawn it before the stamp. */
     if (fb != NULL) liveReadBack(s, fb);
 }
@@ -2348,6 +2431,34 @@ extern "C" int recorderCaptureShown(FrameBuffer* fb, Video* pVideo, D3DPropertie
     return 1;
 }
 
+/* The rate of the video shown when the recording starts, kept for the whole recording:
+** exact from its frame period, else its refresh rate. Without a machine running, one VDP
+** frame's rate, of 50 Hz only when the VDP is set to 50 Hz. */
+static void liveFrameRate(const Properties* prop, UINT32* num, UINT32* den)
+{
+    int    frames = 0;
+    UINT32 period = boardGetFramePeriod(&frames);
+    int    rate   = boardGetRefreshRate();
+    if (period == 0 && rate == 0) {
+        frames = 1;
+        period = (UINT32)vdpNominalFramePeriod(prop->emulation.vdpSyncMode == P_VDP_SYNC50HZ);
+    }
+    if (period != 0) {
+        UINT32 numer = (UINT32)frames * boardFrequency();
+        UINT32 n = numer, d = period;
+        while (d != 0) {
+            UINT32 r = n % d;
+            n = d;
+            d = r;
+        }
+        *num = numer / n;
+        *den = period / n;
+        return;
+    }
+    *num = (UINT32)rate;
+    *den = 1;
+}
+
 extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
                                   const char* overrideFilename)
 {
@@ -2366,7 +2477,9 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     // MSX 4:3 aspect. Encoder-friendly and independent of window size, so
     // the encoder pipeline stays in step with realtime regardless of how
     // big the user's window is.
-    const int fps    = 60;
+    UINT32 fpsNum, fpsDen;
+    liveFrameRate(prop, &fpsNum, &fpsDen);
+    const int fps    = (int)((fpsNum + fpsDen / 2) / fpsDen);
     const int width  = 320 * 4;
     const int height = 240 * 4;
 
@@ -2397,7 +2510,7 @@ extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
     if (!D3D12RecordBegin(width, height, recHdr, 1)) return 0;
 
     // Spawn the MF worker.
-    RecConfig cfg = makeConfig(RecKind::Live, filename.c_str(), fps, width, height,
+    RecConfig cfg = makeConfig(RecKind::Live, filename.c_str(), fpsNum, fpsDen, width, height,
                                recHdr != 0, prop->capture.videoCodec);
     cfg.normalSpeed = prop->capture.speedRecording == CAP_SPEED_NORMAL;
     RecSession* s = startSession(cfg);

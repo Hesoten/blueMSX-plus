@@ -2197,10 +2197,31 @@ void boardSetFrequency(int frequency)
 
 int boardGetRefreshRate()
 {
-    if (boardRunning) {
+    /* Running is set before the machine fills in its board info. */
+    if (boardRunning && boardInfo.getRefreshRate != NULL) {
         return boardInfo.getRefreshRate();
     }
     return 0;
+}
+
+/* The board ticks that the shown display takes for *frames frames (2 for a pair of
+** interlaced fields, else 1); 0 without a machine running, or while a display that
+** gives no period is shown. */
+UInt32 boardGetFramePeriod(int* frames)
+{
+    UInt32 ticks;
+    if (!boardRunning || boardInfo.getRefreshRate == NULL) {
+        return 0;
+    }
+    *frames = videoManagerGetActiveFramePeriod(&ticks);
+    if (*frames > 0) {
+        return ticks;
+    }
+    if (videoManagerGetActiveRefreshRate() != 0) {
+        return 0;
+    }
+    *frames = 1;
+    return (UInt32)vdpGetFramePeriod();
 }
 
 /* Every BOARD_INT_* name with what the status calls it. */

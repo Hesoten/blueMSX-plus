@@ -48,6 +48,8 @@ typedef struct {
     int   drawHandle;
     int   refreshRate;
     int   aspectRate;
+    /* Board ticks in the low half, the frames they take in the high half, or 0. */
+    UInt64 framePeriod;
     char  name[32];
 } VideoInfo;
 
@@ -69,6 +71,8 @@ static int claimHandle = 0;
 static volatile int activeRefreshRate = 0;
 static volatile int activeAspectRate = 0;
 static volatile int activePacesScreen = 0;
+/* One value, so that a reader gets the ticks and frames of the same period. */
+static volatile UInt64 activeFramePeriod = 0;
 
 void videoManagerReset() 
 {
@@ -79,6 +83,7 @@ void videoManagerReset()
     activeRefreshRate = 0;
     activeAspectRate = 0;
     activePacesScreen = 0;
+    activeFramePeriod = 0;
 }
 
 int videoManagerGetCount() 
@@ -157,6 +162,7 @@ static void updateActiveCache()
     activeRefreshRate = index < 0 ? 0 : videoManager.di[index].refreshRate;
     activeAspectRate  = index < 0 ? 0 : videoManager.di[index].aspectRate;
     activePacesScreen = index < 0 ? 0 : videoManager.di[index].callbacks.pacesScreen;
+    activeFramePeriod = index < 0 ? 0 : videoManager.di[index].framePeriod;
 }
 
 void videoManagerSetActive(int index)
@@ -265,6 +271,27 @@ int videoManagerGetActiveRefreshRate()
     return activeRefreshRate;
 }
 
+/* ticks are the board ticks that frames frames take; frames 0 leaves it to the VDP. */
+void videoManagerSetFramePeriod(int handle, UInt32 ticks, int frames)
+{
+    int    index  = videoManagerIndexOf(handle);
+    UInt64 period = frames > 0 ? (UInt64)frames << 32 | ticks : 0;
+    if (index < 0) {
+        return;
+    }
+    videoManager.di[index].framePeriod = period;
+    if (videoManagerIsActive(index)) {
+        activeFramePeriod = period;
+    }
+}
+
+int videoManagerGetActiveFramePeriod(UInt32* ticks)
+{
+    UInt64 period = activeFramePeriod;
+    *ticks = (UInt32)period;
+    return (int)(period >> 32);
+}
+
 /* rate is the TV rate whose aspect the picture has, or 0 for its refresh rate. */
 void videoManagerSetAspectRate(int handle, int rate)
 {
@@ -343,6 +370,7 @@ int videoManagerRegister(const char* name, FrameBufferData* frameBuffer,
     videoManager.di[videoManager.count].drawHandle  = 0;
     videoManager.di[videoManager.count].refreshRate = 0;
     videoManager.di[videoManager.count].aspectRate = 0;
+    videoManager.di[videoManager.count].framePeriod = 0;
 
     strcpy(videoManager.di[videoManager.count].name, name);
 

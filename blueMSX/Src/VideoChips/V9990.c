@@ -350,6 +350,14 @@ static int frameRate(V9990* v9990)
 static void reportRates(V9990* v9990, int handle)
 {
     if (handle >= 0) {
+        /* Interlaced, two fields together take a whole number of lines. */
+        UInt32 ticks = v9990->frameLines * v9990->lineTicks;
+        if (v9990->latchIl) {
+            videoManagerSetFramePeriod(handle, 2 * ticks + v9990->lineTicks, 2);
+        }
+        else {
+            videoManagerSetFramePeriod(handle, ticks, 1);
+        }
         videoManagerSetRefreshRate(handle, frameRate(v9990));
         videoManagerSetAspectRate(handle, isHighScan(v9990->frameMode) ? 60 : 0);
     }
@@ -2188,7 +2196,7 @@ V9990* v9990Create(void)
     powerOn(v9990);
 
     v9990->videoHandle = videoManagerRegister("V9990", v9990->frameBufferData, &videoCallbacks, v9990);
-    videoManagerSetRefreshRate(v9990->videoHandle, frameRate(v9990));
+    reportRates(v9990, v9990->videoHandle);
 
     v9990->debugHandle = debugDeviceRegister(DBGTYPE_VIDEO, "V9990", &debugCallbacks, v9990);
 
