@@ -811,16 +811,17 @@ static LRESULT CALLBACK win32DarkSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
-/* STATIC/GROUPBOX/TabControl owner-paint; List/Tree get explicit colors;
-   combo DarkMode_CFD; rest DarkMode_Explorer. */
+/* STATIC/GROUPBOX/TabControl owner-paint; ListView/Tree get explicit colors;
+   combo DarkMode_CFD; rest (ListBox too) DarkMode_Explorer. */
 static BOOL CALLBACK win32DarkApplyChild(HWND child, LPARAM lp) {
     BOOL dark = (BOOL)lp;
     wchar_t className[64];
     if (GetClassNameW(child, className, (int)_countof(className)) <= 0) return TRUE;
 
     /* Per-window opt-in for the dark visual style is required for every
-    ** themed common control on Windows 10 1809+. */
-    win32AllowDarkForWindow(child, dark);
+    ** themed common control on Windows 10 1809+. A ListBox opted in paints
+    ** its selected row white on white; its theme alone keeps the scroll bar dark. */
+    win32AllowDarkForWindow(child, dark && lstrcmpiW(className, L"ListBox") != 0);
 
     if (lstrcmpiW(className, L"STATIC") == 0) {
         return TRUE;
