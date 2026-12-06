@@ -714,8 +714,8 @@ static void	OPL_initalize(FM_OPL *OPL)
 		OPL->FN_TABLE[fn] =	(UINT32)(OPL->freqbase * fn	* FREQ_RATE	* (1<<7) / 2);
 	}
 	/* LFO freq.table */
-	OPL->amsIncr = (INT32)(OPL->rate ? (DoubleT)AMS_ENT*(1<<AMS_SHIFT) /	OPL->rate *	3.7	* ((DoubleT)OPL->clock/3600000) : 0);
-	OPL->vibIncr = (INT32)(OPL->rate ? (DoubleT)VIB_ENT*(1<<VIB_SHIFT) /	OPL->rate *	6.4	* ((DoubleT)OPL->clock/3600000) : 0);
+	OPL->amsIncr = (INT32)(OPL->rate ? (DoubleT)AMS_ENT*(1<<AMS_SHIFT) /	OPL->baseRate *	3.7	* ((DoubleT)OPL->clock/3600000) : 0);
+	OPL->vibIncr = (INT32)(OPL->rate ? (DoubleT)VIB_ENT*(1<<VIB_SHIFT) /	OPL->baseRate *	6.4	* ((DoubleT)OPL->clock/3600000) : 0);
 }
 
 /* ---------- write	a OPL registers	---------- */
@@ -1150,7 +1150,7 @@ void OPLResetChip(FM_OPL *OPL)
 	{
 		YM_DELTAT *DELTAT =	OPL->deltat;
 
-		DELTAT->freqbase = OPL->freqbase;
+		DELTAT->freqbase = OPL->freqbase * (OPL->rate / OPL->baseRate);
 		DELTAT->output_pointer = &outd;
 #ifdef MSX_AUDIO
 		DELTAT->portshift =	2;
@@ -1362,9 +1362,7 @@ int Y8950LoadState(FM_OPL *OPL)
     OPL->ams_table_idx      = saveStateGet(state, "ams_table_idx",      0);
     OPL->vib_table_idx      = saveStateGet(state, "vib_table_idx",      0);
     OPL->amsCnt             = saveStateGet(state, "amsCnt",             0);
-    OPL->amsIncr            = saveStateGet(state, "amsIncr",            0);
     OPL->vibCnt             = saveStateGet(state, "vibCnt",             0);
-    OPL->vibIncr            = saveStateGet(state, "vibIncr",            0);
     OPL->wavesel            = (UInt8)saveStateGet(state, "wavesel",            0);
     OPL->dacSampleVolume    = saveStateGet(state, "dacSampleVolume",    0);
     OPL->dacOldSampleVolume = saveStateGet(state, "dacOldSampleVolume", 0);

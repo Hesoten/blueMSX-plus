@@ -232,8 +232,7 @@ void FmoplBackend::saveState()
     saveStateClose(state);
 
     /* The audio's ADPCM position; the chip sections hold the one the CPU sees,
-    ** which older builds also read. Not in fmopl_host: y8950LoadState opens it
-    ** first, so a second open here would read an empty section. */
+    ** which older builds also read. */
     state = saveStateOpenForWrite("fmopl_adpcm");
     saveStateSet(state, "au_valid",    1);
     saveStateSet(state, "au_now_addr", d->now_addr);
@@ -299,6 +298,14 @@ void FmoplBackend::loadState()
     int loadedChip = Y8950LoadState(opl);
     YM_DELTAT_ADPCM_LoadState(d);
     loadHadOwnState_ = (loadedChip != 0);
+
+    /* States saved by earlier builds after a machine restart can hold a step
+    ** slowed by the oversampling, so it is derived from delta again; a step
+    ** of 0 means a reset since the last delta write and stays. */
+    if (d->step != 0) {
+        d->step = (UINT32)((DoubleT)(d->delta * (1 << (YM_DELTAT_SHIFT - 16))) * d->freqbase);
+        d->volume_w_step = (INT32)((DoubleT)d->volume * d->step / (1 << YM_DELTAT_SHIFT));
+    }
 
     if (loadedChip) {
         /* Recover save's oversampling from FN_TABLE[256] (=262144/osc)

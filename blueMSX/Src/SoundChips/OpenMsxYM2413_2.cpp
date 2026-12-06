@@ -1297,6 +1297,13 @@ void OpenYM2413_2::loadState()
     char tag[32];
     int i;
 
+    /* Saved while this engine was off: Ym2413MultiBackend sets it up. */
+    loadHadOwnState_ = !saveStateIsEmpty(state);
+    if (!loadHadOwnState_) {
+        saveStateClose(state);
+        return;
+    }
+
     for (i = 0; i < sizeof(reg) / sizeof(reg[0]); i++) {
         sprintf(tag, "reg%.4d", i);
         reg[i] = (byte)saveStateGet(state, tag, 0);

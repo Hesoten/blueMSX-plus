@@ -51,9 +51,9 @@ extern "C" {
 static int      g_ym2413AnalogLpfHz = 0;
 static int      g_ym2413AnalogHpfHz = 0;
 
-/* Back-pointer to the live chip so the Properties dialog can apply
-** filter changes in place (assumes a single OPLL is active at a time). */
-static YM_2413* g_ym2413Instance    = NULL;
+/* The live chips, linked by nextLive, so the Properties dialog can apply
+** filter changes in place. */
+static YM_2413* g_ym2413Instances   = NULL;
 
 /* The OPLL's voices in emu2413's ch_out order: 9 FM, then the rhythm. */
 static const char* const ym2413VoiceNames[14] = {
@@ -94,6 +94,7 @@ struct YM_2413 {
     UInt32 analogSampleRate;
     int    analogLpfHz;
     int    analogHpfHz;
+    YM_2413* nextLive;
 };
 
 extern "C" {
@@ -238,29 +239,32 @@ YM_2413* ym2413Create(Mixer* mixer)
     ym2413->analogSampleRate = rate;
     analogFilterInit(&ym2413->analog, rate, ym2413->analogLpfHz, ym2413->analogHpfHz);
 
-    g_ym2413Instance = ym2413;
+    ym2413->nextLive = g_ym2413Instances;
+    g_ym2413Instances = ym2413;
 
     return ym2413;
 }
 
 void ym2413Destroy(YM_2413* ym2413) 
 {
-    if (g_ym2413Instance == ym2413) g_ym2413Instance = NULL;
+    for (YM_2413** p = &g_ym2413Instances; *p != NULL; p = &(*p)->nextLive) {
+        if (*p == ym2413) { *p = ym2413->nextLive; break; }
+    }
     mixerUnregisterChannel(ym2413->mixer, ym2413->handle);
     delete ym2413;
 }
 
-/* Hot-apply: update globals (next ym2413Create) + the live instance's
+/* Hot-apply: update globals (next ym2413Create) + every live chip's
 ** filter (current playback).  0 bypasses the respective stage. */
 void ym2413AnalogFilterSet(int lpfHz, int hpfHz)
 {
     g_ym2413AnalogLpfHz = lpfHz;
     g_ym2413AnalogHpfHz = hpfHz;
-    if (g_ym2413Instance) {
-        g_ym2413Instance->analogLpfHz = lpfHz;
-        g_ym2413Instance->analogHpfHz = hpfHz;
-        analogFilterInit(&g_ym2413Instance->analog,
-                         g_ym2413Instance->analogSampleRate,
+    for (YM_2413* y = g_ym2413Instances; y != NULL; y = y->nextLive) {
+        y->analogLpfHz = lpfHz;
+        y->analogHpfHz = hpfHz;
+        analogFilterInit(&y->analog,
+                         y->analogSampleRate,
                          lpfHz, hpfHz);
     }
 }
