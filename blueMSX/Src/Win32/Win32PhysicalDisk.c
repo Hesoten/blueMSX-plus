@@ -649,33 +649,6 @@ typedef struct {
     int       selected;
 } PickInfo;
 
-/* In dark mode the themed list paints white text on a white selection, so the rows are drawn here. */
-static void drawPickRow(const DRAWITEMSTRUCT* item)
-{
-    int dark = win32CommonIsDarkMode();
-    int selected = (item->itemState & ODS_SELECTED) != 0;
-    COLORREF back = selected ? (dark ? RGB(240, 240, 240) : GetSysColor(COLOR_HIGHLIGHT))
-                             : (dark ? RGB(48, 48, 48) : GetSysColor(COLOR_WINDOW));
-    COLORREF text = selected ? (dark ? RGB(32, 32, 32) : GetSysColor(COLOR_HIGHLIGHTTEXT))
-                             : (dark ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT));
-    HBRUSH brush = CreateSolidBrush(back);
-    RECT rect = item->rcItem;
-    wchar_t row[256];
-
-    FillRect(item->hDC, &rect, brush);
-    DeleteObject(brush);
-    if (item->itemID != (UINT)-1 && SendMessageW(item->hwndItem, LB_GETTEXTLEN, item->itemID, 0) < (LRESULT)_countof(row)) {
-        SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID, (LPARAM)row);
-        SetBkMode(item->hDC, TRANSPARENT);
-        SetTextColor(item->hDC, text);
-        rect.left += 3;
-        DrawTextW(item->hDC, row, -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-    }
-    if (item->itemState & ODS_FOCUS) {
-        DrawFocusRect(item->hDC, &item->rcItem);
-    }
-}
-
 static BOOL_DLG_RET CALLBACK pickProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM lParam)
 {
     static PickInfo* pick;
@@ -688,18 +661,6 @@ static BOOL_DLG_RET CALLBACK pickProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARA
         SetDlgItemTextU(hDlg, IDC_PHYSDRIVE_TEXT, langDlgPhysDriveChoose());
         SetDlgItemTextU(hDlg, IDOK, langDlgOK());
         SetDlgItemTextU(hDlg, IDCANCEL, langDlgCancel());
-        {
-            /* The rows were measured before the dialog font was set. */
-            HWND list = GetDlgItem(hDlg, IDC_PHYSDRIVE_LIST);
-            HDC dc = GetDC(list);
-            HGDIOBJ old = SelectObject(dc, (HGDIOBJ)SendMessage(list, WM_GETFONT, 0, 0));
-            TEXTMETRIC metrics;
-
-            GetTextMetrics(dc, &metrics);
-            SelectObject(dc, old);
-            ReleaseDC(list, dc);
-            SendMessage(list, LB_SETITEMHEIGHT, 0, metrics.tmHeight + metrics.tmExternalLeading + 4);
-        }
         for (i = 0; i < pick->count; i++) {
             char size[32];
             char row[160];
@@ -711,13 +672,6 @@ static BOOL_DLG_RET CALLBACK pickProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARA
         SendDlgItemMessage(hDlg, IDC_PHYSDRIVE_LIST, LB_SETCURSEL, 0, 0);
         win32CommonApplyDark(hDlg);
         return TRUE;
-
-    case WM_DRAWITEM:
-        if (wParam == IDC_PHYSDRIVE_LIST) {
-            drawPickRow((const DRAWITEMSTRUCT*)lParam);
-            return TRUE;
-        }
-        return FALSE;
 
     case WM_COMMAND:
         if (LOWORD(wParam) == IDC_PHYSDRIVE_LIST && HIWORD(wParam) != LBN_DBLCLK) {
