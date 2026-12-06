@@ -96,10 +96,8 @@ void actionCartInsert(int cartNo)
 
     emulatorSuspend();
     filename = archFilenameGetOpenRom(state.properties, cartNo, &romType);
-    if (filename != NULL) {        
-        insertCartridge(state.properties, cartNo, filename, NULL, romType, 0);
-    }
-    else {
+    /* A refused or failed insertion leaves the machine as the suspend found it. */
+    if (filename == NULL || !insertCartridge(state.properties, cartNo, filename, NULL, romType, 0)) {
         emulatorResume();
     }
     archUpdateMenu(0);

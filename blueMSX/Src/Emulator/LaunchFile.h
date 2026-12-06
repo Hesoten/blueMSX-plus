@@ -39,6 +39,8 @@ int launchFileIsSupported(const char* fileName);
 ** to test for 0, or it complains a second time over a dialog. */
 int tryLaunchUnknownFile(Properties* properties, const char* fileName, int forceAutostart);
 int insertCartridge(Properties* properties, int drive, const char* fname, const char* inZipFile, RomType romType, int forceAutostart);
+/* Nonzero when the last insertCartridge failed after telling the user why. */
+int launchFileAnswered(void);
 int insertDiskette(Properties* properties, int drive, const char* fname, const char* inZipFile, int forceAutostart);
 #if defined(_WIN32) || defined(WIN32)
 /* A floppy directory goes in with the format the drive's history recorded for it, else MSX-DOS 2. */
