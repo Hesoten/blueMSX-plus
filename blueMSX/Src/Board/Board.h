@@ -302,6 +302,9 @@ static UInt32 boardSystemTime() {
     return *boardSysTime;
 }
 
+/* boardSystemTime64() counts this many units per board clock tick. */
+#define BOARD_TIME64_PER_TICK 100000
+
 UInt64 boardSystemTime64();
 
 typedef void (*BoardTimerCb)(void* ref, UInt32 time);

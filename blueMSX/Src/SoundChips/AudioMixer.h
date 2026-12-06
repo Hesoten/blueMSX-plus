@@ -263,6 +263,8 @@ UInt32 mixerGetPartlyMutedTypes(Mixer* mixer);
 
 void mixerSetBoardFrequency(int CPUFrequency);
 void mixerSetBoardFrequencyFixed(int CPUFrequency);
+/* The clock the mixer counts samples by; 3579545 at normal speed. */
+int  mixerGetBoardFrequency(void);
 
 #endif
 

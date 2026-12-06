@@ -1062,6 +1062,7 @@
     <ClCompile Include="..\..\Src\SoundChips\AY8910.c" />
     <ClCompile Include="..\..\Src\SoundChips\BlipBuffer.cpp" />
     <ClCompile Include="..\..\Src\SoundChips\DAC.c" />
+    <ClCompile Include="..\..\Src\SoundChips\TimeStretch.c" />
     <ClCompile Include="..\..\Src\SoundChips\Fmopl.c" />
     <ClCompile Include="..\..\Src\SoundChips\FmoplBackend.cpp" />
     <ClCompile Include="..\..\Src\SoundChips\AudioCassette.c" />
@@ -1559,6 +1560,7 @@
     <ClInclude Include="..\..\Src\SoundChips\AY8910.h" />
     <ClInclude Include="..\..\Src\SoundChips\BlipBuffer.h" />
     <ClInclude Include="..\..\Src\SoundChips\DAC.h" />
+    <ClInclude Include="..\..\Src\SoundChips\TimeStretch.h" />
     <ClInclude Include="..\..\Src\SoundChips\Fmopl.h" />
     <ClInclude Include="..\..\Src\SoundChips\FmoplBackend.h" />
     <ClInclude Include="..\..\Src\SoundChips\Y8950BackendBase.h" />

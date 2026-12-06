@@ -34,6 +34,8 @@
 #include "DAC.h"
 #include "Board.h"
 #include "BlipBuffer.h"
+#include "TimeStretch.h"
+#include "Emulator.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +45,9 @@
 /* Soft 1-pole IIR low-pass applied after BlipBuffer to take the edge off
 ** near-Nyquist content that BlipBuffer alone preserves. */
 #define DAC_ANALOG_FILTER_CUTOFF_HZ  7000.0f
+
+#define DAC_NORMAL_CPU_FREQUENCY  3579545
+#define DAC_FADE_SAMPLES          64
 
 struct DAC
 {
@@ -54,6 +59,14 @@ struct DAC
     BlipBuffer* blip[2];
     Int32       currentValue[2];   /* last value written, in sampleVolume units */
     UInt32      lastSyncTime;      /* boardSystemTime() at last sync callback */
+    UInt32      emuFrac;           /* sample remainder past lastSyncTime, times boardFrequency() */
+
+    TimeStretch* stretch;          /* mono only: emulated-time samples to the wall-time count */
+    int         stretching;
+    Int32       lastOut;
+    float       history[TIME_STRETCH_HISTORY];  /* filtered output of the plain read */
+    int         historyCount;
+    int         fadeLeft;
 
     float       analogState[2];     /* 1-pole IIR carry */
     float       analogAlpha;        /* recomputed when mixer sample rate changes */
@@ -87,6 +100,10 @@ void dacReset(DAC* dac) {
     dac->analogState[0]  = 0.0f;
     dac->analogState[1]  = 0.0f;
     dac->analogAlphaRate = 0;        /* force re-compute on first sync */
+    dac->emuFrac         = 0;
+    dac->stretching      = 0;
+    dac->fadeLeft        = 0;
+    dac->historyCount    = 0;
     /* BlipBuffer state intentionally not cleared: any in-flight events
     ** decay naturally via BASS_FACTOR, so resetting wouldn't free anything
     ** and would risk losing audio mid-playback. */
@@ -103,6 +120,9 @@ DAC* dacCreate(Mixer* mixer, DacMode mode)
     dac->blip[0] = blipBufferCreate();
     if (mode == DAC_STEREO) {
         dac->blip[1] = blipBufferCreate();
+    }
+    else {
+        dac->stretch = timeStretchCreate();
     }
 
     dacReset(dac);
@@ -121,6 +141,7 @@ void dacDestroy(DAC* dac)
     mixerUnregisterChannel(dac->mixer, dac->handle);
     if (dac->blip[0]) blipBufferDestroy(dac->blip[0]);
     if (dac->blip[1]) blipBufferDestroy(dac->blip[1]);
+    if (dac->stretch) timeStretchDestroy(dac->stretch);
     free(dac);
 }
 
@@ -153,7 +174,7 @@ static void dacWriteAtInternal(DAC* dac, DacChannel channel, UInt8 value, UInt32
     /* time_fp = elapsed * rate * BLIP_PHASE_UNIT / boardFreq, with the
     ** integer part being the sample index inside the next sync window and
     ** the BLIP_PHASE_BITS low bits being the sub-sample phase. */
-    num    = (UInt64)elapsed * (UInt64)rate * (UInt64)BLIP_PHASE_UNIT;
+    num    = ((UInt64)elapsed * (UInt64)rate + dac->emuFrac) * (UInt64)BLIP_PHASE_UNIT;
     timeFp = (unsigned)(num / (UInt64)boardFrequency());
 
     blipBufferAddDelta(dac->blip[channel], timeFp, (float)delta);
@@ -172,13 +193,111 @@ void dacWriteAt(DAC* dac, DacChannel channel, UInt8 value, UInt32 time)
     dacWriteAtInternal(dac, channel, value, time);
 }
 
+static Int32* dacSilence(DAC* dac)
+{
+    dac->lastSyncTime = boardSystemTime();
+    dac->emuFrac      = 0;
+    dac->stretching   = 0;
+    dac->historyCount = 0;
+    return dac->defaultBuffer;
+}
+
+/* Off normal speed the blip buffer is read in emulated time, where the
+** writes were placed, and stretched to the count the mixer asked for. */
+static Int32* dacSyncStretched(DAC* dac, UInt32 count, double speed)
+{
+    float* in  = dac->floatBuf;
+    float* out = dac->floatBuf + AUDIO_MONO_BUFFER_SIZE;
+    UInt32 now = boardSystemTime();
+    UInt64 num;
+    UInt64 emuCount;
+    UInt32 i;
+
+    if (!dac->enabled || count == 0 || count > AUDIO_MONO_BUFFER_SIZE) {
+        return dacSilence(dac);
+    }
+
+    num      = (UInt64)(now - dac->lastSyncTime) * mixerGetSampleRate(dac->mixer) + dac->emuFrac;
+    emuCount = num / boardFrequency();
+    if (emuCount > AUDIO_MONO_BUFFER_SIZE) {
+        return dacSilence(dac);
+    }
+
+    /* With no whole sample due the clock stays put and the stretcher's backlog plays. */
+    if (emuCount > 0) {
+        dac->lastSyncTime = now;
+        dac->emuFrac      = (UInt32)(num % boardFrequency());
+        if (!blipBufferReadSamples(dac->blip[0], in, (int)emuCount, 1)) {
+            dac->enabled = 0;
+            return dacSilence(dac);
+        }
+        ensureAnalogAlpha(dac);
+        {
+            float y = dac->analogState[0];
+            float a = dac->analogAlpha;
+            for (i = 0; i < (UInt32)emuCount; i++) {
+                y += a * (in[i] - y);
+                in[i] = y;
+            }
+            dac->analogState[0] = y;
+        }
+    }
+
+    if (!dac->stretching) {
+        timeStretchReset(dac->stretch, dac->history, dac->historyCount);
+        dac->stretching   = 1;
+        dac->historyCount = 0;
+    }
+    timeStretchProcess(dac->stretch, in, (int)emuCount, out, (int)count, speed);
+    for (i = 0; i < count; i++) {
+        dac->outBuf[i] = (Int32)(out[i] * DAC_OUTPUT_SCALE);
+    }
+    dac->lastOut = dac->outBuf[count - 1];
+    return dac->outBuf;
+}
+
+static void keepHistory(DAC* dac, UInt32 count)
+{
+    int n = count < TIME_STRETCH_HISTORY ? (int)count : TIME_STRETCH_HISTORY;
+    int kept = dac->historyCount < TIME_STRETCH_HISTORY - n ? dac->historyCount : TIME_STRETCH_HISTORY - n;
+
+    memmove(dac->history, dac->history + dac->historyCount - kept, kept * sizeof(float));
+    memcpy(dac->history + kept, dac->floatBuf + count - n, n * sizeof(float));
+    dac->historyCount = kept + n;
+}
+
+/* Leaving the stretcher drops its backlog; fade from where it stopped. */
+static void fadeFromStretch(DAC* dac, UInt32 count)
+{
+    UInt32 i;
+
+    for (i = 0; i < count && dac->fadeLeft > 0; i++, dac->fadeLeft--) {
+        float w = (float)dac->fadeLeft / (DAC_FADE_SAMPLES + 1);
+        dac->outBuf[i] = (Int32)(dac->outBuf[i] * (1.0f - w) + dac->lastOut * w);
+    }
+}
+
 static Int32* dacSyncMono(void* ref, UInt32 count)
 {
     DAC* dac = (DAC*)ref;
     int  active;
+    int  cpuFrequency = mixerGetBoardFrequency();
     UInt32 i;
 
+    /* Fast-forward keeps the plain read: the stretch would only add work there. */
+    if (cpuFrequency != DAC_NORMAL_CPU_FREQUENCY && cpuFrequency > 0 &&
+        dac->stretch != NULL && !emulatorIsFastForwarding()) {
+        return dacSyncStretched(dac, count, (double)cpuFrequency / DAC_NORMAL_CPU_FREQUENCY);
+    }
+    if (dac->stretching) {
+        dac->stretching = 0;
+        dac->emuFrac    = 0;
+        dac->fadeLeft   = DAC_FADE_SAMPLES;
+    }
+
     if (!dac->enabled || count == 0 || count > AUDIO_MONO_BUFFER_SIZE) {
+        dac->fadeLeft = 0;
+        dac->historyCount = 0;
         dac->lastSyncTime = boardSystemTime();
         return dac->defaultBuffer;
     }
@@ -186,6 +305,8 @@ static Int32* dacSyncMono(void* ref, UInt32 count)
     active = blipBufferReadSamples(dac->blip[0], dac->floatBuf, (int)count, 1);
     if (!active) {
         dac->enabled = 0;
+        dac->fadeLeft = 0;
+        dac->historyCount = 0;
         dac->lastSyncTime = boardSystemTime();
         return dac->defaultBuffer;
     }
@@ -197,8 +318,15 @@ static Int32* dacSyncMono(void* ref, UInt32 count)
         for (i = 0; i < count; i++) {
             y += a * (dac->floatBuf[i] - y);
             dac->outBuf[i] = (Int32)(y * DAC_OUTPUT_SCALE);
+            dac->floatBuf[i] = y;
         }
         dac->analogState[0] = y;
+    }
+    if (dac->stretch != NULL) {
+        keepHistory(dac, count);
+    }
+    if (dac->fadeLeft > 0) {
+        fadeFromStretch(dac, count);
     }
     dac->lastSyncTime = boardSystemTime();
     return dac->outBuf;
