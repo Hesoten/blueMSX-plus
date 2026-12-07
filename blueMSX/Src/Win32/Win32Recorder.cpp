@@ -1604,6 +1604,27 @@ static int recorderEnsureDX12Device(void)
     return D3D12EnsureReady(getEmuHwnd(), 0);
 }
 
+// The sound driver, sync method, frame buffer count, sound clock and speed a
+// render set for its run go back to the user's, and the frame callback is removed.
+static void restoreRenderSettings(void)
+{
+    soundDriverConfig(g_hwnd, (SoundDriver)g_properties->sound.driver);
+    emulatorRestartSound();
+
+    g_properties->emulation.syncMethod = g_syncMethod;
+    /* Restore the live buffer count: SYNCNONE = 1, else 3. */
+    switch (g_properties->emulation.syncMethod) {
+    case P_EMU_SYNCNONE:
+        frameBufferSetFrameCount(1); break;
+    default:
+        frameBufferSetFrameCount(3);
+    }
+
+    mixerSetBoardFrequencyFixed(0);
+    actionEmuSpeedSet(g_emuSpeed);
+    boardSetPeriodicCallback(NULL, NULL, 0);
+}
+
 // --- Public lifecycle (replaces aviStartRender / aviStopRender) --------------
 static void beginStopLive(RecSession* s);
 static bool waitLiveStopped(RecSession* s, DWORD ms, bool notify);
@@ -1668,10 +1689,7 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
                                             recHdr != 0, prop->capture.videoCodec));
     if (!s) {
         // Worker failed to init; restore emu state and bail.
-        boardSetPeriodicCallback(NULL, NULL, 0);
-        prop->emulation.syncMethod = g_syncMethod;
-        soundDriverConfig(g_hwnd, (SoundDriver)prop->sound.driver);
-        emulatorRestartSound();
+        restoreRenderSettings();
         return;
     }
 
@@ -1683,10 +1701,7 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     s->readback.assign((size_t)width * (size_t)height * 4, 0);
     if (!D3D12RecordBegin(width, height, recHdr)) {
         endSession(s);
-        boardSetPeriodicCallback(NULL, NULL, 0);
-        prop->emulation.syncMethod = g_syncMethod;
-        soundDriverConfig(g_hwnd, (SoundDriver)prop->sound.driver);
-        emulatorRestartSound();
+        restoreRenderSettings();
         return;
     }
 
@@ -1769,21 +1784,7 @@ extern "C" void recorderStopRender(void)
     g_renderResult = endSession(g_rec);
     g_rec = NULL;
 
-    soundDriverConfig(g_hwnd, (SoundDriver)g_properties->sound.driver);
-    emulatorRestartSound();
-
-    g_properties->emulation.syncMethod = g_syncMethod;
-    /* Restore the live buffer count: SYNCNONE = 1, else 3. */
-    switch (g_properties->emulation.syncMethod) {
-    case P_EMU_SYNCNONE:
-        frameBufferSetFrameCount(1); break;
-    default:
-        frameBufferSetFrameCount(3);
-    }
-
-    mixerSetBoardFrequencyFixed(0);
-    actionEmuSpeedSet(g_emuSpeed);
-    boardSetPeriodicCallback(NULL, NULL, 0);
+    restoreRenderSettings();
 }
 
 // --- Live recording lifecycle -----------------------------------------------
