@@ -489,6 +489,21 @@ static int takeFrameStop(void)
     return taken;
 }
 
+/* Pauses for a stop the machine met, unless it was stopped meanwhile; checked and made in
+** one locked step, so a stop written just before is not overwritten. */
+static int takeStop(void)
+{
+    int taken;
+
+    archSemaphoreWait(emuStateLock, -1);
+    taken = emuState != EMU_STOPPED;
+    if (taken) {
+        writeHeld(EMU_PAUSED, 1);
+    }
+    archSemaphoreSignal(emuStateLock);
+    return taken;
+}
+
 int emulatorBackStepStopSoon(void)
 {
     int taken;
@@ -2048,10 +2063,11 @@ static int WaitForSync(int maxSpeed, int stopCause) {
     if (stopCause != DBG_STOP_NONE) {
         /* Paused before the notify posts the stop, so whoever it wakes can step again. */
         emuSingleStep = 0;
-        writeState(EMU_PAUSED, 1);
-        archSoundSuspend();
-        archMidiEnable(0);
-        debuggerNotifyEmulatorPauseFor(stopCause);
+        if (takeStop()) {
+            archSoundSuspend();
+            archMidiEnable(0);
+            debuggerNotifyEmulatorPauseFor(stopCause);
+        }
     }
     /* A frame stop only from running: during a suspend it waits for the resume. */
     else if (frameStopNow && takeFrameStop()) {
