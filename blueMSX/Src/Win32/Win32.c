@@ -2172,6 +2172,9 @@ typedef struct {
     HMENU hMenu;
     int showMenu;
     int trackMenu;
+    /* The run state and replay state the menus were last built for. */
+    int menuEmuState;
+    int menuLogVideo;
     int showDialog;
     BITMAPINFO bmInfo;
     DiskQuickviewWindow dskWnd;
@@ -2745,9 +2748,31 @@ static void deviceFilesFlush(void)
     }
 }
 
+static int menuLogVideoState(void) {
+    return boardCaptureIsRecording() ? 1 : boardCaptureIsPlaying() ? 2 : 0;
+}
+
+/* Rebuilds the menus for emuState and shows or hides the menu bar, nothing more. */
+static void menuRebuild(int show, int emuState) {
+    int logVideo = menuLogVideoState();
+
+    st.menuEmuState = emuState;
+    st.menuLogVideo = logVideo;
+
+    menuUpdate(pProperties,
+               st.shortcuts,
+               emuState == EMU_RUNNING,
+               emuState == EMU_STOPPED,
+               mixerIsLogging(st.mixer),
+               logVideo,
+               fileExist(pProperties->filehistory.quicksave, NULL),
+               boardGetType() == BOARD_MSX);
+
+    st.showMenu = menuShow(show);
+}
+
 void updateMenu(int show) {
     int doDelay = show;
-    int enableSpecial = 1;
     int emuState = emulatorGetState();
 
     if (pProperties->video.windowSize != P_VIDEO_SIZEFULLSCREEN) {
@@ -2766,20 +2791,7 @@ void updateMenu(int show) {
         DirectXSetGDISurface();
     }
 
-    if (boardGetType() != BOARD_MSX) {
-        enableSpecial = 0;
-    }
-
-    menuUpdate(pProperties, 
-               st.shortcuts,
-               emuState == EMU_RUNNING, 
-               emuState == EMU_STOPPED, 
-               mixerIsLogging(st.mixer),
-               boardCaptureIsRecording() ? 1 : boardCaptureIsPlaying() ? 2 : 0,
-               fileExist(pProperties->filehistory.quicksave, NULL),
-               enableSpecial);
-
-    st.showMenu = menuShow(show);
+    menuRebuild(show, emuState);
 
     if (ddrawNeedsFlip) {
         emulatorResume();
@@ -4196,6 +4208,15 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
             break;
 
         case TIMER_STATUSBAR_UPDATE:
+            /* Run or replay state changes that rebuilt no menu are followed here, outside
+            ** menus and modal boxes. */
+            if (!st.trackMenu && st.showDialog == 0 && IsWindowEnabled(hwnd)) {
+                int emuState = emulatorGetState();
+                if (emuState != EMU_SUSPENDED &&
+                    (emuState != st.menuEmuState || menuLogVideoState() != st.menuLogVideo)) {
+                    menuRebuild(st.showMenu, emuState);
+                }
+            }
             if (!st.minimized) {
                 static UInt32 resetCnt = 0;
                 HDC hdc = GetDC(hwnd);
