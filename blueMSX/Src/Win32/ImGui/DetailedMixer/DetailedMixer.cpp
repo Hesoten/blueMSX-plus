@@ -202,7 +202,8 @@ static int lookType(const MixerInstanceInfo& i)
 {
     static const struct { const char* name; int type; } blocks[] = {
         { "SCC", MIXER_CHANNEL_SCC }, { "OPLL", MIXER_CHANNEL_MSXMUSIC }, { "OPL2", MIXER_CHANNEL_MSXAUDIO },
-        { "SSG", MIXER_CHANNEL_PSG }, { "OPM", MIXER_CHANNEL_YAMAHA_SFG }
+        { "SSG", MIXER_CHANNEL_PSG }, { "OPM", MIXER_CHANNEL_YAMAHA_SFG },
+        { "PCM", MIXER_CHANNEL_PCM }, { "KEYCLICK", MIXER_CHANNEL_KEYBOARD }
     };
     for (size_t k = 0; i.type == MIXER_CHANNEL_Y8960 && k < sizeof(blocks) / sizeof(blocks[0]); k++) {
         if (!strcmp(i.name, blocks[k].name)) {

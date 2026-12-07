@@ -100,6 +100,21 @@ Int32 y8960MixerGain(Y8960Volume channel)
          * blockLevel[channel] / Y8960_GAIN_ONE);
 }
 
+/* The PCM and the 1-bit sound come in the units of the cartridge's own mix,
+** in which one SSG channel at its maximum, in the centre, swings 723 * 16
+** (the RTL's mixier.v, ssg_core.v and pan_lut.v). The SSGS block puts out that
+** channel as voltTable[15] = 9842, times 2896/4096 for the centre, times 9,
+** times its block level (Y8960Ssgs.c), so one unit of the mix is that over
+** 723 * 16. The two levels then stand to the SSG as on the cartridge, and to
+** the others as the SSG does. */
+Int32 y8960MixerMixUnitGain(void)
+{
+    Int64 master = theMixer != NULL ? y8960VolumeGain(theMixer->master) : Y8960_GAIN_ONE;
+
+    return (Int32)(master * blockLevel[Y8960_VOL_SSGS] * 9842 * 2896 * 9
+                   / ((Int64)Y8960_GAIN_ONE * 4096 * 723 * 16));
+}
+
 /* The sheet names 128 as the maximum and the hardware side confirmed it as
 ** the reset value of the volumes (2026-10-17). The sheet gives none for
 ** the master; it starts at the maximum too, as anything lower would leave

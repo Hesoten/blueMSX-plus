@@ -976,6 +976,8 @@
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Opm.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960SysCtrl.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Scc.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperY8960Pcm.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperY8960Keyclick.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperV9968Cart.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperYamanooto.c" />
     <ClCompile Include="..\..\Src\Memory\SlotManager.c" />
@@ -1117,6 +1119,7 @@
     <ClCompile Include="..\..\Src\SoundChips\Y8960Opllex.c" />
     <ClCompile Include="..\..\Src\SoundChips\Y8960Opm.c" />
     <ClCompile Include="..\..\Src\SoundChips\Y8960Ssgs.c" />
+    <ClCompile Include="..\..\Src\SoundChips\Y8960Pcm.c" />
     <ClCompile Include="..\..\Src\SoundChips\Y8960Opl2Core.cpp">
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
@@ -1602,6 +1605,7 @@
     <ClInclude Include="..\..\Src\SoundChips\Y8960Opllex.h" />
     <ClInclude Include="..\..\Src\SoundChips\Y8960Opm.h" />
     <ClInclude Include="..\..\Src\SoundChips\Y8960Ssgs.h" />
+    <ClInclude Include="..\..\Src\SoundChips\Y8960Pcm.h" />
     <ClInclude Include="..\..\Src\SoundChips\Y8960Opl2Core.h" />
     <ClInclude Include="..\..\Src\SoundChips\Y8960Opl2Adpcm.h" />
     <ClInclude Include="..\..\Src\SoundChips\Y8960Opl2ex.h" />

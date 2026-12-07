@@ -481,6 +481,8 @@ static void ejectCart(RomMapperY8960Scc* rm)
 {
     romMapperY8960SysCtrlDestroy();
     romMapperY8960MixerDestroy();
+    romMapperY8960KeyclickDestroy();
+    romMapperY8960PcmDestroy();
     romMapperY8960OpmDestroy();
     romMapperY8960TimerDestroy();
     romMapperY8960SsgsDestroy();
@@ -514,6 +516,10 @@ int romMapperY8960CartCreate(const char* filename, UInt8* romData,
     mixerSetCreateName(boardGetMixer(), "OPM");
     success &= romMapperY8960TimerCreate();
     success &= romMapperY8960OpmCreate();
+    mixerSetCreateName(boardGetMixer(), "PCM");
+    success &= romMapperY8960PcmCreate();
+    mixerSetCreateName(boardGetMixer(), "KEYCLICK");
+    success &= romMapperY8960KeyclickCreate();
     mixerSetCreateName(boardGetMixer(), NULL);
     success &= romMapperY8960MixerCreate();
     success &= romMapperY8960SysCtrlCreate();
