@@ -796,7 +796,11 @@ static INLINE void calc_envelope(Y8960OPLL_SLOT *slot, Y8960OPLL_SLOT *buddy, ui
       }
     }
   } else {
-    if (slot->eg_rate_h > 0 && (eg_counter & mask) == 0) {
+    // The Y8960 RTL (IKAOPLL) adds no decay step while the level sits at SL. The DECAY to SUSTAIN check below
+    // comes after this step, so without the condition the first cycle in DECAY would still step by DR, and
+    // SL = 0 with a fast DR would hold 1-2 steps below the peak. emu2413 v1.7.1 has the same condition.
+    if (slot->eg_rate_h > 0 && (eg_counter & mask) == 0 &&
+        !(slot->eg_state == DECAY && (slot->eg_out >> 3) == slot->patch->SL)) {
       slot->eg_out = min(EG_MUTE, slot->eg_out + lookup_decay_step(slot, eg_counter));
     }
   }
