@@ -659,6 +659,16 @@ static int argError(const char* option, const char* reason, const char* detail) 
     return 0;
 }
 
+/* A refusal insertCartridge has already told the user about is not told again;
+** the empty message only ends the run. */
+static int cartError(const char* option, const char* path) {
+    if (launchFileAnswered()) {
+        cmdLineError[0] = 0;
+        return 0;
+    }
+    return argError(option, "cannot insert", path);
+}
+
 const char* emuCommandLineGetError(void) {
     return cmdLineError;
 }
@@ -1585,8 +1595,11 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         }
     }
 
-    if (strlen(rom1)  && !insertCartridge(properties, 0, rom1, *rom1zip ? rom1zip : NULL, romType1, -1)) return argError("/rom1", "cannot insert", rom1);
-    if (strlen(rom2)  && !insertCartridge(properties, 1, rom2, *rom2zip ? rom2zip : NULL, romType2, -1)) return argError("/rom2", "cannot insert", rom2);
+    /* A cartridge is judged against the machine that will run it. */
+    overrideMachineName(properties, machineName);
+
+    if (strlen(rom1)  && !insertCartridge(properties, 0, rom1, *rom1zip ? rom1zip : NULL, romType1, -1)) return cartError("/rom1", rom1);
+    if (strlen(rom2)  && !insertCartridge(properties, 1, rom2, *rom2zip ? rom2zip : NULL, romType2, -1)) return cartError("/rom2", rom2);
     if (dirA && !prepareDirDrive(properties, 0, diskA, formatA)) return argError("/diskA", "cannot read the directory:", diskA);
     if (dirB && !prepareDirDrive(properties, 1, diskB, formatB)) return argError("/diskB", "cannot read the directory:", diskB);
     if (dirP && !prepareDirDrive(properties, diskGetHdDriveId(0, 0), hd1, formatP)) return argError("/hd1", "cannot read the directory:", hd1);
@@ -1605,7 +1618,6 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
     actionDirSetUnattendedWrite(diskGetHdDriveId(0, 1), writeS);
     if (strlen(cas)   && !insertCassette(properties, 0, cas, *caszip ? caszip : NULL, -1)) return argError("/cas", "cannot insert", cas);
 
-    overrideMachineName(properties, machineName);
 #ifdef WII
     if (!strlen(machineName)) strcpy(properties->emulation.machineName, "MSX2 - No Moonsound"); /* If not specified, use MSX2 without moonsound as default */
 #endif

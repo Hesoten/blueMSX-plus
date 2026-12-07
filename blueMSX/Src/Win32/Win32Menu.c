@@ -59,8 +59,6 @@
 #include "ControlClient.h"
 #include "ControlSocket.h"
 #include "ControlInstance.h"
-#include "V9990.h"
-#include "romMapperV9968Cart.h"
 #include "Win32ActivityPanel.h"
 
 /* showLoadMemoryDlg is the IDD_LOAD_MEMORY entry point, defined
@@ -2124,29 +2122,6 @@ void archShowMenuTools(int x, int y) {
     showPopupMenu(hMenuTools, x, y);
 }
 
-int menuCartClashRefused(Properties* pProperties, int cartNo, int romType, const char* cartName)
-{
-    /* Stopped, the properties are what the next start builds; running, the device must be in. */
-    int other = pProperties->media.carts[cartNo ^ 1].type, stopped = emulatorGetState() == EMU_STOPPED;
-    int clash = romType == ROM_V9968CART ? (other == ROM_GFX9000 || other == ROM_VIDEO9000) && (stopped || v9990IsPresent()) :
-                (romType == ROM_GFX9000 || romType == ROM_VIDEO9000) && other == ROM_V9968CART &&
-                (stopped || romMapperV9968CartIsPresent());
-    /* A second Y8960 or V9990 is refused by name alone: left in its slot, it
-    ** could take the device from the first one when the machine is rebuilt. */
-    int v9990 = (romType == ROM_GFX9000 || romType == ROM_VIDEO9000) && (other == ROM_GFX9000 || other == ROM_VIDEO9000);
-    CartTwin chip = romTypeListCartTwin(romType, romTypeListCartFromName(cartName) == romType, other,
-                                        pProperties->emulation.machineName);
-    int twin = (romType == ROM_Y8960 && other == ROM_Y8960) || v9990 || chip != CART_TWIN_NONE;
-    if (clash || twin) {
-        char text[1024];
-        _snprintf(text, sizeof(text) - 1, chip == CART_TWIN_BUILT_IN ? langErrorCartBuiltIn() : langErrorCartTwice(),
-                  v9990 ? "GFX9000/Video9000" : chip != CART_TWIN_NONE ? romTypeToString(romType) : "Y8960");
-        text[sizeof(text) - 1] = '\0';
-        MessageBoxU(getMainHwnd(), twin ? text : langErrorCartV9968WithV9990(), langErrorTitle(), MB_OK | MB_ICONERROR);
-    }
-    return clash || twin;
-}
-
 int menuCommand(Properties* pProperties, int command) 
 {
     int i;
@@ -2160,10 +2135,7 @@ int menuCommand(Properties* pProperties, int command)
         if (appConfigGetInt("filehistory", 1) != 0) {
             h = cmd - ID_FILE_CART_HISTORY;
             if (h >= 0 && h < MAX_HISTORY) {
-                if (!menuCartClashRefused(pProperties, i, pProperties->filehistory.cartridgeType[i][h],
-                                          pProperties->filehistory.cartridge[i][h])) {
-                    insertCartridge(pProperties, i, pProperties->filehistory.cartridge[i][h], NULL, pProperties->filehistory.cartridgeType[i][h], 0);
-                }
+                insertCartridge(pProperties, i, pProperties->filehistory.cartridge[i][h], NULL, pProperties->filehistory.cartridgeType[i][h], 0);
                 return 1;
             }
         }
@@ -2262,9 +2234,7 @@ int menuCommand(Properties* pProperties, int command)
             insertCartridge(pProperties, i, CARTNAME_SCCPLUS, NULL, ROM_SCCPLUS, 0);
             return 1;
         case ID_FILE_CART_Y8960:
-            if (!menuCartClashRefused(pProperties, i, ROM_Y8960, CARTNAME_Y8960)) {
-                insertCartridge(pProperties, i, CARTNAME_Y8960, NULL, ROM_Y8960, 0);
-            }
+            insertCartridge(pProperties, i, CARTNAME_Y8960, NULL, ROM_Y8960, 0);
             return 1;
         case ID_FILE_CART_JOYREXPSG:
             insertCartridge(pProperties, i, CARTNAME_JOYREXPSG, NULL, ROM_JOYREXPSG, 0);
@@ -2273,14 +2243,10 @@ int menuCommand(Properties* pProperties, int command)
             insertCartridge(pProperties, i, CARTNAME_MAKOTO, NULL, ROM_MAKOTO, 0);
             return 1;
         case ID_FILE_CART_MOONSOUND:
-            if (!menuCartClashRefused(pProperties, i, ROM_MOONSOUND, CARTNAME_MOONSOUND)) {
-                insertCartridge(pProperties, i, CARTNAME_MOONSOUND, NULL, ROM_MOONSOUND, 0);
-            }
+            insertCartridge(pProperties, i, CARTNAME_MOONSOUND, NULL, ROM_MOONSOUND, 0);
             return 1;
         case ID_FILE_CART_MSXAUDIO:
-            if (!menuCartClashRefused(pProperties, i, ROM_MSXAUDIO, CARTNAME_MSXAUDIO)) {
-                insertCartridge(pProperties, i, CARTNAME_MSXAUDIO, NULL, ROM_MSXAUDIO, 0);
-            }
+            insertCartridge(pProperties, i, CARTNAME_MSXAUDIO, NULL, ROM_MSXAUDIO, 0);
             return 1;
         case ID_FILE_CART_FMPAC:
             insertCartridge(pProperties, i, CARTNAME_FMPAC, NULL, ROM_FMPAC, 0);
@@ -2334,19 +2300,13 @@ int menuCommand(Properties* pProperties, int command)
             insertCartridge(pProperties, i, CARTNAME_ROOKIEDRIVE, NULL, ROM_ROOKIEDRIVE, 0);
             return 1;
         case ID_FILE_CART_GFX9000:
-            if (!menuCartClashRefused(pProperties, i, ROM_GFX9000, CARTNAME_GFX9000)) {
-                insertCartridge(pProperties, i, CARTNAME_GFX9000, NULL, ROM_GFX9000, 0);
-            }
+            insertCartridge(pProperties, i, CARTNAME_GFX9000, NULL, ROM_GFX9000, 0);
             return 1;
         case ID_FILE_CART_VIDEO9000:
-            if (!menuCartClashRefused(pProperties, i, ROM_VIDEO9000, CARTNAME_VIDEO9000)) {
-                insertCartridge(pProperties, i, CARTNAME_VIDEO9000, NULL, ROM_VIDEO9000, 0);
-            }
+            insertCartridge(pProperties, i, CARTNAME_VIDEO9000, NULL, ROM_VIDEO9000, 0);
             return 1;
         case ID_FILE_CART_V9968CART:
-            if (!menuCartClashRefused(pProperties, i, ROM_V9968CART, CARTNAME_V9968CART)) {
-                insertCartridge(pProperties, i, CARTNAME_V9968CART, NULL, ROM_V9968CART, 0);
-            }
+            insertCartridge(pProperties, i, CARTNAME_V9968CART, NULL, ROM_V9968CART, 0);
             return 1;
         case ID_FILE_CART_ASCII16X:
             insertCartridge(pProperties, i, CARTNAME_ASCII16X, NULL, ROM_ASCII16X, 0);

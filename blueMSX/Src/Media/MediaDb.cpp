@@ -1451,6 +1451,11 @@ extern "C" MediaType* mediaDbGuessRom(const void *buffer, int size)
             mediaType->romType = ROM_NEO16;
             return mediaType;
         }
+        /* The Y8960 cartridge's own BASIC extension ROM. */
+        if (memcmp(romData + 0x10, "MSSE8960", 8) == 0) {
+            mediaType->romType = ROM_Y8960;
+            return mediaType;
+        }
     }
 
     /* Count occurences of characteristic addresses.  The ones only a single

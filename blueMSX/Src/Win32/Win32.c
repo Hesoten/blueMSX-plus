@@ -51,6 +51,8 @@
 #include "VideoRender.h"
 #include "CommandLine.h"
 #include "RomTypeList.h"
+#include "V9990.h"
+#include "romMapperV9968Cart.h"
 #include "GameReader.h"
 #include "ArchDialog.h"
 #include "Language.h"
@@ -6071,6 +6073,36 @@ void archShowNoCasInZipDialog() {
     exitDialogShow();
 }
 
+int archCartClashRefused(Properties* pProperties, int cartNo, int romType, const char* cartName)
+{
+    /* Stopped, the properties are what the next start builds; running, the device must be in. */
+    int other = pProperties->media.carts[cartNo ^ 1].type, stopped = emulatorGetState() == EMU_STOPPED;
+    int clash = romType == ROM_V9968CART ? (other == ROM_GFX9000 || other == ROM_VIDEO9000) && (stopped || v9990IsPresent()) :
+                (romType == ROM_GFX9000 || romType == ROM_VIDEO9000) && other == ROM_V9968CART &&
+                (stopped || romMapperV9968CartIsPresent());
+    /* A second Y8960 or V9990 is refused by name alone: left in its slot, it
+    ** could take the device from the first one when the machine is rebuilt. */
+    int v9990 = (romType == ROM_GFX9000 || romType == ROM_VIDEO9000) && (other == ROM_GFX9000 || other == ROM_VIDEO9000);
+    CartTwin chip = romTypeListCartTwin(romType, romTypeListCartFromName(cartName) == romType, other,
+                                        pProperties->emulation.machineName);
+    int twin = (romType == ROM_Y8960 && other == ROM_Y8960) || v9990 || chip != CART_TWIN_NONE;
+    if (clash || twin) {
+        char text[1024];
+        _snprintf(text, sizeof(text) - 1, chip == CART_TWIN_BUILT_IN ? langErrorCartBuiltIn() : langErrorCartTwice(),
+                  v9990 ? "GFX9000/Video9000" : chip != CART_TWIN_NONE ? romTypeToString(romType) : "Y8960");
+        text[sizeof(text) - 1] = '\0';
+        if (archUnattended()) {
+            commandLineReport(twin ? text : langErrorCartV9968WithV9990());
+        }
+        else {
+            enterDialogShow();
+            MessageBoxU(getMainHwnd(), twin ? text : langErrorCartV9968WithV9990(), langErrorTitle(), MB_OK | MB_ICONERROR);
+            exitDialogShow();
+        }
+    }
+    return clash || twin;
+}
+
 void archShowUnknownFileTypeDialog(const char* fileName) {
     char body[PROP_MAXPATH + 512];
 
@@ -7578,9 +7610,6 @@ char* archFilenameGetOpenRom(Properties* properties, int cartSlot, RomType* romT
     fileName = openRomFile(getMainHwnd(), title, extensionList, defaultDir, 1, defautExtension, selectedExtension, romType);
     exitDialogShow();
     SetCurrentDirectoryU(st.pCurDir);
-    if (fileName != NULL && menuCartClashRefused(properties, cartSlot, *romType, fileName)) {
-        return NULL;
-    }
 
     return fileName;
 }

@@ -58,6 +58,11 @@ void archUpdateMenu(int show);
 ** tryLaunchUnknownFile answers -1 rather than a plain failure. */
 static int launchAnswered = 0;
 
+int launchFileAnswered(void)
+{
+    return launchAnswered;
+}
+
 /* zipGetFileList hands back a run of NUL terminated names, so the byte length
 ** is only recoverable by walking the entries. */
 static int fileListSize(const char* list, int count)
@@ -103,8 +108,11 @@ int insertCartridge(Properties* properties, int drive, const char* fname, const 
     int noautostart = forceAutostart == -1;
     char romName[512] = "";
     char filename[512] = "";
+    char prettyRomName[256] = "";
+    int romRead = 0;
     int isZip = isFileExtension(fname, ".zip");
 
+    launchAnswered = 0;
     if (fname) strcpy(filename, fname);
     
     emulatorResetMixer();
@@ -214,20 +222,13 @@ int insertCartridge(Properties* properties, int drive, const char* fname, const 
     {
         int size;
         char* buf = romLoad(filename, isZip ? romName : NULL, &size);
-        char prettyRomName[256];
 
         if (buf != NULL) {
             MediaType* mediaType  = mediaDbGuessRom(buf, size);
             RomType    chkRomType = mediaDbGetRomType(mediaType);
             strcpy(prettyRomName, mediaDbGetPrettyString(mediaType));
             free(buf);
-            
-            if (prettyRomName[0] != 0) {
-                setExtendedRomName(drive, prettyRomName);
-            }
-            else {
-                setExtendedRomName(drive, stripPathExt(isZip ? romName : filename));
-            }
+            romRead = 1;
 
             if (romType == ROM_UNKNOWN) {
                 romType = chkRomType;
@@ -240,6 +241,20 @@ int insertCartridge(Properties* properties, int drive, const char* fname, const 
         if (builtin != ROM_UNKNOWN) {
             romType = builtin;
         }
+    }
+
+    /* Here the type is known even when only the file's contents tell it. The
+    ** cartridge a slot already holds, put back when the machine starts, is let be. */
+    if ((properties->media.carts[drive].type != romType ||
+         strcmp(properties->media.carts[drive].fileName, filename) != 0 ||
+         strcmp(properties->media.carts[drive].fileNameInZip, romName) != 0) &&
+        archCartClashRefused(properties, drive, romType, filename)) {
+        launchAnswered = 1;
+        return 0;
+    }
+
+    if (romRead) {
+        setExtendedRomName(drive, prettyRomName[0] != 0 ? prettyRomName : stripPathExt(isZip ? romName : filename));
     }
 
     if (drive == 0) {

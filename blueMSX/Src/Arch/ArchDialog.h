@@ -48,6 +48,10 @@ void archShowMachineEditor();
 void archShowNoRomInZipDialog();
 void archShowNoDiskInZipDialog();
 void archShowNoCasInZipDialog();
+/* A cartridge that cannot share the machine with the other slot or a built-in
+** chip: says so and returns 1. cartName is the file or the name of a cartridge
+** without one. Win32 only. */
+int  archCartClashRefused(Properties* properties, int cartNo, int romType, const char* cartName);
 /* A dropped file that is neither a known type nor a ROM. Win32 only. */
 void archShowUnknownFileTypeDialog(const char* fileName);
 /* machineName is the config the user asked for and identifies which failure
