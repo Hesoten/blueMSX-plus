@@ -1429,6 +1429,7 @@ int boardRewindOne() {
     }
     boardTimerAdd(breakpointTimer, rewindTime);
     skipSync = 1;
+    mixerSetReplay(boardMixer, 1);
     return 1;
 }
 
