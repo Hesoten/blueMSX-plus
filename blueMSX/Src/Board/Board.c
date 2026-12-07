@@ -286,6 +286,8 @@ static UInt32       periodicDiv = 1;
 static UInt32       periodicCarry;
 /* The time the timer's current wait began. */
 static UInt32       periodicFrom;
+/* Counts the rate changes, which may re-arm the timer while its callback is parked. */
+static UInt32       periodicRateSets;
 static BoardTimer*  periodicTimer;
 
 void boardTimerCleanup();
@@ -301,13 +303,18 @@ static void boardPeriodicCallback(void* ref, UInt32 time)
     periodicFrom = time;
     if (cb != NULL && periodicInterval > 0) {
         UInt32 interval = periodicInterval;
+        UInt32 loads = inPlaceLoads;
+        UInt32 rateSets = periodicRateSets;
         periodicCarry += periodicRem;
         if (periodicCarry >= periodicDiv) {
             periodicCarry -= periodicDiv;
             interval++;
         }
         cb(periodicRef, time);
-        boardTimerAdd(periodicTimer, time + interval);
+        /* A replay's end pauses inside the callback; a load or a new rate meanwhile re-armed it. */
+        if (inPlaceLoads == loads && periodicRateSets == rateSets) {
+            boardTimerAdd(periodicTimer, time + interval);
+        }
     }
     else {
         /* Re-arm so a mid-emulation boardSetPeriodicCallback install
@@ -347,6 +354,7 @@ void boardSetPeriodicRate(BoardTimerCb cb, void* ref, UInt32 num, UInt32 den)
         periodicCarry    = 0;
         /* A machine parked before its first call takes that call at the new rate. */
         if (periodicTimer != NULL) {
+            periodicRateSets++;
             boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
         }
     }
@@ -509,8 +517,6 @@ int boardCaptureCompleteAmount() {
     return (int)(1000 * current / length);
 }
 
-extern void actionEmuTogglePause();
-
 /* Snapshot the initial state and begin RLE encoding; returns 1 if armed.
 ** Separate so the deferred (emu-was-stopped) start can arm without first
 ** dropping cap.state to IDLE, which raced the menu refresh (see boardTimerCb). */
@@ -536,6 +542,17 @@ static int boardCaptureArmRecording(void)
     return cap.initStateSize > 0;
 }
 
+static void doSync(UInt32 time, int cause);
+
+/* The replay is over: its sound is mixed up to here and the machine pauses here, on this
+** thread, before it runs another instruction. */
+static void captureFinish(void)
+{
+    cap.state = CAPTURE_IDLE;
+    mixerSync(boardMixer);
+    doSync(boardSystemTime(), DBG_STOP_USER);
+}
+
 static void boardTimerCb(void* dummy, UInt32 time)
 {
     if (cap.state == CAPTURE_PLAY) {
@@ -546,8 +563,8 @@ static void boardTimerCb(void* dummy, UInt32 time)
 
         if (boardSysTime64 >= cap.endTime64
             || cap.endTime64 - boardSysTime64 < HIRES_CYCLES_PER_LORES_CYCLE * 100) {
-            actionEmuTogglePause();
-            cap.state = CAPTURE_IDLE;
+            captureFinish();
+            return;
         }
         else {
             /* Fire at cap.endTime64 when it fits the 32-bit timer window;
@@ -576,8 +593,7 @@ int boardCaptureCheckFinish(void)
     if (cap.state != CAPTURE_PLAY) return 0;
     boardSystemTime64();   // sync 64-bit clock from r800
     if (boardCaptureCompleteAmount() < 1000) return 0;
-    actionEmuTogglePause();
-    cap.state = CAPTURE_IDLE;
+    captureFinish();
     return 1;
 }
 
