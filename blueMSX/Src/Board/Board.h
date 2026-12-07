@@ -379,6 +379,9 @@ void boardSetVideoAutodetect(int value);
 int  boardGetVideoAutodetect();
 
 void boardSetPeriodicCallback(BoardTimerCb cb, void* reference, UInt32 frequency);
+/* As boardSetPeriodicCallback at num / den calls a second, the calls keeping that exact rate.
+** Only while no machine runs or the emulation thread is parked; a pending call moves to the rate. */
+void boardSetPeriodicRate(BoardTimerCb cb, void* reference, UInt32 num, UInt32 den);
 
 #endif /* BOARD_H */
 

@@ -75,6 +75,9 @@ void emulatorResume();
 /* While held, emulatorResume does nothing: whoever suspended the machine to
 ** ask a question keeps it suspended until the answer is acted on. */
 void emulatorHoldSuspended(int hold);
+/* While held, a start leaves the machine suspended before it runs and nothing
+** resumes it; emulatorResume runs it once the hold is let go. */
+void emulatorHoldStart(int hold);
 void emulatorDoResume();
 /* Suspend-yield helper invoked from archWaitForAckOrSuspend: parks the
 ** emu thread until emuState returns to EMU_RUNNING. Returns non-zero

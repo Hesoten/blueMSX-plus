@@ -235,6 +235,7 @@ static volatile UInt32   emuStepSeq = 1;
 static ARCH_THREAD_LOCAL UInt32 emuOwnStateSeq;
 /* Set while a question about the media is open: nothing may resume the machine meanwhile. */
 static int               emuHoldSuspended;
+static int               emuHoldStart;
 /* A stop asked for at the next frame end, and that frame ended; both written under
 ** emuStateLock and cleared by a pause or a stop, not by a suspend. */
 static volatile int      frameStopReq;
@@ -508,13 +509,13 @@ static void writeState(EmuState state, int setsDebugger)
 }
 
 /* A change only from the state named, decided and made in one locked step; zero when the
-** machine was not in from. Nothing goes to running while a suspend is held. */
+** machine was not in from. Nothing goes to running while a suspend or a start is held. */
 static int switchState(EmuState from, EmuState to, int setsDebugger)
 {
     int switched;
 
     archSemaphoreWait(emuStateLock, -1);
-    switched = emuState == from && !(to == EMU_RUNNING && emuHoldSuspended);
+    switched = emuState == from && !(to == EMU_RUNNING && (emuHoldSuspended || emuHoldStart));
     if (switched) {
         writeHeld(to, setsDebugger);
     }
@@ -847,6 +848,10 @@ int emulatorIsSingleStepping(void) {
 void emulatorSetState(EmuState state) {
     int pauseOrResume = state == EMU_PAUSED || state == EMU_RUNNING;
 
+    /* A held start stays suspended until its holder resumes it. */
+    if (emuHoldStart && emuState == EMU_SUSPENDED) {
+        return;
+    }
     /* Leaving a pause: an agent may be reading the parked machine. */
     if (emuState == EMU_PAUSED && state != EMU_PAUSED) {
         dbgChangeBegin();
@@ -1189,7 +1194,19 @@ void emulatorStart(const char* stateName) {
 #else
     emuThread = archThreadCreate(emulatorThread, THREAD_PRIO_HIGH);
 
-    archEventWait(emuStartEvent, 3000);
+    /* A held start waits until the machine is parked or has failed; while it loads, the
+    ** thread may send to this one's windows (building a video chip updates the menu). */
+    if (emuThread == NULL) {
+        emulationStartFailure = 1;
+    }
+    else if (emuHoldStart) {
+        if (!archEventWaitDelivering(emuStartEvent, emuThread)) {
+            emulationStartFailure = 1;
+        }
+    }
+    else {
+        archEventWait(emuStartEvent, 3000);
+    }
 
     if (emulationStartFailure) {
         archEmulationStopNotification();
@@ -1203,7 +1220,7 @@ void emulatorStart(const char* stateName) {
 
         debuggerNotifyEmulatorStart();
 
-        writeState(EMU_RUNNING, 0);
+        writeState(emuHoldStart ? EMU_SUSPENDED : EMU_RUNNING, 0);
     }
 #endif
 }
@@ -1396,9 +1413,13 @@ void emulatorHoldSuspended(int hold) {
     emuHoldSuspended = hold;
 }
 
+void emulatorHoldStart(int hold) {
+    emuHoldStart = hold;
+}
+
 void emulatorResume() {
     /* The suspended thread is parked and does not read it; its clock starts over as it runs. */
-    if (emuState == EMU_SUSPENDED && !emuHoldSuspended) {
+    if (emuState == EMU_SUSPENDED && !emuHoldSuspended && !emuHoldStart) {
         emuSysTime = 0;
     }
     /* Locked: only a suspend ends here, not a state another thread set since. */

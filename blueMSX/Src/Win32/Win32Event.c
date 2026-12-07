@@ -51,6 +51,24 @@ void archEventWait(void* event, int timeout)
     WaitForSingleObject(event, timeout);
 }
 
+int archEventWaitDelivering(void* event, void* thread)
+{
+    HANDLE handles[2] = { (HANDLE)event, (HANDLE)thread };
+    MSG    message;
+
+    for (;;) {
+        DWORD rv = MsgWaitForMultipleObjects(2, handles, FALSE, INFINITE, QS_SENDMESSAGE);
+        if (rv == WAIT_OBJECT_0) {
+            return 1;
+        }
+        /* The thread ended without setting the event, or the wait itself failed. */
+        if (rv != WAIT_OBJECT_0 + 2) {
+            return 0;
+        }
+        PeekMessage(&message, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    }
+}
+
 
 void* archSemaphoreCreate(int initCount)
 {

@@ -346,7 +346,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->video.recordHdr             = 0;     /* default: SDR recording */
     properties->video.colorSaturationWidth  = 2;
     properties->video.detectActiveMonitor   = 1;
-    properties->video.captureFps            = 60;
+    properties->video.captureFps            = 0;     /* 0: the replay's own frame rate */
     properties->video.captureSize           = 1;
     
     properties->video.d3d.aspectRatioType   = P_D3D_AR_AUTO;

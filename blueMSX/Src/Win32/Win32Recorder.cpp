@@ -2015,6 +2015,7 @@ static void restoreRenderSettings(void)
 // --- Public lifecycle (replaces aviStartRender / aviStopRender) --------------
 static void beginStopLive(RecSession* s);
 static bool waitLiveStopped(RecSession* s, DWORD ms, bool notify);
+static void liveFrameRate(const Properties* prop, UINT32* num, UINT32* den);
 
 extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid)
 {
@@ -2028,7 +2029,9 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
             return;
         }
     }
-    if (g_rec) return;
+    /* A render still starting has no session; g_rendering keeps a dialog shown during that
+    ** start from beginning a second render. */
+    if (g_rec || g_rendering) return;
 
     if (!recorderEnsureDX12Driver(hwndOwner, prop)) return;
 
@@ -2058,7 +2061,17 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     int width  = 320 * 4;
     int height = 240 * 4;
 
-    boardSetPeriodicCallback(recorderVideoCallback, NULL, prop->video.captureFps);
+    /* A positive captureFps samples at that whole rate; 0 at the replay's own, set
+    ** below once the replay is loaded (until then the rate without a machine). */
+    UINT32 fpsNum = (UINT32)prop->video.captureFps;
+    UINT32 fpsDen = 1;
+    if (prop->video.captureFps > 0) {
+        boardSetPeriodicCallback(recorderVideoCallback, NULL, fpsNum);
+    }
+    else {
+        liveFrameRate(prop, &fpsNum, &fpsDen);
+        boardSetPeriodicRate(recorderVideoCallback, NULL, fpsNum, fpsDen);
+    }
     prop->emulation.syncMethod = P_EMU_SYNCIGNORE;
     mixerSetBoardFrequencyFixed(3579545);
     actionEmuSpeedSet(100);
@@ -2067,16 +2080,40 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     soundDriverConfig(g_hwnd, SOUND_DRV_AVI);
     emulatorRestartSound();
 
+    /* Set g_rendering before play so recorderStopRender can fully roll
+    ** back if replay state-load fails (missing ROM / disk / BIOS). */
+    g_rendering = 1;
+    g_renderResult = RecResult();
+    /* Held until the session takes input, so no frame or sound is lost. */
+    emulatorHoldStart(1);
+    actionVideoCapturePlay();
+
+    /* Bail if emu start failed (pre-validation showed dialog, state is
+    ** EMU_STOPPED) so we don't produce an empty MP4. */
+    if (emulatorGetState() == EMU_STOPPED) {
+        emulatorHoldStart(0);
+        recorderStopRender();
+        return;
+    }
+
+    /* The replay is loaded and has not run: its frame rate is known. */
+    if (prop->video.captureFps <= 0) {
+        liveFrameRate(prop, &fpsNum, &fpsDen);
+        boardSetPeriodicRate(recorderVideoCallback, NULL, fpsNum, fpsDen);
+    }
+
     /* Offline render honours recordHdr/hdrEnable; capture RT is independent
     ** of the live swap chain so HDR mode is picked per-capture via cb.hdrMode. */
     int recHdr = (prop->video.recordHdr && prop->video.hdrEnable) ? 1 : 0;
     g_recHdrActive = recHdr;
     RecSession* s = startSession(makeConfig(RecKind::Offline, filename,
-                                            (UINT32)prop->video.captureFps, 1, width, height,
+                                            fpsNum, fpsDen, width, height,
                                             recHdr != 0, prop->capture.videoCodec));
     if (!s) {
-        // Worker failed to init; restore emu state and bail.
-        restoreRenderSettings();
+        // Worker failed to init; stop the held replay and restore emu state.
+        emulatorHoldStart(0);
+        actionEmuStop();
+        recorderStopRender();
         return;
     }
 
@@ -2088,7 +2125,9 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
     s->readback.assign((size_t)width * (size_t)height * 4, 0);
     if (!D3D12RecordBegin(width, height, recHdr, 0)) {
         endSession(s);
-        restoreRenderSettings();
+        emulatorHoldStart(0);
+        actionEmuStop();
+        recorderStopRender();
         return;
     }
 
@@ -2102,19 +2141,9 @@ extern "C" void recorderStartRender(HWND hwndOwner, Properties* prop, Video* vid
 
     g_rec = s;
     publishSession(s);
-
-    /* Set g_rendering before play so recorderStopRender can fully roll
-    ** back if replay state-load fails (missing ROM / disk / BIOS). */
-    g_rendering = 1;
-    g_renderResult = RecResult();
-    actionVideoCapturePlay();
-
-    /* Bail if emu start failed (pre-validation showed dialog, state is
-    ** EMU_STOPPED) so we don't produce an empty MP4. */
-    if (emulatorGetState() == EMU_STOPPED) {
-        recorderStopRender();
-        return;
-    }
+    emulatorHoldStart(0);
+    emulatorResume();
+    archUpdateMenu(0);
 
     INT_PTR dlgRv = DialogBox(GetModuleHandle(NULL),
                               MAKEINTRESOURCE(IDD_RENDERVIDEO),
@@ -2150,8 +2179,9 @@ extern "C" void recorderStopRender(void)
     if (!g_rendering) return;
     g_rendering = 0;
 
-    /* Input stops first: a replay producer may wait for a slot under the lock. */
-    requestStop(*g_rec, STOP_DRAIN);
+    /* Input stops first: a replay producer may wait for a slot under the lock.
+    ** A render that failed to start has no session. */
+    if (g_rec) requestStop(*g_rec, STOP_DRAIN);
     publishSession(NULL);
     D3D12RecordEnd();
 
@@ -2168,7 +2198,7 @@ extern "C" void recorderStopRender(void)
 
     // Drain + finalize on worker, then join. Worker handles MFShutdown +
     // CoUninitialize for its thread; main STA stays untouched.
-    g_renderResult = endSession(g_rec);
+    if (g_rec) g_renderResult = endSession(g_rec);
     g_rec = NULL;
 
     restoreRenderSettings();
@@ -2462,8 +2492,8 @@ static void liveFrameRate(const Properties* prop, UINT32* num, UINT32* den)
 extern "C" int recorderStartLive(HWND hwndOwner, Properties* prop, Video* vid,
                                   const char* overrideFilename)
 {
-    // A recording, its teardown, or an offline render is in progress.
-    if (g_rec) return 0;
+    // A recording, its teardown, or an offline render (starting or running) is in progress.
+    if (g_rec || g_rendering) return 0;
 
     // Live recording captures through the DX12 post-render path. Offer to
     // switch the driver if the user is on DD/GDI; cancel the start otherwise.

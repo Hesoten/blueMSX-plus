@@ -279,6 +279,13 @@ int boardStateLoadIsOldFormat(void)
 static BoardTimerCb periodicCb;
 static void*        periodicRef;
 static UInt32       periodicInterval;
+/* An interval is periodicInterval and periodicRem / periodicDiv ticks; the fractions
+** add up in periodicCarry and come out as whole ticks. */
+static UInt32       periodicRem;
+static UInt32       periodicDiv = 1;
+static UInt32       periodicCarry;
+/* The time the timer's current wait began. */
+static UInt32       periodicFrom;
 static BoardTimer*  periodicTimer;
 
 void boardTimerCleanup();
@@ -291,9 +298,16 @@ static void boardPeriodicCallback(void* ref, UInt32 time)
 {
     /* Read once: the UI thread clears it while a recording stops. */
     BoardTimerCb cb = periodicCb;
+    periodicFrom = time;
     if (cb != NULL && periodicInterval > 0) {
+        UInt32 interval = periodicInterval;
+        periodicCarry += periodicRem;
+        if (periodicCarry >= periodicDiv) {
+            periodicCarry -= periodicDiv;
+            interval++;
+        }
         cb(periodicRef, time);
-        boardTimerAdd(periodicTimer, time + periodicInterval);
+        boardTimerAdd(periodicTimer, time + interval);
     }
     else {
         /* Re-arm so a mid-emulation boardSetPeriodicCallback install
@@ -316,6 +330,25 @@ void boardSetPeriodicCallback(BoardTimerCb cb, void* ref, UInt32 freq)
     periodicRef      = ref;
     if (periodicCb != NULL && freq > 0) {
         periodicInterval = boardFrequency() / freq;
+        periodicRem      = 0;
+    }
+}
+
+void boardSetPeriodicRate(BoardTimerCb cb, void* ref, UInt32 num, UInt32 den)
+{
+    UInt64 ticks = (UInt64)boardFrequency() * den;
+
+    periodicCb       = cb;
+    periodicRef      = ref;
+    if (periodicCb != NULL && num > 0) {
+        periodicInterval = (UInt32)(ticks / num);
+        periodicRem      = (UInt32)(ticks % num);
+        periodicDiv      = num;
+        periodicCarry    = 0;
+        /* A machine parked before its first call takes that call at the new rate. */
+        if (periodicTimer != NULL) {
+            boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
+        }
     }
 }
 
@@ -1625,7 +1658,8 @@ static int boardLoadStateInPlace(const char* stateFile, int traceReason)
     boardTimerAdd(mixerTimer, boardSystemTime() + boardFrequency() / 50);
     
     if (boardPeriodicCallback != NULL) {
-        boardTimerAdd(periodicTimer, boardSystemTime() + periodicInterval);
+        periodicFrom = boardSystemTime();
+        boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
     }
 #endif
     keyMatrixInputBoardRearm(traceReason == DEBUG_TRACE_REWIND);
@@ -1874,7 +1908,8 @@ int boardRun(Machine* machine,
         
         if (boardPeriodicCallback != NULL) {
             periodicTimer = boardTimerCreate(boardPeriodicCallback, periodicRef);
-            boardTimerAdd(periodicTimer, boardSystemTime() + periodicInterval);
+            periodicFrom = boardSystemTime();
+            boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
         }
 
         keyMatrixInputBoardStart();
