@@ -417,9 +417,20 @@ static int typeRank(int type)
     }
 }
 
+/* A Y8960 block that stands in for PCM or key click goes with those; its music blocks stay together. */
+static int chipRank(const MixerInstanceInfo& i)
+{
+    int r = typeRank(lookType(i));
+    return r >= MIXER_CHANNEL_TYPE_COUNT ? r : typeRank(i.type);
+}
+
 static bool chipBefore(const Chip& a, const Chip& b)
 {
-    if (a.info.type != b.info.type)   return typeRank(a.info.type) < typeRank(b.info.type);
+    int ra = chipRank(a.info);
+    int rb = chipRank(b.info);
+
+    if (ra != rb)                     return ra < rb;
+    if (a.info.type != b.info.type)   return a.info.type < b.info.type;
     if (a.info.slot != b.info.slot)   return a.info.slot < b.info.slot;
     if (a.info.sslot != b.info.sslot) return a.info.sslot < b.info.sslot;
     return a.info.index < b.info.index;
@@ -527,7 +538,7 @@ static void gather(Mixer* mixer)
         c.engineW = textWidth(c.engine, F_HEAD);
         chips.push_back(c);
     }
-    /* By type (see typeRank), then by slot. */
+    /* By type (see chipRank), then by slot. */
     std::stable_sort(chips.begin(), chips.end(), chipBefore);
 }
 
