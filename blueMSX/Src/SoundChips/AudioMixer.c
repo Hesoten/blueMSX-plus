@@ -1615,6 +1615,11 @@ void mixerSync(Mixer* mixer)
     UInt64 elapsed;
     int i;
 
+    /* While the speed reads 0 the time is left for the next sync to count. */
+    if (divisor == 0) {
+        return;
+    }
+
     elapsed        = mixer->rate * (UInt64)(systemTime - mixer->refTime) + mixer->refFrag;
     mixer->refTime = systemTime;
     mixer->refFrag = (UInt32)(elapsed % divisor);
