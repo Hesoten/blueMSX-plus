@@ -213,6 +213,31 @@ static int lookType(const MixerInstanceInfo& i)
     return i.type;
 }
 
+static const char* plainShortName(const MixerInstanceInfo& i)
+{
+    return i.name[0] ? i.name : shortName(i.type);
+}
+
+/* A Y8960 block without voices sits beside the machine's own PCM and key
+** click, so its narrow title keeps the chip's name; so does a block named
+** like another chip present, which leaves no room for its own name. */
+static const char* shortChipName(const MixerInstanceInfo* info, int count, int i)
+{
+    if (info[i].type == MIXER_CHANNEL_Y8960) {
+        switch (lookType(info[i])) {
+        case MIXER_CHANNEL_PCM:      return "Y8960 PCM";
+        case MIXER_CHANNEL_KEYBOARD: return "Y8960 KCLK";
+        }
+        for (int k = 0; k < count; k++) {
+            if (info[k].index >= 1 && info[k].type != MIXER_CHANNEL_Y8960 &&
+                !strcmp(plainShortName(info[k]), info[i].name)) {
+                return typeName(MIXER_CHANNEL_Y8960);
+            }
+        }
+    }
+    return plainShortName(info[i]);
+}
+
 static unsigned int chipColor(const MixerInstanceInfo& i)
 {
     return typeColor(lookType(i));
@@ -487,7 +512,7 @@ static void gather(Mixer* mixer)
             size_t len = strlen(c.title);
             snprintf(c.title + len, sizeof(c.title) - len, " %d", info[i].index);
         }
-        snprintf(c.shortTitle, sizeof(c.shortTitle), "%s", name[0] ? name : shortName(info[i].type));
+        snprintf(c.shortTitle, sizeof(c.shortTitle), "%s", shortChipName(info, count < MAX_CHANNELS ? count : MAX_CHANNELS, i));
         if (slotted) {
             size_t len = strlen(c.shortTitle);
             snprintf(c.shortTitle + len, sizeof(c.shortTitle) - len, " %d-%d", info[i].slot, info[i].sslot);
