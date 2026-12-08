@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -90,7 +93,7 @@ static Int32* audioKeyClickSync(void* ref, UInt32 count)
         keyClick->buffer[index++] = 8 * keyClick->daVolume;
     }
 
-    keyClick->ctrlVolume = keyClick->sampleVolume - keyClick->oldSampleVolume + 0x3fe7 * keyClick->ctrlVolume / 0x4000;
+    keyClick->ctrlVolume += keyClick->sampleVolume - keyClick->oldSampleVolume;
     keyClick->oldSampleVolume = keyClick->sampleVolume;
 
     for (index; index < count; index++) {
