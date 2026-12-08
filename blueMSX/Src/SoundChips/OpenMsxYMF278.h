@@ -9,8 +9,6 @@
 
 #include <string>
 
-using namespace std;
-
 
 typedef unsigned long  EmuTime;
 typedef unsigned char  byte;
