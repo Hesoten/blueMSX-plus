@@ -4,6 +4,9 @@
 **
 ** Copyright (C) 2026 madscient
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -23,7 +26,7 @@
 #include "Y8960Pcm.h"
 #include "Y8960Pan.h"
 #include "romMapperY8960.h"
-#include "BlipBuffer.h"
+#include "DAC.h"
 #include "Board.h"
 #include "SaveState.h"
 #include <stdlib.h>
@@ -33,97 +36,6 @@
 ** 64, the 1-bit sound as a step of 2^14. */
 #define PCM_FACTOR    64
 #define KEYCLICK_STEP (1 << 14)
-
-/* A mono step source on a stereo channel, the two sides alike. The steps go
-** through a BlipBuffer, whose leaky integrator also takes out a level left
-** standing (about 14Hz at 44.1kHz). That stands in for the cut the
-** cartridge's mixer gives the 1-bit sound (about 8.7Hz); it gives the PCM
-** none. */
-typedef struct {
-    Mixer*      mixer;
-    Int32       handle;
-    BlipBuffer* blip;
-    Int32       value;          /* in the units of the cartridge's mix */
-    UInt32      lastSyncTime;
-    Int32       active;
-    float       samples[AUDIO_MONO_BUFFER_SIZE];
-    Int32       buffer[AUDIO_STEREO_BUFFER_SIZE];
-    Int32       silence[AUDIO_STEREO_BUFFER_SIZE];
-} Y8960Dac;
-
-static Int32* dacSync(void* ref, UInt32 count)
-{
-    Y8960Dac* dac = (Y8960Dac*)ref;
-    float gain;
-    UInt32 i;
-
-    if (!dac->active || count == 0 || count > AUDIO_MONO_BUFFER_SIZE) {
-        dac->lastSyncTime = boardSystemTime();
-        return dac->silence;
-    }
-    if (!blipBufferReadSamples(dac->blip, dac->samples, (int)count, 1)) {
-        dac->active = 0;
-        dac->lastSyncTime = boardSystemTime();
-        return dac->silence;
-    }
-
-    gain = (float)y8960MixerMixUnitGain() / Y8960_GAIN_ONE;
-    for (i = 0; i < count; i++) {
-        Int32 v = (Int32)(dac->samples[i] * gain);
-        dac->buffer[2 * i + 0] = v;
-        dac->buffer[2 * i + 1] = v;
-    }
-    dac->lastSyncTime = boardSystemTime();
-    return dac->buffer;
-}
-
-static Y8960Dac* dacCreate(Mixer* mixer)
-{
-    Y8960Dac* dac = (Y8960Dac*)calloc(1, sizeof(Y8960Dac));
-
-    dac->mixer        = mixer;
-    dac->blip         = blipBufferCreate();
-    dac->lastSyncTime = boardSystemTime();
-    dac->handle       = mixerRegisterChannel(mixer, MIXER_CHANNEL_Y8960, 1, dacSync, NULL, dac);
-
-    return dac;
-}
-
-static void dacDestroy(Y8960Dac* dac)
-{
-    mixerUnregisterChannel(dac->mixer, dac->handle);
-    blipBufferDestroy(dac->blip);
-    free(dac);
-}
-
-/* The step lands where `time` falls in the samples the next sync reads out.
-** A time before the last sync (another device's sync may have moved it on)
-** lands at the start. */
-static void dacWrite(Y8960Dac* dac, Int32 value, UInt32 time)
-{
-    Int32  delta = value - dac->value;
-    Int32  elapsed;
-    UInt32 rate;
-    UInt64 num;
-
-    if (delta == 0) {
-        return;
-    }
-
-    elapsed = (Int32)(time - dac->lastSyncTime);
-    if (elapsed < 0) {
-        elapsed = 0;
-    }
-    rate = mixerGetSampleRate(dac->mixer);
-    if (rate == 0) {
-        rate = AUDIO_SAMPLERATE;
-    }
-    num = (UInt64)elapsed * rate * BLIP_PHASE_UNIT;
-    blipBufferAddDelta(dac->blip, (unsigned)(num / boardFrequency()), (float)delta);
-
-    dac->value  = value;
-    dac->active = 1;
-}
 
 /*****************************************************************************
 ** The turboR PCM
@@ -140,8 +52,14 @@ static void dacWrite(Y8960Dac* dac, Int32 value, UInt32 time)
 ** level, which is not emulated. Bits 2 and 4 serve only the comparator, which
 ** the cartridge cannot be read through.
 */
+/* Mixed in the card's units at its master gain, without the DAC's low-pass.
+** It keeps its pitch at other speeds, as the turboR's own PCM does. */
+static const DacOptions pcmDac = {
+    MIXER_CHANNEL_Y8960, 0, 1, y8960MixerMixUnitGain, Y8960_GAIN_ONE
+};
+
 struct Y8960Pcm {
-    Y8960Dac* dac;
+    DAC*      dac;
     UInt32    tickTime;     /* the last tick at or before the last sync */
     UInt8     sample;       /* A4h, the first stage of the double buffer */
     UInt8     buffered;     /* the second stage */
@@ -179,7 +97,7 @@ Y8960Pcm* y8960PcmCreate(Mixer* mixer)
 {
     Y8960Pcm* pcm = (Y8960Pcm*)calloc(1, sizeof(Y8960Pcm));
 
-    pcm->dac = dacCreate(mixer);
+    pcm->dac = dacCreateWith(mixer, DAC_MONO, &pcmDac);
     y8960PcmReset(pcm, boardSystemTime());
 
     return pcm;
@@ -197,7 +115,7 @@ void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
-    dacWrite(pcm->dac, pcmOutput(pcm), time);
+    dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
 void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
@@ -209,7 +127,7 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
     else {
         pcm->sample = value;
     }
-    dacWrite(pcm->dac, pcmOutput(pcm), time);
+    dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
 int y8960PcmPendingTick(Y8960Pcm* pcm, UInt32* time)
@@ -224,7 +142,7 @@ int y8960PcmPendingTick(Y8960Pcm* pcm, UInt32* time)
 void y8960PcmTick(Y8960Pcm* pcm, UInt32 time)
 {
     pcmSync(pcm, time);
-    dacWrite(pcm->dac, pcmOutput(pcm), time);
+    dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
 UInt8 y8960PcmPeek(Y8960Pcm* pcm, int reg)
@@ -264,7 +182,7 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
 
     saveStateClose(state);
 
-    dacWrite(pcm->dac, pcmOutput(pcm), time);
+    dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
 /*****************************************************************************
@@ -276,8 +194,15 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
 ** ABh clears it as it clears every output of an 8255. The PPI answers the
 ** reads, so the cartridge never does.
 */
+/* Mixed as the PCM is, but like the machine's key click it does not keep its
+** pitch. BlipBuffer's leak (about 14 Hz at 44.1 kHz) stands in for the card's
+** 8.7 Hz DC cut. */
+static const DacOptions keyclickDac = {
+    MIXER_CHANNEL_Y8960, 0, 0, y8960MixerMixUnitGain, Y8960_GAIN_ONE
+};
+
 struct Y8960Keyclick {
-    Y8960Dac* dac;
+    DAC*      dac;
     UInt8     on;
 };
 
@@ -285,7 +210,7 @@ Y8960Keyclick* y8960KeyclickCreate(Mixer* mixer)
 {
     Y8960Keyclick* keyclick = (Y8960Keyclick*)calloc(1, sizeof(Y8960Keyclick));
 
-    keyclick->dac = dacCreate(mixer);
+    keyclick->dac = dacCreateWith(mixer, DAC_MONO, &keyclickDac);
     y8960KeyclickReset(keyclick, boardSystemTime());
 
     return keyclick;
@@ -300,7 +225,7 @@ void y8960KeyclickDestroy(Y8960Keyclick* keyclick)
 void y8960KeyclickReset(Y8960Keyclick* keyclick, UInt32 time)
 {
     keyclick->on = 0;
-    dacWrite(keyclick->dac, 0, time);
+    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, 0, time);
 }
 
 void y8960KeyclickWrite(Y8960Keyclick* keyclick, int port, UInt8 value, UInt32 time)
@@ -317,7 +242,7 @@ void y8960KeyclickWrite(Y8960Keyclick* keyclick, int port, UInt8 value, UInt32 t
     else {
         return;
     }
-    dacWrite(keyclick->dac, keyclick->on ? KEYCLICK_STEP : 0, time);
+    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, keyclick->on ? KEYCLICK_STEP : 0, time);
 }
 
 int y8960KeyclickIsOn(Y8960Keyclick* keyclick)
@@ -342,5 +267,5 @@ void y8960KeyclickLoadState(Y8960Keyclick* keyclick, UInt32 time)
 
     saveStateClose(state);
 
-    dacWrite(keyclick->dac, keyclick->on ? KEYCLICK_STEP : 0, time);
+    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, keyclick->on ? KEYCLICK_STEP : 0, time);
 }
