@@ -744,7 +744,7 @@ char* langEnumDiskSvi525Sgl();
 char* langEnumDiskSf3Sgl();
 char* langEnumDiskSize();
 char* langEnumDiskFormat();
-char* langEnumDiskFormatUnformatted();
+char* langEnumDiskFormatUnformatted(void);
 
 //----------------------
 // Configuration related lines
