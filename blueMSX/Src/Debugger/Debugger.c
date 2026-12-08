@@ -274,7 +274,7 @@ void debuggerSetBreakpoint(UInt16 slot, UInt16 page, UInt16 address)
 static ARCH_THREAD_LOCAL int accessHeld;
 static ARCH_THREAD_LOCAL int isAgentThread;
 
-DbgSnapshot* dbgSnapshotCreate() 
+DbgSnapshot* dbgSnapshotCreate(void)
 {
     DbgSnapshot* dbgSnapshot;
     

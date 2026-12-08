@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -141,7 +144,7 @@
 #define romMapperS1990Create() 0
 #endif
 #ifdef EXCLUDE_ROM_TURBOR
-#define romMapperTurboRTimerCreate(a) 0
+#define romMapperTurboRTimerCreate() 0
 #define romMapperTurboRIOCreate() 0
 #define romMapperTurboRPcmCreate() 0
 #define romMapperDramCreate(a, b, c, d, e, f) 0

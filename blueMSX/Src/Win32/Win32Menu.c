@@ -2348,7 +2348,7 @@ int menuCommand(Properties* pProperties, int command)
             actionCartRemove(i);          
             return 0;
         case ID_FILE_CART_AUTORESET:    
-            actionToggleCartAutoReset(i);   
+            actionToggleCartAutoReset();
             return 0;
         }
     }
