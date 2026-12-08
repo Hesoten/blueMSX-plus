@@ -4,6 +4,9 @@
 **
 ** Copyright (C) 2026 madscient
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -37,8 +40,8 @@
 ** through the memory mapped window (7FF7h-7FFAh, 7FFDh, 7FFEh), which the SCC block
 ** decodes and hands here. blueMSX's own mixer has no per-device gain, so
 ** every sound block asks this one for its gain while rendering, and
-** multiplies it in itself. A machine without this block gets unity
-** everywhere. */
+** multiplies it in itself. A machine without this block gets each block's
+** level at full volume. */
 typedef struct {
     int   deviceHandle;
     int   debugHandle;
