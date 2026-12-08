@@ -61,7 +61,7 @@ struct DAC
 
     BlipBuffer* blip[2];
     Int32       currentValue[2];   /* last level written (dacWrite: (v - 0x80) * 256) */
-    UInt32      lastSyncTime;      /* boardSystemTime() at last sync callback */
+    UInt32      lastSyncTime;      /* the stretched read's clock: board time it has read up to */
     UInt32      emuFrac;           /* sample remainder past lastSyncTime, times boardFrequency() */
 
     TimeStretch* stretch;          /* mono only: emulated-time samples to the wall-time count */
@@ -166,6 +166,15 @@ void dacDestroy(DAC* dac)
     free(dac);
 }
 
+/* Off normal speed a DAC with a stretcher is read in emulated time, and a
+** write is placed on the clock it will be read on. Fast-forward keeps the
+** plain read: the stretch would only add work there. */
+static int dacReadsStretched(const DAC* dac, int cpuFrequency)
+{
+    return dac->stretch != NULL && cpuFrequency != DAC_NORMAL_CPU_FREQUENCY && cpuFrequency > 0 &&
+           !emulatorIsFastForwarding();
+}
+
 /* Internal common path: enqueue a BlipBuffer delta for `newValue` at board
 ** cycle `time`. dacWrite passes time=boardSystemTime(); dacWriteAt passes
 ** an explicit timer cycle. */
@@ -184,17 +193,29 @@ static void dacWriteAtInternal(DAC* dac, DacChannel channel, Int32 newValue, UIn
     delta    = newValue - dac->currentValue[channel];
     if (delta == 0) return;
 
-    /* Clamp negative offsets to zero -- another callback in the same
-    ** dispatch may have advanced lastSyncTime past `time`. */
-    elapsedSigned = (Int32)(time - dac->lastSyncTime);
-    elapsed       = elapsedSigned < 0 ? 0u : (UInt32)elapsedSigned;
-    rate          = mixerGetSampleRate(dac->mixer);
+    if (dacReadsStretched(dac, mixerGetBoardFrequency())) {
+        /* Clamp negative offsets to zero -- another callback in the same
+        ** dispatch may have advanced lastSyncTime past `time`. */
+        elapsedSigned = (Int32)(time - dac->lastSyncTime);
+        elapsed       = elapsedSigned < 0 ? 0u : (UInt32)elapsedSigned;
+        rate          = mixerGetSampleRate(dac->mixer);
 
-    /* time_fp = elapsed * rate * BLIP_PHASE_UNIT / boardFreq, with the
-    ** integer part being the sample index inside the next sync window and
-    ** the BLIP_PHASE_BITS low bits being the sub-sample phase. */
-    num    = ((UInt64)elapsed * (UInt64)rate + dac->emuFrac) * (UInt64)BLIP_PHASE_UNIT;
-    timeFp = (unsigned)(num / (UInt64)boardFrequency());
+        /* time_fp = elapsed * rate * BLIP_PHASE_UNIT / boardFreq, with the
+        ** integer part being the sample index inside the next sync window and
+        ** the BLIP_PHASE_BITS low bits being the sub-sample phase. */
+        num    = ((UInt64)elapsed * (UInt64)rate + dac->emuFrac) * (UInt64)BLIP_PHASE_UNIT;
+        timeFp = (unsigned)(num / (UInt64)boardFrequency());
+    }
+    else {
+        /* On the mixer's grid, one sample late, so a timer write up to an
+        ** instruction behind the last sync still lands where its time says.
+        ** Beyond the buffer the grid is stale (load or rewind): start at the next sample. */
+        Int64 phase = (Int64)mixerSamplePhase(dac->mixer, time, BLIP_PHASE_BITS) + BLIP_PHASE_UNIT;
+        if (phase < 0 || phase > ((Int64)AUDIO_MONO_BUFFER_SIZE << BLIP_PHASE_BITS)) {
+            phase = 0;
+        }
+        timeFp = (unsigned)phase;
+    }
 
     blipBufferAddDelta(dac->blip[channel], timeFp, (float)delta);
 
@@ -319,9 +340,7 @@ static Int32* dacSyncMono(void* ref, UInt32 count)
     float  scale;
     UInt32 i;
 
-    /* Fast-forward keeps the plain read: the stretch would only add work there. */
-    if (cpuFrequency != DAC_NORMAL_CPU_FREQUENCY && cpuFrequency > 0 &&
-        dac->stretch != NULL && !emulatorIsFastForwarding()) {
+    if (dacReadsStretched(dac, cpuFrequency)) {
         return dacSyncStretched(dac, count, (double)cpuFrequency / DAC_NORMAL_CPU_FREQUENCY);
     }
     if (dac->stretching) {

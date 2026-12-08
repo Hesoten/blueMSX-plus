@@ -1156,6 +1156,28 @@ static UInt32 mixerSampleDivisor(void)
     return mixerCPUFrequency * (boardFrequency() / 3579545);
 }
 
+Int32 mixerSamplePhase(Mixer* mixer, UInt32 time, int phaseBits)
+{
+    UInt32 divisor = mixerSampleDivisor();
+    Int64  s;
+    Int64  phase;
+
+    if (divisor == 0) {
+        return 0;
+    }
+    /* Floor division, so the result is the same whichever sync it is counted from. */
+    s     = (Int64)(Int32)(time - mixer->refTime) * mixer->rate + mixer->refFrag;
+    s    *= (Int64)1 << phaseBits;
+    phase = s >= 0 ? s / divisor : -((-s + divisor - 1) / divisor);
+    if (phase > 0x7fffffff) {
+        return 0x7fffffff;
+    }
+    if (phase < -0x7fffffff) {
+        return -0x7fffffff;
+    }
+    return (Int32)phase;
+}
+
 void mixerSetSampleRate(Mixer* mixer, UInt32 rate)
 {
     int i;

@@ -128,6 +128,9 @@ void mixerStopLog(Mixer* mixer);
 /* Internal interface methods */
 void mixerReset(Mixer* mixer);
 void mixerSync(Mixer* mixer);
+/* Signed position of board time `time` past the next sample mixerSync renders, in
+** samples with phaseBits fraction bits; saturates. Emulation thread only. */
+Int32 mixerSamplePhase(Mixer* mixer, UInt32 time, int phaseBits);
 
 /* Returns 0 when every channel is taken; 0 is never a handle, and unregistering it does nothing. */
 Int32 mixerRegisterChannel(Mixer* mixer, Int32 audioType, Int32 stereo, 
