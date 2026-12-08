@@ -19,7 +19,9 @@
    output timing and the 4.12 fixed-point pan_fine. The converter takes L and
    R at the same phase, so it also covers the Y8960OPLL_calcStereo fix of
    v1.6.3. The other changes of v1.6.x (save state, reset, tables, OPLL_calc
-   speedup) are not carried over.
+   speedup) are not carried over. The decay fix of v1.7.1 is, because the
+   cartridge's RTL decays the same way: a slot whose SL is 0 holds at the
+   peak whatever DR is.
 */
 #ifndef _Y8960_OPLL_CORE_H_
 #define _Y8960_OPLL_CORE_H_

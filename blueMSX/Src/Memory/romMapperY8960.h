@@ -70,7 +70,8 @@ void y8960UnregisterTunnel(Y8960TunnelBlock block, void* ref);
 ** window at 7FF7h-7FFAh and 7FFDh, and a master volume at 7FFEh over all
 ** five. The
 ** ADPCM has no volume of its own here: it is mixed into the OPL2 and follows
-** the OPL2's. The SCC block hands the writes over; the sound blocks ask for
+** the OPL2's. The PCM and the 1-bit sound have none either and take the
+** master alone. The SCC block hands the writes over; the sound blocks ask for
 ** their gain while rendering. The gain also carries the block's level
 ** against the others, which holds without the mixer block too. */
 typedef enum {
@@ -88,6 +89,10 @@ void  y8960MixerWriteMaster(UInt8 value);
 ** point, Y8960_GAIN_ONE for unity (Y8960Pan.h). Above unity for every block
 ** but the OPM. */
 Int32 y8960MixerGain(Y8960Volume channel);
+/* The gain of a value in the units of the cartridge's own mix, for the PCM
+** and the 1-bit sound, which have no volume register: the master only, 4.12
+** fixed point. */
+Int32 y8960MixerMixUnitGain(void);
 
 /* The blocks are separate devices, which the whole card below creates
 ** together.
@@ -112,8 +117,14 @@ void romMapperY8960OpmDestroy(void);
 /* Answers on the switched I/O (40h-4Fh), which no enabler gates. */
 int  romMapperY8960SysCtrlCreate(void);
 void romMapperY8960SysCtrlDestroy(void);
+/* Write only and ungated: the turboR PCM on A4h-A5h, and the 1-bit sound on
+** AAh-ABh, beside the MSX's own devices there. */
+int  romMapperY8960PcmCreate(void);
+void romMapperY8960PcmDestroy(void);
+int  romMapperY8960KeyclickCreate(void);
+void romMapperY8960KeyclickDestroy(void);
 
-/* The whole card: the SCC block plus the seven other blocks, as a cartridge.
+/* The whole card: the SCC block plus the nine other blocks, as a cartridge.
 ** romData may be NULL, which is the card with no firmware in it. */
 int  romMapperY8960CartCreate(const char* filename, UInt8* romData,
                               int size, int slot, int sslot);
