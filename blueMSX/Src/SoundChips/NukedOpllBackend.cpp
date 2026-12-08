@@ -48,7 +48,7 @@ NukedOpllBackend::NukedOpllBackend(const std::string& /*name*/, short volume,
                                    const EmuTime& /*time*/)
     : voices(NULL), voicesActive(false), voicesMetered(false),
       chipMem(NULL), convMem(NULL), maxVolume(volume), sampleRate(44100),
-      f_inp((double)MSX_OPLL_FRAME_RATE), f_out(44100.0), outTime(0.0),
+      frameStep(44100), outStep(MSX_OPLL_FRAME_RATE), outTime(0),
       cyclesInFrame(0), frameSumM(0), frameSumR(0)
 {
     std::memset(voiceFrame, 0, sizeof(voiceFrame));
@@ -57,7 +57,7 @@ NukedOpllBackend::NukedOpllBackend(const std::string& /*name*/, short volume,
     std::memset(regCache, 0, sizeof(regCache));
     std::memset(buffer,   0, sizeof(buffer));
     OPLL_Reset((opll_t*)chipMem, opll_type_ym2413);
-    convMem = OPLL_RateConv_new(f_inp, f_out, 1);
+    convMem = OPLL_RateConv_new((double)outStep, (double)frameStep, 1);
     if (convMem) OPLL_RateConv_reset((OPLL_RateConv*)convMem);
 }
 
@@ -78,7 +78,7 @@ void NukedOpllBackend::reset(const EmuTime& /*time*/)
     OPLL_Reset((opll_t*)chipMem, opll_type_ym2413);
     std::memset(regCache, 0, sizeof(regCache));
     if (convMem) OPLL_RateConv_reset((OPLL_RateConv*)convMem);
-    outTime = 0.0;
+    outTime = 0;
     cyclesInFrame = 0;
     frameSumM = 0;
     frameSumR = 0;
@@ -144,7 +144,7 @@ void NukedOpllBackend::clockAndFeed()
         if (convMem) {
             OPLL_RateConv_putData((OPLL_RateConv*)convMem, 0, (int16_t)mix);
         }
-        outTime += f_out;
+        outTime += frameStep;
         cyclesInFrame = 0;
         frameSumM = 0;
         frameSumR = 0;
@@ -176,7 +176,7 @@ int* NukedOpllBackend::updateBuffer(int length)
 {
     /* OPLL_RateConv: clockAndFeed sums 18 chip cycles into one MSX-OPLL
     ** frame sample and feeds it to the 16-tap sinc for downsampling to
-    ** f_out.  Divisor 128 mirrors OpenYM2413_2's mix scale. */
+    ** the output rate.  Divisor 128 mirrors OpenYM2413_2's mix scale. */
     OPLL_RateConv* conv = (OPLL_RateConv*)convMem;
     int* dst = buffer;
     if (voices != NULL) {
@@ -187,11 +187,14 @@ int* NukedOpllBackend::updateBuffer(int length)
         voices->idle  = (((opll_t*)chipMem)->rhythm & 0x20) ? 0x1C0u : 0x3E00u;
     }
     for (int n = 0; n < length; n++) {
-        while (outTime < f_inp) {
+        while (outTime < outStep) {
             clockAndFeed();
         }
-        outTime -= f_inp;
-        int16_t out = conv ? OPLL_RateConv_getData(conv, 0) : 0;
+        outTime -= outStep;
+        /* The phase follows from the integer count, so it never drifts;
+        ** r == 0 lands exactly on the latest frame. */
+        UInt32 r = (UInt32)(outTime % frameStep);
+        int16_t out = conv ? OPLL_RateConv_getDataAtPhase(conv, 0, frameStep - r, frameStep) : 0;
         *(dst++) = (int)out * (int)maxVolume / 128;
     }
     return buffer;
@@ -200,12 +203,12 @@ int* NukedOpllBackend::updateBuffer(int length)
 void NukedOpllBackend::setSampleRate(int sr, int /*oversampling*/)
 {
     sampleRate = sr > 0 ? sr : 44100;
-    f_inp = (double)MSX_OPLL_FRAME_RATE;
-    f_out = (double)sampleRate;
+    frameStep = (UInt32)sampleRate;
+    outStep = MSX_OPLL_FRAME_RATE;
     if (convMem) OPLL_RateConv_delete((OPLL_RateConv*)convMem);
-    convMem = OPLL_RateConv_new(f_inp, f_out, 1);
+    convMem = OPLL_RateConv_new((double)outStep, (double)frameStep, 1);
     if (convMem) OPLL_RateConv_reset((OPLL_RateConv*)convMem);
-    outTime = 0.0;
+    outTime = 0;
     cyclesInFrame = 0;
     frameSumM = 0;
     frameSumR = 0;
@@ -350,9 +353,14 @@ void NukedOpllBackend::saveState()
         OPLL_RateConv* conv = (OPLL_RateConv*)convMem;
         int lw = OPLL_RateConv_getBufferLength();
         saveStateSet      (s, "conv_present", 1);
-        saveStateSetBuffer(s, "conv_buf0",  conv->buf[0], lw * sizeof(int16_t));
-        saveStateSetBuffer(s, "conv_timer", &conv->timer, sizeof(conv->timer));
-        saveStateSetBuffer(s, "outTime",    &outTime,     sizeof(outTime));
+        int pos = conv->pos[0];  /* once: the audio thread moves it */
+        if (pos < 0 || pos >= lw) pos = 0;
+        saveStateSetBuffer(s, "conv_buf0",  conv->buf[0] + pos, lw * sizeof(int16_t));
+        /* The phase is for older builds only; this one derives it. */
+        double dn = (double)((frameStep - (UInt32)(outTime % frameStep)) % frameStep) / frameStep;
+        saveStateSetBuffer(s, "conv_timer", &dn, sizeof(dn));
+        double t = (double)outTime;  /* whole numbers, exact as a double */
+        saveStateSetBuffer(s, "outTime",    &t,           sizeof(t));
         saveStateSet      (s, "cyclesInFrame", (UInt32)cyclesInFrame);
         saveStateSet      (s, "frameSumM",     (UInt32)frameSumM);
         saveStateSet      (s, "frameSumR",     (UInt32)frameSumR);
@@ -493,10 +501,11 @@ void NukedOpllBackend::loadState()
         if (convMem) {
             OPLL_RateConv* conv = (OPLL_RateConv*)convMem;
             if (convPresent) {
+                /* The window, oldest first, fills both copies of the ring. */
                 int lw = OPLL_RateConv_getBufferLength();
                 saveStateGetBuffer(sBack, "conv_buf0",  conv->buf[0], lw * sizeof(int16_t));
-                saveStateGetBuffer(sBack, "conv_timer", &conv->timer, sizeof(conv->timer));
-                if (!(conv->timer >= 0 && conv->timer < 1)) conv->timer = 0;
+                std::memcpy(conv->buf[0] + lw, conv->buf[0], lw * sizeof(int16_t));
+                conv->pos[0] = 0;
             } else {
                 OPLL_RateConv_reset(conv);
             }
@@ -504,14 +513,15 @@ void NukedOpllBackend::loadState()
         if (convPresent) {
             /* Damaged values must neither stall updateBuffer nor hold back
             ** the next frame sample. */
-            saveStateGetBuffer(sBack, "outTime", &outTime, sizeof(outTime));
-            if (!(outTime >= 0 && outTime < MAX_PENDING_FRAMES * f_out)) outTime = 0;
+            double t = -1;
+            saveStateGetBuffer(sBack, "outTime", &t, sizeof(t));
+            outTime = (t >= 0 && t < (double)MAX_PENDING_FRAMES * frameStep) ? (UInt64)t : 0;
             cyclesInFrame = (int)saveStateGet(sBack, "cyclesInFrame", 0);
             if (cyclesInFrame < 0 || cyclesInFrame >= CYCLES_PER_FRAME) cyclesInFrame = 0;
             frameSumM     = (int32_t)saveStateGet(sBack, "frameSumM",     0);
             frameSumR     = (int32_t)saveStateGet(sBack, "frameSumR",     0);
         } else {
-            outTime = 0.0;
+            outTime = 0;
             cyclesInFrame = 0;
             frameSumM = 0;
             frameSumR = 0;
