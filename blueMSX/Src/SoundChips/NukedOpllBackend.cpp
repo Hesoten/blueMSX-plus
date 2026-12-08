@@ -35,6 +35,9 @@ extern "C" {
 ** to handle the small 49716 -> sampleRate ratio. */
 #define MSX_OPLL_FRAME_RATE  49716
 #define CYCLES_PER_FRAME     18
+/* Register writes clock the chip ahead of the output: allow ~165 ms of
+** such frames in a loaded outTime, far more than any player writes. */
+#define MAX_PENDING_FRAMES   8192
 
 /* AFTER must cover 18 cycle indices of slot-match window after the
 ** data write minus 2 for write_d_en + write_fm_data setup. */
@@ -368,8 +371,9 @@ void NukedOpllBackend::loadState()
     if (loadHadOwnState_) {
         opll_t* p = (opll_t*)chipMem;
 
-        p->chip_type    = saveStateGet(sBack, "chip_type", p->chip_type);
+        /* chip_type is not loaded: patchrom stays the build's YM2413 table. */
         p->cycles       = saveStateGet(sBack, "cycles",    p->cycles);
+        if (p->cycles >= CYCLES_PER_FRAME) p->cycles = 0;
         p->slot         = saveStateGet(sBack, "slot",      p->slot);
 
         p->write_data         = (uint8_t)saveStateGet(sBack, "wr_data", p->write_data);
@@ -444,6 +448,7 @@ void NukedOpllBackend::loadState()
         saveStateGetBuffer(sBack, "son",   p->son,   sizeof(p->son));
         saveStateGetBuffer(sBack, "vol",   p->vol,   sizeof(p->vol));
         saveStateGetBuffer(sBack, "inst",  p->inst,  sizeof(p->inst));
+        for (int i = 0; i < 9; i++) p->inst[i] &= 0x0f;
         p->rhythm       = (uint8_t)saveStateGet(sBack, "rhythm",   p->rhythm);
         p->testmode     = (uint8_t)saveStateGet(sBack, "testmode", p->testmode);
         saveStateGetBuffer(sBack, "patch", &p->patch, sizeof(p->patch));
@@ -471,6 +476,7 @@ void NukedOpllBackend::loadState()
         p->rm_enable    = (int8_t)(int32_t)saveStateGet(sBack, "rm_en", (UInt32)(int32_t)p->rm_enable);
         p->rm_noise     = saveStateGet(sBack, "rm_noise", p->rm_noise);
         p->rm_select    = saveStateGet(sBack, "rm_sel",   p->rm_select);
+        if (p->rm_select > 6) p->rm_select = 6;  /* past the last rhythm slot */
         p->rm_hh_bit2   = (uint8_t)saveStateGet(sBack, "rm_hh2", p->rm_hh_bit2);
         p->rm_hh_bit3   = (uint8_t)saveStateGet(sBack, "rm_hh3", p->rm_hh_bit3);
         p->rm_hh_bit7   = (uint8_t)saveStateGet(sBack, "rm_hh7", p->rm_hh_bit7);
@@ -490,13 +496,18 @@ void NukedOpllBackend::loadState()
                 int lw = OPLL_RateConv_getBufferLength();
                 saveStateGetBuffer(sBack, "conv_buf0",  conv->buf[0], lw * sizeof(int16_t));
                 saveStateGetBuffer(sBack, "conv_timer", &conv->timer, sizeof(conv->timer));
+                if (!(conv->timer >= 0 && conv->timer < 1)) conv->timer = 0;
             } else {
                 OPLL_RateConv_reset(conv);
             }
         }
         if (convPresent) {
+            /* Damaged values must neither stall updateBuffer nor hold back
+            ** the next frame sample. */
             saveStateGetBuffer(sBack, "outTime", &outTime, sizeof(outTime));
+            if (!(outTime >= 0 && outTime < MAX_PENDING_FRAMES * f_out)) outTime = 0;
             cyclesInFrame = (int)saveStateGet(sBack, "cyclesInFrame", 0);
+            if (cyclesInFrame < 0 || cyclesInFrame >= CYCLES_PER_FRAME) cyclesInFrame = 0;
             frameSumM     = (int32_t)saveStateGet(sBack, "frameSumM",     0);
             frameSumR     = (int32_t)saveStateGet(sBack, "frameSumR",     0);
         } else {
