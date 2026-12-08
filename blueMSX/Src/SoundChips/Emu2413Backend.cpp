@@ -127,8 +127,7 @@ void Emu2413Backend::setSampleRate(int sampleRate, int oversampling)
 {
     if (sampleRate <= 0) sampleRate = 44100;
     OPLL_setRate(opll, (uint32_t)sampleRate);
-    /* OPLL_setQuality(1) enables EMU2413's high-quality (interpolated)
-    ** rendering path.  Map any oversampling > 1 onto that. */
+    /* No effect: the engine always renders at clock/72 and resamples. */
     OPLL_setQuality(opll, oversampling > 1 ? 1 : 0);
 }
 
