@@ -210,6 +210,8 @@ static void colecoJoyIoLoadState(void* dummy)
     if (joyDevice[1] != NULL && joyDevice[1]->loadState != NULL) {
         joyDevice[1]->loadState(joyDevice[1]);
     }
+
+    boardTimerAdd(rollerTimer, boardSystemTime() + boardFrequency() / 1000);
 }
 
 static void colecoJoyIoSaveState(void* dummy)
