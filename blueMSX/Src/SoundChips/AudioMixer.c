@@ -1150,6 +1150,34 @@ UInt32 mixerGetSampleRate(Mixer* mixer)
     return mixer->rate;
 }
 
+/* Board cycles times rate per output sample: the step of the grid mixerSync counts on. */
+static UInt32 mixerSampleDivisor(void)
+{
+    return mixerCPUFrequency * (boardFrequency() / 3579545);
+}
+
+Int32 mixerSamplePhase(Mixer* mixer, UInt32 time, int phaseBits)
+{
+    UInt32 divisor = mixerSampleDivisor();
+    Int64  s;
+    Int64  phase;
+
+    if (divisor == 0) {
+        return 0;
+    }
+    /* Floor division, so the result is the same whichever sync it is counted from. */
+    s     = (Int64)(Int32)(time - mixer->refTime) * mixer->rate + mixer->refFrag;
+    s    *= (Int64)1 << phaseBits;
+    phase = s >= 0 ? s / divisor : -((-s + divisor - 1) / divisor);
+    if (phase > 0x7fffffff) {
+        return 0x7fffffff;
+    }
+    if (phase < -0x7fffffff) {
+        return -0x7fffffff;
+    }
+    return (Int32)phase;
+}
+
 void mixerSetSampleRate(Mixer* mixer, UInt32 rate)
 {
     int i;
@@ -1604,14 +1632,20 @@ void mixerSync(Mixer* mixer)
     Int16* buffer   = mixer->buffer;
     Int32* chBuff[MAX_CHANNELS];
     MixerWriteCallback tap;
+    UInt32 divisor = mixerSampleDivisor();
     UInt32 count;
     UInt64 elapsed;
     int i;
 
+    /* While the speed reads 0 the time is left for the next sync to count. */
+    if (divisor == 0) {
+        return;
+    }
+
     elapsed        = mixer->rate * (UInt64)(systemTime - mixer->refTime) + mixer->refFrag;
     mixer->refTime = systemTime;
-    mixer->refFrag = (UInt32)(elapsed % (mixerCPUFrequency * (boardFrequency() / 3579545)));
-    count          = (UInt32)(elapsed / (mixerCPUFrequency * (boardFrequency() / 3579545)));
+    mixer->refFrag = (UInt32)(elapsed % divisor);
+    count          = (UInt32)(elapsed / divisor);
 
     if (count == 0 || count > AUDIO_MONO_BUFFER_SIZE) {
         return;
