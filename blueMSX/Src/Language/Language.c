@@ -930,7 +930,7 @@ char* langEnumDiskSvi525Sgl() { return ls->enumDiskSvi525Sgl; }
 char* langEnumDiskSf3Sgl() { return ls->enumDiskSf3Sgl; }
 char* langEnumDiskSize() { return ls->enumDiskSize; }
 char* langEnumDiskFormat() { return ls->enumDiskFormat; }
-char* langEnumDiskFormatUnformatted() { return ls->enumDiskFormatUnformatted; }
+char* langEnumDiskFormatUnformatted(void) { return ls->enumDiskFormatUnformatted; }
 
 
 //----------------------

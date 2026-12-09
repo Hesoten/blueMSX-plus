@@ -150,7 +150,7 @@ void msxEnableCpuFreq_1_5(int enable) {
     }
 }
 
-static void reset()
+static void reset(void)
 {
     UInt32 systemTime = boardSystemTime();
 
@@ -163,7 +163,7 @@ static void reset()
     deviceManagerReset();
 }
 
-static void destroy() {
+static void destroy(void) {
     if (msxDramHandle >= 0) {
         panasonicDramUnregister(msxDramHandle);
         msxDramHandle = -1;
@@ -186,7 +186,7 @@ static void destroy() {
 
 int getPC(){return r800->regs.PC.W;}
 
-static int getRefreshRate()
+static int getRefreshRate(void)
 {
     int rate = videoManagerGetActiveRefreshRate();
     return rate != 0 ? rate : vdpGetRefreshRate();
@@ -215,7 +215,7 @@ static UInt8* getRamPage(int page) {
 	return msxRam + start;
 }
     
-static void saveState()
+static void saveState(void)
 {   
     SaveState* state = saveStateOpenForWrite("msx");
 
@@ -229,7 +229,7 @@ static void saveState()
     rtcSaveState(rtc);
 }
 
-static void loadState()
+static void loadState(void)
 {
     SaveState* state = saveStateOpenForRead("msx");
 
@@ -343,7 +343,7 @@ int msxCreate(Machine* machine,
                           machine->board.type == BOARD_MSX_FORTE_II ? 1 : 2);
 
     if (machine->board.type == BOARD_MSX_FORTE_II) {
-        CoinDevice* coinDevice = coinDeviceCreate(msxPsg);
+        CoinDevice* coinDevice = coinDeviceCreate();
         msxPsgRegisterCassetteRead(msxPsg, coinDeviceRead, coinDevice);
     }
 

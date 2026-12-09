@@ -66,7 +66,7 @@ UInt8 coinDeviceRead(CoinDevice* coinDev)
     return boardRewindInput(BOARD_REWIND_ID_COIN, coinPulse(coinDev));
 }
 
-CoinDevice* coinDeviceCreate()
+CoinDevice* coinDeviceCreate(void)
 {
     DeviceCallbacks callbacks = { destroy, NULL, NULL, NULL };
     CoinDevice* coinDev = (CoinDevice*)calloc(1, sizeof(CoinDevice));

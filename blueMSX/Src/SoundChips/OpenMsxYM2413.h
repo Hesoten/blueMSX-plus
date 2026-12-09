@@ -6,7 +6,7 @@
 
 #include <string>
 
-using namespace std;
+using std::string;
 
 
 typedef unsigned long  EmuTime;

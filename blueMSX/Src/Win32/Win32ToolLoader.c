@@ -123,12 +123,12 @@ Snapshot* __stdcall toolSnapshotCreate() {
         Snapshot* snapshot;
         isUpdating = 1;
         actionEmuTogglePause();
-        snapshot = (Snapshot*)dbgSnapshotCreate(NULL);
+        snapshot = (Snapshot*)dbgSnapshotCreate();
         actionEmuTogglePause();
         isUpdating = 0;
         return snapshot;
     }
-    return (Snapshot*)dbgSnapshotCreate(NULL);
+    return (Snapshot*)dbgSnapshotCreate();
 }
 
 void __stdcall toolSnapshotDestroy(Snapshot* s) {

@@ -1633,7 +1633,7 @@ void actionCartRemove2() {
     actionCartRemove(1);
 }
 
-void actionToggleCartAutoReset() {
+void actionToggleCartAutoReset(void) {
     state.properties->cartridge.autoReset ^= 1;
     archUpdateMenu(0);
 }
