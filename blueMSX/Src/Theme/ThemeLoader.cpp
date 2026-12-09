@@ -318,7 +318,6 @@ static ThemeAction getAction(TiXmlElement* el, const char* actionTag,
     if (0 == strcmp(action, "level-psg"))         return THEME_ACTION(actionVolumeSetPsg);
     if (0 == strcmp(action, "level-pcm"))         return THEME_ACTION(actionVolumeSetPcm);
     if (0 == strcmp(action, "level-io"))          return THEME_ACTION(actionVolumeSetIo);
-    if (0 == strcmp(action, "level-io"))          return THEME_ACTION(actionVolumeSetIo);
     if (0 == strcmp(action, "level-scc"))         return THEME_ACTION(actionVolumeSetScc);
     if (0 == strcmp(action, "level-keyboard"))    return THEME_ACTION(actionVolumeSetKeyboard);
     if (0 == strcmp(action, "level-msxmusic"))    return THEME_ACTION(actionVolumeSetMsxMusic);
