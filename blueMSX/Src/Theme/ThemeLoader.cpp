@@ -285,7 +285,7 @@ static ThemeAction getAction(TiXmlElement* el, const char* actionTag,
     if (0 == strcmp(action, "video-captureplay"))       return THEME_ACTION(actionVideoCapturePlay);
     if (0 == strcmp(action, "video-capturerec"))        return THEME_ACTION(actionVideoCaptureRec);
     if (0 == strcmp(action, "video-capturestop"))       return THEME_ACTION(actionVideoCaptureStop);
-    if (0 == strcmp(action, "video-capturestop"))       return THEME_ACTION(actionVideoCaptureSave);
+    if (0 == strcmp(action, "video-capturesave"))       return THEME_ACTION(actionVideoCaptureSave);
 
     if (0 == strcmp(action, "audio-togglemutemaster"))    return THEME_ACTION(actionMuteToggleMaster);
     if (0 == strcmp(action, "audio-togglemutepsg"))       return THEME_ACTION(actionMuteTogglePsg);
