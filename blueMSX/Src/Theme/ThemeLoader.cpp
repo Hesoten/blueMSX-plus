@@ -373,15 +373,16 @@ static ThemeAction getAction(TiXmlElement* el, const char* actionTag,
 
     if (themeAction.button != NULL) {
         const char* argaStr = el->Attribute(arg1Tag);
-        if (argaStr != NULL) {
-            *arg2 = themeGetNameHash(argaStr);
+        if (argaStr == NULL) {
+            return ThemeAction();
+        }
+        *arg2 = themeGetNameHash(argaStr);
 
-            if (isSetPage) {
-                *arg1 = (LONG_PTR)theme;
-            }
-            if (isOpenWindow) {
-                *arg1 = (LONG_PTR)themeCollection;
-            }
+        if (isSetPage) {
+            *arg1 = (LONG_PTR)theme;
+        }
+        if (isOpenWindow) {
+            *arg1 = (LONG_PTR)themeCollection;
         }
     }
 
