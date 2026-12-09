@@ -1237,6 +1237,12 @@ static void scheduleHi(V9990* v9990, UInt32 time)
     }
     else {
         Int32 line = v9990->regs[R_INT_LINE_LO] + 256 * (v9990->regs[R_INT_LINE_HI] & 0x03);
+        /* On a real V9990 (NTSC, R#16 = 0) IL 229 is the last line the interrupt
+        ** comes on; as in openMSX, the same frame position applies to all modes. */
+        if (!isHighScan(v9990->frameMode) &&
+            v9990->displayStartLine + line >= v9990->frameLines - 3) {
+            return;
+        }
         target = (Int32)v9990->lineZero + (v9990->displayStartLine + line) * lineTicks + xTicks;
         if (target <= t) {
             return;
