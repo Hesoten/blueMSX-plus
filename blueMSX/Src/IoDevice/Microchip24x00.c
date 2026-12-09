@@ -218,7 +218,7 @@ void microchip24x00SaveState(Microchip24x00* rm)
     saveStateSet(state, "address",          rm->address);
     saveStateSet(state, "data",             rm->data);
     saveStateSet(state, "isWriting",        rm->isWriting);
-    saveStateSet(state, "writeCounter",     rm->isWriting);
+    saveStateSet(state, "writeCounter",     rm->writeCounter);
     saveStateSet(state, "writeBufferMask",  rm->writeBufferMask);
     saveStateSet(state, "timeWriting",      rm->timeWriting);
 
