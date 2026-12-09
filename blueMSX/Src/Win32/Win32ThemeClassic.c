@@ -66,6 +66,33 @@ void themeClassicRebuild(ThemeCollection* tc)
 
 #else
 
+/* Buttons call through ButtonEvent, so each action gets a thunk of exactly that type. */
+#define THEME_BUTTON0(f) \
+    static void f##Button(LONG_PTR a1, LONG_PTR a2) { (void)a1; (void)a2; f(); }
+#define THEME_BUTTONXY(f) \
+    static void f##Button(LONG_PTR a1, LONG_PTR a2) { f((int)a1, (int)a2); }
+
+THEME_BUTTON0(actionEmuResetHard)
+THEME_BUTTON0(actionEmuRunPause)
+THEME_BUTTON0(actionEmuStop)
+THEME_BUTTON0(actionCartInsert1)
+THEME_BUTTON0(actionCartInsert2)
+THEME_BUTTON0(actionDiskInsertA)
+THEME_BUTTON0(actionDiskInsertB)
+THEME_BUTTON0(actionCasInsert)
+THEME_BUTTON0(actionWindowSize1x)
+THEME_BUTTON0(actionWindowSize2x)
+THEME_BUTTON0(actionPropShowEmulation)
+THEME_BUTTON0(actionHelpShowHelp)
+THEME_BUTTONXY(actionMenuReset)
+THEME_BUTTONXY(actionMenuCart1)
+THEME_BUTTONXY(actionMenuCart2)
+THEME_BUTTONXY(actionMenuDiskA)
+THEME_BUTTONXY(actionMenuDiskB)
+THEME_BUTTONXY(actionMenuCassette)
+THEME_BUTTONXY(actionMenuZoom)
+THEME_BUTTONXY(actionMenuOptions)
+
 /* Resolve the _DARK resource ID paired with a Classic light bitmap.
    Returns 0 when no _DARK pair exists. */
 static int classicDarkIdFor(int lightId)
@@ -186,29 +213,29 @@ static ThemePage* themeCreateSmall()
     themePageAddText(theme, activeTextCreate(96, 299 + vy, 256, loadClassicResBitmap(IDB_CLASSIC_FONT), 0, 256, 5, 0, 0, 0),   THEME_TRIGGER_TEXT_CPU, THEME_TRIGGER_NONE);
 
     themePageAddDualButton(theme, activeDualButtonCreate(8, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_RESET),
-                                              (ButtonEvent)actionEmuResetHard, 0, 0, 
-                                              (ButtonEvent)actionMenuReset, 8, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionEmuResetHardButton, 0, 0,
+                                              actionMenuResetButton, 8, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(52, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_CART1),
-                                              (ButtonEvent)actionCartInsert1, 0, 0, 
-                                              (ButtonEvent)actionMenuCart1, 52, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionCartInsert1Button, 0, 0,
+                                              actionMenuCart1Button, 52, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(90, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_CART2),
-                                              (ButtonEvent)actionCartInsert2, 0, 0, 
-                                              (ButtonEvent)actionMenuCart2, 90, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionCartInsert2Button, 0, 0,
+                                              actionMenuCart2Button, 90, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(128, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_BTDISKA),
-                                              (ButtonEvent)actionDiskInsertA, 0, 0, 
-                                              (ButtonEvent)actionMenuDiskA, 128, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionDiskInsertAButton, 0, 0,
+                                              actionMenuDiskAButton, 128, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(166, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_BTDISKB),
-                                              (ButtonEvent)actionDiskInsertB, 0, 0, 
-                                              (ButtonEvent)actionMenuDiskB, 166, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionDiskInsertBButton, 0, 0,
+                                              actionMenuDiskBButton, 166, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(204, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_BTCAS),
-                                              (ButtonEvent)actionCasInsert, 0, 0, 
-                                              (ButtonEvent)actionMenuCassette, 204, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionCasInsertButton, 0, 0,
+                                              actionMenuCassetteButton, 204, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(251, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_BTSIZE),
-                                              (ButtonEvent)actionWindowSize2x, 0, 0, 
-                                              (ButtonEvent)actionMenuZoom, 251, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionWindowSize2xButton, 0, 0,
+                                              actionMenuZoomButton, 251, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(289, 22 + vy, 5, 0, loadClassicResBitmap(IDB_CLASSIC_BTOPTIONS),
-                                              (ButtonEvent)actionPropShowEmulation, 0, 0, 
-                                              (ButtonEvent)actionMenuOptions, 289, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
+                                              actionPropShowEmulationButton, 0, 0,
+                                              actionMenuOptionsButton, 289, 47 + vy, 0), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
 
     return theme;
 }
@@ -314,48 +341,48 @@ static ThemePage* themeCreateZoom(int z)
     /* Top button row -- buttons at fixed client y=22 (= SCY(22)) regardless
        of zoom; popup-menu offset y=47 base scaled and shifted likewise. */
     themePageAddDualButton(theme, activeDualButtonCreate(SC(8), SCY(22), 5, 0, BMP(RESET, 5),
-                                          (ButtonEvent)actionEmuResetHard, 0, 0, 
-                                          (ButtonEvent)actionMenuReset, SC(8), SCY(47), 0),
+                                          actionEmuResetHardButton, 0, 0,
+                                          actionMenuResetButton, SC(8), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddButton(theme, activeButtonCreate(SC(52), SCY(22), 4, 0, BMP(PLAY, 4),
-                                          (ButtonEvent)actionEmuRunPause, 0, 0),
+                                          actionEmuRunPauseButton, 0, 0),
                        THEME_TRIGGER_NONE, THEME_TRIGGER_IMG_NOT_RUNNING, THEME_TRIGGER_NONE);
     themePageAddButton(theme, activeButtonCreate(SC(78), SCY(22), 4, 0, BMP(PAUSE, 4),
-                                          (ButtonEvent)actionEmuRunPause, 0, 0),
+                                          actionEmuRunPauseButton, 0, 0),
                        THEME_TRIGGER_NONE, THEME_TRIGGER_IMG_RUNNING, THEME_TRIGGER_NONE);
     themePageAddButton(theme, activeButtonCreate(SC(104), SCY(22), 4, 0, BMP(STOP, 4),
-                                          (ButtonEvent)actionEmuStop, 0, 0),
+                                          actionEmuStopButton, 0, 0),
                        THEME_TRIGGER_NONE, THEME_TRIGGER_IMG_NOT_STOPPED, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(136), SCY(22), 5, 0, BMP(CART1, 5),
-                                          (ButtonEvent)actionCartInsert1, 0, 0, 
-                                          (ButtonEvent)actionMenuCart1, SC(136), SCY(47), 0),
+                                          actionCartInsert1Button, 0, 0,
+                                          actionMenuCart1Button, SC(136), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(174), SCY(22), 5, 0, BMP(CART2, 5),
-                                          (ButtonEvent)actionCartInsert2, 0, 0, 
-                                          (ButtonEvent)actionMenuCart2, SC(174), SCY(47), 0),
+                                          actionCartInsert2Button, 0, 0,
+                                          actionMenuCart2Button, SC(174), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(212), SCY(22), 5, 0, BMP(BTDISKA, 5),
-                                          (ButtonEvent)actionDiskInsertA, 0, 0, 
-                                          (ButtonEvent)actionMenuDiskA, SC(212), SCY(47), 0),
+                                          actionDiskInsertAButton, 0, 0,
+                                          actionMenuDiskAButton, SC(212), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(250), SCY(22), 5, 0, BMP(BTDISKB, 5),
-                                          (ButtonEvent)actionDiskInsertB, 0, 0, 
-                                          (ButtonEvent)actionMenuDiskB, SC(250), SCY(47), 0),
+                                          actionDiskInsertBButton, 0, 0,
+                                          actionMenuDiskBButton, SC(250), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(288), SCY(22), 5, 0, BMP(BTCAS, 5),
-                                          (ButtonEvent)actionCasInsert, 0, 0, 
-                                          (ButtonEvent)actionMenuCassette, SC(288), SCY(47), 0),
+                                          actionCasInsertButton, 0, 0,
+                                          actionMenuCassetteButton, SC(288), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(335), SCY(22), 5, 0, BMP(BTSIZE, 5),
-                                          (ButtonEvent)actionWindowSize1x, 0, 0, 
-                                          (ButtonEvent)actionMenuZoom, SC(335), SCY(47), 0),
+                                          actionWindowSize1xButton, 0, 0,
+                                          actionMenuZoomButton, SC(335), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(373), SCY(22), 5, 0, BMP(BTOPTIONS, 5),
-                                          (ButtonEvent)actionPropShowEmulation, 0, 0, 
-                                          (ButtonEvent)actionMenuOptions, SC(373), SCY(47), 0),
+                                          actionPropShowEmulationButton, 0, 0,
+                                          actionMenuOptionsButton, SC(373), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddButton(theme, activeButtonCreate(SC(420), SCY(22), 4, 0, BMP(BTHELP, 4),
-                                          (ButtonEvent)actionHelpShowHelp, 0, 0),
+                                          actionHelpShowHelpButton, 0, 0),
                        THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
 
     #undef SC
