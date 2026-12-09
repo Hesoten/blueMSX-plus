@@ -272,7 +272,7 @@ static ThemeAction getAction(TiXmlElement* el, const char* actionTag,
     if (0 == strcmp(action, "emu-releasemaxspeed"))     return THEME_ACTION(actionMaxSpeedRelease);
     if (0 == strcmp(action, "emu-togglemaxspeed"))      return THEME_ACTION(actionMaxSpeedToggle);
     if (0 == strcmp(action, "emu-normalspeed"))         return THEME_ACTION(actionEmuSpeedNormal);
-    if (0 == strcmp(action, "emu-increasespeed"))       return THEME_ACTION(actionEmuSpeedDecrease);
+    if (0 == strcmp(action, "emu-increasespeed"))       return THEME_ACTION(actionEmuSpeedIncrease);
     if (0 == strcmp(action, "emu-decreasespeed"))       return THEME_ACTION(actionEmuSpeedDecrease);
     
     if (0 == strcmp(action, "audio-togglerecord"))      return THEME_ACTION(actionToggleWaveCapture);
