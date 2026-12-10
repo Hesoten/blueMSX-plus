@@ -291,6 +291,7 @@ static UInt32       periodicRateSets;
 static BoardTimer*  periodicTimer;
 
 void boardTimerCleanup();
+static int boardTimerYieldToDue(BoardTimer* timer);
 
 #define HIRES_CYCLES_PER_LORES_CYCLE (UInt64)BOARD_TIME64_PER_TICK
 #define boardFrequency64() (HIRES_CYCLES_PER_LORES_CYCLE * boardFrequency())
@@ -580,6 +581,9 @@ static void boardTimerCb(void* dummy, UInt32 time)
         /* Deferred arm: emu was stopped when the user hit Record, so the
         ** snapshot waited until emulation actually started. Keep cap.state
         ** at CAPTURE_REC throughout so a concurrent menu refresh sees it. */
+        if (boardTimerYieldToDue(cap.timer)) {
+            return;
+        }
         if (!boardCaptureArmRecording()) {
             cap.state = CAPTURE_IDLE;
         }
@@ -1304,6 +1308,9 @@ static int snapshotTooSoon(void)
 
 static void onStateSync(void* ref, UInt32 time)
 {
+    if (boardTimerYieldToDue(stateTimer)) {
+        return;
+    }
     /* A medium that cannot be taken back with the MSX leaves nothing to rewind to. */
     if (enableSnapshots && diskHasHostMedium()) {
         ramStateCount = 0;
@@ -1352,6 +1359,10 @@ static void onStateSync(void* ref, UInt32 time)
 
 static void onSync(void* ref, UInt32 time)
 {
+    /* Saves made from the UI wait in the park this sync enters. */
+    if (boardTimerYieldToDue(syncTimer)) {
+        return;
+    }
     doSync(time, DBG_STOP_NONE);
 }
 
@@ -1423,6 +1434,9 @@ int boardRemoveExternalDevices()
 }
 
 static void onBreakpointSync(void* ref, UInt32 time) {
+    if (boardTimerYieldToDue(breakpointTimer)) {
+        return;
+    }
     skipSync = 0;
     doSync(time, DBG_STOP_STEP_BACK);
 }
@@ -2775,6 +2789,20 @@ void boardTimerCleanup()
     }
 
     timeoutCheckBreak = 1;
+}
+
+/* A state saved while another timer is overdue would hold its past time, which
+** the load drops for good. Returns 1 after setting the caller's timer again
+** at the current time, to run after the overdue ones in the same check. */
+static int boardTimerYieldToDue(BoardTimer* timer)
+{
+    BoardTimer* next = timerList->next;
+
+    if (next == timerList || (Int32)(next->timeout - boardSystemTime()) >= 0) {
+        return 0;
+    }
+    boardTimerAdd(timer, boardSystemTime());
+    return 1;
 }
 
 void boardTimerCheckTimeout(void* dummy)
