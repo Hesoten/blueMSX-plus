@@ -1243,9 +1243,8 @@ void emulatorStop() {
 
     debuggerNotifyEmulatorStop();
 
-    /* Same modal-loop-aware wake as emulatorSuspend: if the emu thread
-    ** is parked in archWaitForAckOrSuspend, signal it so it observes
-    ** the new emuState without running out the wrapper's safety timeout. */
+    /* Same wake as emulatorSuspend: an emu thread waiting for a present ack
+    ** leaves the wait at once and parks at its next WaitForSync. */
     archEmuSuspendSignal();
     while (!emuSuspendFlag) {
         archThreadSleep(1);
@@ -1362,10 +1361,8 @@ void emulatorSuspend() {
     if (!switchState(EMU_RUNNING, EMU_SUSPENDED, 0)) {
         return;
     }
-    /* Wake the emu thread if it is mid-wait inside
-    ** archWaitForAckOrSuspend so it observes the suspend immediately
-    ** instead of running out the wrapper's safety timeout. The hook
-    ** is a no-op on platforms without modal-loop coupling. */
+    /* An emu thread waiting for a present ack leaves the wait at once and parks
+    ** at its next WaitForSync, instead of running out the ack timeout. */
     archEmuSuspendSignal();
     while (!emuSuspendFlag) {
         archThreadSleep(1);
@@ -1395,22 +1392,18 @@ static void waitSyncTick(void)
     archEventWait(emuSyncEvent, 100);
 }
 
-/* Cancel-cooperative wait used by archWaitForAckOrSuspend. Mirrors the
-** suspend tail of WaitForSync (set emuSuspendFlag, archEventWait on
-** emuSyncEvent until emuState == EMU_RUNNING) so the emu thread can
-** honour a suspend that arrives while it is blocked on a platform
-** event wait. */
+/* Parked in WaitForSync, waits there for the resume. Elsewhere, such as inside a VDP frame
+** end, returns at once, non-zero unless running: the thread leaves the wait and parks at its
+** next WaitForSync, so nothing saved meanwhile catches a device halfway. */
 int emuWaitForResume(void) {
-    int wasParked = emuSuspendFlag;
-    emuSuspendFlag = 1;
+    if (!emuSuspendFlag) {
+        return emuState != EMU_RUNNING;
+    }
     emuWaitGen++;
-    /* Inside WaitForSync the thread is still parked when this returns, so the flag stays. */
-    do {
-        while (emuState != EMU_RUNNING && !emuExitFlag) {
-            waitSyncTick();
-            EMU_TAP_IF_IDLE();
-        }
-    } while (!wasParked && stayParked());
+    while (emuState != EMU_RUNNING && !emuExitFlag) {
+        waitSyncTick();
+        EMU_TAP_IF_IDLE();
+    }
     setTimerParked(0);
     return emuExitFlag;
 }

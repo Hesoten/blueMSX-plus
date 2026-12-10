@@ -47,8 +47,8 @@ void archSemaphoreWait(void* semaphore, int timeout);
 /* Returns non-zero when the count was taken, zero on timeout. */
 int  archSemaphoreWaitTimeout(void* semaphore, int timeout);
 
-/* Wait wrapper that yields to emuWaitForResume when suspend fires
-** mid-wait, so a Win32 modal loop doesn't freeze the emu thread. */
+/* Ack wait that a suspend cuts short, so a Win32 modal loop doesn't freeze the emu
+** thread: it waits out the suspend if parked in WaitForSync, else times out. */
 #define ARCH_WAIT_ACK     0
 #define ARCH_WAIT_TIMEOUT 1
 int  archWaitForAckOrSuspend(void* ackEvent, int timeoutMs);
