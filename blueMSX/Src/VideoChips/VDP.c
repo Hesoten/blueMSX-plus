@@ -4781,8 +4781,9 @@ static void reset(VDP* vdp)
     vdp->vdpRegs[4]  = 0xff;
     vdp->vdpRegs[5]  = 0xff;
     vdp->vdpRegs[8]  = 0x08;
-    /* No BIOS sets up a secondary VDP, which comes out of reset at 60 Hz. */
-    vdp->vdpRegs[9]  = vdp->secondary ? 0 : (0x02 & vdp->palMask) | vdp->palValue;
+    /* In auto sync only a 50 Hz-only VDP comes out of reset in PAL; the
+    ** others start at 60 Hz until software sets R#9. */
+    vdp->vdpRegs[9]  = ((vdp->vdpVersion == VDP_TMS9929A ? 0x02 : 0) & vdp->palMask) | vdp->palValue;
     vdp->vdpRegs[21] = 0x3b;
     vdp->vdpRegs[22] = 0x05;
     if (vdpIsV9968(vdp)) {
@@ -5059,14 +5060,12 @@ static VDP* create(VdpConnector connector, VdpVersion version, VdpSyncMode sync,
     case VDP_TMS99x8A:
         vdp->registerValueMask = registerValueMaskMSX1;
         vdp->registerMask      = 0x07;
-        vdp->vdpRegs[9]          &= ~0x02;
         vdpVersionString       = langDbgDevTms99x8A();
         vdp->hAdjustSc0        = -2; // 6
         break;
     case VDP_TMS9918A:
         vdp->registerValueMask = registerValueMaskMSX1;
         vdp->registerMask      = 0x07;
-        vdp->vdpRegs[9]          &= ~0x02;
         vdpVersionString       = langDbgDevTms9918A();
         vdp->hAdjustSc0        = -2; // 6
         break;
