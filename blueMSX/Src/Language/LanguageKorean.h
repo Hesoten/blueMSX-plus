@@ -166,6 +166,9 @@ void langInitKorean(LanguageStrings* ls)
     ls->propCaptureAutoName         = "파일 이름 자동";
     ls->propCapturePromptName       = "파일 이름 묻기";
     ls->propCaptureShowToast        = "녹화 완료 시 토스트 표시";
+    ls->propCaptureSpeed            = "에뮬레이션 속도 변경 시:";
+    ls->propCaptureSpeedShown       = "보이는 속도로 녹화";
+    ls->propCaptureSpeedNormal      = "보통 속도 영상으로 녹화";
 
 
     //----------------------

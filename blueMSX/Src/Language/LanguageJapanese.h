@@ -168,6 +168,9 @@ void langInitJapanese(LanguageStrings* ls)
     ls->propCaptureAutoName        = "自動でファイル名を付ける";
     ls->propCapturePromptName      = "保存時にファイル名を指定";
     ls->propCaptureShowToast       = "保存完了時にトーストを表示する";
+    ls->propCaptureSpeed           = "エミュレーション速度変更時:";
+    ls->propCaptureSpeedShown      = "見たままの速度で録画";
+    ls->propCaptureSpeedNormal     = "通常速度の映像として録画";
 
 
     //----------------------

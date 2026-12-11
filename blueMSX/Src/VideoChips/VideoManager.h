@@ -68,6 +68,9 @@ char* videoManagerGetName(int index);
 int videoManagerIsHandleActive(int handle);
 void videoManagerSetRefreshRate(int handle, int rate);
 int videoManagerGetActiveRefreshRate();
+void videoManagerSetFramePeriod(int handle, UInt32 ticks, int frames);
+/* The frames that the shown source's *ticks take, or 0 when it gives no period. */
+int videoManagerGetActiveFramePeriod(UInt32* ticks);
 void videoManagerSetAspectRate(int handle, int rate);
 int videoManagerGetActiveAspectRate();
 int videoManagerActivePacesScreen();

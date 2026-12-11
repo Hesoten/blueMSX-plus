@@ -168,6 +168,9 @@ void langInitFinnish(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Nimeä automaattisesti";
     ls->propCapturePromptName       = "Kysy tiedostonimi";
     ls->propCaptureShowToast        = "Näytä ilmoitus tallennuksen päätyttyä";
+    ls->propCaptureSpeed            = "Muutetulla emulointinopeudella:";
+    ls->propCaptureSpeedShown       = "Tallenna näytetyllä nopeudella";
+    ls->propCaptureSpeedNormal      = "Tallenna normaalinopeudella";
 
 
     //----------------------

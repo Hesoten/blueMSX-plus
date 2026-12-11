@@ -279,6 +279,15 @@ int boardStateLoadIsOldFormat(void)
 static BoardTimerCb periodicCb;
 static void*        periodicRef;
 static UInt32       periodicInterval;
+/* An interval is periodicInterval and periodicRem / periodicDiv ticks; the fractions
+** add up in periodicCarry and come out as whole ticks. */
+static UInt32       periodicRem;
+static UInt32       periodicDiv = 1;
+static UInt32       periodicCarry;
+/* The time the timer's current wait began. */
+static UInt32       periodicFrom;
+/* Counts the rate changes, which may re-arm the timer while its callback is parked. */
+static UInt32       periodicRateSets;
 static BoardTimer*  periodicTimer;
 
 void boardTimerCleanup();
@@ -291,9 +300,21 @@ static void boardPeriodicCallback(void* ref, UInt32 time)
 {
     /* Read once: the UI thread clears it while a recording stops. */
     BoardTimerCb cb = periodicCb;
+    periodicFrom = time;
     if (cb != NULL && periodicInterval > 0) {
+        UInt32 interval = periodicInterval;
+        UInt32 loads = inPlaceLoads;
+        UInt32 rateSets = periodicRateSets;
+        periodicCarry += periodicRem;
+        if (periodicCarry >= periodicDiv) {
+            periodicCarry -= periodicDiv;
+            interval++;
+        }
         cb(periodicRef, time);
-        boardTimerAdd(periodicTimer, time + periodicInterval);
+        /* A replay's end pauses inside the callback; a load or a new rate meanwhile re-armed it. */
+        if (inPlaceLoads == loads && periodicRateSets == rateSets) {
+            boardTimerAdd(periodicTimer, time + interval);
+        }
     }
     else {
         /* Re-arm so a mid-emulation boardSetPeriodicCallback install
@@ -316,6 +337,26 @@ void boardSetPeriodicCallback(BoardTimerCb cb, void* ref, UInt32 freq)
     periodicRef      = ref;
     if (periodicCb != NULL && freq > 0) {
         periodicInterval = boardFrequency() / freq;
+        periodicRem      = 0;
+    }
+}
+
+void boardSetPeriodicRate(BoardTimerCb cb, void* ref, UInt32 num, UInt32 den)
+{
+    UInt64 ticks = (UInt64)boardFrequency() * den;
+
+    periodicCb       = cb;
+    periodicRef      = ref;
+    if (periodicCb != NULL && num > 0) {
+        periodicInterval = (UInt32)(ticks / num);
+        periodicRem      = (UInt32)(ticks % num);
+        periodicDiv      = num;
+        periodicCarry    = 0;
+        /* A machine parked before its first call takes that call at the new rate. */
+        if (periodicTimer != NULL) {
+            periodicRateSets++;
+            boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
+        }
     }
 }
 
@@ -476,8 +517,6 @@ int boardCaptureCompleteAmount() {
     return (int)(1000 * current / length);
 }
 
-extern void actionEmuTogglePause();
-
 /* Snapshot the initial state and begin RLE encoding; returns 1 if armed.
 ** Separate so the deferred (emu-was-stopped) start can arm without first
 ** dropping cap.state to IDLE, which raced the menu refresh (see boardTimerCb). */
@@ -503,6 +542,17 @@ static int boardCaptureArmRecording(void)
     return cap.initStateSize > 0;
 }
 
+static void doSync(UInt32 time, int cause);
+
+/* The replay is over: its sound is mixed up to here and the machine pauses here, on this
+** thread, before it runs another instruction. */
+static void captureFinish(void)
+{
+    cap.state = CAPTURE_IDLE;
+    mixerSync(boardMixer);
+    doSync(boardSystemTime(), DBG_STOP_USER);
+}
+
 static void boardTimerCb(void* dummy, UInt32 time)
 {
     if (cap.state == CAPTURE_PLAY) {
@@ -513,8 +563,8 @@ static void boardTimerCb(void* dummy, UInt32 time)
 
         if (boardSysTime64 >= cap.endTime64
             || cap.endTime64 - boardSysTime64 < HIRES_CYCLES_PER_LORES_CYCLE * 100) {
-            actionEmuTogglePause();
-            cap.state = CAPTURE_IDLE;
+            captureFinish();
+            return;
         }
         else {
             /* Fire at cap.endTime64 when it fits the 32-bit timer window;
@@ -543,8 +593,7 @@ int boardCaptureCheckFinish(void)
     if (cap.state != CAPTURE_PLAY) return 0;
     boardSystemTime64();   // sync 64-bit clock from r800
     if (boardCaptureCompleteAmount() < 1000) return 0;
-    actionEmuTogglePause();
-    cap.state = CAPTURE_IDLE;
+    captureFinish();
     return 1;
 }
 
@@ -1155,23 +1204,28 @@ void boardSetReplaySlice(int replay)
     replaySlice = replay;
 }
 
+int boardIsSkippingSync(void)
+{
+    return skipSync;
+}
+
 /* cause is DBG_STOP_NONE for a plain sync, else why the machine is to stop there. */
 static void doSync(UInt32 time, int cause)
 {
     int execTime = 10;
     UInt32 loads = inPlaceLoads;
     if (!skipSync) {
-        /* What ran since the last sync goes to the WAV under the gate it ran
-        ** with, before the sync may load an earlier snapshot. */
-        if (mixerIsLogging(boardMixer)) {
+        /* What ran since the last sync goes to the WAV and the recording under
+        ** the gate it ran with, before the sync may load an earlier snapshot. */
+        if (mixerIsLogging(boardMixer) || mixerIsTapped(boardMixer)) {
             mixerSync(boardMixer);
         }
         execTime = syncToRealClock(casActive ? BOARD_BOOST_TAPE :
                                    fdcActive ? BOARD_BOOST_DISK : BOARD_BOOST_NONE,
                                    cause);
     }
-    /* A replay of time already run stays out of a WAV capture; a step back runs
-    ** its replay with the sync skipped. */
+    /* A replay of time already run stays out of a WAV capture and a recording;
+    ** a step back runs its replay with the sync skipped. */
     mixerSetReplay(boardMixer, replaySlice || skipSync);
     if (execTime == -99) {
         boardInfo.stop(boardInfo.cpuRef);
@@ -1620,7 +1674,8 @@ static int boardLoadStateInPlace(const char* stateFile, int traceReason)
     boardTimerAdd(mixerTimer, boardSystemTime() + boardFrequency() / 50);
     
     if (boardPeriodicCallback != NULL) {
-        boardTimerAdd(periodicTimer, boardSystemTime() + periodicInterval);
+        periodicFrom = boardSystemTime();
+        boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
     }
 #endif
     keyMatrixInputBoardRearm(traceReason == DEBUG_TRACE_REWIND);
@@ -1869,7 +1924,8 @@ int boardRun(Machine* machine,
         
         if (boardPeriodicCallback != NULL) {
             periodicTimer = boardTimerCreate(boardPeriodicCallback, periodicRef);
-            boardTimerAdd(periodicTimer, boardSystemTime() + periodicInterval);
+            periodicFrom = boardSystemTime();
+            boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
         }
 
         keyMatrixInputBoardStart();
@@ -2192,10 +2248,31 @@ void boardSetFrequency(int frequency)
 
 int boardGetRefreshRate()
 {
-    if (boardRunning) {
+    /* Running is set before the machine fills in its board info. */
+    if (boardRunning && boardInfo.getRefreshRate != NULL) {
         return boardInfo.getRefreshRate();
     }
     return 0;
+}
+
+/* The board ticks that the shown display takes for *frames frames (2 for a pair of
+** interlaced fields, else 1); 0 without a machine running, or while a display that
+** gives no period is shown. */
+UInt32 boardGetFramePeriod(int* frames)
+{
+    UInt32 ticks;
+    if (!boardRunning || boardInfo.getRefreshRate == NULL) {
+        return 0;
+    }
+    *frames = videoManagerGetActiveFramePeriod(&ticks);
+    if (*frames > 0) {
+        return ticks;
+    }
+    if (videoManagerGetActiveRefreshRate() != 0) {
+        return 0;
+    }
+    *frames = 1;
+    return (UInt32)vdpGetFramePeriod();
 }
 
 /* Every BOARD_INT_* name with what the status calls it. */

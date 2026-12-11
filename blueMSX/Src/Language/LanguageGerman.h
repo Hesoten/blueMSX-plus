@@ -166,6 +166,9 @@ void langInitGerman(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Dateiname automatisch";
     ls->propCapturePromptName       = "Nach Dateinamen fragen";
     ls->propCaptureShowToast        = "Hinweis nach Aufnahme anzeigen";
+    ls->propCaptureSpeed            = "Bei geändertem Tempo:";
+    ls->propCaptureSpeedShown       = "Wie gezeigt aufnehmen";
+    ls->propCaptureSpeedNormal      = "In Normaltempo aufnehmen";
 
 
     //----------------------

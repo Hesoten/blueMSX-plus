@@ -44,6 +44,10 @@ static const char* VdpNames[] = { "V9938", "V9958", "TMS9929A", "TMS99x8A", "TMS
 void vdpCreate(VdpConnector connector, VdpVersion version, VdpSyncMode sync, int vramPages);
 
 int  vdpGetRefreshRate();
+/* Board ticks from one frame of the machine's VDP to the next. */
+int  vdpGetFramePeriod();
+/* Board ticks of one frame at 50 Hz (pal set) or 60 Hz. */
+int  vdpNominalFramePeriod(int pal);
 
 void vdpSetSpritesEnable(int enable);
 int  vdpGetSpritesEnable();
@@ -116,6 +120,8 @@ void vdpResetSecondary(struct VDP* vdp);
 void vdpSaveStateSecondary(struct VDP* vdp);
 void vdpLoadStateSecondary(struct VDP* vdp);
 int  vdpGetVideoHandle(struct VDP* vdp);
+/* Board ticks from one frame of vdp to the next. */
+int  vdpGetFramePeriodOf(struct VDP* vdp);
 int  vdpGetScreenMode(struct VDP* vdp);
 /* R#1 BL. */
 int  vdpIsDisplayOn(struct VDP* vdp);

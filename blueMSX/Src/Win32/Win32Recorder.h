@@ -68,6 +68,9 @@ void recorderRequestStop(int reason);
 /* From the display device, on the UI thread: the recording lost its capture
 ** for good. Posts the stop rather than stopping inside the device reset. */
 void recorderCaptureLost(void);
+/* From the display device, on the UI thread, before the window presents fb: a live
+** recording takes it there when it wants it. Non-zero if it did. */
+int  recorderCaptureShown(FrameBuffer* fb, Video* pVideo, D3DProperties* props);
 
 /* Call from the app's shutdown path (just before propDestroy / propSave).
 ** Restores syncMethod/speed snapshot if a render is still active so the

@@ -2424,6 +2424,7 @@ static void captureBrowseDir(HWND hDlg, int editId, char* propPath)
 static BOOL_DLG_RET CALLBACK captureDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM lParam) {
     static Properties* pProperties;
     static char* videoCodecList[] = { "H.264 (AVC)", "H.265 (HEVC)", NULL };
+    char* speedList[3];
 
     switch (iMsg) {
     case WM_INITDIALOG:
@@ -2440,6 +2441,7 @@ static BOOL_DLG_RET CALLBACK captureDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam,
 
         SetDlgItemTextU(hDlg, IDC_CAPTURE_VIDEO_GB,            langPropCaptureVideoGB());
         SetDlgItemTextU(hDlg, IDC_CAPTURE_VIDEO_CODEC_TEXT,    langPropCaptureCodec());
+        SetDlgItemTextU(hDlg, IDC_CAPTURE_VIDEO_SPEED_TEXT,    langPropCaptureSpeed());
         SetDlgItemTextU(hDlg, IDC_CAPTURE_VIDEO_DIR_TEXT,      langPropCaptureSaveDir());
         SetDlgItemTextU(hDlg, IDC_CAPTURE_VIDEO_AUTO,          langPropCaptureAutoName());
         SetDlgItemTextU(hDlg, IDC_CAPTURE_VIDEO_PROMPT,        langPropCapturePromptName());
@@ -2494,6 +2496,11 @@ static BOOL_DLG_RET CALLBACK captureDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam,
                                CAP_VIDEO_HEVC, 0);
             EnableWindow(GetDlgItem(hDlg, IDC_CAPTURE_VIDEO_CODEC), FALSE);
         }
+
+        speedList[CAP_SPEED_SHOWN]  = langPropCaptureSpeedShown();
+        speedList[CAP_SPEED_NORMAL] = langPropCaptureSpeedNormal();
+        speedList[2]                = NULL;
+        initDropList(hDlg, IDC_CAPTURE_VIDEO_SPEED, speedList, pProperties->capture.speedRecording);
 
         win32CommonApplyDark(hDlg);
         return FALSE;
@@ -2550,6 +2557,9 @@ static BOOL_DLG_RET CALLBACK captureDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam,
                 if (sel > CAP_VIDEO_HEVC) sel = CAP_VIDEO_HEVC;
                 pProperties->capture.videoCodec = sel;
             }
+            pProperties->capture.speedRecording =
+                SendDlgItemMessage(hDlg, IDC_CAPTURE_VIDEO_SPEED, CB_GETCURSEL, 0, 0) == CAP_SPEED_NORMAL
+                ? CAP_SPEED_NORMAL : CAP_SPEED_SHOWN;
 
             /* Push paths back to the runtime statics so already-open
             ** recording paths reflect the new dir on next start. */

@@ -216,6 +216,8 @@ static void syncRates(Video9000* v)
     if (mode == MODE_VDP) {
         v9990SetPresenter(v->v9990, -1, 0);
         videoManagerSetPacesScreen(v->handle, 0);
+        /* The period first, so a reader between the two goes by the refresh rate. */
+        videoManagerSetFramePeriod(v->handle, 0, 0);
         videoManagerSetRefreshRate(v->handle, 0);
         videoManagerSetAspectRate(v->handle, 0);
     }

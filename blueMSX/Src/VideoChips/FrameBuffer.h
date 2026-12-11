@@ -54,6 +54,7 @@ typedef void FrameBuffer;
 #else
 typedef struct {
     int age;           // Internal use
+    UInt64 recMark;    // Live recording: the recorder's stamp when completed; 0: not recorded
     InterlaceMode interlace;
     int interlaceRaster; // 1 when the raster is shifted a half line (480-raster).
                          // Independent of `interlace`: one page on that raster
@@ -70,6 +71,11 @@ typedef struct FrameBufferData FrameBufferData;
 ** completed and that frame as drawn before frame blending, or with NULLs
 ** when the frame buffer is destroyed. */
 typedef void (*FrameBufferFlipHook)(void* ref, FrameBuffer* completed, FrameBuffer* drawn);
+
+/* For a live recording: mark gives the recMark of a frame of the shown source as
+** it completes, before the view can take it; shown then sees that frame. */
+typedef UInt64 (*FrameBufferMarkFn)(void);
+typedef void (*FrameBufferShownFn)(FrameBuffer* completed);
 
 typedef enum {
     MIXMODE_INTERNAL = 1,
@@ -88,6 +94,7 @@ FrameBuffer* frameBufferFlipDrawFrame();
 FrameBuffer* frameBufferFlipDrawFrameOf(FrameBufferData* frameData);
 FrameBuffer* frameBufferGetLastCompletedOf(FrameBufferData* frameData);
 void frameBufferSetFlipHook(FrameBufferData* frameData, FrameBufferFlipHook hook, void* ref);
+void frameBufferSetRecordHooks(FrameBufferMarkFn mark, FrameBufferShownFn shown);
 /* The frame a flip last completed, as drawn before blending, or NULL; *seq
 ** gets the flip that recorded it and *flips the flips so far. They differ
 ** when the frame count changed while a later frame was drawn. Emulator thread. */

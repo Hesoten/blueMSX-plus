@@ -383,6 +383,9 @@ char* langPropCaptureCodec()           { return ls->propCaptureCodec; }
 char* langPropCaptureAutoName()        { return ls->propCaptureAutoName; }
 char* langPropCapturePromptName()      { return ls->propCapturePromptName; }
 char* langPropCaptureShowToast()       { return ls->propCaptureShowToast; }
+char* langPropCaptureSpeed()           { return ls->propCaptureSpeed; }
+char* langPropCaptureSpeedShown()      { return ls->propCaptureSpeedShown; }
+char* langPropCaptureSpeedNormal()     { return ls->propCaptureSpeedNormal; }
 
 
 //----------------------

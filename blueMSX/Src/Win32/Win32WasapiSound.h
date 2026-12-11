@@ -39,6 +39,19 @@ void wasapiSoundSuspend(WasapiSound* ws);
 void wasapiSoundResume(WasapiSound* ws);
 void wasapiSoundSetFastForward(WasapiSound* ws, int enable);
 
+/* Frames the output ring holds, about 186 ms at 44.1 kHz. */
+#define WASAPI_RING_FRAMES 8192
+/* The output ring's rule for a write of count samples of ch channels with avail of size
+** queued, kept shallow while fastForward; zero drops it. A live recording models the ring
+** heard in fast-forward with it, so the two skip alike. *resumed: first write after a skip. */
+int wasapiRingTakes(UInt32 avail, UInt32 size, UInt32 ch, BOOL fastForward,
+                    UInt32 count, BOOL* skipping, BOOL* resumed);
+/* The ramp the output plays from last, the frame before a skip, into what follows: up to
+** *left of frames frames of src go to dst, ramped; *left starts at WASAPI_SPLICE_FRAMES. */
+#define WASAPI_SPLICE_FRAMES 128
+UInt32 wasapiSpliceRamp(Int16* dst, const Int16* src, UInt32 frames, UInt32 ch,
+                        const Int16* last, UInt32* left);
+
 /* Actual endpoint buffer size in ms (rounded), 0 if WASAPI not active. */
 UInt32 wasapiSoundGetActualBufferMs(void);
 

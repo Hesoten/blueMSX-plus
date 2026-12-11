@@ -61,6 +61,7 @@ static void frameDone(void* ref, struct VDP* vdp, int isPal, int early)
 
     if (rate != rm->rate) {
         rm->rate = rate;
+        videoManagerSetFramePeriod(handle, (UInt32)vdpGetFramePeriodOf(vdp), 1);
         videoManagerSetRefreshRate(handle, rate);
     }
     if (!rm->shown && vdpIsDisplayOn(vdp)) {

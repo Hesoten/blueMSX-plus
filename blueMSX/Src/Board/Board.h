@@ -198,6 +198,7 @@ int boardIsParkedInBreakpointStop(void);
 
 void boardSetFrequency(int frequency);
 int  boardGetRefreshRate();
+UInt32 boardGetFramePeriod(int* frames);
 
 void boardSetBreakpoint(UInt16 address);
 void boardClearBreakpoint(UInt16 address);
@@ -325,6 +326,8 @@ void   boardSyncSoon(void);
 /* Called by the sync for the run it hands out: 1 when that run replays time already run,
 ** as reverse play and a step back do. Emulation thread only. */
 void   boardSetReplaySlice(int replay);
+/* 1 while a step back replays up to its frame with the sync skipped. */
+int    boardIsSkippingSync(void);
 
 int boardInsertExternalDevices();
 int boardRemoveExternalDevices();
@@ -376,6 +379,9 @@ void boardSetVideoAutodetect(int value);
 int  boardGetVideoAutodetect();
 
 void boardSetPeriodicCallback(BoardTimerCb cb, void* reference, UInt32 frequency);
+/* As boardSetPeriodicCallback at num / den calls a second, the calls keeping that exact rate.
+** Only while no machine runs or the emulation thread is parked; a pending call moves to the rate. */
+void boardSetPeriodicRate(BoardTimerCb cb, void* reference, UInt32 num, UInt32 den);
 
 #endif /* BOARD_H */
 

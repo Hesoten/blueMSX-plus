@@ -234,6 +234,12 @@ ValueNamePair CapVideoCodecPair[] = {
     { -1,                          "" },
 };
 
+ValueNamePair CapSpeedPair[] = {
+    { CAP_SPEED_SHOWN,             "shown" },
+    { CAP_SPEED_NORMAL,            "normal" },
+    { -1,                          "" },
+};
+
 ValueNamePair CapImgFormatPair[] = {
     { CAP_IMG_PNG,                 "png" },
     { CAP_IMG_BMP,                 "bmp" },
@@ -340,7 +346,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->video.recordHdr             = 0;     /* default: SDR recording */
     properties->video.colorSaturationWidth  = 2;
     properties->video.detectActiveMonitor   = 1;
-    properties->video.captureFps            = 60;
+    properties->video.captureFps            = 0;     /* 0: the replay's own frame rate */
     properties->video.captureSize           = 1;
     
     properties->video.d3d.aspectRatioType   = P_D3D_AR_AUTO;
@@ -663,6 +669,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->capture.audioFormat              = CAP_AUDIO_WAV;
     properties->capture.audioBitrateKbps         = 192;
     properties->capture.videoCodec               = CAP_VIDEO_H264;
+    properties->capture.speedRecording           = CAP_SPEED_SHOWN;
     properties->capture.screenshotFormat         = CAP_IMG_PNG;
     properties->capture.audioPromptFilename      = 0;
     properties->capture.videoPromptFilename      = 0;
@@ -1042,6 +1049,7 @@ static void propLoad(Properties* properties)
     GET_ENUM_VALUE_2(propFile, capture, audioFormat,              CapAudioFormatPair);
     GET_INT_VALUE_2(propFile,  capture, audioBitrateKbps);
     GET_ENUM_VALUE_2(propFile, capture, videoCodec,               CapVideoCodecPair);
+    GET_ENUM_VALUE_2(propFile, capture, speedRecording,           CapSpeedPair);
     GET_ENUM_VALUE_2(propFile, capture, screenshotFormat,         CapImgFormatPair);
     GET_ENUM_VALUE_2(propFile, capture, audioPromptFilename,      BoolPair);
     GET_ENUM_VALUE_2(propFile, capture, videoPromptFilename,      BoolPair);
@@ -1478,6 +1486,7 @@ void propSave(Properties* properties)
     SET_ENUM_VALUE_2(propFile, capture, audioFormat,              CapAudioFormatPair);
     SET_INT_VALUE_2(propFile,  capture, audioBitrateKbps);
     SET_ENUM_VALUE_2(propFile, capture, videoCodec,               CapVideoCodecPair);
+    SET_ENUM_VALUE_2(propFile, capture, speedRecording,           CapSpeedPair);
     SET_ENUM_VALUE_2(propFile, capture, screenshotFormat,         CapImgFormatPair);
     SET_ENUM_VALUE_2(propFile, capture, audioPromptFilename,      YesNoPair);
     SET_ENUM_VALUE_2(propFile, capture, videoPromptFilename,      YesNoPair);

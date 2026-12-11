@@ -166,6 +166,9 @@ void langInitRussian(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Авто-имя файла";
     ls->propCapturePromptName       = "Запрашивать имя файла";
     ls->propCaptureShowToast        = "Показывать уведомление по завершении";
+    ls->propCaptureSpeed            = "Запись при другой скорости:";
+    ls->propCaptureSpeedShown       = "С видимой скоростью";
+    ls->propCaptureSpeedNormal      = "С обычной скоростью";
 
 
     //----------------------

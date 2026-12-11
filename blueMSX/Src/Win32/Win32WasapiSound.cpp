@@ -43,8 +43,7 @@ extern "C" {
 //  constants
 
 // Ring buffer depth in frames (power of two for fast modulo).
-// 8192 frames at 44100 Hz stereo ~ 186 ms -- generous headroom.
-#define RING_FRAMES     8192
+#define RING_FRAMES     WASAPI_RING_FRAMES
 
 // WASAPI buffer floor: 1 ms (100-ns units); engine period is typically
 // 3-10 ms shared mode, fall back to DirectSound if Initialize fails.
@@ -65,7 +64,7 @@ extern "C" {
 #define FAST_FORWARD_HEADROOM  (2 * MAX_FRAGMENT_SAMPLES)
 
 // Frames to ramp back in after an overflow skip splice (about 3 ms).
-#define SPLICE_FRAMES   128
+#define SPLICE_FRAMES   WASAPI_SPLICE_FRAMES
 
 // Last measured endpoint buffer size in ms (0 = WASAPI not active).
 static UInt32 g_actualBufferMs = 0;
@@ -210,44 +209,64 @@ static UInt32 wasapiDelay(void* ref)
 
 //  write callback (emulator thread)
 
+// Overflow hysteresis: a producer ahead of real time skips until the ring
+// drains, so it yields one splice, not a chop. Fast-forwarding keeps the
+// ring shallow so the sound after it is neither late nor overrunning.
+extern "C" int wasapiRingTakes(UInt32 avail, UInt32 size, UInt32 ch, BOOL fastForward,
+                               UInt32 count, BOOL* skipping, BOOL* resumed)
+{
+    UInt32 prime  = PRIME_FRAMES * ch;
+    UInt32 limit  = fastForward ? prime + FAST_FORWARD_HEADROOM : size - 1;
+    UInt32 resume = fastForward ? prime : size / 2;
+    *resumed = FALSE;
+    if (*skipping) {
+        if (avail > resume) return 0;
+        *skipping = FALSE;
+        *resumed  = TRUE;
+    }
+    if (avail + count > limit) {
+        *skipping = TRUE;
+        return 0;
+    }
+    return 1;
+}
+
+// Ramp from the last pre-skip frame into the new data so the splice does not
+// land as a step discontinuity.
+extern "C" UInt32 wasapiSpliceRamp(Int16* dst, const Int16* src, UInt32 frames, UInt32 ch,
+                                   const Int16* last, UInt32* left)
+{
+    UInt32 n = *left < frames ? *left : frames;
+    for (UInt32 i = 0; i < n; i++) {
+        UInt32 k = SPLICE_FRAMES - *left + i + 1;
+        for (UInt32 c = 0; c < ch; c++) {
+            dst[i * ch + c] = (Int16)(((Int32)src[i * ch + c] * (Int32)k +
+                (Int32)last[c] * (Int32)(SPLICE_FRAMES - k)) / SPLICE_FRAMES);
+        }
+    }
+    *left -= n;
+    return n;
+}
+
 static Int32 wasapiWrite(void* ref, Int16* buf, UInt32 count)
 {
     WasapiSound* ws = (WasapiSound*)ref;
     if (ws->suspended || count == 0) return 0;
 
-    // Overflow hysteresis: a producer ahead of real time skips until the ring
-    // drains, so it yields one splice, not a chop. Fast-forwarding keeps the
-    // ring shallow so the sound after it is neither late nor overrunning.
-    UINT32 avail  = ringAvail(ws);
-    UINT32 prime  = PRIME_FRAMES * ws->channels;
-    UINT32 limit  = ws->fastForward ? prime + FAST_FORWARD_HEADROOM : ws->ringSize - 1;
-    UINT32 resume = ws->fastForward ? prime : ws->ringSize / 2;
-    if (ws->skipping) {
-        if (avail > resume) return 0;
-        ws->skipping     = FALSE;
-        ws->spliceFrames = SPLICE_FRAMES;
-    }
-    if (avail + count > limit) {
-        ws->skipping = TRUE;
+    BOOL resumed;
+    if (!wasapiRingTakes(ringAvail(ws), ws->ringSize, ws->channels, ws->fastForward, count,
+                         &ws->skipping, &resumed)) {
         return 0;
+    }
+    if (resumed) {
+        ws->spliceFrames = SPLICE_FRAMES;
     }
 
     UINT32 ch = ws->channels;
     if (ws->spliceFrames > 0) {
-        // Ramp from the last pre-skip frame into the new data so the
-        // splice does not land as a step discontinuity. Blend into a
-        // local copy; the mixer still owns buf (WAV capture taps it).
+        // Blend into a local copy; the mixer still owns buf (WAV capture taps it).
         Int16  tmp[SPLICE_FRAMES * 2];
-        UINT32 frames = count / ch;
-        UINT32 n = ws->spliceFrames < frames ? ws->spliceFrames : frames;
-        for (UINT32 i = 0; i < n; i++) {
-            UINT32 k = SPLICE_FRAMES - ws->spliceFrames + i + 1;
-            for (UINT32 c = 0; c < ch; c++) {
-                tmp[i * ch + c] = (Int16)(((Int32)buf[i * ch + c] * (Int32)k +
-                    (Int32)ws->lastWritten[c] * (Int32)(SPLICE_FRAMES - k)) / SPLICE_FRAMES);
-            }
-        }
-        ws->spliceFrames -= n;
+        UINT32 n = wasapiSpliceRamp(tmp, buf, count / ch, ch, ws->lastWritten, &ws->spliceFrames);
         ringWrite(ws, tmp, n * ch);
         if (n * ch < count) ringWrite(ws, buf + n * ch, count - n * ch);
     } else {

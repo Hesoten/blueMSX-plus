@@ -165,6 +165,9 @@ typedef struct {
     char* propCaptureAutoName;
     char* propCapturePromptName;
     char* propCaptureShowToast;
+    char* propCaptureSpeed;
+    char* propCaptureSpeedShown;
+    char* propCaptureSpeedNormal;
 
 
     //----------------------

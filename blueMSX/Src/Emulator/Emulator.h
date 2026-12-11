@@ -75,6 +75,9 @@ void emulatorResume();
 /* While held, emulatorResume does nothing: whoever suspended the machine to
 ** ask a question keeps it suspended until the answer is acted on. */
 void emulatorHoldSuspended(int hold);
+/* While held, a start leaves the machine suspended before it runs and nothing
+** resumes it; emulatorResume runs it once the hold is let go. */
+void emulatorHoldStart(int hold);
 void emulatorDoResume();
 /* Suspend-yield helper invoked from archWaitForAckOrSuspend: parks the
 ** emu thread until emuState returns to EMU_RUNNING. Returns non-zero
@@ -185,6 +188,32 @@ int  emulatorIsEmuThread(void);
 ** a frame's last displayed line, a VDP with VDP_SHOWN (on a cartridge VDP_SECONDARY_SHOWN) at
 ** the end of its active display, inside their own access or timer: the hook must not sync them. */
 void emulatorTap(EmuTapPoint point);
+
+/* How a live recording takes the run a sync hands out; HOLD_REV, BACKSTEP and STEP are silent. */
+typedef enum {
+    EMU_REC_FORWARD,    /* the sound it makes and the frames it shows */
+    EMU_REC_HOLD_REV,   /* reverse play: by the wall clock */
+    EMU_REC_BACKSTEP,   /* a step back: one frame slot at its end */
+    EMU_REC_STEP,       /* a step: one frame slot for each frame it shows */
+    EMU_REC_FAST        /* max speed or a load boost: as seen, or as FORWARD */
+} EmuRecMode;
+/* Called on the emulation thread as each sync hands out a run. */
+typedef void (*EmuRecordFn)(EmuRecMode mode);
+void emulatorSetRecordHook(EmuRecordFn fn);
+/* Called on the emulation thread where reverse play or a step back has put a frame on
+** screen (shown) and where a step back ends, which takes a frame slot (slot). */
+typedef void (*EmuRecordArriveFn)(int shown, int slot);
+void emulatorSetRecordArrive(EmuRecordArriveFn fn);
+/* Non-zero for a live recording taken as if run at normal speed: the sound is made at
+** normal tempo and pitch whatever the speed, and a sync hands out at most sliceMs of
+** emulated time. 0 ends it; the change takes effect at the next sync. */
+void emulatorSetRecordNormalSpeed(int sliceMs);
+/* Waits up to ms for a recording at normal speed to have room for the next run; non-zero
+** once it has, or once it takes no more frames. A sync waits on it while it runs. */
+typedef int (*EmuRecordRoomFn)(int ms);
+void emulatorSetRecordRoom(EmuRecordRoomFn fn);
+/* Goes up whenever the emulation thread waits for a resume, so a wall clock restarts. */
+UInt32 emulatorWaitGeneration(void);
 
 /* Waits for a capture running on the emulator thread to end. Call it after
 ** unpublishing a chip and before freeing it, never while the tap's lock is

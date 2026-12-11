@@ -572,6 +572,9 @@ typedef struct {
 /* Capture properties: paths, formats, filename behavior, completion notification. */
 enum { CAP_AUDIO_WAV = 0, CAP_AUDIO_MP3 = 1, CAP_AUDIO_AAC = 2 };
 enum { CAP_VIDEO_H264 = 0, CAP_VIDEO_HEVC = 1 };
+/* A live recording at a speed other than normal: at the speed it was seen, or every
+** frame and its sound as if run at normal speed. */
+enum { CAP_SPEED_SHOWN = 0, CAP_SPEED_NORMAL = 1 };
 enum { CAP_IMG_PNG = 0, CAP_IMG_BMP = 1 };
 
 typedef struct {
@@ -583,6 +586,7 @@ typedef struct {
     int  audioFormat;
     int  audioBitrateKbps;
     int  videoCodec;
+    int  speedRecording;
     int  screenshotFormat;
 
     int  audioPromptFilename;

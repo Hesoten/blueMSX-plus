@@ -96,12 +96,14 @@ Int32 mixerIsChannelTypeActive(Mixer* mixer, Int32 channelType, Int32 reset);
 /* Write callback registration for audio drivers */
 void mixerSetWriteCallback(Mixer* mixer, MixerWriteCallback callback, void*, int);
 
-/* Optional read-only tap that fires right after the audio driver's write
-** callback for every fragment. Used by the live recorder so it can encode
-** the master mix without displacing the playback driver. The tap reuses
-** the same fragment cadence the playback driver established via
-** mixerSetWriteCallback. Pass callback=NULL to remove the tap. */
+/* Optional read-only tap on the master mix, for the live recorder; it gets
+** what each sync made at the end of that sync, a replay left out. Pass
+** callback=NULL to remove the tap. */
 void mixerSetTapCallback(Mixer* mixer, MixerWriteCallback callback, void* ref);
+int  mixerIsTapped(Mixer* mixer);
+/* Stereo frames the mix owes for the board time since its last sync; made by
+** the next sync. Emulation thread. */
+UInt32 mixerPendingFrames(Mixer* mixer);
 
 /* Frames handed to the driver that have not been heard yet. The meters
 ** subtract it to show what plays now. UI thread; NULL means none. */
@@ -121,7 +123,8 @@ void mixerEnableDetailMeters(Mixer* mixer, Int32 enable);
 /* File logging methods */
 void mixerStartLog(Mixer* mixer, char* fileName);
 int  mixerIsLogging(Mixer* mixer);
-/* 1 while the emulation replays time already run: that sound stays out of the log. */
+/* 1 while the emulation replays time already run: that sound stays out of the
+** log and the tap. */
 void mixerSetReplay(Mixer* mixer, int replay);
 void mixerStopLog(Mixer* mixer);
 
@@ -265,7 +268,10 @@ void mixerGetInstanceSetting(Mixer* mixer, Int32 type, Int32 slot, Int32 sslot, 
 UInt32 mixerGetPartlyMutedTypes(Mixer* mixer);
 
 void mixerSetBoardFrequency(int CPUFrequency);
+/* Hold the mixer at CPUFrequency whatever the board is set to, for a render and for a
+** live recording, the render's first; 0 lets go. */
 void mixerSetBoardFrequencyFixed(int CPUFrequency);
+void mixerSetRecordFrequency(int CPUFrequency);
 /* The clock the mixer counts samples by; 3579545 at normal speed. */
 int  mixerGetBoardFrequency(void);
 

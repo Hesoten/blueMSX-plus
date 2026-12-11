@@ -166,6 +166,9 @@ void langInitEnglish(LanguageStrings* ls)
     ls->propCaptureAutoName        = "Auto-name file";
     ls->propCapturePromptName      = "Prompt for filename";
     ls->propCaptureShowToast       = "Show toast on capture completion";
+    ls->propCaptureSpeed           = "When emulation speed changes:";
+    ls->propCaptureSpeedShown      = "Record at the speed shown";
+    ls->propCaptureSpeedNormal     = "Record as normal-speed video";
 
 
     //----------------------

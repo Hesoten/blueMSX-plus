@@ -60,11 +60,19 @@ int  D3D12IsSystemHdrEnabled(void);
 ** stall it. */
 /* hdr: 0 = BGRA8; 1 = R10G10B10A2_UNORM PQ.  Caller sets up the
 ** SinkWriter input type to match. */
-int  D3D12RecordBegin(int width, int height, int hdr);
+/* shown: a live recording, which also captures the frames the window shows. */
+int  D3D12RecordBegin(int width, int height, int hdr, int shown);
 int  D3D12RecordCaptureFromFrame(FrameBuffer* fb, Video* pVideo,
                                  D3DProperties* props,
                                  void* dstBgra32, int dstPitch);
 void D3D12RecordEnd(void);
+/* UI thread, before the window presents fb: draws it for the recording into a readback
+** slot, without ever waiting; non-zero with the slot and its set if it did. */
+int  D3D12RecordCaptureShown(FrameBuffer* fb, Video* pVideo, D3DProperties* props,
+                             int* slot, unsigned* epoch);
+/* Recorder worker: copies out a slot from D3D12RecordCaptureShown and frees it (dst
+** NULL only frees). 0 when the display was reset meanwhile. */
+int  D3D12RecordFetchShown(int slot, unsigned epoch, void* dstBgra32, int dstPitch);
 
 /* HDR offline-preview swap chain bound to a child HWND in the modal
 ** render dialog; lifetime is the dialog's. */

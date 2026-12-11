@@ -35,6 +35,9 @@ void* archEventCreate(int initState);
 void archEventDestroy(void* event);
 void archEventSet(void* event);
 void archEventWait(void* event, int timeout);
+/* Waits for the event or for thread to end, delivering meanwhile what other threads send
+** to this one's windows. Returns 1 if the event was set, 0 otherwise. */
+int archEventWaitDelivering(void* event, void* thread);
 
 void* archSemaphoreCreate(int initCount);
 void archSemaphoreDestroy(void* semaphore);

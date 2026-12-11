@@ -166,6 +166,9 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Nomear automaticamente";
     ls->propCapturePromptName       = "Pedir nome do arquivo";
     ls->propCaptureShowToast        = "Mostrar aviso ao concluir";
+    ls->propCaptureSpeed            = "Com a velocidade alterada:";
+    ls->propCaptureSpeedShown       = "Gravar na velocidade vista";
+    ls->propCaptureSpeedNormal      = "Gravar em velocidade normal";
 
 
     //----------------------

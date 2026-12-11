@@ -166,6 +166,9 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->propCaptureAutoName         = "自動命名檔案";
     ls->propCapturePromptName       = "提示輸入檔名";
     ls->propCaptureShowToast        = "錄製完成時顯示通知";
+    ls->propCaptureSpeed            = "變更模擬速度時：";
+    ls->propCaptureSpeedShown       = "按顯示的速度錄製";
+    ls->propCaptureSpeedNormal      = "錄製為正常速度影片";
 
 
     //----------------------
