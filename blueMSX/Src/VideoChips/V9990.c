@@ -281,6 +281,13 @@ static int isHighScan(V9990Mode mode)
     return mode == V9990_MODE_B5 || mode == V9990_MODE_B6;
 }
 
+/* Lines from the overscan display start to the non-overscan one: in overscan,
+** IL and cursor Y still count from the non-overscan display. */
+static int overscanYOffset(V9990* v9990)
+{
+    return isOverscan(v9990->frameMode) ? (v9990->latchPal ? 41 : 14) : 0;
+}
+
 /* Frame buffer samples of 8 UC per line in this frame. */
 static int frameWidth(V9990* v9990)
 {
@@ -623,9 +630,7 @@ static int drawCursors(V9990* v9990, UInt16* dots, int dot0, int n, int scanLine
     if (v9990->latchIl && (v9990->regs[R_SCREEN_MODE1] & 0x04)) {
         line = 2 * line + (v9990->secondField ? 1 : 0);
     }
-    if (isOverscan(v9990->frameMode)) {
-        line -= v9990->latchPal ? 41 : 14;
-    }
+    line -= overscanYOffset(v9990);
 
     for (c = 0; c < 2; c++) {
         UInt32 attr = 0x7fe00 + 8 * c;
@@ -1236,9 +1241,11 @@ static void scheduleHi(V9990* v9990, UInt32 time)
         target = (Int32)v9990->lineZero + line * lineTicks + xTicks;
     }
     else {
-        Int32 line = v9990->regs[R_INT_LINE_LO] + 256 * (v9990->regs[R_INT_LINE_HI] & 0x03);
-        /* On a real V9990 (NTSC, R#16 = 0) IL 229 is the last line the interrupt
-        ** comes on; as in openMSX, the same frame position applies to all modes. */
+        Int32 line = v9990->regs[R_INT_LINE_LO] + 256 * (v9990->regs[R_INT_LINE_HI] & 0x03)
+                   + overscanYOffset(v9990);
+        /* As in openMSX: in overscan IL still counts from the non-overscan display
+        ** (real V9990, PAL and NTSC, R#16 = 0), and IL 229 is the last line it comes
+        ** on (real V9990, NTSC, R#16 = 0); that frame position applies to all but B5/B6. */
         if (!isHighScan(v9990->frameMode) &&
             v9990->displayStartLine + line >= v9990->frameLines - 3) {
             return;
