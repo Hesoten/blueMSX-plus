@@ -2802,6 +2802,10 @@ void updateMenu(int show) {
     }
 }
 
+static int menuHoverBand(void) {
+    return MulDiv(8, win32QueryWindowDpi(st.hwnd), 96);
+}
+
 static void setClipRegion(int enable) {
     if (st.rgnEnable == enable) {
         return;
@@ -4125,7 +4129,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
             /* Show on cursor at top edge, auto-hide on cursor leaving menu strip. */
             int menuStripH = archMenuStripHeight();
             int y = HIWORD(lParam);
-            if (y < 8) {
+            if (y < menuHoverBand()) {
                 if (!st.showMenu) updateMenu(1);
             } else if (y > menuStripH + 4) {
                 if (st.showMenu) updateMenu(0);
@@ -4198,7 +4202,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
                 int menuStripH = archMenuStripHeight();
                 GetCursorPos(&pt);
                 ScreenToClient(hwnd, &pt);
-                if (pt.y < 8) {
+                if (pt.y < menuHoverBand()) {
                     if (!st.showMenu) updateMenu(1);
                 } else if (pt.y > menuStripH + 4) {
                     if (st.showMenu) updateMenu(0);
