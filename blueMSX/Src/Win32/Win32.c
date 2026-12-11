@@ -8006,10 +8006,8 @@ void archEmuSuspendSignal(void) {
     if (st.suspendCancelEvent) SetEvent(st.suspendCancelEvent);
 }
 
-/* Suspend-cooperative wait for the emu-thread ack event: raw
-** WaitForSingleObject(ack, timeout) would burn the full timeout when the
-** main thread is parked in a modal loop, so a suspend signal here
-** short-circuits the wait and defers to emuWaitForResume. */
+/* Ack wait that a suspend signal cuts short, so a modal loop on the main
+** thread does not cost the full timeout: see emuWaitForResume for the outcome. */
 int archWaitForAckOrSuspend(void* ackEvent, int timeoutMs) {
     HANDLE events[2] = { (HANDLE)ackEvent, st.suspendCancelEvent };
     for (;;) {
@@ -8021,8 +8019,8 @@ int archWaitForAckOrSuspend(void* ackEvent, int timeoutMs) {
             ** during emuWaitForResume can re-trigger this branch. */
             ResetEvent(st.suspendCancelEvent);
             if (emuWaitForResume()) {
-                /* emulatorStop set emuExitFlag while we were parked --
-                ** abandon the ack wait so the emu thread can exit. */
+                /* An exit, or a suspend the thread takes at its next
+                ** WaitForSync: abandon the ack wait. */
                 return ARCH_WAIT_TIMEOUT;
             }
             /* Resumed; loop back to wait for the real ack. */
@@ -8034,8 +8032,8 @@ int archWaitForAckOrSuspend(void* ackEvent, int timeoutMs) {
     }
 }
 
-/* Emu thread only. A draw that misses the ack timeout is left pending and the
-** emulator runs on its own timer until the ack arrives, so a stalled present
+/* Emu thread only. A draw that misses the ack timeout or that a suspend cuts short is left
+** pending and the emulator runs on its own timer until the ack arrives, so a stalled present
 ** freezes the screen but not the emulation or the sound. */
 #define DRAW_ACK_TIMEOUT_MS     50      /* below the 100 ms Emulator.c discards */
 #define DRAW_ACK_GIVE_UP_MS     5000    /* lost-ack safety net */

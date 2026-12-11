@@ -79,9 +79,8 @@ void emulatorHoldSuspended(int hold);
 ** resumes it; emulatorResume runs it once the hold is let go. */
 void emulatorHoldStart(int hold);
 void emulatorDoResume();
-/* Suspend-yield helper invoked from archWaitForAckOrSuspend: parks the
-** emu thread until emuState returns to EMU_RUNNING. Returns non-zero
-** when the wait was broken by an exit request. */
+/* Called by archWaitForAckOrSuspend when a suspend wakes it. Non-zero: leave the
+** wait, for an exit or for a suspend the thread takes at its next WaitForSync. */
 int  emuWaitForResume(void);
 void emulatorRestart();
 void emulatorStart(const char* stateName);
