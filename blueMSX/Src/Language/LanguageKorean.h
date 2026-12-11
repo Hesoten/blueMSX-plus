@@ -624,6 +624,12 @@ void langInitKorean(LanguageStrings* ls)
 
     ls->propThemeGB             = "테마 ";
     ls->propTheme               = "기본 테마:";
+    ls->propThemeNone           = "없음 (창만 표시)";
+    ls->propMenuBar             = "메뉴 표시줄:";
+    ls->propMenuBarAlways       = "항상 표시";
+    ls->propMenuBarHover        = "포인터가 위쪽 가장자리에 있을 때 표시";
+    ls->propMenuBarHidden       = "숨김";
+    ls->sysMenuShowMenuBar      = "메뉴 표시줄 보이기";
 
     ls->propCdromGB             = "시디롬 ";         // New in 2.7
     ls->propCdromMethod         = "액세스 방법:";  // New in 2.7
@@ -867,6 +873,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "MSX-AUDIO 오디오 백엔드 전환";
     ls->shortcutSizeMinimized   = "윈도우 최소화";
     ls->shortcutToggleFullscren = "전체 화면 변환";
+    ls->shortcutMenuBarToggle   = "메뉴 표시줄 보이기/숨기기";
     ls->shortcutVolumeIncrease  = "볼륨 증가";
     ls->shortcutVolumeDecrease  = "볼륨 감소";
     ls->shortcutVolumeMute      = "음소거";

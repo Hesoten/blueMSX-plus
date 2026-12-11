@@ -964,6 +964,7 @@ void themeCollectionDestroy(ThemeCollection* tc)
             tc->theme[i] = NULL;
         }
     }
+    free(tc);
 }
 
 void themeCollectionUnload(ThemeCollection* tc)

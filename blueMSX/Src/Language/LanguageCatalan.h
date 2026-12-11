@@ -624,6 +624,12 @@ void langInitCatalan(LanguageStrings* ls)
 
     ls->propThemeGB             = "Tema ";
     ls->propTheme               = "Tema:";
+    ls->propThemeNone           = "Cap (només la finestra)";
+    ls->propMenuBar             = "Barra de menús:";
+    ls->propMenuBarAlways       = "Sempre visible";
+    ls->propMenuBarHover        = "Visible amb el punter a la vora superior";
+    ls->propMenuBarHidden       = "Amagada";
+    ls->sysMenuShowMenuBar      = "Mostra la barra de menús";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Mètode d'accés:";  // New in 2.7
@@ -867,6 +873,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Canvia el backend MSX-AUDIO";
     ls->shortcutSizeMinimized   = "Minimitza la finestra";
     ls->shortcutToggleFullscren = "Commuta la pantalla completa";
+    ls->shortcutMenuBarToggle   = "Mostra/amaga la barra de menús";
     ls->shortcutVolumeIncrease  = "Augmenta el volum";
     ls->shortcutVolumeDecrease  = "Redueix el volum";
     ls->shortcutVolumeMute      = "Silencia el so";

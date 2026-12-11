@@ -2629,7 +2629,7 @@ static BOOL_DLG_RET CALLBACK configProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
         ShowWindow(hDlgSlots, SW_NORMAL);
 
         if (CB_ERRSPACE == SendMessage(GetDlgItem(hDlg, IDC_CONF_CONFIGS), CB_INITSTORAGE, (WPARAM)256, (LPARAM)64))
-            MessageBoxU(NULL, "Error allocating machine config", "blueMSX Error", MB_OK |  MB_ICONERROR);
+            MessageBoxU(hDlg, "Error allocating machine config", "blueMSX Error", MB_OK |  MB_ICONERROR);
 
         updateMachineList(hDlg);
 

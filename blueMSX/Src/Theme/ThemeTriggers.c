@@ -530,7 +530,10 @@ char* themeTriggerSliderValueText(int trigger) {
     case THEME_TRIGGER_RENSHA:           sprintf(buffer, "%d", p->joy1.autofire); return buffer;
     case THEME_TRIGGER_VIDEO_COLORMODE:  return videoMonColorName(p->video.monitorColor);
     case THEME_TRIGGER_VIDEO_FILTER:     return videoMonTypeName(p->video.monitorType);
-    case THEME_TRIGGER_VIDEO_SCANLINES:  return themeTriggerVideoScanlinePctText();
+    case THEME_TRIGGER_VIDEO_SCANLINES:
+        /* Unlike the panel text, show the value while switched off too. */
+        sprintf(buffer, "%d%%", 100 - p->video.scanlinesPct);
+        return buffer;
     case THEME_TRIGGER_VIDEO_GAMMA:      return themeTriggerVideoGammaText();
     case THEME_TRIGGER_VIDEO_BRIGHTNESS: return themeTriggerVideoBrightnessText();
     case THEME_TRIGGER_VIDEO_CONTRAST:   return themeTriggerVideoContrastText();
@@ -538,9 +541,6 @@ char* themeTriggerSliderValueText(int trigger) {
 
     case THEME_TRIGGER_VIDEO_RFMODULATION:
         /* Half steps, matching the property page's ghosting width. */
-        if (!p->video.colorSaturationEnable) {
-            return "";
-        }
         sprintf(buffer, "%d.%d", p->video.colorSaturationWidth / 2,
                 5 * (p->video.colorSaturationWidth & 1));
         return buffer;

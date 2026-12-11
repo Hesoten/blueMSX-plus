@@ -55,6 +55,7 @@ static HRESULT StringCchLength(LPCTSTR s, size_t m, size_t *l) { *l = strlen(s);
 #include "Win32TextUtf8.h"
 #include "Win32DirectX.h"
 #include "ThemeLoader.h"
+#include "Win32ThemeClassic.h"
 #include "Win32keyboard.h"
 #include "Win32Common.h"
 #include "resource.h"
@@ -334,7 +335,7 @@ static BOOL_DLG_RET CALLBACK emulationDlgProc(HWND hDlg, UINT iMsg, WPARAM wPara
         SendDlgItemMessage(hDlg, IDC_VDPFREQ, CB_SETCURSEL, pProperties->emulation.vdpSyncMode, 0);
 
         if (CB_ERRSPACE == SendMessage(GetDlgItem(hDlg, IDC_EMUFAMILY), CB_INITSTORAGE, (WPARAM)128, (LPARAM)64))
-            MessageBoxU(NULL, "Error allocating machine names", "blueMSX Error", MB_OK |  MB_ICONERROR);
+            MessageBoxU(hDlg, "Error allocating machine names", "blueMSX Error", MB_OK |  MB_ICONERROR);
 
         machineName[0] = 0;
 
@@ -548,7 +549,7 @@ static BOOL_DLG_RET CALLBACK filesDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
         case IDC_SETTINGSHISTORYCLEAR:
 #ifndef NO_FILE_HISTORY
             if (appConfigGetInt("filehistory", 1) != 0) {
-                int rv = MessageBoxU(NULL, langPropClearFileHistory(), langWarningTitle(), MB_ICONWARNING | MB_OKCANCEL);
+                int rv = MessageBoxU(hDlg, langPropClearFileHistory(), langWarningTitle(), MB_ICONWARNING | MB_OKCANCEL);
                 if (rv == IDOK) {
                     int i;
 
@@ -634,9 +635,21 @@ static BOOL_DLG_RET CALLBACK filesDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
 extern void archUpdateWindow();
 extern void archApplyFileTypeRegistration(int enable);
 
+/* The menu bar mode belongs to the None theme alone. */
+static void updateMenuBarEnable(HWND hDlg) {
+    ThemeCollection** themes = themeGetAvailable();
+    int idx = (int)SendDlgItemMessage(hDlg, IDC_APEARANCETHEME, CB_GETCURSEL, 0, 0);
+    int none = idx >= 0 &&
+               themeIsNone(themes[SendDlgItemMessage(hDlg, IDC_APEARANCETHEME, CB_GETITEMDATA, idx, 0)]);
+
+    EnableWindow(GetDlgItem(hDlg, IDC_APEARANCEMENUBARTEXT), none);
+    EnableWindow(GetDlgItem(hDlg, IDC_APEARANCEMENUBAR), none);
+}
+
 static BOOL_DLG_RET CALLBACK settingsDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM lParam) {
     static Properties* pProperties;
     static char oldTheme[128];
+    static int oldMenuBarMode;
     static int oldRegisterFileTypes;
 
     switch (iMsg) {
@@ -647,24 +660,50 @@ static BOOL_DLG_RET CALLBACK settingsDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam
         }
         pProperties = (Properties*)((PROPSHEETPAGE*)lParam)->lParam;
         strcpy(oldTheme, pProperties->settings.themeName);
+        oldMenuBarMode = pProperties->settings.menuBarMode;
         oldRegisterFileTypes = pProperties->emulation.registerFileTypes;
 
         SetWindowTextU(GetDlgItem(hDlg, IDC_APEARANCETHEMEGB), langPropThemeGB());
         SetWindowTextU(GetDlgItem(hDlg, IDC_APEARANCETHEMETEXT), langPropTheme());
 
         {
+            /* None is listed first; each entry keeps its index in the theme list,
+            ** whose first theme is the fallback. */
             ThemeCollection** themeNames = themeGetAvailable();
-            int index = 0;
-            while (*themeNames != NULL) {
-                ComboAddStringU(GetDlgItem(hDlg, IDC_APEARANCETHEME), (*themeNames)->name);
+            HWND combo = GetDlgItem(hDlg, IDC_APEARANCETHEME);
+            LRESULT fallback = 0;
+            LRESULT sel = CB_ERR;
+            int pass;
+            int index;
 
-                if (index == 0 || 0 == strcmp((*themeNames)->name, pProperties->settings.themeName)) {
-                    SendDlgItemMessage(hDlg, IDC_APEARANCETHEME, CB_SETCURSEL, index, 0);
+            for (pass = 0; pass < 2; pass++) {
+                for (index = 0; themeNames[index] != NULL; index++) {
+                    int none = themeIsNone(themeNames[index]);
+                    LRESULT pos;
+
+                    if (none != (pass == 0)) {
+                        continue;
+                    }
+                    pos = ComboAddStringU(combo, none ? langPropThemeNone() : themeNames[index]->name);
+                    SendMessage(combo, CB_SETITEMDATA, pos, index);
+                    if (index == 0) {
+                        fallback = pos;
+                    }
+                    if (0 == strcmp(themeNames[index]->name, pProperties->settings.themeName)) {
+                        sel = pos;
+                    }
                 }
-                themeNames++;
-                index++;
             }
+            SendMessage(combo, CB_SETCURSEL, sel != CB_ERR ? sel : fallback, 0);
         }
+
+        SetWindowTextU(GetDlgItem(hDlg, IDC_APEARANCEMENUBARTEXT), langPropMenuBar());
+        /* In the order of P_MENUBAR_*. */
+        ComboAddStringU(GetDlgItem(hDlg, IDC_APEARANCEMENUBAR), langPropMenuBarAlways());
+        ComboAddStringU(GetDlgItem(hDlg, IDC_APEARANCEMENUBAR), langPropMenuBarHover());
+        ComboAddStringU(GetDlgItem(hDlg, IDC_APEARANCEMENUBAR), langPropMenuBarHidden());
+        SendDlgItemMessage(hDlg, IDC_APEARANCEMENUBAR, CB_SETCURSEL, pProperties->settings.menuBarMode, 0);
+        updateMenuBarEnable(hDlg);
 
         SetWindowTextU(GetDlgItem(hDlg, IDC_SETTINGSWINDOWSENV), langPropWindowsEnvGB());
         SetWindowTextU(GetDlgItem(hDlg, IDC_SETTINGSSCREENSAVER), langPropScreenSaver());
@@ -687,12 +726,25 @@ static BOOL_DLG_RET CALLBACK settingsDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam
         switch (LOWORD(wParam)) {
         case IDC_APEARANCETHEME:
             if (HIWORD(wParam) == CBN_SELCHANGE) {
-                char buffer[128];
-                int idx = (int)SendMessage(GetDlgItem(hDlg, IDC_APEARANCETHEME), CB_GETCURSEL, 0, 0);
-                int rv = (int)SendMessage(GetDlgItem(hDlg, IDC_APEARANCETHEME), CB_GETLBTEXT, idx, (LPARAM)buffer);
+                /* The list shows a label for None, so the name comes from the theme. */
+                HWND combo = GetDlgItem(hDlg, IDC_APEARANCETHEME);
+                int idx = (int)SendMessage(combo, CB_GETCURSEL, 0, 0);
 
-                if (rv != CB_ERR) {
-                    strcpy(pProperties->settings.themeName, buffer);
+                if (idx != CB_ERR) {
+                    idx = (int)SendMessage(combo, CB_GETITEMDATA, idx, 0);
+                    strcpy(pProperties->settings.themeName, themeGetAvailable()[idx]->name);
+                    archUpdateWindow();
+                    updateMenuBarEnable(hDlg);
+                    SetFocus(GetParent(hDlg));
+                }
+            }
+            break;
+        case IDC_APEARANCEMENUBAR:
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                int idx = (int)SendDlgItemMessage(hDlg, IDC_APEARANCEMENUBAR, CB_GETCURSEL, 0, 0);
+
+                if (idx != CB_ERR) {
+                    pProperties->settings.menuBarMode = idx;
                     archUpdateWindow();
                     SetFocus(GetParent(hDlg));
                 }
@@ -726,6 +778,7 @@ static BOOL_DLG_RET CALLBACK settingsDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam
 
         if ((((NMHDR FAR *)lParam)->code) == PSN_QUERYCANCEL) {
             strcpy(pProperties->settings.themeName, oldTheme);
+            pProperties->settings.menuBarMode = oldMenuBarMode;
             archUpdateWindow();
             if (pProperties->emulation.registerFileTypes != oldRegisterFileTypes) {
                 pProperties->emulation.registerFileTypes = oldRegisterFileTypes;

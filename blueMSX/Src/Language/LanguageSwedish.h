@@ -625,6 +625,12 @@ void langInitSwedish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Tema ";
     ls->propTheme               = "Tema";
+    ls->propThemeNone           = "Inget (endast fönster)";
+    ls->propMenuBar             = "Menyrad";
+    ls->propMenuBarAlways       = "Alltid synlig";
+    ls->propMenuBarHover        = "Synlig när pekaren är vid överkanten";
+    ls->propMenuBarHidden       = "Dold";
+    ls->sysMenuShowMenuBar      = "Visa menyraden";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Åtkomstmetod:";   // New in 2.7
@@ -868,6 +874,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Växla MSX-AUDIO ljudbackend";
     ls->shortcutSizeMinimized   = "Minimera fönster";
     ls->shortcutToggleFullscren = "Växla till/från Fullskärm";
+    ls->shortcutMenuBarToggle   = "Visa/dölj menyraden";
     ls->shortcutVolumeIncrease  = "Öka Volymen";
     ls->shortcutVolumeDecrease  = "Minska Volymen";
     ls->shortcutVolumeMute      = "Stäng av Volymen";

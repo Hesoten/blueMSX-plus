@@ -196,6 +196,12 @@ enum {
     P_VIDEO_SIZEFULLSCREEN 
 };
 
+enum {
+    P_MENUBAR_ALWAYS = 0,
+    P_MENUBAR_HOVER,
+    P_MENUBAR_HIDDEN
+};
+
 enum { 
     P_VIDEO_FREQ_AUTO, 
     P_VIDEO_FREQ_50HZ, 
@@ -561,6 +567,8 @@ typedef struct {
     int showStatePreview;
     int usePngScreenshots;
     char themeName[128];
+    /* Menu strip of the None theme in a window: P_MENUBAR_*. */
+    int  menuBarMode;
     struct {  
         long left; 
         long top; 

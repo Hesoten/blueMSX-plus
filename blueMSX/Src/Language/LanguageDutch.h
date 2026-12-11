@@ -624,6 +624,12 @@ void langInitDutch(LanguageStrings* ls)
 
     ls->propThemeGB             = "Thema ";
     ls->propTheme               = "Thema";
+    ls->propThemeNone           = "Geen (alleen venster)";
+    ls->propMenuBar             = "Menubalk";
+    ls->propMenuBarAlways       = "Altijd zichtbaar";
+    ls->propMenuBarHover        = "Zichtbaar als de aanwijzer bovenaan staat";
+    ls->propMenuBarHidden       = "Verborgen";
+    ls->sysMenuShowMenuBar      = "Menubalk weergeven";
 
     ls->propCdromGB             = "CD-ROM ";
     ls->propCdromMethod         = "Leesmethode:";
@@ -867,6 +873,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Schakel MSX-AUDIO audio backend";
     ls->shortcutSizeMinimized   = "Minimaliseer scherm";
     ls->shortcutToggleFullscren = "Kiezen volledig scherm of onvolledig scherm";
+    ls->shortcutMenuBarToggle   = "Menubalk weergeven/verbergen";
     ls->shortcutVolumeIncrease  = "Geluidsterkte verhogen";
     ls->shortcutVolumeDecrease  = "Geluidsterkte verminderen";
     ls->shortcutVolumeMute      = "Geluid uitzetten";

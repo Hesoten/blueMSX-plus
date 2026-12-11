@@ -624,6 +624,12 @@ void langInitChineseSimplified(LanguageStrings* ls)
 
     ls->propThemeGB             = "布景主题 ";
     ls->propTheme               = "布景主题:";
+    ls->propThemeNone           = "无 (仅显示窗口)";
+    ls->propMenuBar             = "菜单栏:";
+    ls->propMenuBarAlways       = "始终显示";
+    ls->propMenuBarHover        = "鼠标指针位于顶部边缘时显示";
+    ls->propMenuBarHidden       = "隐藏";
+    ls->sysMenuShowMenuBar      = "显示菜单栏";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Access Method:";  // New in 2.7
@@ -867,6 +873,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "切换 MSX-AUDIO 音频后端";
     ls->shortcutSizeMinimized   = "最小化窗口";
     ls->shortcutToggleFullscren = "切换全屏幕";
+    ls->shortcutMenuBarToggle   = "显示/隐藏菜单栏";
     ls->shortcutVolumeIncrease  = "增大音量";
     ls->shortcutVolumeDecrease  = "减小音量";
     ls->shortcutVolumeMute      = "静音";

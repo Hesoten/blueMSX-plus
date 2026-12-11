@@ -1387,6 +1387,7 @@ static Shortcuts* loadShortcuts(char* profileName)
     LOAD_SHORTCUT(shortcutFile, windowSizeFullscreen);
     LOAD_SHORTCUT(shortcutFile, windowSizeMinimized);
     LOAD_SHORTCUT(shortcutFile, windowSizeFullscreenToggle);
+    LOAD_SHORTCUT(shortcutFile, menuBarToggle);
     LOAD_SHORTCUT(shortcutFile, resetSoft);
     LOAD_SHORTCUT(shortcutFile, resetHard);
     LOAD_SHORTCUT(shortcutFile, resetClean);
@@ -1522,6 +1523,7 @@ static int saveShortcuts(char* profileName, Shortcuts* shortcuts)
     SAVE_SHORTCUT(shortcutFile, windowSizeFullscreen);
     SAVE_SHORTCUT(shortcutFile, windowSizeMinimized);
     SAVE_SHORTCUT(shortcutFile, windowSizeFullscreenToggle);
+    SAVE_SHORTCUT(shortcutFile, menuBarToggle);
     SAVE_SHORTCUT(shortcutFile, resetSoft);
     SAVE_SHORTCUT(shortcutFile, resetHard);
     SAVE_SHORTCUT(shortcutFile, resetClean);
@@ -1551,7 +1553,7 @@ static int saveShortcuts(char* profileName, Shortcuts* shortcuts)
     if (!closeRc) {
         char msg[PROP_MAXPATH + 64];
         sprintf(msg, "Failed to write shortcut profile:\n%s", fileName);
-        MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR);
+        MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR | MB_TOPMOST);
     }
     else if (shortcutsRef != NULL) {
         /* Only after the write landed: advancing on failure would make the
@@ -1695,6 +1697,7 @@ static void shortcutsForEachAction(Shortcuts* s, ShortcutActionVisitor visit, vo
     ADD_SHORTCUT(windowSizeFullscreen, langShortcutSizeFullscreen());
     ADD_SHORTCUT(windowSizeMinimized, langShortcutSizeMinimized());
     ADD_SHORTCUT(windowSizeFullscreenToggle, langShortcutToggleFullscren());
+    ADD_SHORTCUT(menuBarToggle, langShortcutMenuBarToggle());
     
     ADD_SHORTCUTSEPARATOR();
 

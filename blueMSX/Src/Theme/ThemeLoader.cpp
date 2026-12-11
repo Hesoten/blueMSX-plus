@@ -1868,11 +1868,26 @@ extern "C" ThemeCollection* themeLoadAtScale(const char* themePath, double scale
 
 static ThemeCollection** currentWin32Theme = NULL;
 
+/* A folder theme named like a built-in could never be selected, because the
+   name finds the built-in first, so it is left out of the list. */
+static void themeListAddExternal(ThemeCollection** themeList, int* index, int builtinCount,
+                                 ThemeCollection* tc)
+{
+    for (int i = 0; i < builtinCount; i++) {
+        if (strcmpnocase(tc->name, themeList[i]->name) == 0) {
+            themeCollectionDestroy(tc);
+            return;
+        }
+    }
+    themeList[(*index)++] = tc;
+}
+
 extern "C" ThemeCollection** createThemeList(ThemeCollection** defaultThemes)
 {
     const char* singleTheme = appConfigGetString("singletheme", NULL);
     ThemeCollection** themeList = (ThemeCollection**)calloc(1, 128 * sizeof(ThemeCollection*));
     int index = 0;
+    int builtinCount;
 
     /* Built-ins are fully loaded; mark loaded=1 so EnsureLoaded short-circuits. */
     while (defaultThemes != NULL && *defaultThemes != NULL) {
@@ -1880,13 +1895,14 @@ extern "C" ThemeCollection** createThemeList(ThemeCollection** defaultThemes)
         themeList[index++] = *defaultThemes;
         defaultThemes++;
     }
+    builtinCount = index;
 
     if (singleTheme != NULL) {
         char themeName[64] = "Themes/";
         strcat(themeName, singleTheme);
         ThemeCollection* tc = themeLoadSkeleton(themeName);
         if (tc != NULL) {
-            themeList[index++] = tc;
+            themeListAddExternal(themeList, &index, builtinCount, tc);
         }
     }
     else {
@@ -1895,7 +1911,7 @@ extern "C" ThemeCollection** createThemeList(ThemeCollection** defaultThemes)
             for (int i = 0; i < glob->count; i++) {
                 ThemeCollection* tc = themeLoadSkeleton(glob->pathVector[i]);
                 if (tc != NULL) {
-                    themeList[index++] = tc;
+                    themeListAddExternal(themeList, &index, builtinCount, tc);
                 }
             }
             archGlobFree(glob);

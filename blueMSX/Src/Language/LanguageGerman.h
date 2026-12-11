@@ -624,6 +624,12 @@ void langInitGerman(LanguageStrings* ls)
 
     ls->propThemeGB              = "Theme ";
     ls->propTheme                = "Theme:";
+    ls->propThemeNone            = "Kein Theme (nur Fenster)";
+    ls->propMenuBar              = "Menüleiste:";
+    ls->propMenuBarAlways        = "Immer sichtbar";
+    ls->propMenuBarHover         = "Bei Zeiger am oberen Rand sichtbar";
+    ls->propMenuBarHidden        = "Ausgeblendet";
+    ls->sysMenuShowMenuBar       = "Menüleiste anzeigen";
 
     ls->propCdromGB              = "CDROM ";            // New in 2.7
     ls->propCdromMethod          = "Zugriffsmethode:";  // New in 2.7 -- "Access Method:";
@@ -866,6 +872,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->shortcutYm2413BackendCycle = "MSX-MUSIC Audio-Backend wechseln";
     ls->shortcutY8950BackendCycle  = "MSX-AUDIO Audio-Backend wechseln";
     ls->shortcutToggleFullscren    = "Bildschirmgröße umschalten";
+    ls->shortcutMenuBarToggle      = "Menüleiste anzeigen/ausblenden";
     ls->shortcutSizeMinimized      = "Fenster minimieren";
     ls->shortcutVolumeIncrease     = "Lautstärke erhöhen";
     ls->shortcutVolumeDecrease     = "Lautstärke vermindern";

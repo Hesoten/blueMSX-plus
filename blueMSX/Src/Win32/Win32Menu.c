@@ -289,7 +289,7 @@ static int      menuItemCount  = 0;
 static int      menuX          = 0;
 static int      menuY          = 0;
 static int      menuDown       = -1;
-static int      menuPending    = 0;
+static int      menuPending    = -1; /* button whose menu opens once the open one closes */
 static MenuInfo menuInfo[10];
 
 static HMENU hMenuReset = NULL;
@@ -1631,18 +1631,24 @@ static void menuDrawItem(HDC hdc, MenuInfo* mi, int focused)
     SelectObject(hdc, hBrush);
 }
 
+static void menuOpen(HWND hwnd, int i)
+{
+    MenuInfo* mi = menuInfo + i;
+
+    menuDown = i;
+    InvalidateRect(hwnd, NULL, TRUE);
+    mi->action(mi->x + menuX, mi->y + mi->h + menuY);
+}
+
 static void menuButtonDown(HWND hwnd, unsigned int x, unsigned int y)
 {
-    MenuInfo* mi = menuInfo;
     int i;
 
     for (i = 0; i < menuItemCount; i++) {
         MenuInfo* mi = menuInfo + i;
         int hit = ((x - mi->x) < mi->w) && ((y - mi->y) < mi->h);
         if (hit) {
-            menuDown = i;
-            InvalidateRect(hwnd, NULL, TRUE);
-            mi->action(mi->x + menuX, mi->y + mi->h + menuY);
+            menuOpen(hwnd, i);
             return;
         }
     }
@@ -1663,7 +1669,7 @@ static void menuMouseMove(HWND hwnd, unsigned int x, unsigned int y, int forceUp
         }
         if (focused && menuDown != -1 && menuDown != i) {
             menuDown = -1;
-            menuPending = 1;
+            menuPending = i;
             EndMenu();
         }
         mi->focused = focused;
@@ -1701,9 +1707,13 @@ static LRESULT CALLBACK menuProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPa
                 menuMouseMove(hwnd, pt.x, pt.y, 0);
             }
             else {
+                /* WM_EXITMENULOOP skipped its cleanup for this menu, so it opens even
+                ** if the cursor has left the strip; else the emulator stays suspended. */
+                int i = menuPending;
+
                 KillTimer(hwnd, 2);
-                menuPending = 0;
-                menuButtonDown(menuHwnd, pt.x, pt.y);
+                menuPending = -1;
+                menuOpen(menuHwnd, i);
             }
         }
         return 0;
@@ -1779,12 +1789,18 @@ void addMenuItem(char* text, void (*action)(int, int), int append)
     menuItemCount++;
 }
 
+/* A popup opened from a button of the strip is open; other popups use the same menu loop. */
+int menuStripPopupIsOpen(void) {
+    return menuDown != -1;
+}
+
 int menuExitMenuLoop() {
     menuDown = -1;
-    if (menuPending) {
+    if (menuPending >= 0 && menuPending < menuItemCount) {
         SetTimer(menuHwnd, 2, 10, NULL);
         return 1;
     }
+    menuPending = -1;
     return 0;
 }
 
@@ -1834,7 +1850,7 @@ int archMenuStripHeight(void)
 
 int menuShow(int show) 
 {
-    ShowWindow(menuHwnd, (show || menuDown != -1 || menuPending) ? SW_NORMAL : SW_HIDE);
+    ShowWindow(menuHwnd, (show || menuDown != -1 || menuPending != -1) ? SW_NORMAL : SW_HIDE);
 
     return show;
 }
