@@ -4000,7 +4000,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
             menuRebuildForDpi(LOWORD(wParam));
 
             /* Rebuild built-ins (path=="") in place; drop externals so
-               themeSet below lazy-reloads them at the new DPI. */
+               themeSet below lazy-reloads them at the new DPI. Open theme
+               windows keep their old-DPI pages. */
             if (st.themeList) {
                 for (int i = 0; st.themeList[i] != NULL; i++) {
                     ThemeCollection* tc = st.themeList[i];
