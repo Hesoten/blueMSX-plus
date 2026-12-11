@@ -706,6 +706,10 @@ an 8 kB mapper can show one segment in two Z80 pages, and an address given
 through either is the same breakpoint. At most 64 segment breakpoints can be
 set. A breakpoint on a HALT stops once each time the CPU reaches it.
 
+A breakpoint or watch catches only what the machine does after it is set. To
+be sure a running program has not passed the place first, pause, set it
+(`bp.set` or `wp.set` on the socket), then resume.
+
 If plain breakpoints were dropped because a server was killed, was
 disconnected for more than 5 s, or Agent Control was turned Off, the next
 call that reconnects says how many: to that same server if it comes back, and
@@ -943,11 +947,12 @@ On the socket each tool is an op: `bmsx_run` is `run`, `bmsx_break op=set` is
 `bp.set`, `bmsx_bank` is `bank.list` or `bank.set`, and so on; `help` lists
 them.
 
-Replies carry members (`next`, `stop_seq`, `typed`, ...) that the text also
-says, and an error reply carries the members its op wrote before it failed
-(`typed` on `type`). Two outcomes of `key` and `type` changed codes: on a
-stopped emulator they answer `no_machine` (was `input_failed`), and keys
-dropped by a stop answer `input_dropped` (was `input_interrupted`).
+Scripts: read the sections above first. Replies carry members (`next`,
+`stop_seq`, `typed`, ...) that the text also says, and an error reply carries
+the members its op wrote before it failed (`typed` on `type`). Two outcomes of
+`key` and `type` changed codes: on a stopped emulator they answer
+`no_machine` (was `input_failed`), and keys dropped by a stop answer
+`input_dropped` (was `input_interrupted`).
 
 `status` on a paused machine adds `tick`, the board tick (21477270 Hz, 32
 bits, wrapping every 199.98 s). Compare tick differences (mod 2^32), not

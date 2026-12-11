@@ -345,7 +345,11 @@ static int ctrlOpHelp(CtrlCall* call)
         "  0xC000                what the Z80 can see right now\n"
         "  slot1.0:seg5+0x0100   a segment of a slot, paged in or not\n"
         "  ram:seg12+0x1A30      the memory mapper in page 3\n"
-        "  vram:0x1B00           as the program addresses video memory through the VDP\n");
+        "  vram:0x1B00           as the program addresses video memory through the VDP\n"
+        "\n"
+        "guide: bluemsx-mcp.md (Japanese: bluemsx-mcp.ja.md) beside bluemsx-mcp.exe;\n"
+        "for scripts the sections \"Paused and running\", \"Typing\",\n"
+        "\"Resetting, snapshots and flash\", \"Running and stepping\" and \"Wire protocol\"\n");
     return ctrlReplyDone(call);
 }
 

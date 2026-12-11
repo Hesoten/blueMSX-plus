@@ -279,7 +279,11 @@ static void handle(const char* request)
                   "breakpoint use bmsx_run_until rather than polling bmsx_status. To "
                   "find a variable you have no symbol for, use bmsx_hunt: start, let "
                   "the machine change the value, refine by how it changed, repeat. "
-                  "Address forms, symbols per segment and more recipes: bmsx_reference.\"}}",
+                  "Address forms, symbols per segment and more recipes: bmsx_reference. "
+                  "Read a section when its case comes up: after not_paused, bmsx_reference "
+                  "paused; after input_interrupted or input_dropped, bmsx_reference typing; "
+                  "after a snapshot restore, bmsx_reference snapshots; before a loop of "
+                  "stops and steps, bmsx_reference run_until.\"}}",
                   id);
         emit(outLine);
         return;
