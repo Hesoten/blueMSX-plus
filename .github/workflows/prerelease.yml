@@ -1,7 +1,8 @@
 name: prerelease
 
 # Test builds for a GitHub pre-release published from any tag on any branch, attached
-# to that pre-release. The About dialog names the branch the release targets and the commit.
+# to that pre-release. The zips are named after the tag; a vX.Y tag also sets the version
+# the About dialog shows, next to the branch the release targets and the commit.
 
 on:
   release:
@@ -37,14 +38,24 @@ jobs:
           git checkout -B $branch
           if ($LASTEXITCODE -ne 0) { throw "Cannot check out $branch" }
 
-      - name: Compute the zip name
+      - name: Name the zips and the version after the tag
         id: ver
         shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          $ver = [regex]::Match((Get-Content blueMSX/Src/BuildInfo/version.h -Raw), 'BLUE_MSX_VERSION "([^"]+)"').Groups[1].Value
-          $branch = (git symbolic-ref -q HEAD) -creplace '^refs/heads/', ''
-          $label = ($branch -creplace '[^A-Za-z0-9._-]', '-') + '-' + (git rev-parse --short=7 HEAD).Trim()
-          "zip=blueMSX+-v$ver-$label" >> $env:GITHUB_OUTPUT
+          "zip=blueMSX+-$($env:TAG -creplace '[^A-Za-z0-9._-]', '-')" >> $env:GITHUB_OUTPUT
+          $m = [regex]::Match($env:TAG, '^v((\d+)\.(\d+)[0-9A-Za-z.+-]*)$')
+          if (-not $m.Success) { exit 0 }
+          $h = 'blueMSX/Src/BuildInfo/version.h'
+          $text = Get-Content $h -Raw
+          $new = $text -creplace '(?m)^#define BLUE_MSX_VERSION_MAJOR \d+', "#define BLUE_MSX_VERSION_MAJOR $($m.Groups[2].Value)" `
+                       -creplace '(?m)^#define BLUE_MSX_VERSION_MINOR \d+', "#define BLUE_MSX_VERSION_MINOR $($m.Groups[3].Value)" `
+                       -creplace '(?m)^#define BLUE_MSX_VERSION "[^"]*"', "#define BLUE_MSX_VERSION `"$($m.Groups[1].Value)`""
+          if ($new -notmatch [regex]::Escape("BLUE_MSX_VERSION `"$($m.Groups[1].Value)`"")) { throw "Cannot set the version in $h" }
+          Set-Content $h $new -NoNewline
+          # Keeps the About dialog's commit label from reading -dirty.
+          git update-index --skip-worktree $h
 
       - uses: microsoft/setup-msbuild@v3
 
