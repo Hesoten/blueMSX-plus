@@ -649,6 +649,12 @@ void langInitJapanese(LanguageStrings* ls)
 
     ls->propThemeGB             = " テーマ ";
     ls->propTheme               = "テーマ:";
+    ls->propThemeNone           = "なし (ウィンドウのみ表示)";
+    ls->propMenuBar             = "メニューバー:";
+    ls->propMenuBarAlways       = "常に表示";
+    ls->propMenuBarHover        = "カーソルが上端にあるとき表示";
+    ls->propMenuBarHidden       = "表示しない";
+    ls->sysMenuShowMenuBar      = "メニューバーを表示";
 
     ls->propCdromGB             = " CD-ROM ";       // New in 2.7
     ls->propCdromMethod         = "アクセス方式:";  // New in 2.7
@@ -889,6 +895,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutSizeFullscreen  = "フルスクリーン";
     ls->shortcutSizeMinimized   = "ウィンドウ 最小化";
     ls->shortcutToggleFullscren = "フルスクリーン切替";
+    ls->shortcutMenuBarToggle   = "メニューバーの表示切り替え";
     ls->shortcutVolumeIncrease  = "ボリュームを上げる";
     ls->shortcutVolumeDecrease  = "ボリュームを下げる";
     ls->shortcutVolumeMute      = "ミュート";

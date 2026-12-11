@@ -240,6 +240,13 @@ ValueNamePair CapSpeedPair[] = {
     { -1,                          "" },
 };
 
+ValueNamePair MenuBarModePair[] = {
+    { P_MENUBAR_ALWAYS,            "always" },
+    { P_MENUBAR_HOVER,             "hover" },
+    { P_MENUBAR_HIDDEN,            "hidden" },
+    { -1,                          "" },
+};
+
 ValueNamePair CapImgFormatPair[] = {
     { CAP_IMG_PNG,                 "png" },
     { CAP_IMG_BMP,                 "bmp" },
@@ -281,6 +288,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->settings.portable             = 0;
     
     strcpy(properties->settings.themeName, themeName);
+    properties->settings.menuBarMode          = P_MENUBAR_HOVER;
 
     memset(properties->settings.windowPos, 0, sizeof(properties->settings.windowPos));
 
@@ -742,6 +750,7 @@ static void propLoad(Properties* properties)
     /* usePngScreenshots no longer loaded from INI -- PNG is the only format. */
     GET_ENUM_VALUE_2(propFile, settings, portable, BoolPair);
     GET_STR_VALUE_2(propFile, settings, themeName);
+    GET_ENUM_VALUE_2(propFile, settings, menuBarMode, MenuBarModePair);
 
     GET_ENUM_VALUE_2(propFile, emulation, ejectMediaOnExit, BoolPair);
     GET_ENUM_VALUE_2(propFile, emulation, registerFileTypes, BoolPair);
@@ -1185,6 +1194,7 @@ void propSave(Properties* properties)
     if (appConfigGetString("singletheme", NULL) == NULL) {
         SET_STR_VALUE_2(propFile, settings, themeName);
     }
+    SET_ENUM_VALUE_2(propFile, settings, menuBarMode, MenuBarModePair);
 
     SET_ENUM_VALUE_2(propFile, emulation, ejectMediaOnExit, YesNoPair);
     SET_ENUM_VALUE_2(propFile, emulation, registerFileTypes, YesNoPair);

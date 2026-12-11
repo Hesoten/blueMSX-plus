@@ -132,6 +132,7 @@ typedef struct {
     ShotcutHotkeySet windowSizeMinimized;
     ShotcutHotkeySet windowSizeFullscreen;
     ShotcutHotkeySet windowSizeFullscreenToggle;
+    ShotcutHotkeySet menuBarToggle;
     ShotcutHotkeySet resetSoft;
     ShotcutHotkeySet resetHard;
     ShotcutHotkeySet resetClean;

@@ -38,6 +38,7 @@
 #include "Resource.h"
 #include "FileHistory.h"
 #include "Properties.h"
+#include "Win32Common.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,21 @@ ThemeCollection* themeClassicCreate()
 ThemeCollection* themeClassicCreateDark()
 {
     return NULL;
+}
+
+ThemeCollection* themeNoneCreate()
+{
+    return NULL;
+}
+
+int themeIsNone(const ThemeCollection* tc)
+{
+    return 0;
+}
+
+void themeNoneSyncMenuBar(ThemeCollection* tc)
+{
+    return;
 }
 
 void themeClassicTitlebarUpdate(HWND wnd)
@@ -391,7 +407,7 @@ static ThemePage* themeCreateZoom(int z)
     return theme;
 }
 
-static ThemePage* themeCreateFullscreen() 
+static ThemePage* themeCreateFullscreen(int withArtwork)
 {
     ThemePage* theme = themePageCreate("fullscreen",
                                640,                 // Width
@@ -409,6 +425,10 @@ static ThemePage* themeCreateFullscreen()
                                0,
                                0,
                                NULL);
+
+    if (!withArtwork) {
+        return theme;
+    }
 
     themePageAddImage(theme, activeImageCreate(-4, -51, 1, loadClassicResBitmap(IDB_CLASSIC_BG), 1), THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
 
@@ -435,26 +455,81 @@ static void themeClassicPopulate(ThemeCollection* tc)
     }
 
     tc->fullscreen = themeCreate("fullscreen");
-    themeAddPage(tc->fullscreen, themeCreateFullscreen());
+    themeAddPage(tc->fullscreen, themeCreateFullscreen(1));
 }
 
-ThemeCollection* themeClassicCreate() 
+/* The None theme shows the MSX screen alone. Its menu strip has a row of its
+** own only in the always mode; otherwise it is laid over the screen. */
+static int themeNoneStripRow(void)
+{
+    return propGetGlobalProperties()->settings.menuBarMode == P_MENUBAR_ALWAYS ?
+           archMenuStripHeight() : 0;
+}
+
+static void themeNonePopulate(ThemeCollection* tc)
+{
+    int stripRow = themeNoneStripRow();
+    int z;
+
+    for (z = 1; z < THEME_ZOOM_COUNT; z++) {
+        tc->zoom[z] = themeCreate("zoom");
+        themeAddPage(tc->zoom[z], themePageCreate("zoom",
+                                                  320 * z, 240 * z + stripRow,
+                                                  0, stripRow, 320 * z, 240 * z,
+                                                  0, 0, 320 * z,
+                                                  classicMenuBgColor(),
+                                                  classicMenuFocusColor(),
+                                                  classicMenuTextColor(),
+                                                  0, 0, NULL));
+    }
+
+    tc->fullscreen = themeCreate("fullscreen");
+    themeAddPage(tc->fullscreen, themeCreateFullscreen(0));
+}
+
+/* Builds the pages of a built-in theme; the menu colours follow Classic or
+** Classic Dark, the None theme taking the one that matches the system. */
+static void themeBuiltinPopulate(ThemeCollection* tc)
+{
+    int prevDark = s_classicBuildDark;
+
+    if (themeIsNone(tc)) {
+        s_classicBuildDark = win32CommonIsDarkMode() ? 1 : 0;
+        themeNonePopulate(tc);
+    }
+    else {
+        s_classicBuildDark = (strcmp(tc->name, "Classic Dark") == 0) ? 1 : 0;
+        themeClassicPopulate(tc);
+    }
+    s_classicBuildDark = prevDark;
+}
+
+static ThemeCollection* themeBuiltinCreate(const char* name)
 {
     ThemeCollection* themeCollection = themeCollectionCreate();
-    strcpy(themeCollection->name, "Classic");
-    s_classicBuildDark = 0;
-    themeClassicPopulate(themeCollection);
+    strcpy(themeCollection->name, name);
+    themeBuiltinPopulate(themeCollection);
     return themeCollection;
+}
+
+ThemeCollection* themeClassicCreate()
+{
+    return themeBuiltinCreate("Classic");
 }
 
 ThemeCollection* themeClassicCreateDark()
 {
-    ThemeCollection* themeCollection = themeCollectionCreate();
-    strcpy(themeCollection->name, "Classic Dark");
-    s_classicBuildDark = 1;
-    themeClassicPopulate(themeCollection);
-    s_classicBuildDark = 0;
-    return themeCollection;
+    return themeBuiltinCreate("Classic Dark");
+}
+
+ThemeCollection* themeNoneCreate()
+{
+    return themeBuiltinCreate(THEME_NONE_NAME);
+}
+
+int themeIsNone(const ThemeCollection* tc)
+{
+    return tc != NULL && tc->path[0] == 0 && strcmp(tc->name, THEME_NONE_NAME) == 0;
 }
 
 /* Called from WM_DPICHANGED: re-runs theme creation so the embedded
@@ -462,7 +537,6 @@ ThemeCollection* themeClassicCreateDark()
 void themeClassicRebuild(ThemeCollection* tc)
 {
     int z;
-    int prevDark;
     if (tc == NULL) return;
     
     for (z = 1; z < THEME_ZOOM_COUNT; z++) {
@@ -476,10 +550,20 @@ void themeClassicRebuild(ThemeCollection* tc)
         tc->fullscreen = NULL;
     }
 
-    prevDark = s_classicBuildDark;
-    s_classicBuildDark = (strcmp(tc->name, "Classic Dark") == 0) ? 1 : 0;
-    themeClassicPopulate(tc);
-    s_classicBuildDark = prevDark;
+    themeBuiltinPopulate(tc);
+}
+
+void themeNoneSyncMenuBar(ThemeCollection* tc)
+{
+    ThemePage* page;
+
+    if (!themeIsNone(tc) || tc->zoom[1] == NULL) {
+        return;
+    }
+    page = themeGetCurrentPage(tc->zoom[1]);
+    if (page != NULL && page->emuWinY != themeNoneStripRow()) {
+        themeClassicRebuild(tc);
+    }
 }
 
 void themeClassicTitlebarUpdate(HWND wnd)

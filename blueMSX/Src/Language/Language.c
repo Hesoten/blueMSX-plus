@@ -831,6 +831,12 @@ char* langPropSettDefDrive() { return ls->propSettDefDrive; }
 
 char* langPropThemeGB() { return ls->propThemeGB; }
 char* langPropTheme() { return ls->propTheme; }
+char* langPropThemeNone() { return ls->propThemeNone; }
+char* langPropMenuBar() { return ls->propMenuBar; }
+char* langPropMenuBarAlways() { return ls->propMenuBarAlways; }
+char* langPropMenuBarHover() { return ls->propMenuBarHover; }
+char* langPropMenuBarHidden() { return ls->propMenuBarHidden; }
+char* langSysMenuShowMenuBar() { return ls->sysMenuShowMenuBar; }
 
 char* langPropCdromGB() { return ls->propCdromGB; }
 char* langPropCdromMethod() { return ls->propCdromMethod; }
@@ -1077,6 +1083,7 @@ char* langShortcutSize8x() { return ls->shortcutSize8x; }
 char* langShortcutSizeFullscreen() { return ls->shortcutSizeFullscreen; }
 char* langShortcutSizeMinimized() { return ls->shortcutSizeMinimized; }
 char* langShortcutToggleFullscren() { return ls->shortcutToggleFullscren; }
+char* langShortcutMenuBarToggle() { return ls->shortcutMenuBarToggle; }
 char* langShortcutVolumeIncrease() { return ls->shortcutVolumeIncrease; }
 char* langShortcutVolumeDecrease() { return ls->shortcutVolumeDecrease; }
 char* langShortcutVolumeMute() { return ls->shortcutVolumeMute; }

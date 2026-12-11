@@ -619,6 +619,12 @@ typedef struct {
 
     char* propThemeGB;
     char* propTheme;
+    char* propThemeNone;
+    char* propMenuBar;
+    char* propMenuBarAlways;
+    char* propMenuBarHover;
+    char* propMenuBarHidden;
+    char* sysMenuShowMenuBar;
 
     char* propCdromGB;
     char* propCdromMethod;
@@ -861,6 +867,7 @@ typedef struct {
     char* shortcutSizeFullscreen;
     char* shortcutSizeMinimized;
     char* shortcutToggleFullscren;
+    char* shortcutMenuBarToggle;
     char* shortcutVolumeIncrease;
     char* shortcutVolumeDecrease;
     char* shortcutVolumeMute;

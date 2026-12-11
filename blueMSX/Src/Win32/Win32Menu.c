@@ -1789,6 +1789,11 @@ void addMenuItem(char* text, void (*action)(int, int), int append)
     menuItemCount++;
 }
 
+/* A popup opened from a button of the strip is open; other popups use the same menu loop. */
+int menuStripPopupIsOpen(void) {
+    return menuDown != -1;
+}
+
 int menuExitMenuLoop() {
     menuDown = -1;
     if (menuPending >= 0 && menuPending < menuItemCount) {

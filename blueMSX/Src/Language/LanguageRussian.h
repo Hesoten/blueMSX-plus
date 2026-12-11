@@ -624,6 +624,12 @@ void langInitRussian(LanguageStrings* ls)
 
     ls->propThemeGB             = "Тема ";
     ls->propTheme               = "Тема:";
+    ls->propThemeNone           = "Нет (только окно)";
+    ls->propMenuBar             = "Строка меню:";
+    ls->propMenuBarAlways       = "Всегда видна";
+    ls->propMenuBarHover        = "Видна, когда указатель у верхнего края";
+    ls->propMenuBarHidden       = "Скрыта";
+    ls->sysMenuShowMenuBar      = "Показать строку меню";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Метод доступа:";  // New in 2.7
@@ -867,6 +873,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Переключить бэкенд MSX-AUDIO";
     ls->shortcutSizeMinimized   = "Свернуть";
     ls->shortcutToggleFullscren = "Во весь экран";
+    ls->shortcutMenuBarToggle   = "Показать/спрятать строку меню";
     ls->shortcutVolumeIncrease  = "Увеличить громкость";
     ls->shortcutVolumeDecrease  = "Уменьшить громкость";
     ls->shortcutVolumeMute      = "Убрать звук";

@@ -64,6 +64,7 @@ void menuShowResetChoices(int x, int y);
 void menuSetInfo(COLORREF color, COLORREF focusColor, COLORREF textColor, int x, int y, int width, int height);
 
 void addMenuItem(char* text, void (*action)(int, int), int append);
+int  menuStripPopupIsOpen(void);
 int  menuExitMenuLoop();
 
 /* Rebuild the menu strip's font (using SystemParametersInfoForDpi) and

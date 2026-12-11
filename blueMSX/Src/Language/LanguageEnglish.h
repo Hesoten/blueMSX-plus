@@ -647,6 +647,12 @@ void langInitEnglish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Theme ";
     ls->propTheme               = "Theme:";
+    ls->propThemeNone           = "None (window only)";
+    ls->propMenuBar             = "Menu bar:";
+    ls->propMenuBarAlways       = "Always shown";
+    ls->propMenuBarHover        = "Shown when the pointer is at the top edge";
+    ls->propMenuBarHidden       = "Hidden";
+    ls->sysMenuShowMenuBar      = "Show menu bar";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Access Method:";  // New in 2.7
@@ -887,6 +893,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->shortcutSizeFullscreen  = "Set fullscreen";
     ls->shortcutSizeMinimized   = "Minimize window";
     ls->shortcutToggleFullscren = "Toggle fullscreen";
+    ls->shortcutMenuBarToggle   = "Show or hide the menu bar";
     ls->shortcutVolumeIncrease  = "Increase Volume";
     ls->shortcutVolumeDecrease  = "Decrease Volume";
     ls->shortcutVolumeMute      = "Mute Volume";

@@ -625,6 +625,12 @@ void langInitFinnish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Teemat ";
     ls->propTheme               = "Teema:";
+    ls->propThemeNone           = "Ei teemaa (vain ikkuna)";
+    ls->propMenuBar             = "Valikkorivi:";
+    ls->propMenuBarAlways       = "Aina näkyvissä";
+    ls->propMenuBarHover        = "Näkyvissä, kun osoitin on yläreunassa";
+    ls->propMenuBarHidden       = "Piilotettu";
+    ls->sysMenuShowMenuBar      = "Näytä valikkorivi";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Käyttötapa:";  // New in 2.7
@@ -868,6 +874,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Vaihda MSX-AUDIO taustaohjainta";
     ls->shortcutSizeMinimized   = "Pienennä ikkuna";
     ls->shortcutToggleFullscren = "Vaihda kokoruututilaa";
+    ls->shortcutMenuBarToggle   = "Näytä/piilota valikkorivi";
     ls->shortcutVolumeIncrease  = "Nosta äänenvoimakkuutta";
     ls->shortcutVolumeDecrease  = "Laske äänenvoimakkuutta";
     ls->shortcutVolumeMute      = "Hiljennä äänet";

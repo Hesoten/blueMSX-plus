@@ -624,6 +624,12 @@ void langInitSpanish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Tema ";
     ls->propTheme               = "Tema";
+    ls->propThemeNone           = "Ninguno (solo ventana)";
+    ls->propMenuBar             = "Barra de menús";
+    ls->propMenuBarAlways       = "Siempre visible";
+    ls->propMenuBarHover        = "Visible si el puntero está arriba";
+    ls->propMenuBarHidden       = "Oculta";
+    ls->sysMenuShowMenuBar      = "Mostrar la barra de menús";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Método de acceso:";  // New in 2.7
@@ -867,6 +873,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Cambiar backend de audio MSX-AUDIO";
     ls->shortcutSizeMinimized   = "Reducir la ventana"; 
     ls->shortcutToggleFullscren = "Balanza método ventana/método pantalla completa";
+    ls->shortcutMenuBarToggle   = "Mostrar/ocultar la barra de menús";
     ls->shortcutVolumeIncrease  = "Aumentar el volumen sonoro";
     ls->shortcutVolumeDecrease  = "Disminuir el volumen sonoro";
     ls->shortcutVolumeMute      = "Parada el sonido";

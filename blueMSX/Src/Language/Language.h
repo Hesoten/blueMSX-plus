@@ -644,6 +644,12 @@ char* langPropSettDefDrive();
 
 char* langPropThemeGB();
 char* langPropTheme();
+char* langPropThemeNone();
+char* langPropMenuBar();
+char* langPropMenuBarAlways();
+char* langPropMenuBarHover();
+char* langPropMenuBarHidden();
+char* langSysMenuShowMenuBar();
 
 char* langPropCdromGB();
 char* langPropCdromMethod();
@@ -885,6 +891,7 @@ char* langShortcutSize8x();
 char* langShortcutSizeMinimized();
 char* langShortcutSizeFullscreen();
 char* langShortcutToggleFullscren();
+char* langShortcutMenuBarToggle();
 char* langShortcutVolumeIncrease();
 char* langShortcutVolumeDecrease();
 char* langShortcutVolumeMute();
