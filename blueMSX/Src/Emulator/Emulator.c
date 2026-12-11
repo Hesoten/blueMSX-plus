@@ -86,8 +86,8 @@ static volatile int    recStepBack;
 static int             recBackShown;
 static volatile UInt32 emuWaitGen;
 
-/* Reverse play, on the emulation thread: 0 idle, 1 running a snapshot on to the frame
-** before the one shown (or a set one), 2 arrived. Board times: rwShownVint the end of active display of
+/* Reverse play, on the emulation thread: 0 idle, 1 running a snapshot on to a frame back
+** from the one shown (or a set one), 2 arrived. Board times: rwShownVint the end of active display of
 ** the frame on screen, emuLastVint the latest one run, rwLo/rwBudgetEnd the replay's window. */
 static int    rwPhase;
 static UInt32 rwShownVint;
@@ -98,6 +98,12 @@ static UInt32 rwDue;          /* host time the next step is due, in ms times the
 /* A replay was cut short, so the screen still shows the frame at rwCutVint, until one is shown. */
 static int    rwCut;
 static UInt32 rwCutVint;
+/* What a step that stops short counts as shown: half a frame before the display end before the
+** one it began from, near enough for the next step to start from. */
+static UInt32 rwShortVint;
+
+/* Frames held reverse play goes back for each one shown; a step back goes one. */
+#define RW_HOLD_FRAMES 2
 
 /* The refresh rate reverse play steps by, in frames a second. */
 static int rwRate(void)
@@ -2028,8 +2034,8 @@ static int rwSlice(UInt32 ticks)
 }
 
 /* One step of reverse play, at the refresh rate: loads a snapshot and runs it on to the end
-** of active display of the frame before the one on screen, or of backTarget's frame for a step
-** to a set frame, where emulatorShownDisplayEnded shows it. */
+** of active display of the frame RW_HOLD_FRAMES back from the one on screen (one back for a step
+** back), or of backTarget's frame for a step to a set frame, where emulatorShownDisplayEnded shows it. */
 static int WaitReverse(void)
 {
     UInt32 period, now, step, due, usual, loadAt;
@@ -2037,6 +2043,7 @@ static int WaitReverse(void)
     int fallback;
     int ranOut = 0;
     int backKind;
+    int back;
 
     boardEnableSnapshots(0);
     if (emuState != EMU_RUNNING || emuExitFlag) {
@@ -2046,7 +2053,7 @@ static int WaitReverse(void)
             rwPhase = 2;
             rwCut = 1;
             rwCutVint = rwShownVint;
-            rwShownVint = rwLo;
+            rwShownVint = rwShortVint;
             /* An early load keeps snapshots that may now lie ahead of the machine. */
             boardRewindForget(boardSystemTime());
         }
@@ -2071,7 +2078,7 @@ static int WaitReverse(void)
             rwCut = 1;
             rwCutVint = rwShownVint;
         }
-        rwShownVint = rwLo;
+        rwShownVint = rwShortVint;
         rwPhase = 2;
         ranOut = 1;
     }
@@ -2106,7 +2113,8 @@ static int WaitReverse(void)
     }
 
     /* The source on screen has no end of active display to stop at (it does not tell one,
-    ** as a V9990 does not): 50 ms steps, of which its own frames come out as they may. */
+    ** as a V9990 does not): every 50 ms, RW_HOLD_FRAMES 50 ms snapshots back, of which its own
+    ** frames come out as they may. */
     now = boardSystemTime();
     fallback = (Int32)(now - emuLastVint) < 0 || now - emuLastVint > 2 * period;
     if (backStep) {
@@ -2123,25 +2131,29 @@ static int WaitReverse(void)
 
     if (backStep && backFromCut) {
         /* The cut replay stopped short of the frame on screen, which may lie ahead of the board
-        ** time; taken once, so a step that runs out goes on back from rwLo. */
+        ** time; taken once, so a step that runs out goes on back from rwShortVint. */
         rwShownVint = rwCutVint;
         rwCut = 0;
     }
     else {
         rwShownVint = rwShownSane(now, period);
     }
-    rwLo = rwShownVint - period * 3 / 2;
+    /* Half a frame before the display end to stop at, the first one run past it. */
+    back = backStep ? 1 : RW_HOLD_FRAMES;
+    rwLo = rwShownVint - period * (2 * back + 1) / 2;
+    rwShortVint = rwShownVint - period * 3 / 2;
     rwPhase = 0;
     backFromCut = 0;
 
     /* From before the start of the frame to stop at, so it is drawn whole. A search back to a
     ** screen update runs many steps, so they never ask to start earlier; its replay of the frame
     ** found does. */
-    usual = rwShownVint - period * 5 / 2;
+    usual = rwShownVint - period * (2 * back + 3) / 2;
     backKind = backStep;
     if (backKind == 3) {
         /* Half a frame either side of the target, so only its own display end falls inside. */
         rwLo = backTarget - period / 2;
+        rwShortVint = rwLo;
         usual = backTarget - period * 3 / 2;
     }
     loadAt = fallback || backKind == 2 ? usual : rewindLoadAt(rwLo, usual);
@@ -2160,7 +2172,7 @@ static int WaitReverse(void)
         }
         return RW_RUN_ON;
     }
-    if (fallback ? !boardRewind() : !boardRewindTo(loadAt, usual)) {
+    if (fallback ? !boardRewind(back) : !boardRewindTo(loadAt, usual)) {
         /* No snapshot left to restore. Granting emulated time here is what
         ** used to run the guest forward, muted, for as long as the key was
         ** held. Begun from a pause, it pauses there until the key is let go. */
