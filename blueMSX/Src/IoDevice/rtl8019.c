@@ -203,6 +203,13 @@ void rtl8019SaveState(RTL8019* rtl)
 
 void rtl8019LoadState(RTL8019* rtl)
 {
+    boardTimerAdd(rtl->timerRx, boardSystemTime() + 1);
+
+    /* The registers are not saved, so a send still marked as running
+    ** finishes at once. */
+    if (rtl->regCr & CR_TXP) {
+        boardTimerAdd(rtl->timerTx, boardSystemTime() + 1);
+    }
 }
 
 RTL8019* rtl8019Create()

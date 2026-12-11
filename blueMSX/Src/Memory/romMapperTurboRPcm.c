@@ -69,6 +69,8 @@ static void saveState(RomMapperTurboRPcm* rm)
     saveStateSet(state, "time",    rm->time);
     saveStateSet(state, "refTime", rm->refTime);
     saveStateSet(state, "refFrag", rm->refFrag);
+    saveStateSet(state, "flushPending", rm->flushPending);
+    saveStateSet(state, "flushTime",    rm->flushTime);
     
     saveStateClose(state);
 }
@@ -82,6 +84,16 @@ static void loadState(RomMapperTurboRPcm* rm)
     rm->time    = (UInt8)saveStateGet(state, "time",    0);
     rm->refTime =        saveStateGet(state, "refTime", 0);
     rm->refFrag =        saveStateGet(state, "refFrag", 0);
+    rm->flushPending =   saveStateGet(state, "flushPending", 0);
+    rm->flushTime    =   saveStateGet(state, "flushTime",    0);
+    if (rm->flushPending) {
+        /* A state saved inside a timer callback can hold a flush already due;
+        ** the board drops a timer set in the past, so fire it now instead. */
+        if ((Int32)(rm->flushTime - boardSystemTime()) < 0) {
+            rm->flushTime = boardSystemTime();
+        }
+        boardTimerAdd(rm->flushTimer, rm->flushTime);
+    }
 
     mixerSetEnable(rm->mixer, rm->status & 2);
 

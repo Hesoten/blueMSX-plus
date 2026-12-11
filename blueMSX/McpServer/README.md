@@ -780,9 +780,8 @@ file; for a state file use `--state` at launch.
 - Breakpoints and watches stay as they are. The emulator's own step back can
   go back only to moments after the restore. After a restore the window and
   `as=png` show the old picture until a frame runs; `as=text` is current. As
-  with the emulator's own rewind, some devices' timers do not run again at
-  once, among them turbo R PCM sound, serial, MIDI and network input, and the
-  ColecoVision spinner.
+  with the emulator's own rewind, a Sony HBI-V1 restored during a capture
+  does not finish it until its next command.
 - A breakpoint at the restored PC: restored from a pause, the next
   `run_until` stops there at once; restored while stopped at a breakpoint (or
   at the end of a step over or step out), the next `run_until` runs past it;

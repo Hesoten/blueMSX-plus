@@ -168,6 +168,48 @@ void philipsMidiDestroy(PhilipsMidi* midi)
     free(midi);
 }
 
+static void philipsMidiSaveState(PhilipsMidi* midi)
+{
+    SaveState* state = saveStateOpenForWrite("philipsMidi");
+
+    saveStateSet(state, "command",   midi->command);
+    saveStateSet(state, "rxData",    midi->rxData);
+    saveStateSet(state, "status",    midi->status);
+    saveStateSet(state, "txBuffer",  midi->txBuffer);
+    saveStateSet(state, "txPending", midi->txPending);
+    saveStateSet(state, "charTime",  midi->charTime);
+
+    saveStateClose(state);
+}
+
+static void philipsMidiLoadState(PhilipsMidi* midi)
+{
+    SaveState* state = saveStateOpenForRead("philipsMidi");
+
+    midi->command   = (UInt8)saveStateGet(state, "command",   0);
+    midi->rxData    = (UInt8)saveStateGet(state, "rxData",    0);
+    midi->status    = (UInt8)saveStateGet(state, "status",    STAT_TXEMPTY);
+    midi->txBuffer  = (UInt8)saveStateGet(state, "txBuffer",  0);
+    midi->txPending =        saveStateGet(state, "txPending", 0);
+    midi->charTime  =        saveStateGet(state, "charTime",  10 * boardFrequency() / 31250);
+
+    saveStateClose(state);
+
+    midi->timeRecv = boardSystemTime() + midi->charTime;
+    boardTimerAdd(midi->timerRecv, midi->timeRecv);
+
+    /* The transmit timer runs while a byte is on the line, also when
+    ** TXEMPTY is already set again for the next one. */
+    if (midi->txPending) {
+        midi->timeTrans = boardSystemTime() + midi->charTime;
+        boardTimerAdd(midi->timerTrans, midi->timeTrans);
+    }
+    else {
+        midi->timeTrans = 0;
+        boardTimerRemove(midi->timerTrans);
+    }
+}
+
 UInt8 philipsMidiReadStatus(PhilipsMidi* midi)
 {
     UInt8 val = midi->status;
@@ -321,6 +363,9 @@ static void saveState(RomMapperMsxAudio* rm)
     if (rm->y8950 != NULL) {
         y8950SaveState(rm->y8950);
     }
+    if (rm->midi != NULL) {
+        philipsMidiSaveState(rm->midi);
+    }
 }
 
 static void loadState(RomMapperMsxAudio* rm)
@@ -334,6 +379,9 @@ static void loadState(RomMapperMsxAudio* rm)
     
     if (rm->y8950 != NULL) {
         y8950LoadState(rm->y8950);
+    }
+    if (rm->midi != NULL) {
+        philipsMidiLoadState(rm->midi);
     }
 }
 
