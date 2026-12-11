@@ -686,7 +686,7 @@ static LRESULT CALLBACK keyboardDlgProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPA
 
     case WM_CLOSE:
         if (keyboardConfigIsModified()) {
-            if (IDNO == MessageBoxU(NULL, langWarningDiscardChanges(), langWarningTitle(), MB_ICONWARNING | MB_YESNO)) {
+            if (IDNO == MessageBoxU(hwnd, langWarningDiscardChanges(), langWarningTitle(), MB_ICONWARNING | MB_YESNO)) {
                 return WM_CLOSE_RESULT_CANCEL;
             }
         }
@@ -1048,20 +1048,22 @@ void archWindowApplyOwnership(void* p)
     HWND newOwner;
     HWND currentOwner;
     HWND zPos;
-    BOOL isFullscreen;
+    BOOL mainTopmost;
 
     if (hwnd == NULL) {
         return;
     }
     pProperties = propGetGlobalProperties();
-    isFullscreen = (pProperties != NULL &&
-                    pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN);
-    /* Fullscreen: owned by main so the aux floats above it; windowed:
+    /* Fullscreen or /topmost makes the main HWND_TOPMOST. */
+    mainTopmost = (pProperties != NULL &&
+                   pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN) ||
+                  (GetWindowLongPtr(getMainHwnd(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    /* A topmost main: owned by main so the aux floats above it; otherwise
     ** unowned independent window. */
-    newOwner = isFullscreen ? getMainHwnd() : NULL;
-    /* The fullscreen main is HWND_TOPMOST, so the aux must join the same
-    ** topmost group or it sinks below the main (= invisible). */
-    zPos = isFullscreen ? HWND_TOPMOST : HWND_NOTOPMOST;
+    newOwner = mainTopmost ? getMainHwnd() : NULL;
+    /* The aux must join the main's topmost group or it sinks below the main
+    ** (= invisible). */
+    zPos = mainTopmost ? HWND_TOPMOST : HWND_NOTOPMOST;
 
     currentOwner = (HWND)GetWindowLongPtr(hwnd, GWLP_HWNDPARENT);
     if (currentOwner != newOwner) {

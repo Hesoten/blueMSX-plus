@@ -434,16 +434,20 @@ static const CmdLineOption cmdLineOptions[] = {
     { "machine",       "<name>",  "Machine to boot; see /listmachines",
       "Override a setting for this run only. Not written to the settings\r\n"
       "  file unless you save the settings from the settings dialog:"                 },
-    { "theme",         "<name>",  "Theme to start with; see /listthemes"             },
+    { "theme",         "<name>",  "Theme to start with; see /listthemes (None: the screen only)" },
     { "language",      "<name>",  "Language to start with"                           },
     { "fullscreen",    NULL,      "Start in full screen"                             },
     { "nofullscreen",  NULL,      "Start windowed, overriding the settings file"     },
     { "windowsize",    "<1-8>",   "Window scale to start at"                         },
     { "windowpos",     "<x,y>",   "Position of the top left corner of the window"    },
+    { "menu",          "<always|hover|hidden>",
+                                  "Menu bar of the None theme in a window"           },
     { "speed",         "<pct>",   "Emulation speed, 10 to 1000 percent of normal"    },
     { "vdpspeed",      "<pct>",   "VDP command engine timing, 0 to 100 percent"      },
     { "mute",          NULL,      "Start with the sound muted"                       },
     { "hidden",        NULL,      "Run without a window, sound or dialogs"           },
+    { "topmost",       NULL,      "Keep the window above other windows"              },
+    { "title",         "<text>",  "Window caption to show instead of the usual one"  },
     { "msxmusic",      "<on|off>","Enable or disable MSX-Music (YM2413)"             },
     { "msxaudio",      "<on|off>","Enable or disable MSX-Audio (Y8950)"              },
     { "moonsound",     "<on|off>","Enable or disable MoonSound (OPL4)"               },
@@ -867,6 +871,41 @@ static int chipArgument(char* cmdLine, const char* name, int* field) {
     return 1;
 }
 
+static int menuBarArgument(char* cmdLine, Properties* properties) {
+    char* argument = emuCheckValueArgument(cmdLine, "menu");
+
+    if (argument == NULL) {
+        if (emuCheckFlagArgument(cmdLine, "menu")) {
+            return settingError("menu", "needs always, hover or hidden");
+        }
+        return 1;
+    }
+
+    if (strcmpnocase(argument, "always") == 0) {
+        emuCommandLineOverrideInt(&properties->settings.menuBarMode, P_MENUBAR_ALWAYS);
+    }
+    else if (strcmpnocase(argument, "hover") == 0) {
+        emuCommandLineOverrideInt(&properties->settings.menuBarMode, P_MENUBAR_HOVER);
+    }
+    else if (strcmpnocase(argument, "hidden") == 0) {
+        emuCommandLineOverrideInt(&properties->settings.menuBarMode, P_MENUBAR_HIDDEN);
+    }
+    else {
+        return settingError("menu", "wants always, hover or hidden");
+    }
+    return 1;
+}
+
+/* Only checked here; the window reads the text once it is created. */
+static int titleArgument(char* cmdLine) {
+    char* argument = emuCheckValueArgument(cmdLine, "title");
+
+    if (emuCheckFlagArgument(cmdLine, "title") && (argument == NULL || argument[0] == 0)) {
+        return settingError("title", "needs a text");
+    }
+    return 1;
+}
+
 static int agentControlArgument(char* cmdLine, Properties* properties) {
     char* argument = emuCheckValueArgument(cmdLine, "agentcontrol");
 
@@ -1004,6 +1043,12 @@ int emuCheckSettingArguments(Properties* properties, char* cmdLine) {
         emuCommandLineOverrideInt(&properties->video.windowSize, P_VIDEO_SIZEX2);
     }
     if (!windowPosArgument(cmdLine, properties)) {
+        return 0;
+    }
+    if (!menuBarArgument(cmdLine, properties)) {
+        return 0;
+    }
+    if (!titleArgument(cmdLine)) {
         return 0;
     }
     if (!agentControlArgument(cmdLine, properties)) {

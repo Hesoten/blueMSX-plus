@@ -335,7 +335,7 @@ static BOOL_DLG_RET CALLBACK emulationDlgProc(HWND hDlg, UINT iMsg, WPARAM wPara
         SendDlgItemMessage(hDlg, IDC_VDPFREQ, CB_SETCURSEL, pProperties->emulation.vdpSyncMode, 0);
 
         if (CB_ERRSPACE == SendMessage(GetDlgItem(hDlg, IDC_EMUFAMILY), CB_INITSTORAGE, (WPARAM)128, (LPARAM)64))
-            MessageBoxU(NULL, "Error allocating machine names", "blueMSX Error", MB_OK |  MB_ICONERROR);
+            MessageBoxU(hDlg, "Error allocating machine names", "blueMSX Error", MB_OK |  MB_ICONERROR);
 
         machineName[0] = 0;
 
@@ -549,7 +549,7 @@ static BOOL_DLG_RET CALLBACK filesDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
         case IDC_SETTINGSHISTORYCLEAR:
 #ifndef NO_FILE_HISTORY
             if (appConfigGetInt("filehistory", 1) != 0) {
-                int rv = MessageBoxU(NULL, langPropClearFileHistory(), langWarningTitle(), MB_ICONWARNING | MB_OKCANCEL);
+                int rv = MessageBoxU(hDlg, langPropClearFileHistory(), langWarningTitle(), MB_ICONWARNING | MB_OKCANCEL);
                 if (rv == IDOK) {
                     int i;
 

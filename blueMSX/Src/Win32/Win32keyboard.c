@@ -2338,7 +2338,7 @@ static int keyboardWriteConfig(char* configName, int reportFailure)
         if (reportFailure) {
             char msg[KBD_CONFIGPATH_LEN + 64];
             sprintf(msg, "Failed to write keyboard profile:\n%s", fileName);
-            MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR);
+            MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR | MB_TOPMOST);
         }
         return 0;
     }

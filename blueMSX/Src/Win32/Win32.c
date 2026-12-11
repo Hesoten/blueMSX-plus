@@ -2197,6 +2197,9 @@ typedef struct {
     int minimized;
     /* Started with /hidden: never shown, silent, and no dialogs. */
     int hidden;
+    /* /topmost and /title, for this run only. */
+    int topmost;
+    char title[256];
     /* The start the command line asked for is over; later ones may fail and be retried. */
     int firstStartDone;
     /* /exitafter and /screenshot. Zero frames means run until told to stop. */
@@ -3217,7 +3220,7 @@ void themeSet(char* themeName, int forceMatch) {
             w = rc.right - rc.left;
             h = rc.bottom - rc.top;
         }
-        z  = HWND_NOTOPMOST;
+        z  = st.topmost ? HWND_TOPMOST : HWND_NOTOPMOST;
 
         if (pProperties->video.windowSize == P_VIDEO_SIZEX2) {
             ew = appConfigGetInt("screen.normal.width", 640);
@@ -3238,7 +3241,8 @@ void themeSet(char* themeName, int forceMatch) {
         st.hBitmap = CreateCompatibleBitmap(st.hdc, 640, 480);
     }
     
-    if (!themeOwnerShowsMediaTitle()) SetWindowTextU(st.hwnd, "  blueMSX+");
+    if (st.title[0] != 0) SetWindowTextU(st.hwnd, st.title);
+    else if (!themeOwnerShowsMediaTitle()) SetWindowTextU(st.hwnd, "  blueMSX+");
 
     if (st.rgnData != NULL) {
 //        SetWindowRgn(st.hwnd, NULL, TRUE);
@@ -3381,7 +3385,7 @@ void archUpdateWindow() {
                                                 pProperties->video.driver == P_VIDEO_DRVDIRECTX_VIDEO);
 
             if (rv != DXE_OK) {
-                MessageBoxU(NULL, langErrorEnterFullscreen(), langErrorTitle(), MB_OK);
+                MessageBoxU(st.hwnd, langErrorEnterFullscreen(), langErrorTitle(), MB_OK);
                 if (pProperties->video.driver == P_VIDEO_DRVDIRECTX_D3D12)
                     D3D12ExitFullscreenMode();
                 else
@@ -3411,7 +3415,7 @@ void archUpdateWindow() {
                                               pProperties->video.driver == P_VIDEO_DRVDIRECTX_VIDEO, 
                                               pProperties->video.driver == P_VIDEO_DRVDIRECTX_VIDEO);
             if (rv != DXE_OK) {
-                MessageBoxU(NULL, langErrorDirectXFailed(), langErrorTitle(), MB_OK);
+                MessageBoxU(st.hwnd, langErrorDirectXFailed(), langErrorTitle(), MB_OK);
                 pProperties->video.driver = P_VIDEO_DRVGDI;
             }
         }
@@ -4367,7 +4371,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
 
                 /* The built-in themes drive their full title from this
                    100ms poller; other themes set theirs at theme change. */
-                if (themeOwnerShowsMediaTitle()) {
+                if (st.title[0] == 0 && themeOwnerShowsMediaTitle()) {
                     themeClassicTitlebarUpdate(hwnd);
                 }
 
@@ -5441,6 +5445,13 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
     }
 
     st.hidden = emuCheckFlagArgument(szLine, "hidden");
+    st.topmost = emuCheckFlagArgument(szLine, "topmost");
+    {
+        char* title = emuCheckValueArgument(szLine, "title");
+        if (title != NULL) {
+            strncpy(st.title, title, sizeof(st.title) - 1);
+        }
+    }
 
     /* This is done first, because everything below moves to the exe directory. */
     if (GetCurrentDirectoryU(sizeof(launchDir) - 1, launchDir) == 0 || launchDir[0] == 0) {
@@ -6183,7 +6194,7 @@ void archShowHelpDialog()
         rv = ShellExecute(getMainHwnd(), "open", "blueMSX.chm", NULL, NULL, SW_SHOWNORMAL);
     }
     if (rv <= (HINSTANCE)32) {
-        MessageBoxU(NULL, langErrorNoHelp(), langErrorTitle(), MB_OK);
+        MessageBoxU(st.hwnd, langErrorNoHelp(), langErrorTitle(), MB_OK);
     }
 }
 
@@ -6200,7 +6211,7 @@ void archShowNoRomInZipDialog() {
         return;
     }
     enterDialogShow();
-    MessageBoxU(NULL, langErrorNoRomInZip(), langErrorTitle(), MB_OK);
+    MessageBoxU(st.hwnd, langErrorNoRomInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
@@ -6210,7 +6221,7 @@ void archShowNoDiskInZipDialog() {
         return;
     }
     enterDialogShow();
-    MessageBoxU(NULL, langErrorNoDskInZip(), langErrorTitle(), MB_OK);
+    MessageBoxU(st.hwnd, langErrorNoDskInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
@@ -6220,7 +6231,7 @@ void archShowNoCasInZipDialog() {
         return;
     }
     enterDialogShow();
-    MessageBoxU(NULL, langErrorNoCasInZip(), langErrorTitle(), MB_OK);
+    MessageBoxU(st.hwnd, langErrorNoCasInZip(), langErrorTitle(), MB_OK);
     exitDialogShow();
 }
 
@@ -6260,7 +6271,7 @@ void archShowUnknownFileTypeDialog(const char* fileName) {
     _snprintf(body, sizeof(body) - 1, "%s\n\n%s", langErrorUnknownFileType(), fileName);
     body[sizeof(body) - 1] = 0;
     enterDialogShow();
-    MessageBoxU(NULL, body, langErrorTitle(), MB_OK | MB_ICONERROR);
+    MessageBoxU(st.hwnd, body, langErrorTitle(), MB_OK | MB_ICONERROR);
     exitDialogShow();
 }
 
@@ -6283,7 +6294,7 @@ void archShowDirDiskSkippedDialog(int tooLarge, int onlineOnly, int subDirs) {
         return;
     }
     enterDialogShow();
-    MessageBoxU(NULL, msg, langMenuDiskDirInsert(), MB_OK | MB_ICONWARNING);
+    MessageBoxU(st.hwnd, msg, langMenuDiskDirInsert(), MB_OK | MB_ICONWARNING);
     exitDialogShow();
 }
 
@@ -7333,7 +7344,7 @@ void archShowKeyboardEditor()
     }
 
     if (tc[hs] == NULL) {
-        MessageBoxU(NULL, langErrorKeyboardThemeMissing(), langErrorTitle(), MB_ICONERROR | MB_OK);
+        MessageBoxU(st.hwnd, langErrorKeyboardThemeMissing(), langErrorTitle(), MB_ICONERROR | MB_OK);
     }
     else {
         HWND hTheme;
@@ -7424,7 +7435,7 @@ void archShowMixer()
     }
 
     if (tc[hs] == NULL) {
-        MessageBoxU(NULL, langErrorMixerThemeMissing(), langErrorTitle(), MB_ICONERROR | MB_OK);
+        MessageBoxU(st.hwnd, langErrorMixerThemeMissing(), langErrorTitle(), MB_ICONERROR | MB_OK);
     }
     else {
         themeCollectionOpenWindow(tc[hs], hash);
@@ -8262,7 +8273,7 @@ void archReplaySaveFailure(const char* fileName) {
         commandLineReport(buf);
         return;
     }
-    MessageBoxU(NULL, buf, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
+    MessageBoxU(st.hwnd, buf, langErrorRecorderTitle(), MB_ICONERROR | MB_OK);
 }
 
 void archReplayMissing(const char* fileName) {
@@ -8275,7 +8286,7 @@ void archReplayMissing(const char* fileName) {
         commandLineReport(buf);
         return;
     }
-    MessageBoxU(NULL, buf, langErrorRecorderTitle(), MB_ICONWARNING | MB_OK);
+    MessageBoxU(st.hwnd, buf, langErrorRecorderTitle(), MB_ICONWARNING | MB_OK);
 }
 
 void archPumpEmuDisplay(void) {

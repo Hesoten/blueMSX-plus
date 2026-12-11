@@ -1553,7 +1553,7 @@ static int saveShortcuts(char* profileName, Shortcuts* shortcuts)
     if (!closeRc) {
         char msg[PROP_MAXPATH + 64];
         sprintf(msg, "Failed to write shortcut profile:\n%s", fileName);
-        MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR);
+        MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR | MB_TOPMOST);
     }
     else if (shortcutsRef != NULL) {
         /* Only after the write landed: advancing on failure would make the
