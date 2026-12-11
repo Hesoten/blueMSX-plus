@@ -87,6 +87,11 @@ void vdpRasterBandRows(const VdpDebugState* s, const VdpBand& b, int page, std::
 ** (page, from, to) up to four times, split where the R#26/R#27 window wraps, with SP2 between
 ** the even page and the odd one, under FIL on both of the pair. Returns the count. */
 int  vdpRasterBandCols(const VdpBand& b, int seg[12]);
+/* The horizontal scroll from R#26 and R#27 in dots: 0-511 when *sp2 is set (two-page scroll,
+** bitmap modes only), else 0-255. */
+int  vdpBandHScroll(const VdpBand& b, bool* sp2);
+/* Whether a bitmap band shows its page without scroll, SP2 or R#2 line mask. */
+bool vdpBandWindowPlain(const VdpDebugState* s, const VdpBand& b);
 const char* vdpRegisterName(int reg);
 
 /* The layout a band's lines are drawn with. */

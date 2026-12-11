@@ -368,6 +368,7 @@ TS(BAND_NAME_TABLE,           "name table %05X", "ネームテーブル" NB "%05
 TS(BAND_VSCROLL,              "V scroll %d", "縦スクロール" NB "%d")
 TS(BAND_ADJUST,               "adjust &H%02X", "表示位置調整" NB "&H%02X")
 TS(BAND_HSCROLL,              "H scroll %d", "横スクロール" NB "%d")
+TS(BAND_HSCROLL_SP2,          "H scroll %d (2 pages)", "横スクロール" NB "%d（2" NB "ページ）")
 TS(BAND_PREV,                 "previous frame", "前のフレーム")
 TS(BAND_UNKNOWN,              "not known below the beam", "ビームより下は不明")
 TS(PILL_LOG_FULL,             "LOG FULL", "ログ満杯")

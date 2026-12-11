@@ -348,15 +348,27 @@ static int flatPair(const VdpBand& b, bool sp2, int seg[12], int n)
     return n;
 }
 
+int vdpBandHScroll(const VdpBand& b, bool* sp2)
+{
+    const UInt8* r = b.regs;
+    *sp2 = vdpIsBitmapMode(b.mode) && (r[25] & 1) && (r[2] & 0x20);
+    return (((r[26] & 0x3f) << 3) - (r[27] & 7)) & (*sp2 ? 511 : 255);
+}
+
+bool vdpBandWindowPlain(const VdpDebugState* s, const VdpBand& b)
+{
+    bool sp2;
+    return vdpBandHScroll(b, &sp2) == 0 && !sp2 && vdpScreenScroll(s, vdpLayoutOf(b)) == 0 && (b.regs[2] & 0x1f) == 0x1f;
+}
+
 int vdpRasterBandCols(const VdpBand& b, int seg[12])
 {
     if (b.page < 0 || !vdpIsBitmapMode(b.mode)) return 0;
     const UInt8* r = b.regs;
-    bool sp2 = (r[25] & 1) && (r[2] & 0x20);
+    bool sp2;
     /* SP2 joins the even page and the odd one into a 512-dot line. On the even side
     ** of EO or blink the VDP reads other pages; that is not followed. */
-    int wrap = sp2 ? 512 : 256;
-    int h = (((r[26] & 0x3f) << 3) - (r[27] & 7)) & (wrap - 1);
+    int h = vdpBandHScroll(b, &sp2), wrap = sp2 ? 512 : 256;
     if (!sp2 && h == 0) {
         seg[0] = b.evenSide ? b.page & ~1 : b.page;
         seg[1] = 0;

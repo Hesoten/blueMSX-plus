@@ -2419,26 +2419,126 @@ private:
         return false;
     }
 
-    /* Frames a band's pieces on the Bitmap picture: pages and columns from seg, rows by page. */
-    void bandFrames(ImDrawList* dl, const ui::CanvasXf& xf, const VdpDebugState* s, const VdpBand& b, const int* seg, int n,
-                    int bandIndex, float th)
+    /* Part of the area a band shows: a rectangle on one page, in 256ths of the page. An open side means
+    ** the area continues at the opposite edge of the page, or with SP2 on the other page of the pair.
+    ** next: the index of the piece that continues it on the right, or -1. */
+    struct WindowPiece { int band, page, x0, x1, y0, y1; bool openL, openR, openT, openB; int next; };
+
+    /* The pieces of the bands that show bank (-1: any) and belong to group g (NULL: any). With skipPlain,
+    ** none if the frame is a single band without scroll, SP2 or R#2 line mask. */
+    void windowPieces(const VdpDebugState* s, const VdpBandGroup* g, int bank, bool skipPlain, std::vector<WindowPiece>& out) const
+    {
+        out.clear();
+        if (skipPlain && raster.bands.size() == 1 && vdpBandWindowPlain(s, raster.bands[0])) return;
+        std::vector<int> runs;
+        for (size_t i = 0; i < raster.bands.size(); i++) {
+            const VdpBand& b = raster.bands[i];
+            int seg[12], n = vdpRasterBandCols(b, seg);
+            if (n == 0 || !bandShowsBank(b, bank) || (g && !vdpGroupHasBand(*g, b))) continue;
+            bool sp2;
+            vdpBandHScroll(b, &sp2);
+            /* With FIL a field shows every other row of a page: merge its rows into one rectangle. */
+            int slack = b.flat ? 1 : 0;
+            size_t prevFirst = out.size(), prevEnd = out.size();
+            for (int k = 0; k < n; k++) {
+                int p = seg[k * 3];
+                vdpRasterBandRows(s, b, p, runs);
+                size_t first = out.size();
+                for (size_t q = 0; q + 1 < runs.size(); q += 2) {
+                    if (out.size() > first && runs[q] >= out.back().y1 && runs[q] - out.back().y1 <= slack) {
+                        out.back().y1 = runs[q + 1];
+                        continue;
+                    }
+                    /* The R#2 line mask can repeat rows: merge overlapping runs into one rectangle. */
+                    size_t e = first;
+                    while (e < out.size() && !(runs[q] < out[e].y1 && out[e].y0 < runs[q + 1])) e++;
+                    if (e < out.size()) {
+                        out[e].y0 = std::min(out[e].y0, runs[q]);
+                        out[e].y1 = std::max(out[e].y1, runs[q + 1]);
+                        continue;
+                    }
+                    WindowPiece w = { (int)i, p, seg[k * 3 + 1], seg[k * 3 + 2], runs[q], runs[q + 1], false, false, false, false, -1 };
+                    /* R#23 wraps from the page's last row to its first. */
+                    if (out.size() > first && out.back().y1 >= 256 - slack && w.y0 <= slack) out.back().openB = w.openT = true;
+                    out.push_back(w);
+                }
+                /* Columns that wrap from the page's right edge to its left, or with SP2 to the pair's other page. */
+                bool goesOn = k > 0 && seg[(k - 1) * 3 + 2] == 256 && seg[k * 3 + 1] == 0 && (seg[(k - 1) * 3] == p || sp2);
+                for (size_t a = prevFirst; goesOn && a < prevEnd; a++) {
+                    for (size_t c = first; c < out.size(); c++) {
+                        if (out[a].y0 != out[c].y0 || out[a].y1 != out[c].y1) continue;
+                        out[a].openR = out[c].openL = true;
+                        out[a].next = (int)c;
+                    }
+                }
+                prevFirst = first;
+                prevEnd = out.size();
+            }
+        }
+    }
+
+    /* Draws the pieces on page only (-1: all). at(page, x, y, &pos) converts 256ths of a page to a screen
+    ** position, false if the page is not drawn. bold: 2 px lines with an outline, else 1 px. Pages drawn side
+    ** by side are joined across the gap where the area continues; any other open side is drawn with hooks. */
+    template <class At>
+    void drawWindows(ImDrawList* dl, const std::vector<WindowPiece>& pieces, int only, At at, float th, bool bold, bool fillSelected) const
     {
         const UiTokens& t = uiTokens();
-        for (int k = 0; k < n; k++) {
-            int p = seg[k * 3];
-            if (p < 0 || p >= grid.pages) continue;
-            int ox, oy;
-            grid.origin(p, &ox, &oy);
-            std::vector<int> runs;
-            vdpRasterBandRows(s, b, p, runs);
-            float x0 = ox + (float)grid.tileW * seg[k * 3 + 1] / 256, x1 = ox + (float)grid.tileW * seg[k * 3 + 2] / 256;
-            for (size_t q = 0; q + 1 < runs.size(); q += 2) {
-                ImVec2 a = xf.toScreen(x0, (float)(oy + runs[q])), c = xf.toScreen(x1, (float)(oy + runs[q + 1]));
-                if (bandIndex == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
-                /* Inset by the line width, but never inside out for a piece a few dots wide. */
-                float ix = fminf(th, (c.x - a.x) / 2), iy = fminf(th, (c.y - a.y) / 2);
-                dl->AddRect(ImVec2(a.x + ix, a.y + iy), ImVec2(c.x - ix, c.y - iy), bandColour(bandIndex), 0, th);
+        float lw = bold ? th * 2 : th, hook = ui::Px(3);
+        struct Seg { ImVec2 a, b; };
+        /* Whether piece w continues on a page drawn directly to the right of its own; *x is that page's left edge. */
+        auto joins = [&](const WindowPiece& w, float* x) {
+            ImVec2 pa, pb, qa, qb;
+            if (w.next < 0 || pieces[w.next].page == w.page || !at(w.page, 0, 0, &pa) || !at(w.page, 256, 256, &pb) ||
+                !at(pieces[w.next].page, 0, 0, &qa) || !at(pieces[w.next].page, 256, 256, &qb)) return false;
+            *x = qa.x;
+            return fabsf(qa.y - pa.y) < 1 && qa.x >= pb.x && qa.x - pb.x < (pb.x - pa.x) / 2;
+        };
+        for (size_t i = 0; i < pieces.size(); i++) {
+            const WindowPiece& w = pieces[i];
+            ImVec2 a, c;
+            if ((only >= 0 && w.page != only) || !at(w.page, w.x0, w.y0, &a) || !at(w.page, w.x1, w.y1, &c)) continue;
+            ImU32 col = bandColour(w.band);
+            if (fillSelected && w.band == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
+            if (!bold && !w.openL && !w.openR && !w.openT && !w.openB) {
+                dl->AddRect(a, ImVec2(fmaxf(c.x, a.x + th), fmaxf(c.y, a.y + th)), col, 0, th);
+                continue;
             }
+            /* Draw the lines inside the piece; limit the inset to half the size of a small piece. */
+            float ix = fminf(lw / 2, (c.x - a.x) / 2), iy = fminf(lw / 2, (c.y - a.y) / 2);
+            float l = a.x + ix, r = c.x - ix, tp = a.y + iy, bt = c.y - iy;
+            float joinX = 0, unused;
+            bool joined = joins(w, &joinX), joinedIn = false;
+            for (size_t k = 0; w.openL && k < pieces.size(); k++) joinedIn = joinedIn || (pieces[k].next == (int)i && joins(pieces[k], &unused));
+            Seg segs[12];
+            int n = 0;
+            float x0 = w.openL ? a.x : l, x1 = w.openR ? (joined ? joinX : c.x) : r;
+            float y0 = w.openT ? a.y : tp, y1 = w.openB ? c.y : bt;
+            if (!w.openT) segs[n++] = { ImVec2(x0, tp), ImVec2(x1, tp) };
+            if (!w.openB) segs[n++] = { ImVec2(x0, bt), ImVec2(x1, bt) };
+            if (!w.openL) segs[n++] = { ImVec2(l, y0), ImVec2(l, y1) };
+            if (!w.openR) segs[n++] = { ImVec2(r, y0), ImVec2(r, y1) };
+            /* Hooks: a short stroke along an open side at each of its ends. */
+            if (w.openR && !joined) {
+                if (!w.openT) segs[n++] = { ImVec2(r, tp), ImVec2(r, tp + hook) };
+                if (!w.openB) segs[n++] = { ImVec2(r, bt), ImVec2(r, bt - hook) };
+            }
+            if (w.openL && !joinedIn) {
+                if (!w.openT) segs[n++] = { ImVec2(l, tp), ImVec2(l, tp + hook) };
+                if (!w.openB) segs[n++] = { ImVec2(l, bt), ImVec2(l, bt - hook) };
+            }
+            if (w.openT) {
+                if (!w.openL) segs[n++] = { ImVec2(l, tp), ImVec2(l + hook, tp) };
+                if (!w.openR) segs[n++] = { ImVec2(r, tp), ImVec2(r - hook, tp) };
+            }
+            if (w.openB) {
+                if (!w.openL) segs[n++] = { ImVec2(l, bt), ImVec2(l + hook, bt) };
+                if (!w.openR) segs[n++] = { ImVec2(r, bt), ImVec2(r - hook, bt) };
+            }
+            if (bold) {
+                for (int k = 0; k < n; k++) dl->AddLine(segs[k].a, segs[k].b, ui::WithAlpha(t.layer, 200), lw + th * 2);
+            }
+            for (int k = 0; k < n; k++) dl->AddLine(segs[k].a, segs[k].b, col, lw);
         }
     }
 
@@ -3368,7 +3468,6 @@ private:
     std::vector<StripRow>  stripRows;
     std::vector<int>       stripPos;               /* the thumbnails in the order the rows show them */
     std::vector<char>      stripStart;             /* by position: the first of its group */
-    std::vector<int>       stripRuns;
     VdpImage               stripPage;
     std::vector<UInt8>     stripPrev;              /* the VRAM the pictures were decoded from */
     bool                   stripPrevValid = false;
@@ -4269,6 +4368,17 @@ private:
         status[0] = 0;
         ui::PushFont(UI_FONT_BODY);
         float clipL = dl->GetClipRectMin().x, clipR = dl->GetClipRectMax().x;
+        /* Thumbnail j of row r at y: its picture's top left and size. */
+        auto thumb = [&](const StripRow& r, int j, float y, ImVec2* a, float* iw, float* ih) {
+            const StripItem& it = stripItems[stripPos[j]];
+            float x = origin.x + stripItemX(j - r.first, tw);
+            float tvW = (float)it.w * it.ax, tvH = (float)it.h * it.ay, sc = fminf(tw / tvW, tw / tvH);
+            *iw = floorf(tvW * sc);
+            *ih = floorf(tvH * sc);
+            *a = ImVec2(floorf(x + (tw - *iw) / 2), y);
+        };
+        std::vector<WindowPiece> windows;
+        int windowsGroup = -1, windowsBank = -2;
         for (const StripRow& r : rows) {
             /* Each group's lines and mode over its thumbnails, kept at the left edge while it scrolls by. */
             for (int j = r.first; r.head && j < r.first + r.count; j++) {
@@ -4291,9 +4401,10 @@ private:
                 float x = origin.x + stripItemX(j - r.first, tw);
                 if (x + tw <= clipL || x >= clipR) continue;
                 const StripGroup* g = it.group < STRIP_GROUPS ? &stripGroups[it.group] : NULL;
-                float tvW = (float)it.w * it.ax, tvH = (float)it.h * it.ay, sc = fminf(tw / tvW, tw / tvH);
-                float iw = floorf(tvW * sc), ih = floorf(tvH * sc);
-                ImVec2 a(floorf(x + (tw - iw) / 2), y), b(a.x + iw, a.y + ih);
+                ImVec2 a;
+                float iw, ih;
+                thumb(r, j, y, &a, &iw, &ih);
+                ImVec2 b(a.x + iw, a.y + ih);
                 ViewPicture* pic = it.pic;
                 if (it.kind == SI_SPRITES || transparent0) drawCheckerRect(dl, a, b);
                 if (pic->tex.id() && pic->h > 0) {
@@ -4303,20 +4414,25 @@ private:
                     /* Where 192 or 212 displayed lines end, and the rows and columns each band reads here. */
                     float ly = floorf(a.y + ih * layoutLines(s, g->regs) / 256);
                     dl->AddLine(ImVec2(a.x, ly), ImVec2(b.x, ly), ui::WithAlpha(t.textTertiary, 140), th);
-                    for (size_t i = 0; (stripMixed || raster.bands.size() > 1) && i < raster.bands.size(); i++) {
-                        const VdpBand& bd = raster.bands[i];
-                        int seg[12], n = vdpRasterBandCols(bd, seg);
-                        if (!showsPage(seg, n, it.page) || !vdpGroupHasBand(*g, bd) || !bandShowsBank(bd, it.bank)) continue;
-                        vdpRasterBandRows(s, bd, it.page, stripRuns);
-                        for (int k = 0; k < n; k++) {
-                            if (seg[k * 3] != it.page) continue;
-                            float x0 = floorf(a.x + iw * seg[k * 3 + 1] / 256), x1 = floorf(a.x + iw * seg[k * 3 + 2] / 256);
-                            for (size_t q = 0; q + 1 < stripRuns.size(); q += 2) {
-                                float y0 = floorf(a.y + ih * stripRuns[q] / 256), y1 = floorf(a.y + ih * stripRuns[q + 1] / 256);
-                                dl->AddRect(ImVec2(x0, y0), ImVec2(fmaxf(x1, x0 + th), fmaxf(y1, y0 + th)), bandColour((int)i), 0, th);
-                            }
-                        }
+                    if (it.group != windowsGroup || it.bank != windowsBank) {
+                        windowPieces(s, g, it.bank, !stripMixed, windows);
+                        windowsGroup = it.group;
+                        windowsBank = it.bank;
                     }
+                    /* Place a page at its thumbnail, if this row has one for the same group and bank. */
+                    auto at = [&](int page, int col, int row, ImVec2* pos) {
+                        for (int k = r.first; k < r.first + r.count; k++) {
+                            const StripItem& o = stripItems[stripPos[k]];
+                            if (o.kind != SI_PAGE || o.group != it.group || o.bank != it.bank || o.page != page) continue;
+                            ImVec2 oa;
+                            float ow, oh;
+                            thumb(r, k, y, &oa, &ow, &oh);
+                            *pos = ImVec2(floorf(oa.x + ow * col / 256), floorf(oa.y + oh * row / 256));
+                            return true;
+                        }
+                        return false;
+                    };
+                    drawWindows(dl, windows, it.page, at, th, raster.bands.size() == 1, false);
                 }
                 if (it.kind == SI_PATGEN && g && (g->mode == 2 || g->mode == 4)) {
                     int blocks = it.v1 / 64;
@@ -6627,6 +6743,14 @@ private:
         int bank = s->banks > 1 ? self->tabShownBank(s, TAB_BITMAP) : -1;
 
         const VdpBandGroup* rg = self->ovReadGroup >= 0 ? &self->groups[self->ovReadGroup] : NULL;
+        std::vector<WindowPiece> windows;
+        auto at = [&](int page, int col, int row, ImVec2* pos) {
+            if (page < 0 || page >= self->grid.pages) return false;
+            int ox, oy;
+            self->grid.origin(page, &ox, &oy);
+            *pos = xf.toScreen(ox + (float)self->grid.tileW * col / 256, (float)(oy + row));
+            return true;
+        };
         if (rm >= 0 && rg) {
             /* Page labels, and the pages the group's bands show with the pages they alternate with. */
             int pageBytes = rm == 5 || rm == 6 ? 0x8000 : 0x10000;
@@ -6656,11 +6780,9 @@ private:
                 dl->AddText(ImVec2(a.x + ui::Px(4), a.y + ui::Px(2)), t.text, lab);
             }
             /* The rows and columns of its pages the group's bands show. */
-            for (size_t i = 0; gBytes == pageBytes && i < self->raster.bands.size(); i++) {
-                const VdpBand& b = self->raster.bands[i];
-                int seg[12], n = vdpRasterBandCols(b, seg);
-                if (n == 0 || !vdpGroupHasBand(*rg, b) || !bandShowsBank(b, bank)) continue;
-                self->bandFrames(dl, xf, s, b, seg, n, (int)i, th);
+            if (gBytes == pageBytes) {
+                self->windowPieces(s, rg, bank, false, windows);
+                self->drawWindows(dl, windows, -1, at, th, true, true);
             }
         }
         else if (rm >= 0) {
@@ -6687,6 +6809,12 @@ private:
             bool alternates = livePage >= 0 && !flat && ((regs[9] & 0x04) || regs[13] != 0) && (livePage & 1);
             unsigned shown = flat ? vdpShownPageBits(flat, livePage) : livePage >= 0 ? pagesHolding(s, mode, livePage, rm) : 0;
             unsigned pair = alternates ? pagesHolding(s, mode, livePage & ~1, rm) & ~shown : 0;
+            /* Also mark every page the bands show, such as both pages of an SP2 pair. */
+            unsigned gPages = one && vdpIsBitmapMode(mode) ? self->groupShownPages(s, *one, bank) : 0;
+            for (int p = 0; gPages != 0 && p < 32; p++) {
+                if ((gPages >> p) & 1) shown |= pagesHolding(s, mode, p, rm);
+            }
+            pair &= ~shown;
             for (int p = 0; p < self->grid.pages; p++) {
                 int ox, oy;
                 self->grid.origin(p, &ox, &oy);
@@ -6710,12 +6838,8 @@ private:
         int rmBytes = rm == 5 || rm == 6 ? 0x8000 : 0x10000;
         if (rm >= 0 && !rg && vdpIsBitmapMode(liveMode) && liveBytes2 == rmBytes && self->raster.valid) {
             /* The rows and columns of its pages each band shows. */
-            for (size_t i = 0; i < self->raster.bands.size(); i++) {
-                const VdpBand& b = self->raster.bands[i];
-                int seg[12], n = vdpRasterBandCols(b, seg);
-                if (n == 0 || !bandShowsBank(b, bank)) continue;
-                self->bandFrames(dl, xf, s, b, seg, n, (int)i, th);
-            }
+            self->windowPieces(s, NULL, bank, false, windows);
+            self->drawWindows(dl, windows, -1, at, th, true, true);
         }
         if (rm >= 0) {
             CmdPageMap g = { self->grid.pages, self->grid.cols, self->grid.tileW, self->grid.tileH, self->grid.gap };
@@ -7402,7 +7526,9 @@ private:
         if (!p || r[23] != p->regs[23]) add(ts(TS_BAND_VSCROLL), r[23], 0);
         if (p && r[18] != p->regs[18]) add(ts(TS_BAND_ADJUST), r[18], 0);
         if (p && r[25] != p->regs[25]) add("R#25 &H%02X", r[25], 0);
-        if (p && (r[26] != p->regs[26] || r[27] != p->regs[27])) add(ts(TS_BAND_HSCROLL), ((r[26] & 0x3f) << 3) - (r[27] & 7), 0);
+        bool sp2, pSp2 = false;
+        int h = vdpBandHScroll(b, &sp2), ph = p ? vdpBandHScroll(*p, &pSp2) : 0;
+        if (p ? h != ph || sp2 != pSp2 : h != 0 || sp2) add(ts(sp2 ? TS_BAND_HSCROLL_SP2 : TS_BAND_HSCROLL), h, 0);
         /* The other registers the band splits on, by number. */
         static const int tables[] = { 1, 3, 4, 5, 6, 8, 10, 11 };
         for (int reg : tables) {
