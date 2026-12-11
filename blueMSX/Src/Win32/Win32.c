@@ -2148,7 +2148,7 @@ static void flashProblemShow(int problem, char* fileName)
 #define TIMER_THEME                         17
 #define TIMER_MENUUPDATE                    18
 #define TIMER_CLIP_REGION                   19
-#define TIMER_FULLSCREEN_MENU               21
+#define TIMER_MENU_HOVER                    21
 
 void  PatchDiskSetBusy(int driveId, int busy);
 
@@ -2806,6 +2806,39 @@ static int menuHoverBand(void) {
     return MulDiv(8, win32QueryWindowDpi(st.hwnd), 96);
 }
 
+/* Whether the cursor is on the shown strip or close enough below it to keep
+** it open. */
+static int menuCursorKeepsStrip(void) {
+    POINT pt;
+
+    GetCursorPos(&pt);
+    ScreenToClient(st.hwnd, &pt);
+    return pt.y <= archMenuStripHeight() + 4;
+}
+
+/* Shows the overlaid strip while the cursor is at the top edge and hides it
+** once the cursor leaves. */
+static void menuHoverPoll(void) {
+    POINT pt;
+
+    if (pProperties->video.windowSize != P_VIDEO_SIZEFULLSCREEN || st.trackMenu) {
+        return;
+    }
+    if (st.showMenu) {
+        if (!menuCursorKeepsStrip()) {
+            updateMenu(0);
+        }
+        return;
+    }
+
+    GetCursorPos(&pt);
+    ScreenToClient(st.hwnd, &pt);
+    if (pt.y < 0 || pt.y >= menuHoverBand()) {
+        return;
+    }
+    updateMenu(1);
+}
+
 static void setClipRegion(int enable) {
     if (st.rgnEnable == enable) {
         return;
@@ -3297,13 +3330,11 @@ void archUpdateWindow() {
     ** windowed state; they live in static caches, not st.themeList. */
     archWindowApplyOwnershipAll();
 
-    /* Poll cursor position in fullscreen so the menu strip auto-shows
-       on top-edge hover and auto-hides on cursor leave, regardless of
-       whether mouse messages route through emuHwnd or menuHwnd. */
+    /* Polled, because mouse messages may go to emuHwnd or menuHwnd. */
     if (pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN) {
-        SetTimer(st.hwnd, TIMER_FULLSCREEN_MENU, 100, NULL);
+        SetTimer(st.hwnd, TIMER_MENU_HOVER, 100, NULL);
     } else {
-        KillTimer(st.hwnd, TIMER_FULLSCREEN_MENU);
+        KillTimer(st.hwnd, TIMER_MENU_HOVER);
     }
 
     {
@@ -4125,16 +4156,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
                 TrackMouseEvent(&tme);
             }
         }
-        if (pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN) {
-            /* Show on cursor at top edge, auto-hide on cursor leaving menu strip. */
-            int menuStripH = archMenuStripHeight();
-            int y = HIWORD(lParam);
-            if (y < menuHoverBand()) {
-                if (!st.showMenu) updateMenu(1);
-            } else if (y > menuStripH + 4) {
-                if (st.showMenu) updateMenu(0);
-            }
-        }
+        menuHoverPoll();
         archWindowMove();
         SetTimer(hwnd, TIMER_THEME, 250, NULL);
 
@@ -4193,21 +4215,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
 
     case WM_TIMER:
         switch (wParam) {
-        case TIMER_FULLSCREEN_MENU:
-            /* st.trackMenu = popup submenu is open; skip the poll so we
-               don't toggle mouseEmuActivate and re-hide the cursor. */
-            if (pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN
-                && !st.trackMenu) {
-                POINT pt;
-                int menuStripH = archMenuStripHeight();
-                GetCursorPos(&pt);
-                ScreenToClient(hwnd, &pt);
-                if (pt.y < menuHoverBand()) {
-                    if (!st.showMenu) updateMenu(1);
-                } else if (pt.y > menuStripH + 4) {
-                    if (st.showMenu) updateMenu(0);
-                }
-            }
+        case TIMER_MENU_HOVER:
+            menuHoverPoll();
             break;
 
         case TIMER_CLIP_REGION:
