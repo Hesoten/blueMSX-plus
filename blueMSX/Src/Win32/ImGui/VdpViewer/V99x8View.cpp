@@ -1207,6 +1207,12 @@ private:
     bool            cardBand = false;     /* the card shows the band picked after the pin */
     UInt8           rasterRegs[32];       /* the registers the bands were checked against */
     mutable float   ovMarkX = 0;          /* left edge of the gutter's raster marks */
+    mutable float   ovRowY = 0, ovRowH = 0;   /* the screen y of image row 0, and the height of a row on the screen */
+    /* The gutter row of the hovered marks and the band they start, and the band hovered on the
+    ** Splits card; markHoverAt and cardHoverAt are the ImGui frames of the last hover. */
+    int             markHoverRow = -1, markHoverBand = -1, markHoverAt = -9;
+    int             cardHoverBand = -1, cardHoverAt = -9;
+    SteadyTip       markTip;
     /* The bands each map lane serves, and its label, kept for the shell to read. */
     static const int MAX_LANES = 64;
     struct LaneServe { unsigned modes = 0; int runFirst[8], runLast[8], runs = 0; };
@@ -2597,25 +2603,40 @@ private:
         if (m.prev && at > 0 && (size_t)at < size) textf(out + at, size - at, "%s", ts(TS_MARK_PREV_FRAME));
     }
 
-    /* Every mark on the gutter row nearest y (within one), joined for the status line. */
-    bool marksAtRow(int y, char* out, size_t size) const
+    /* The gutter row of the marks nearest screen y, within 3 px of the row, or -1. */
+    int markRowAt(float y) const
     {
-        int bestRow = -1, bestDist = 2;
+        int bestRow = -1;
+        float bestDist = ui::Px(3);
         for (const VdpRasterMark& m : raster.marks) {
             int r = rowOfDisplayLine(m.line - raster.firstLine);
-            int dist = r < 0 ? 99 : r > y ? r - y : y - r;
-            if (dist < bestDist) { bestRow = r; bestDist = dist; }
+            if (r < 0) continue;
+            float top = ovRowY + ovRowH * r, end = top + ovRowH;
+            float dist = y < top ? top - y : y > end ? y - end : 0;
+            if (dist <= bestDist && (bestRow < 0 || dist < bestDist)) { bestRow = r; bestDist = dist; }
         }
-        if (bestRow < 0) return false;
+        return bestRow;
+    }
+
+    /* Writes the text of every mark on gutter row y, separated by sep;
+    ** *band is the first band one of them starts, or -1. */
+    void marksAtRow(int y, const char* sep, char* out, size_t size, int* band) const
+    {
         size_t at = 0;
         out[0] = 0;
+        *band = -1;
         for (const VdpRasterMark& m : raster.marks) {
-            if (rowOfDisplayLine(m.line - raster.firstLine) != bestRow || at + 4 >= size) continue;
-            if (at) at += (size_t)textf(out + at, size - at, "  |  ");
+            if (rowOfDisplayLine(m.line - raster.firstLine) != y || at + 4 >= size) continue;
+            if (at) at += (size_t)textf(out + at, size - at, "%s", sep);
             markText(m, out + at, size - at);
             at = strlen(out);
+            if (*band < 0 && m.kind == VDP_RASTER_REG) *band = m.band;
         }
-        return true;
+    }
+
+    static bool recent(int at)
+    {
+        return ImGui::GetFrameCount() - at <= 1;
     }
 
     void drawRaster(ImDrawList* dl, const ui::CanvasXf& xf) const
@@ -2624,17 +2645,25 @@ private:
         float th = fmaxf(1.0f, ui::Px(1)), w = (float)ovWidth;
         if (!raster.valid) return;
         bool split = raster.bands.size() > 1;
+        /* The band of the hovered mark or Splits card row. Its line is drawn thicker. */
+        int linked = recent(markHoverAt) ? markHoverBand : recent(cardHoverAt) ? cardHoverBand : -1;
         dl->PushClipRect(xf.clipMin, xf.clipMax, true);
         for (size_t i = 0; split && i < raster.bands.size(); i++) {
             const VdpBand& b = raster.bands[i];
             ImU32 col = bandColour((int)i);
+            float lw = (int)i == linked ? th * 2 : th;
             int y0 = rowOfDisplayLine(b.first), y1 = rowOfDisplayLine(b.last);
             if (y0 < 0 || y1 < 0) continue;
             ImVec2 a = xf.toScreen(0, (float)y0), c = xf.toScreen(w, (float)(y1 + 1));
             if ((int)i == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
             /* Dashed where only the sprites' registers change: the background goes on. */
-            if (i > 0 && spriteOnlySplit(raster.bands[i - 1], b)) dashedLine(dl, a, c.x, ui::WithAlpha(col, 160), th);
-            else if (i > 0) dl->AddLine(ImVec2(a.x, a.y), ImVec2(c.x, a.y), col, th);
+            if (i > 0 && spriteOnlySplit(raster.bands[i - 1], b)) dashedLine(dl, a, c.x, ui::WithAlpha(col, 160), lw);
+            else if (i > 0) dl->AddLine(ImVec2(a.x, a.y), ImVec2(c.x, a.y), col, lw);
+        }
+        int hoverRow = recent(markHoverAt) ? markHoverRow : -1;
+        if (hoverRow >= 0) {
+            float cy = floorf((xf.toScreen(0, (float)hoverRow).y + xf.toScreen(0, (float)(hoverRow + 1)).y) / 2);
+            dl->AddLine(ImVec2(xf.toScreen(0, 0).x, cy), ImVec2(xf.toScreen(w, 0).x, cy), ui::WithAlpha(t.text, 120), th);
         }
         dl->PopClipRect();
 
@@ -2642,6 +2671,8 @@ private:
         if (xf.gutterMax.x <= xf.gutterMin.x) return;
         float x1 = xf.gutterMax.x, x0 = x1 - ui::Px(10);
         ovMarkX = x1 - ui::Px(12);
+        ovRowY = xf.toScreen(0, 0).y;
+        ovRowH = xf.toScreen(0, 1).y - ovRowY;
         for (const VdpRasterMark& m : raster.marks) {
             int y = rowOfDisplayLine(m.line - raster.firstLine);
             if (y < 0) continue;
@@ -2653,9 +2684,11 @@ private:
                 else dl->AddTriangle(p1, p2, p3, t.text, th);
             }
             else {
-                ImU32 col = m.reg == 23 ? t.accent : m.reg == 2 ? t.series[1] : t.textSecondary;
+                /* A write that starts a band is drawn in the band's colour, like the band's line and Splits card row. */
+                ImU32 col = m.band >= 0 ? bandColour(m.band) : t.textSecondary;
                 if (m.prev) col = ui::WithAlpha(col, 120);
-                dl->AddLine(ImVec2(x0, cy), ImVec2(x1, cy), col, th * 2);
+                bool lit = m.band >= 0 && m.band == linked;
+                dl->AddLine(ImVec2(lit ? x0 - ui::Px(4) : x0, cy), ImVec2(x1, cy), col, lit ? th * 4 : th * 2);
             }
         }
     }
@@ -3324,12 +3357,18 @@ private:
 
         /* The marks own the gutter's right edge; the sprite counts the rest. */
         char mt[1024];
-        bool onMarks = h.gutterY >= 0 && rasterMarks() && ImGui::GetIO().MousePos.x >= ovMarkX;
+        ImVec2 mouse = ImGui::GetIO().MousePos;
+        int markRow = h.gutterY >= 0 && rasterMarks() && mouse.x >= ovMarkX ? markRowAt(mouse.y) : -1;
         int d = h.gutterY >= 0 ? displayLineOfRow(h.gutterY) : -1, st;
         const VdpSpriteFrame* gf = d >= 0 && outCounts ? rowFrame(s, o, d, &st) : NULL;
         outHoverAttr = -1;
-        if (onMarks && marksAtRow(h.gutterY, mt, sizeof(mt))) {
+        if (markRow >= 0) {
+            marksAtRow(markRow, "\n", mt, sizeof(mt), &markHoverBand);
+            steadyTooltip(markTip, ImHashData(&markRow, sizeof(markRow), ImGui::GetID("##marks")), mt);
+            marksAtRow(markRow, "  |  ", mt, sizeof(mt), &markHoverBand);
             ui::StatusText("%s", mt);
+            markHoverRow = markRow;
+            markHoverAt = ImGui::GetFrameCount();
         }
         else if (gf != NULL) {
             lineSummary(*gf, d + gf->vscroll, drawLimitOf(*gf), mt, sizeof(mt));
@@ -7650,6 +7689,11 @@ private:
             }
             bool hovered = ImGui::IsItemHovered(), tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
             ImGui::PopID();
+            if (hovered) {
+                cardHoverBand = i;
+                cardHoverAt = ImGui::GetFrameCount();
+            }
+            hovered = hovered || (recent(markHoverAt) && markHoverBand == i);
             char notes[512] = "";
             if (tip) bandNotes(i, notes, sizeof(notes));
             ImDrawList* dl = ImGui::GetWindowDrawList();

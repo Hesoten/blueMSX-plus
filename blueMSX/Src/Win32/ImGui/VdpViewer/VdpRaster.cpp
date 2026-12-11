@@ -99,7 +99,7 @@ static void replay(const VdpDebugState* s, const VdpRasterFrame& f, int lines, b
     out->byFrom.clear();
     for (int i = 0; i < f.count && i < VDP_RASTER_MAX; i++) {
         const VdpRasterEvent& e = f.ev[i];
-        VdpRasterMark m = { e.line, e.cycle, e.kind, e.reg, e.value, e.aux, e.line, -1, prev };
+        VdpRasterMark m = { e.line, e.cycle, e.kind, e.reg, e.value, e.aux, e.line, -1, prev, -1 };
         out->marks.push_back(m);
     }
     /* Line interrupts are noted a little late, so order by time first. */
@@ -202,15 +202,29 @@ static VdpBand bandOf(const VdpDebugState* s, const Replay& rp, const UInt8* r, 
     return b;
 }
 
+/* The register bits that start a new band when they change: table bases, scroll, adjust, VRAM banks,
+** R#1 sprite size and magnification, R#8 TP. */
+static const UInt8 keyBits[32] = { 0, 0x03, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0x20, 0, 0xff, 0xff, 0, 0, 0, 0,
+                                   0, 0, 0xff, 0, 0, 0, 0, 0xff, 0, 0xff, 0xff, 0xff, 0, 0xff, 0, 0 };
+
+bool vdpBandSplitsOn(const VdpBand& a, const VdpBand& b, int reg)
+{
+    if (reg < 0 || reg >= 32 || a.regs[reg] == b.regs[reg]) return false;
+    if ((a.regs[reg] ^ b.regs[reg]) & keyBits[reg]) return true;
+    /* Other register bits split bands only by what they select: the mode, the page EO or blink shows, FIL. */
+    switch (reg) {
+    case 0: case 1: case 25: return a.mode != b.mode || a.textSplit != b.textSplit;
+    case 9: case 13:         return a.evenSide != b.evenSide;
+    case 20:                 return a.flat != b.flat || (a.flat && a.field != b.field);
+    }
+    return false;
+}
+
 bool vdpRasterSameKey(const VdpBand& a, const VdpBand& b)
 {
-    /* Table bases, scroll, adjust and the VRAM banks in full; R#1 sprite size and magnification, R#8 TP. */
-    static const int whole[] = { 2, 3, 4, 5, 6, 10, 11, 18, 23, 25, 26, 27, 29 };
-    for (int reg : whole) {
-        if (a.regs[reg] != b.regs[reg]) return false;
+    for (int reg = 0; reg < 32; reg++) {
+        if ((a.regs[reg] ^ b.regs[reg]) & keyBits[reg]) return false;
     }
-    if ((a.regs[1] ^ b.regs[1]) & 0x03) return false;
-    if ((a.regs[8] ^ b.regs[8]) & 0x20) return false;
     if (a.flat != b.flat || (a.flat && a.field != b.field)) return false;
     return a.mode == b.mode && a.page == b.page && a.evenSide == b.evenSide && a.textSplit == b.textSplit && a.prev == b.prev &&
            a.unknown == b.unknown;
@@ -299,6 +313,14 @@ void vdpRasterBuild(const VdpDebugState* s, int lines, VdpRasterView* v)
         if (!v->bands.empty() && vdpRasterSameKey(v->bands.back(), b)) v->bands.back().last = d;
         else v->bands.push_back(b);
         v->bandOfLine[d] = (short)(v->bands.size() - 1);
+    }
+    /* Link each write of this frame to the band it starts: the band begins on the line the write
+    ** takes effect from, and the written register splits it from the band above. */
+    for (VdpRasterMark& m : v->marks) {
+        int d = m.fromLine - f0.firstLine, k = d > 0 && d < lines ? v->bandOfLine[d] : -1;
+        if (m.kind != VDP_RASTER_REG || m.prev || k <= 0) continue;
+        const VdpBand& b = v->bands[k];
+        if (b.first == d && !b.prev && vdpBandSplitsOn(v->bands[k - 1], b, m.reg)) m.band = k;
     }
     /* The split the last displayed line was drawn with: a mode write after it takes effect at the
     ** next frame's line 0, where the split starts again at 0. */

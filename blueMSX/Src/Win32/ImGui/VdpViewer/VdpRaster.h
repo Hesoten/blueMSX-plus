@@ -37,6 +37,7 @@ struct VdpRasterMark {
     int  splitDot;      /* >= 0: SCREEN 5-12 R#2/R#23 change part way into `line`, from this
                         ** dot of 256 (twice it in 512-dot modes) */
     bool prev;          /* from the previous frame, shown below the beam while paused */
+    int  band;          /* REG: the band this write starts, or -1 */
 };
 
 /* Display lines that share the registers the picture is laid out from. */
@@ -80,6 +81,8 @@ int  vdpRasterBandAt(const VdpRasterView& v, int d);
 /* Same mode, table bases, sprite size, TP, scroll and page; a band is found
 ** again after a rebuild by this. */
 bool vdpRasterSameKey(const VdpBand& a, const VdpBand& b);
+/* Whether register reg differs between bands a and b in a way that splits them. */
+bool vdpBandSplitsOn(const VdpBand& a, const VdpBand& b, int reg);
 /* The 256-line rows of page a band reads, R#2 line masks of the bitmap modes applied;
 ** runs of [from, to). Only FIL looks at page: it weaves the pair's rows. */
 void vdpRasterBandRows(const VdpDebugState* s, const VdpBand& b, int page, std::vector<int>& runs);
