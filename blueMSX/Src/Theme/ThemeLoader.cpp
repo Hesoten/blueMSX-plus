@@ -1763,6 +1763,14 @@ extern "C" ThemeCollection* themeLoadSkeleton(const char* themePath)
     return tc;
 }
 
+static int themeCollectionHasWindows(const ThemeCollection* tc)
+{
+    for (int i = 0; i < THEME_MAX_WINDOWS; i++) {
+        if (tc->theme[i] != NULL) return 1;
+    }
+    return 0;
+}
+
 /* Idempotent: parse + populate zoom[1..4]/fullscreen/theme[]. */
 extern "C" int themeCollectionEnsureLoaded(ThemeCollection* tc)
 {
@@ -1792,7 +1800,11 @@ extern "C" int themeCollectionEnsureLoaded(ThemeCollection* tc)
     tc->zoom[3]    = loadMainTheme(tc, root, THEME_TRIPLE);
     tc->zoom[4]    = loadMainTheme(tc, root, THEME_QUAD);
     tc->fullscreen = loadMainTheme(tc, root, THEME_FULLSCREEN);
-    loadThemeWindows(tc, root);
+    /* Unload keeps the windows while one is open; reloading them would
+       add duplicates of the same names. */
+    if (!themeCollectionHasWindows(tc)) {
+        loadThemeWindows(tc, root);
+    }
     tc->loaded = 1;
     return 1;
 }
@@ -1837,11 +1849,7 @@ extern "C" ThemeCollection* themeLoad(const char* themePath)
     }
     /* Drop themes that loaded nothing meaningful. */
     if (tc->zoom[1] == NULL && tc->zoom[2] == NULL && tc->fullscreen == NULL) {
-        int hasWindow = 0;
-        for (int i = 0; i < THEME_MAX_WINDOWS; i++) {
-            if (tc->theme[i] != NULL) { hasWindow = 1; break; }
-        }
-        if (!hasWindow) {
+        if (!themeCollectionHasWindows(tc)) {
             themeCollectionDestroy(tc);
             return NULL;
         }

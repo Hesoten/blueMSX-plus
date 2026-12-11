@@ -969,7 +969,8 @@ void themeCollectionDestroy(ThemeCollection* tc)
 void themeCollectionUnload(ThemeCollection* tc)
 {
     int i;
-    if (tc == NULL || !tc->loaded || tc->path[0] == 0) return;
+    /* Not gated on loaded: an earlier unload may have kept windows now closed. */
+    if (tc == NULL || tc->path[0] == 0) return;
 
     for (i = 1; i < THEME_ZOOM_COUNT; i++) {
         if (tc->zoom[i]) {
@@ -980,6 +981,14 @@ void themeCollectionUnload(ThemeCollection* tc)
     if (tc->fullscreen) {
         themeDestroy(tc->fullscreen);
         tc->fullscreen = NULL;
+    }
+    /* An open window still uses its theme. Keep every window until none is
+       open, so they can still be opened by name and are not loaded twice. */
+    for (i = 0; i < THEME_MAX_WINDOWS; i++) {
+        if (tc->theme[i] != NULL && tc->theme[i]->reference != NULL) {
+            tc->loaded = 0;
+            return;
+        }
     }
     for (i = 0; i < THEME_MAX_WINDOWS; i++) {
         if (tc->theme[i] != NULL) {
