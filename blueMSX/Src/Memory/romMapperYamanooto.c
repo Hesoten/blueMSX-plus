@@ -90,23 +90,30 @@ typedef struct {
     MapperBanks banks;
 } RomMapperYamanooto;
 
-/* SCC / SCC+ visibility is gated by BOTH the sccMode bit and the RAW bank
-** register (offset-adjusted bankReg would incorrectly show SCC+ after OFFR
-** changes).  SCC+ range excludes 0xBFFE-0xBFFF (mode register). */
+/* Banks frozen by BFFEh: bit4 freezes all four, else bits 0-2 freeze
+** 5000h/7000h/9000h each. */
+static UInt8 lockedBanks(const RomMapperYamanooto* rm)
+{
+    return (rm->sccMode & 0x10) ? 0x0F : (rm->sccMode & 0x07);
+}
+
+/* 9800h shows the SCC unless BFFEh bit4 or bit2 is set, whatever bit5;
+** B800h-BFFDh shows the SCC+ only with bit5 and without bit4. Both are gated by
+** the RAW bank register, as the offset-adjusted one moves with OFFR. */
 static int isSCCAccess(const RomMapperYamanooto* rm, UInt16 msxAddr)
 {
     /* Konami-4 mapper mode has no SCC on real hardware. */
     if (rm->configReg & K4) {
         return 0;
     }
-    if (rm->sccMode & 0x20) {
-        /* SCC+ mode: 0xB800..0xBFFD, gated by rawBank[3] bit 7 */
-        return (rm->rawBank[3] & 0x80) &&
-               (msxAddr >= 0xB800) && (msxAddr < 0xBFFE);
+    if (msxAddr >= 0x9800 && msxAddr < 0xA000) {
+        return (rm->rawBank[2] & 0x3F) == 0x3F && !(lockedBanks(rm) & 0x04);
     }
-    /* SCC compat mode: 0x9800..0x9FFF, gated by rawBank[2] & 0x3F == 0x3F */
-    return ((rm->rawBank[2] & 0x3F) == 0x3F) &&
-           (msxAddr >= 0x9800) && (msxAddr < 0xA000);
+    if (msxAddr >= 0xB800 && msxAddr < 0xBFFE) {
+        return (rm->sccMode & 0x20) && (rm->rawBank[3] & 0x80) &&
+               !(lockedBanks(rm) & 0x08);
+    }
+    return 0;
 }
 
 static void mapBank(RomMapperYamanooto* rm, int page)
@@ -375,8 +382,7 @@ static UInt8 read(RomMapperYamanooto* rm, UInt16 address)
         return readRegister(rm, msxAddr);
     }
 
-    /* SCC / SCC+ read range: 0x9800-0x9FFF (SCC compat) or 0xB800-0xBFFD
-    ** (SCC+), gated by sccMode and the raw bank register. */
+    /* SCC window at 9800h and SCC+ window at B800h, as isSCCAccess decides. */
     if (isSCCAccess(rm, msxAddr)) {
         return sccRead(rm->scc, (UInt8)(msxAddr & 0xFF));
     }
@@ -451,10 +457,20 @@ static void write(RomMapperYamanooto* rm, UInt16 address, UInt8 value)
     }
 
     /* WREN gates the write mode: WREN=1 routes writes to flash programming;
-    ** WREN=0 routes to normal K5/K4 bank switching and SCC access. */
+    ** WREN=0 routes to the mode register, K5/K4 bank switching and SCC access. */
     if (rm->enableReg & WREN) {
         if (!(rm->configReg & ROMDIS)) {
             amdFlashWrite(rm->flash, msxAddrToFlashAddr(rm, msxAddr), value);
+        }
+        return;
+    }
+
+    /* BFFEh/BFFFh is the mode register, never a bank register, in K4 too.
+    ** WREN writes went to the flash above. */
+    if ((msxAddr & 0xFFFE) == 0xBFFE) {
+        if (!(rm->configReg & K4)) {
+            rm->sccMode = value;
+            updateSccChipMode(rm);
         }
         return;
     }
@@ -470,21 +486,16 @@ static void write(RomMapperYamanooto* rm, UInt16 address, UInt8 value)
         return;
     }
 
-    /* K5 mode: SCC access, bank switch, and mode register. */
+    /* K5 mode: SCC access and bank switch. */
     if (isSCCAccess(rm, msxAddr)) {
         sccWrite(rm->scc, (UInt8)(msxAddr & 0xFF), value);
     }
     if ((msxAddr & 0x1800) == 0x1000 && (rm->configReg & MDIS) == 0) {
-        /* Bank switch at 5000/7000/9000/B000. */
+        /* Bank switch at 5000/7000/9000/B000, unless BFFEh froze the bank. */
         int page = (msxAddr - 0x4000) >> 13;
-        if (page >= 0 && page < 4) {
+        if (page >= 0 && page < 4 && !(lockedBanks(rm) & (1 << page))) {
             applyBankWrite(rm, page, value & 0xFF);
         }
-    }
-    if ((msxAddr & 0xFFFE) == 0xBFFE) {
-        /* SCC mode register (0xBFFE mirrored to 0xBFFF). */
-        rm->sccMode = value;
-        updateSccChipMode(rm);
     }
 }
 
