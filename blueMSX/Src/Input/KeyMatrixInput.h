@@ -46,10 +46,19 @@ int keyMatrixInputSubmit(const char* text);
 
 /* Commands queued and not yet carried out; a wait counts until it ends. */
 int keyMatrixInputRemaining(void);
+/* Of those, the event-code commands only (keyMatrixInputSubmitEvents and TakeOver). */
+int keyMatrixInputRemainingEvents(void);
+
+/* The run of the board now: it changes when a run ends. Read it before checking that
+** the machine runs, and pass it to a submit, which then queues into that run only. */
+UInt32 keyMatrixInputEpoch(void);
+/* Non-zero once the run of epoch has ended, with *dropped the event-code commands that were
+** dropped when the last run ended. */
+int keyMatrixInputRunEnded(UInt32 epoch, int* dropped);
 
 /* The same queue by event code, which also reaches joystick directions and
 ** buttons, with waits in frames. Queues all the events or none: returns 0 when
-** any event is invalid or the queue is too full. */
+** any event is invalid or the queue is too full, and -1 when the run of epoch is over. */
 #define KM_DOWN        0
 #define KM_UP          1
 #define KM_WAIT_FRAMES 2
@@ -59,12 +68,12 @@ typedef struct {
     UInt16 code;    /* an EC_ code, or a frame count for KM_WAIT_FRAMES */
 } KeyMatrixEvent;
 
-int keyMatrixInputSubmitEvents(const KeyMatrixEvent* events, int count);
+int keyMatrixInputSubmitEvents(UInt32 epoch, const KeyMatrixEvent* events, int count);
 
 /* As keyMatrixInputSubmitEvents, behind a take over that ends a rewind replay, so
 ** they go in at once. Event codes still queued are dropped. Returns how many key
-** events were dropped, or -1 for invalid events or a queue too full. */
-int keyMatrixInputSubmitTakeOver(const KeyMatrixEvent* events, int count);
+** events were dropped, -1 for invalid events or a queue too full, -2 for a run over. */
+int keyMatrixInputSubmitTakeOver(UInt32 epoch, const KeyMatrixEvent* events, int count);
 
 /* Carries out a take over at the front of the queue. Emulation thread, at a sync. */
 void keyMatrixInputRunTakeOver(void);

@@ -156,11 +156,36 @@ int ctrlCallGiven(CtrlCall* call, const char* key)
     return value != NULL && value->given;
 }
 
-/* pos is left out when below 0. */
+/* Members an op wrote are small; more than this and the error goes without them. */
+#define ERROR_MEMBERS_MAX 1024
+
+/* The error reply, with members when given; 0 when it did not fit. */
+static int writeError(CtrlCall* call, const char* code, const char* message, int pos,
+                       const char* members, int membersLength)
+{
+    JsonOut out;
+
+    jsonOutInit(&out, call->reply, call->replyLen);
+    jsonOutBeginObject(&out);
+    jsonOutInt(&out, "id", call->id);
+    jsonOutBool(&out, "ok", 0);
+    jsonOutString(&out, "error", code);
+    jsonOutString(&out, "message", message);
+    if (pos >= 0) {
+        jsonOutInt(&out, "pos", pos);
+    }
+    jsonOutRaw(&out, members, membersLength);
+    jsonOutEndObject(&out);
+    return !jsonOutOverflowed(&out);
+}
+
+/* pos is left out when below 0. An error reply carries the members the op wrote with
+** jsonOut* before it failed; they are copied out first, as the reply overwrites them. */
 static int replyError(CtrlCall* call, const char* code, const char* message, int pos)
 {
     static char undeclared[128];
-    JsonOut out;
+    static char members[ERROR_MEMBERS_MAX];
+    int membersLength = 0;
 
     /* A view is refused on a stopped machine too; that is not a slow one. */
     if (strcmp(code, "busy") == 0 && emulatorGetState() == EMU_STOPPED) {
@@ -175,19 +200,21 @@ static int replyError(CtrlCall* call, const char* code, const char* message, int
         message = undeclared;
         pos     = -1;
     }
-
-    jsonOutInit(&out, call->reply, call->replyLen);
-    jsonOutBeginObject(&out);
-    jsonOutInt(&out, "id", call->id);
-    jsonOutBool(&out, "ok", 0);
-    jsonOutString(&out, "error", code);
-    jsonOutString(&out, "message", message);
-    if (pos >= 0) {
-        jsonOutInt(&out, "pos", pos);
+    /* Past the comma after ok; whole members only, as out writes no nesting. */
+    if (call->membersAt > 0 && !jsonOutOverflowed(&call->out) &&
+        strcmp(code, "internal") != 0 && strcmp(code, "too_long") != 0 &&
+        call->out.length - call->membersAt - 1 > 0 &&
+        call->out.length - call->membersAt - 1 < (int)sizeof(members))
+    {
+        membersLength = call->out.length - call->membersAt - 1;
+        memcpy(members, call->reply + call->membersAt + 1, (size_t)membersLength);
     }
-    jsonOutEndObject(&out);
+    call->membersAt = 0;
 
-    if (jsonOutOverflowed(&out)) {
+    /* Too long with the members, it goes without them, so the code is kept. */
+    if (!writeError(call, code, message, pos, members, membersLength) &&
+        (membersLength == 0 || !writeError(call, code, message, pos, NULL, 0)))
+    {
         /* Cannot even fit the complaint, so send the shortest true thing. */
         snprintf(call->reply, (size_t)call->replyLen, "{\"ok\":false,\"error\":\"internal\"}");
         code = "internal";
@@ -212,6 +239,7 @@ void ctrlReplyBegin(CtrlCall* call)
     jsonOutBeginObject(&call->out);
     jsonOutInt(&call->out, "id", call->id);
     jsonOutBool(&call->out, "ok", 1);
+    call->membersAt = call->out.length;
 }
 
 int ctrlReplyDone(CtrlCall* call)

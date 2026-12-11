@@ -470,7 +470,9 @@ The other errors about the machine and the emulator:
 
 - `not_paused`: the call needs a paused machine. Pause it, or run to a stop.
 - `no_machine`: the emulator is stopped or being reset. `bmsx_run how=resume`
-  never starts a machine; `bmsx_reset how=hard` does.
+  never starts a machine; `bmsx_reset how=hard` does. Just after a start (a
+  launch, a hard reset or a machine change), `bmsx_key` and `bmsx_type` can
+  answer it before the new machine runs; call again.
 - `busy`: nothing was done. The emulator is busy with something else, or has
   a menu or dialog open. Call again once it is closed.
 - `dialog_open`: only `bmsx_reset` answers this, while a dialog or menu is
@@ -854,11 +856,37 @@ file; for a state file use `--state` at launch.
 `bmsx_key` accepts taps shorter than the 4 frames `bmsx_type` needs, for games
 that read the keyboard themselves.
 
-Text longer than one call can type is refused before anything is typed. If
-the machine stops before every key went in, the reply is
-`input_interrupted`: after a pause or breakpoint the rest go in when it runs
-again, so do not send them again. A reply means the keys reached the
-keyboard, not that the program read them.
+Text longer than one call can type is refused before anything is typed. A
+reply means the keys reached the keyboard, not that the program read them.
+When not every key went in, `bmsx_key` and `bmsx_type` answer:
+
+- `input_interrupted`: the machine paused, stopped at a breakpoint or took no
+  key for a while. The rest stay queued and go in when it runs again, so do
+  not send them again.
+- `input_dropped`: the machine was stopped: **Emulation → Stop**, a hard
+  reset, a machine change, or anything else that starts it again, such as a
+  state load (quick load too) or a cartridge change. The rest were dropped;
+  send them again once a machine runs.
+- `no_machine`: no machine runs, or it stopped before the keys went in;
+  nothing was queued. Just after a start, call again.
+- `input_failed`: refused, or cut short, and the message says why; for
+  example the machine is paused, keys of an earlier call are still queued,
+  the key queue is full, the machine has no keyboard, a joystick key names a
+  port with no joystick, Agent Control was turned off, or the connection
+  closed.
+
+On the socket, `type` adds `typed` to `input_interrupted` and
+`input_dropped`: the characters whose keys went down and up again. After
+`input_dropped`, send `text[typed:]` again. There, `held: true` means the
+next character's key was down when the machine stopped, and the program may
+have read it: read the screen before sending that character again. A rewind
+during the call can make `typed` too low, so read the screen then as well.
+After `input_interrupted` nothing is sent again, `held` or not.
+
+Keys still queued when the machine is stopped in any of these ways are
+dropped without a word to anyone: the rest an `input_interrupted` left
+queued, and a `take_over` answered while paused (`queued: true` on the
+socket).
 
 `bmsx_screen` returns text in text modes (SCREEN 0, SCREEN 0 WIDTH 80 and
 SCREEN 1, including the 27 rows of 212-line mode); in graphics modes, or
@@ -909,6 +937,12 @@ Reply texts name the MCP tools, as in "pause it first (bmsx_run how=pause)".
 On the socket each tool is an op: `bmsx_run` is `run`, `bmsx_break op=set` is
 `bp.set`, `bmsx_bank` is `bank.list` or `bank.set`, and so on; `help` lists
 them.
+
+Replies carry members (`next`, `stop_seq`, `typed`, ...) that the text also
+says, and an error reply carries the members its op wrote before it failed
+(`typed` on `type`). Two outcomes of `key` and `type` changed codes: on a
+stopped emulator they answer `no_machine` (was `input_failed`), and keys
+dropped by a stop answer `input_dropped` (was `input_interrupted`).
 
 # Acknowledgements
 

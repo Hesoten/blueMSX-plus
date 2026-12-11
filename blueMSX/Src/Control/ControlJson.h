@@ -83,6 +83,8 @@ void jsonOutInt(JsonOut* out, const char* key, Int32 value);
 void jsonOutUInt(JsonOut* out, const char* key, UInt32 value);
 void jsonOutInt64(JsonOut* out, const char* key, Int64 value);
 void jsonOutBool(JsonOut* out, const char* key, int value);
+/* Members another JsonOut wrote, as they stand there between the commas. */
+void jsonOutRaw(JsonOut* out, const char* members, int length);
 
 /* Escapes text as the inside of a JSON string, whole characters only, stopping 8 bytes
 ** short of outLen; 0 when it had to stop before the end of text. */

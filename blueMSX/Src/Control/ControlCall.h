@@ -80,6 +80,7 @@ typedef struct {
     const char*    undeclared;  /* the first key the handler read that args does not have */
     int            atUnread;    /* "at" names a register the machine cannot give now */
     const char*    errorCode;   /* the error code of the reply as sent, or NULL */
+    int            membersAt;   /* where out's members begin, after ok; 0 before begun */
 } CtrlCall;
 
 /* Reads every argument the op declares, in order, and refuses the first one that is bad. */

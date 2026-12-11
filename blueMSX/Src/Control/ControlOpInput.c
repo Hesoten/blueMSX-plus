@@ -27,6 +27,17 @@
 #include <stdio.h>
 #include <string.h>
 
+/* The error reply for a key or type outcome: delivered in part, dropped, or refused. */
+static int replyInputError(CtrlCall* call, int result, const char* err)
+{
+    if (result == CTRL_INPUT_NO_MACHINE) {
+        return ctrlReplyError(call, "no_machine", CTRL_TEXT_NO_MACHINE);
+    }
+    return ctrlReplyError(call, result == CTRL_INPUT_STOPPED ? "input_interrupted" :
+                                result == CTRL_INPUT_DROPPED ? "input_dropped"
+                                                             : "input_failed", err);
+}
+
 /* The line that says what take_over did, or would do once the machine runs. */
 static void noteTakeOver(CtrlCall* call, const CtrlTakeOver* takeOver, int queued)
 {
@@ -91,12 +102,10 @@ int ctrlOpKey(CtrlCall* call)
                        keys, NULL, result > 0 || result == CTRL_INPUT_QUEUED ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
     if (result == CTRL_INPUT_QUEUED) {
         noteTakeOver(call, &takeOver, 1);
+        jsonOutBool(&call->out, "queued", 1);
         return ctrlReplyDone(call);
     }
-    if (result == CTRL_INPUT_STOPPED) {
-        return ctrlReplyError(call, "input_interrupted", err);
-    }
-    if (result < 0) {
+    if (result == CTRL_INPUT_UNKNOWN_KEY) {
         char names[3000];
         char message[3400];
 
@@ -104,8 +113,8 @@ int ctrlOpKey(CtrlCall* call)
         snprintf(message, sizeof(message), "%s The names are: %s", err, names);
         return ctrlReplyError(call, "unknown_key", message);
     }
-    if (result == 0) {
-        return ctrlReplyError(call, "input_failed", err);
+    if (result <= 0) {
+        return replyInputError(call, result, err);
     }
     if (kind == CTRL_INPUT_TAP) {
         ctrlTextAdd(&call->text, "tapped %s, held %d frames\n", keys, (int)hold);
@@ -139,6 +148,8 @@ int ctrlOpType(CtrlCall* call)
     CtrlTakeOver takeOver = { 0 };
     int   events = 0;
     int   frames = 0;
+    int   typedChars = 0;
+    int   nextHeld = 0;
     int   result;
 
     if (typed == NULL) {
@@ -156,19 +167,24 @@ int ctrlOpType(CtrlCall* call)
 
     takeOver.asked = ctrlCallBool(call, "take_over", 0);
     result = ctrlInputType(typed, (int)hold, (int)gap, &takeOver, &events, &frames,
-                           note, sizeof(note), err, sizeof(err));
+                           &typedChars, &nextHeld, note, sizeof(note), err, sizeof(err));
     /* One activity line for the whole string, not one per key. */
     noteTyped(typed, result > 0 || result == CTRL_INPUT_QUEUED ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
     if (result == CTRL_INPUT_QUEUED) {
         noteTakeOver(call, &takeOver, 1);
         jsonOutInt(&call->out, "key_events", events);
+        jsonOutBool(&call->out, "queued", 1);
         return ctrlReplyDone(call);
     }
-    if (result == CTRL_INPUT_STOPPED) {
-        return ctrlReplyError(call, "input_interrupted", err);
+    /* What went in, for a script to resend the rest of the text after a drop. */
+    if (result == CTRL_INPUT_STOPPED || result == CTRL_INPUT_DROPPED) {
+        jsonOutInt(&call->out, "typed", typedChars);
+        if (nextHeld) {
+            jsonOutBool(&call->out, "held", 1);
+        }
     }
-    if (result == 0) {
-        return ctrlReplyError(call, "input_failed", err);
+    if (result <= 0) {
+        return replyInputError(call, result, err);
     }
     ctrlTextAdd(&call->text,
                 "typed %d character%s as %d key events over %d frames\n%s\n"

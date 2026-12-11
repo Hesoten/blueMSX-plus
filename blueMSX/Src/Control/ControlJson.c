@@ -676,6 +676,18 @@ void jsonOutBool(JsonOut* out, const char* key, int value)
     }
 }
 
+void jsonOutRaw(JsonOut* out, const char* members, int length)
+{
+    if (length <= 0) {
+        return;
+    }
+    if (out->needComma) {
+        putc1(out, ',');
+    }
+    put(out, members, length);
+    out->needComma = 1;
+}
+
 int jsonOutOverflowed(const JsonOut* out)
 {
     return out->overflowed;

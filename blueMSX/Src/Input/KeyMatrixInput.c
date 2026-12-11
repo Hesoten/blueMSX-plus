@@ -72,6 +72,12 @@ static volatile int heldBack;
 static UInt8       held[MATRIX_ROWS];
 static UInt8       heldCode[CODES_MAX];
 static BoardTimer* timer;
+/* Each run of the board has its own epoch; a request bound to an epoch that ended is refused,
+** so its keys cannot reach a later run. droppedEvents: event-code commands still queued when
+** the last run ended. */
+static int         boardOn;
+static UInt32      runEpoch;
+static int         droppedEvents;
 
 /* The commands done over the rewind window, by the 64-bit board time each left
 ** the queue (a wait when it ended), so a take over can queue again those done
@@ -252,6 +258,31 @@ int keyMatrixInputRemaining(void)
     return n;
 }
 
+/* Under the lock: the event-code commands queued, which only the control requests submit,
+** so text commands another sender queued are not counted. */
+static int queuedEvents(void)
+{
+    int n = 0;
+    int i;
+
+    for (i = 0; i < count; i++) {
+        UInt8 type = queue[(head + i) % QUEUE_SIZE].type;
+        n += type == CMD_CODE_DOWN || type == CMD_CODE_UP || type == CMD_WAIT_FRAMES;
+    }
+    return n;
+}
+
+int keyMatrixInputRemainingEvents(void)
+{
+    int n;
+
+    takeLock();
+    n = queuedEvents();
+    dropLock();
+
+    return n;
+}
+
 int keyMatrixInputHeldBack(void)
 {
     return heldBack && keyMatrixInputRemaining() > 0;
@@ -287,7 +318,34 @@ static void eventCommand(const KeyMatrixEvent* event, Command* command)
     command->value = event->code;
 }
 
-int keyMatrixInputSubmitEvents(const KeyMatrixEvent* events, int eventCount)
+UInt32 keyMatrixInputEpoch(void)
+{
+    UInt32 epoch;
+
+    takeLock();
+    epoch = runEpoch;
+    dropLock();
+    return epoch;
+}
+
+int keyMatrixInputRunEnded(UInt32 epoch, int* dropped)
+{
+    int ended;
+
+    takeLock();
+    ended = runEpoch != epoch;
+    *dropped = droppedEvents;
+    dropLock();
+    return ended;
+}
+
+/* Under the lock. */
+static int runIsOver(UInt32 epoch)
+{
+    return !boardOn || runEpoch != epoch;
+}
+
+int keyMatrixInputSubmitEvents(UInt32 epoch, const KeyMatrixEvent* events, int eventCount)
 {
     int i;
 
@@ -296,6 +354,10 @@ int keyMatrixInputSubmitEvents(const KeyMatrixEvent* events, int eventCount)
     }
 
     takeLock();
+    if (runIsOver(epoch)) {
+        dropLock();
+        return -1;
+    }
     if (count + eventCount > QUEUE_SIZE) {
         dropLock();
         return 0;
@@ -335,7 +397,7 @@ static int queuedText(Command* text, int* textCount, UInt8* release)
     return events;
 }
 
-int keyMatrixInputSubmitTakeOver(const KeyMatrixEvent* events, int eventCount)
+int keyMatrixInputSubmitTakeOver(UInt32 epoch, const KeyMatrixEvent* events, int eventCount)
 {
     static Command kept[QUEUE_SIZE];
     static Command text[QUEUE_SIZE];
@@ -350,6 +412,10 @@ int keyMatrixInputSubmitTakeOver(const KeyMatrixEvent* events, int eventCount)
     }
 
     takeLock();
+    if (runIsOver(epoch)) {
+        dropLock();
+        return -2;
+    }
     /* The text commands stay, after these keys; a wait under way is given up. */
     memset(release, 0, sizeof(release));
     dropped = queuedText(text, &textCount, release);
@@ -733,38 +799,15 @@ static void onTimer(void* ref, UInt32 time)
     boardTimerAdd(timer, next);
 }
 
-void keyMatrixInputBoardStart(void)
-{
-    timer = boardTimerCreate(onTimer, NULL);
-    boardTimerAdd(timer, boardSystemTime() + 1);
-}
-
-/* The timer is not part of a state, so a load leaves it unarmed and the queue stuck.
-** A load that is not a rewind can move the clock anywhere, so a wait's end means nothing. */
-void keyMatrixInputBoardRearm(int rewound)
-{
-    takeLock();
-    if (!rewound && waiting) {
-        waitEnd = boardSystemTime();
-    }
-    dropLock();
-    if (timer != NULL) {
-        boardTimerAdd(timer, boardSystemTime() + 1);
-    }
-}
-
-/* Whatever was still queued belonged to the run that ended. Keys pressed here
-** are let go, so none stays down into the next run. */
-void keyMatrixInputBoardStop(void)
+/* Under the lock: whatever was still queued belonged to the run that ended. Keys pressed
+** here are let go, so none stays down into the next run. */
+static void endRun(void)
 {
     int row;
 
-    if (timer != NULL) {
-        boardTimerDestroy(timer);
-        timer = NULL;
-    }
-
-    takeLock();
+    droppedEvents = queuedEvents();
+    runEpoch++;
+    boardOn = 0;
     for (row = 0; row < MATRIX_ROWS; row++) {
         if (held[row]) {
             press(row, held[row], 0);
@@ -783,5 +826,43 @@ void keyMatrixInputBoardStop(void)
     memset(takeOverRelease, 0, sizeof(takeOverRelease));
     tookOver = 0;
     forgetDone();
+}
+
+void keyMatrixInputBoardStart(void)
+{
+    takeLock();
+    /* The last run has not called keyMatrixInputBoardStop: the wait for its thread timed out. */
+    if (boardOn) {
+        endRun();
+    }
+    boardOn = 1;
+    dropLock();
+    timer = boardTimerCreate(onTimer, NULL);
+    boardTimerAdd(timer, boardSystemTime() + 1);
+}
+
+/* The timer is not part of a state, so a load leaves it unarmed and the queue stuck.
+** A load that is not a rewind can move the clock anywhere, so a wait's end means nothing. */
+void keyMatrixInputBoardRearm(int rewound)
+{
+    takeLock();
+    if (!rewound && waiting) {
+        waitEnd = boardSystemTime();
+    }
+    dropLock();
+    if (timer != NULL) {
+        boardTimerAdd(timer, boardSystemTime() + 1);
+    }
+}
+
+void keyMatrixInputBoardStop(void)
+{
+    if (timer != NULL) {
+        boardTimerDestroy(timer);
+        timer = NULL;
+    }
+
+    takeLock();
+    endRun();
     dropLock();
 }
