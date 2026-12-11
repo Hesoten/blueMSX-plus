@@ -392,9 +392,11 @@ void themePageDestroy(ThemePage* themePage)
             break;
         }
 
+        free(item);
         item = next;
     }
 
+    free(themePage->clipPoint.list);
     free(themePage);
 }
 
