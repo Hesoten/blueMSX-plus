@@ -116,12 +116,44 @@ const char* fullPath(const char* filename)
 
 enum ThemeInfo { THEME_SMALL = 0, THEME_NORMAL = 1, THEME_TRIPLE = 2, THEME_QUAD = 3, THEME_FULLSCREEN = 4 };
 
-static ButtonEvent getAction(TiXmlElement* el, const char* actionTag, 
+// Controls call actions only through thunks of the exact ButtonEvent/SliderEvent
+// type; calling a function through a pointer of another type is undefined.
+struct ThemeAction { ButtonEvent button; SliderEvent slider; };
+
+template<class T, T F> struct ThemeActionOf;
+
+template<void (*F)()> struct ThemeActionOf<void (*)(), F> {
+    static void button(LONG_PTR a1, LONG_PTR a2) { (void)a1; (void)a2; F(); }
+    static void slider(int value) { (void)value; F(); }
+    static ThemeAction make() { ThemeAction a = { button, slider }; return a; }
+};
+
+template<void (*F)(int)> struct ThemeActionOf<void (*)(int), F> {
+    static void button(LONG_PTR a1, LONG_PTR a2) { (void)a2; F((int)a1); }
+    static ThemeAction make() { ThemeAction a = { button, F }; return a; }
+};
+
+template<void (*F)(int, int)> struct ThemeActionOf<void (*)(int, int), F> {
+    static void button(LONG_PTR a1, LONG_PTR a2) { F((int)a1, (int)a2); }
+    static ThemeAction make() { ThemeAction a = { button, NULL }; return a; }
+};
+
+#define THEME_ACTION(f) ThemeActionOf<decltype(&f), &f>::make()
+
+static void themeSetPageButton(LONG_PTR a1, LONG_PTR a2)
+{
+    themeSetPageFromHash((Theme*)a1, (unsigned long)a2);
+}
+
+static void themeOpenWindowButton(LONG_PTR a1, LONG_PTR a2)
+{
+    themeCollectionOpenWindow((ThemeCollection*)a1, (unsigned long)a2);
+}
+
+static ThemeAction getAction(TiXmlElement* el, const char* actionTag,
                              const char* arg1Tag, const char* arg2Tag, LONG_PTR* arg1, LONG_PTR* arg2,
                              ThemeCollection* themeCollection, Theme* theme, int dx, int dy)
 {
-    ButtonEvent buttonEvent = 0;
-
     *arg1 = 1;
     *arg2 = 1;
 
@@ -135,224 +167,225 @@ static ButtonEvent getAction(TiXmlElement* el, const char* actionTag,
 
     const char* action = el->Attribute(actionTag);
     if (action == NULL) {
-        return NULL;
+        return ThemeAction();
     }
 
-    if (0 == strcmp(action, "switch-togglefdctiming"))  return (ButtonEvent)actionToggleFdcTiming;
-    if (0 == strcmp(action, "switch-nospritelimits"))  return (ButtonEvent)actionToggleNoSpriteLimits;
+    if (0 == strcmp(action, "switch-togglefdctiming"))  return THEME_ACTION(actionToggleFdcTiming);
+    if (0 == strcmp(action, "switch-nospritelimits"))  return THEME_ACTION(actionToggleNoSpriteLimits);
     
-    if (0 == strcmp(action, "switch-videohstretch"))    return (ButtonEvent)actionToggleHorizontalStretch;
-    if (0 == strcmp(action, "switch-videovstretch"))    return (ButtonEvent)actionToggleVerticalStretch;
-    if (0 == strcmp(action, "switch-videoscanlines"))   return (ButtonEvent)actionToggleScanlinesEnable;
-    if (0 == strcmp(action, "switch-videodeinterlace")) return (ButtonEvent)actionToggleDeinterlaceEnable;
-    if (0 == strcmp(action, "switch-videoblendframes")) return (ButtonEvent)actionToggleBlendFrameEnable;
-    if (0 == strcmp(action, "switch-videorfmodulation"))return (ButtonEvent)actionToggleRfModulatorEnable;
+    if (0 == strcmp(action, "switch-videohstretch"))    return THEME_ACTION(actionToggleHorizontalStretch);
+    if (0 == strcmp(action, "switch-videovstretch"))    return THEME_ACTION(actionToggleVerticalStretch);
+    if (0 == strcmp(action, "switch-videoscanlines"))   return THEME_ACTION(actionToggleScanlinesEnable);
+    if (0 == strcmp(action, "switch-videodeinterlace")) return THEME_ACTION(actionToggleDeinterlaceEnable);
+    if (0 == strcmp(action, "switch-videoblendframes")) return THEME_ACTION(actionToggleBlendFrameEnable);
+    if (0 == strcmp(action, "switch-videorfmodulation"))return THEME_ACTION(actionToggleRfModulatorEnable);
 
-    if (0 == strcmp(action, "switch-audioswitch"))      return (ButtonEvent)actionToggleMsxAudioSwitch;
-    if (0 == strcmp(action, "switch-frontswitch"))      return (ButtonEvent)actionToggleFrontSwitch;
-    if (0 == strcmp(action, "switch-pauseswitch"))      return (ButtonEvent)actionTogglePauseSwitch;
+    if (0 == strcmp(action, "switch-audioswitch"))      return THEME_ACTION(actionToggleMsxAudioSwitch);
+    if (0 == strcmp(action, "switch-frontswitch"))      return THEME_ACTION(actionToggleFrontSwitch);
+    if (0 == strcmp(action, "switch-pauseswitch"))      return THEME_ACTION(actionTogglePauseSwitch);
     
     /* TrackPopupMenu wants client-rendered (post-zoom) coords. */
 #define MENU_XY()  do { *arg1 = themeScaledCoord((int)*arg1 + dx); \
                         *arg2 = themeScaledY   ((int)*arg2 + dy); } while (0)
-    if (0 == strcmp(action, "menu-specialcart1"))       { MENU_XY(); return (ButtonEvent)actionMenuSpecialCart1; }
-    if (0 == strcmp(action, "menu-specialcart2"))       { MENU_XY(); return (ButtonEvent)actionMenuSpecialCart2; }
-    if (0 == strcmp(action, "menu-reset"))              { MENU_XY(); return (ButtonEvent)actionMenuReset; }
-    if (0 == strcmp(action, "menu-run"))                { MENU_XY(); return (ButtonEvent)actionMenuRun; }
-    if (0 == strcmp(action, "menu-file"))               { MENU_XY(); return (ButtonEvent)actionMenuFile; }
-    if (0 == strcmp(action, "menu-cart1"))              { MENU_XY(); return (ButtonEvent)actionMenuCart1; }
-    if (0 == strcmp(action, "menu-cart2"))              { MENU_XY(); return (ButtonEvent)actionMenuCart2; }
-    if (0 == strcmp(action, "menu-harddisk"))           { MENU_XY(); return (ButtonEvent)actionMenuHarddisk; }
-    if (0 == strcmp(action, "menu-diska"))              { MENU_XY(); return (ButtonEvent)actionMenuDiskA; }
-    if (0 == strcmp(action, "menu-diskb"))              { MENU_XY(); return (ButtonEvent)actionMenuDiskB; }
-    if (0 == strcmp(action, "menu-cassette"))           { MENU_XY(); return (ButtonEvent)actionMenuCassette; }
-    if (0 == strcmp(action, "menu-printer"))            { MENU_XY(); return (ButtonEvent)actionMenuPrinter; }
-    if (0 == strcmp(action, "menu-joyport1"))           { MENU_XY(); return (ButtonEvent)actionMenuJoyPort1; }
-    if (0 == strcmp(action, "menu-joyport2"))           { MENU_XY(); return (ButtonEvent)actionMenuJoyPort2; }
-    if (0 == strcmp(action, "menu-windowsize"))         { MENU_XY(); return (ButtonEvent)actionMenuZoom; }
-    if (0 == strcmp(action, "menu-options"))            { MENU_XY(); return (ButtonEvent)actionMenuOptions; }
-    if (0 == strcmp(action, "menu-help"))               { MENU_XY(); return (ButtonEvent)actionMenuHelp; }
-    if (0 == strcmp(action, "menu-tools"))              { MENU_XY(); return (ButtonEvent)actionMenuTools; }
+    if (0 == strcmp(action, "menu-specialcart1"))       { MENU_XY(); return THEME_ACTION(actionMenuSpecialCart1); }
+    if (0 == strcmp(action, "menu-specialcart2"))       { MENU_XY(); return THEME_ACTION(actionMenuSpecialCart2); }
+    if (0 == strcmp(action, "menu-reset"))              { MENU_XY(); return THEME_ACTION(actionMenuReset); }
+    if (0 == strcmp(action, "menu-run"))                { MENU_XY(); return THEME_ACTION(actionMenuRun); }
+    if (0 == strcmp(action, "menu-file"))               { MENU_XY(); return THEME_ACTION(actionMenuFile); }
+    if (0 == strcmp(action, "menu-cart1"))              { MENU_XY(); return THEME_ACTION(actionMenuCart1); }
+    if (0 == strcmp(action, "menu-cart2"))              { MENU_XY(); return THEME_ACTION(actionMenuCart2); }
+    if (0 == strcmp(action, "menu-harddisk"))           { MENU_XY(); return THEME_ACTION(actionMenuHarddisk); }
+    if (0 == strcmp(action, "menu-diska"))              { MENU_XY(); return THEME_ACTION(actionMenuDiskA); }
+    if (0 == strcmp(action, "menu-diskb"))              { MENU_XY(); return THEME_ACTION(actionMenuDiskB); }
+    if (0 == strcmp(action, "menu-cassette"))           { MENU_XY(); return THEME_ACTION(actionMenuCassette); }
+    if (0 == strcmp(action, "menu-printer"))            { MENU_XY(); return THEME_ACTION(actionMenuPrinter); }
+    if (0 == strcmp(action, "menu-joyport1"))           { MENU_XY(); return THEME_ACTION(actionMenuJoyPort1); }
+    if (0 == strcmp(action, "menu-joyport2"))           { MENU_XY(); return THEME_ACTION(actionMenuJoyPort2); }
+    if (0 == strcmp(action, "menu-windowsize"))         { MENU_XY(); return THEME_ACTION(actionMenuZoom); }
+    if (0 == strcmp(action, "menu-options"))            { MENU_XY(); return THEME_ACTION(actionMenuOptions); }
+    if (0 == strcmp(action, "menu-help"))               { MENU_XY(); return THEME_ACTION(actionMenuHelp); }
+    if (0 == strcmp(action, "menu-tools"))              { MENU_XY(); return THEME_ACTION(actionMenuTools); }
 #undef MENU_XY
     
-    if (0 == strcmp(action, "dlg-emulation"))           return (ButtonEvent)actionPropShowEmulation;
-    if (0 == strcmp(action, "dlg-controls"))            return (ButtonEvent)actionPropShowEmulation;
-    if (0 == strcmp(action, "dlg-video"))               return (ButtonEvent)actionPropShowVideo;
-    if (0 == strcmp(action, "dlg-audio"))               return (ButtonEvent)actionPropShowAudio;
-    if (0 == strcmp(action, "dlg-effects"))             return (ButtonEvent)actionPropShowEffects;
-    if (0 == strcmp(action, "dlg-settings"))            return (ButtonEvent)actionPropShowSettings;
-    if (0 == strcmp(action, "dlg-apearance"))           return (ButtonEvent)actionPropShowApearance;
-    if (0 == strcmp(action, "dlg-language"))            return (ButtonEvent)actionOptionsShowLanguage;
-    if (0 == strcmp(action, "dlg-machineeditor"))       return (ButtonEvent)actionToolsShowMachineEditor;
-    if (0 == strcmp(action, "dlg-shortcuteditor"))      return (ButtonEvent)actionToolsShowShorcutEditor;
-    if (0 == strcmp(action, "dlg-keyboardeditor"))      return (ButtonEvent)actionToolsShowKeyboardEditor;
-    if (0 == strcmp(action, "dlg-mixer"))               return (ButtonEvent)actionToolsShowMixer;
-    if (0 == strcmp(action, "dlg-help"))                return (ButtonEvent)actionHelpShowHelp;
-    if (0 == strcmp(action, "dlg-about"))               return (ButtonEvent)actionHelpShowAbout;
+    if (0 == strcmp(action, "dlg-emulation"))           return THEME_ACTION(actionPropShowEmulation);
+    if (0 == strcmp(action, "dlg-controls"))            return THEME_ACTION(actionPropShowEmulation);
+    if (0 == strcmp(action, "dlg-video"))               return THEME_ACTION(actionPropShowVideo);
+    if (0 == strcmp(action, "dlg-audio"))               return THEME_ACTION(actionPropShowAudio);
+    if (0 == strcmp(action, "dlg-effects"))             return THEME_ACTION(actionPropShowEffects);
+    if (0 == strcmp(action, "dlg-settings"))            return THEME_ACTION(actionPropShowSettings);
+    if (0 == strcmp(action, "dlg-apearance"))           return THEME_ACTION(actionPropShowApearance);
+    if (0 == strcmp(action, "dlg-language"))            return THEME_ACTION(actionOptionsShowLanguage);
+    if (0 == strcmp(action, "dlg-machineeditor"))       return THEME_ACTION(actionToolsShowMachineEditor);
+    if (0 == strcmp(action, "dlg-shortcuteditor"))      return THEME_ACTION(actionToolsShowShorcutEditor);
+    if (0 == strcmp(action, "dlg-keyboardeditor"))      return THEME_ACTION(actionToolsShowKeyboardEditor);
+    if (0 == strcmp(action, "dlg-mixer"))               return THEME_ACTION(actionToolsShowMixer);
+    if (0 == strcmp(action, "dlg-help"))                return THEME_ACTION(actionHelpShowHelp);
+    if (0 == strcmp(action, "dlg-about"))               return THEME_ACTION(actionHelpShowAbout);
     
-    if (0 == strcmp(action, "state-load"))              return (ButtonEvent)actionLoadState;
-    if (0 == strcmp(action, "state-save"))              return (ButtonEvent)actionSaveState;
-    if (0 == strcmp(action, "state-quickload"))         return (ButtonEvent)actionQuickLoadState;
-    if (0 == strcmp(action, "state-quicksave"))         return (ButtonEvent)actionQuickSaveState;
+    if (0 == strcmp(action, "state-load"))              return THEME_ACTION(actionLoadState);
+    if (0 == strcmp(action, "state-save"))              return THEME_ACTION(actionSaveState);
+    if (0 == strcmp(action, "state-quickload"))         return THEME_ACTION(actionQuickLoadState);
+    if (0 == strcmp(action, "state-quicksave"))         return THEME_ACTION(actionQuickSaveState);
 
-    if (0 == strcmp(action, "cart1-insert"))            return (ButtonEvent)actionCartInsert1;
-    if (0 == strcmp(action, "cart1-remove"))            return (ButtonEvent)actionCartRemove1;
-    if (0 == strcmp(action, "cart1-toggleautoreset"))   return (ButtonEvent)actionToggleCartAutoReset;
-    if (0 == strcmp(action, "cart2-insert"))            return (ButtonEvent)actionCartInsert2;
-    if (0 == strcmp(action, "cart2-remove"))            return (ButtonEvent)actionCartRemove2;
+    if (0 == strcmp(action, "cart1-insert"))            return THEME_ACTION(actionCartInsert1);
+    if (0 == strcmp(action, "cart1-remove"))            return THEME_ACTION(actionCartRemove1);
+    if (0 == strcmp(action, "cart1-toggleautoreset"))   return THEME_ACTION(actionToggleCartAutoReset);
+    if (0 == strcmp(action, "cart2-insert"))            return THEME_ACTION(actionCartInsert2);
+    if (0 == strcmp(action, "cart2-remove"))            return THEME_ACTION(actionCartRemove2);
     
-    if (0 == strcmp(action, "diska-insert"))            return (ButtonEvent)actionDiskInsertA;
-    if (0 == strcmp(action, "diska-insertdir"))         return (ButtonEvent)actionDiskDirInsertA;
-    if (0 == strcmp(action, "diska-remove"))            return (ButtonEvent)actionDiskRemoveA;
-    if (0 == strcmp(action, "diska-quickchange"))       return (ButtonEvent)actionDiskQuickChange;
-    if (0 == strcmp(action, "diska-toggleautoreset"))   return (ButtonEvent)actionToggleDiskAutoReset;
-    if (0 == strcmp(action, "diskb-insert"))            return (ButtonEvent)actionDiskInsertB;
-    if (0 == strcmp(action, "diskb-insertdir"))         return (ButtonEvent)actionDiskDirInsertB;
-    if (0 == strcmp(action, "diskb-remove"))            return (ButtonEvent)actionDiskRemoveB;
+    if (0 == strcmp(action, "diska-insert"))            return THEME_ACTION(actionDiskInsertA);
+    if (0 == strcmp(action, "diska-insertdir"))         return THEME_ACTION(actionDiskDirInsertA);
+    if (0 == strcmp(action, "diska-remove"))            return THEME_ACTION(actionDiskRemoveA);
+    if (0 == strcmp(action, "diska-quickchange"))       return THEME_ACTION(actionDiskQuickChange);
+    if (0 == strcmp(action, "diska-toggleautoreset"))   return THEME_ACTION(actionToggleDiskAutoReset);
+    if (0 == strcmp(action, "diskb-insert"))            return THEME_ACTION(actionDiskInsertB);
+    if (0 == strcmp(action, "diskb-insertdir"))         return THEME_ACTION(actionDiskDirInsertB);
+    if (0 == strcmp(action, "diskb-remove"))            return THEME_ACTION(actionDiskRemoveB);
     
-    if (0 == strcmp(action, "cas-insert"))              return (ButtonEvent)actionCasInsert;
-    if (0 == strcmp(action, "cas-remove"))              return (ButtonEvent)actionCasRemove;
-    if (0 == strcmp(action, "cas-rewind"))              return (ButtonEvent)actionCasRewind;
-    if (0 == strcmp(action, "cas-setposition"))         return (ButtonEvent)actionCasSetPosition;
-    if (0 == strcmp(action, "cas-togglereadonly"))      return (ButtonEvent)actionCasToggleReadonly;
-    if (0 == strcmp(action, "cas-toggleautorewind"))    return (ButtonEvent)actionToggleCasAutoRewind;
-    if (0 == strcmp(action, "cas-save"))                return (ButtonEvent)actionCasSave;
+    if (0 == strcmp(action, "cas-insert"))              return THEME_ACTION(actionCasInsert);
+    if (0 == strcmp(action, "cas-remove"))              return THEME_ACTION(actionCasRemove);
+    if (0 == strcmp(action, "cas-rewind"))              return THEME_ACTION(actionCasRewind);
+    if (0 == strcmp(action, "cas-setposition"))         return THEME_ACTION(actionCasSetPosition);
+    if (0 == strcmp(action, "cas-togglereadonly"))      return THEME_ACTION(actionCasToggleReadonly);
+    if (0 == strcmp(action, "cas-toggleautorewind"))    return THEME_ACTION(actionToggleCasAutoRewind);
+    if (0 == strcmp(action, "cas-save"))                return THEME_ACTION(actionCasSave);
     
-    if (0 == strcmp(action, "window-small"))            return (ButtonEvent)actionWindowSize1x;
-    if (0 == strcmp(action, "window-normal"))           return (ButtonEvent)actionWindowSize2x;
-    if (0 == strcmp(action, "window-minimized"))        return (ButtonEvent)actionWindowSizeMinimized;
-    if (0 == strcmp(action, "window-fullscreen"))       return (ButtonEvent)actionWindowSizeFullscreen;
-    if (0 == strcmp(action, "window-togglefullscreen")) return (ButtonEvent)actionFullscreenToggle;
+    if (0 == strcmp(action, "window-small"))            return THEME_ACTION(actionWindowSize1x);
+    if (0 == strcmp(action, "window-normal"))           return THEME_ACTION(actionWindowSize2x);
+    if (0 == strcmp(action, "window-minimized"))        return THEME_ACTION(actionWindowSizeMinimized);
+    if (0 == strcmp(action, "window-fullscreen"))       return THEME_ACTION(actionWindowSizeFullscreen);
+    if (0 == strcmp(action, "window-togglefullscreen")) return THEME_ACTION(actionFullscreenToggle);
     
-    if (0 == strcmp(action, "screenshot-normal"))       return (ButtonEvent)actionScreenCapture;
-    if (0 == strcmp(action, "screenshot-small"))        return (ButtonEvent)actionScreenCaptureUnfilteredSmall;
-    if (0 == strcmp(action, "screenshot-large"))        return (ButtonEvent)actionScreenCaptureUnfilteredLarge;
+    if (0 == strcmp(action, "screenshot-normal"))       return THEME_ACTION(actionScreenCapture);
+    if (0 == strcmp(action, "screenshot-small"))        return THEME_ACTION(actionScreenCaptureUnfilteredSmall);
+    if (0 == strcmp(action, "screenshot-large"))        return THEME_ACTION(actionScreenCaptureUnfilteredLarge);
     
-    if (0 == strcmp(action, "emu-quit"))                return (ButtonEvent)actionQuit;
-    if (0 == strcmp(action, "emu-resetsoft"))           return (ButtonEvent)actionEmuResetSoft;
-    if (0 == strcmp(action, "emu-resethard"))           return (ButtonEvent)actionEmuResetHard;
-    if (0 == strcmp(action, "emu-resetclean"))          return (ButtonEvent)actionEmuResetClean;
-    if (0 == strcmp(action, "emu-togglepause"))         return (ButtonEvent)actionEmuRunPause;
-    if (0 == strcmp(action, "emu-stop"))                return (ButtonEvent)actionEmuStop;
-    if (0 == strcmp(action, "emu-togglemousecapture"))  return (ButtonEvent)actionToggleMouseCapture;
+    if (0 == strcmp(action, "emu-quit"))                return THEME_ACTION(actionQuit);
+    if (0 == strcmp(action, "emu-resetsoft"))           return THEME_ACTION(actionEmuResetSoft);
+    if (0 == strcmp(action, "emu-resethard"))           return THEME_ACTION(actionEmuResetHard);
+    if (0 == strcmp(action, "emu-resetclean"))          return THEME_ACTION(actionEmuResetClean);
+    if (0 == strcmp(action, "emu-togglepause"))         return THEME_ACTION(actionEmuRunPause);
+    if (0 == strcmp(action, "emu-stop"))                return THEME_ACTION(actionEmuStop);
+    if (0 == strcmp(action, "emu-togglemousecapture"))  return THEME_ACTION(actionToggleMouseCapture);
     
-    if (0 == strcmp(action, "emu-setmaxspeed"))         return (ButtonEvent)actionMaxSpeedSet;
-    if (0 == strcmp(action, "emu-releasemaxspeed"))     return (ButtonEvent)actionMaxSpeedRelease;
-    if (0 == strcmp(action, "emu-togglemaxspeed"))      return (ButtonEvent)actionMaxSpeedToggle;
-    if (0 == strcmp(action, "emu-normalspeed"))         return (ButtonEvent)actionEmuSpeedNormal;
-    if (0 == strcmp(action, "emu-increasespeed"))       return (ButtonEvent)actionEmuSpeedDecrease;
-    if (0 == strcmp(action, "emu-decreasespeed"))       return (ButtonEvent)actionEmuSpeedDecrease;
+    if (0 == strcmp(action, "emu-setmaxspeed"))         return THEME_ACTION(actionMaxSpeedSet);
+    if (0 == strcmp(action, "emu-releasemaxspeed"))     return THEME_ACTION(actionMaxSpeedRelease);
+    if (0 == strcmp(action, "emu-togglemaxspeed"))      return THEME_ACTION(actionMaxSpeedToggle);
+    if (0 == strcmp(action, "emu-normalspeed"))         return THEME_ACTION(actionEmuSpeedNormal);
+    if (0 == strcmp(action, "emu-increasespeed"))       return THEME_ACTION(actionEmuSpeedIncrease);
+    if (0 == strcmp(action, "emu-decreasespeed"))       return THEME_ACTION(actionEmuSpeedDecrease);
     
-    if (0 == strcmp(action, "audio-togglerecord"))      return (ButtonEvent)actionToggleWaveCapture;
-    if (0 == strcmp(action, "audio-increasevolume"))    return (ButtonEvent)actionVolumeIncrease;
-    if (0 == strcmp(action, "audio-decreasevolume"))    return (ButtonEvent)actionVolumeDecrease;
-    if (0 == strcmp(action, "audio-togglestereo"))      return (ButtonEvent)actionVolumeToggleStereo;
-    if (0 == strcmp(action, "audio-togglemute"))        return (ButtonEvent)actionMuteToggleMaster;
+    if (0 == strcmp(action, "audio-togglerecord"))      return THEME_ACTION(actionToggleWaveCapture);
+    if (0 == strcmp(action, "audio-increasevolume"))    return THEME_ACTION(actionVolumeIncrease);
+    if (0 == strcmp(action, "audio-decreasevolume"))    return THEME_ACTION(actionVolumeDecrease);
+    if (0 == strcmp(action, "audio-togglestereo"))      return THEME_ACTION(actionVolumeToggleStereo);
+    if (0 == strcmp(action, "audio-togglemute"))        return THEME_ACTION(actionMuteToggleMaster);
     
-    if (0 == strcmp(action, "video-captureload"))       return (ButtonEvent)actionVideoCaptureLoad;
-    if (0 == strcmp(action, "video-captureplay"))       return (ButtonEvent)actionVideoCapturePlay;
-    if (0 == strcmp(action, "video-capturerec"))        return (ButtonEvent)actionVideoCaptureRec;
-    if (0 == strcmp(action, "video-capturestop"))       return (ButtonEvent)actionVideoCaptureStop;
-    if (0 == strcmp(action, "video-capturestop"))       return (ButtonEvent)actionVideoCaptureSave;
+    if (0 == strcmp(action, "video-captureload"))       return THEME_ACTION(actionVideoCaptureLoad);
+    if (0 == strcmp(action, "video-captureplay"))       return THEME_ACTION(actionVideoCapturePlay);
+    if (0 == strcmp(action, "video-capturerec"))        return THEME_ACTION(actionVideoCaptureRec);
+    if (0 == strcmp(action, "video-capturestop"))       return THEME_ACTION(actionVideoCaptureStop);
+    if (0 == strcmp(action, "video-capturesave"))       return THEME_ACTION(actionVideoCaptureSave);
 
-    if (0 == strcmp(action, "audio-togglemutemaster"))    return (ButtonEvent)actionMuteToggleMaster;
-    if (0 == strcmp(action, "audio-togglemutepsg"))       return (ButtonEvent)actionMuteTogglePsg;
-    if (0 == strcmp(action, "audio-togglemutepcm"))       return (ButtonEvent)actionMuteTogglePcm;
-    if (0 == strcmp(action, "audio-togglemuteio"))        return (ButtonEvent)actionMuteToggleIo;
-    if (0 == strcmp(action, "audio-togglemutescc"))       return (ButtonEvent)actionMuteToggleScc;
-    if (0 == strcmp(action, "audio-togglemutekeyboard"))  return (ButtonEvent)actionMuteToggleKeyboard;
-    if (0 == strcmp(action, "audio-togglemutemsxmusic"))  return (ButtonEvent)actionMuteToggleMsxMusic;
-    if (0 == strcmp(action, "audio-togglemutemsxaudio"))  return (ButtonEvent)actionMuteToggleMsxAudio;
-    if (0 == strcmp(action, "audio-togglemutemoonsound")) return (ButtonEvent)actionMuteToggleMoonsound;
-    if (0 == strcmp(action, "audio-togglemutesfg"))       return (ButtonEvent)actionMuteToggleYamahaSfg;
-    if (0 == strcmp(action, "audio-togglemutemidi"))      return (ButtonEvent)actionMuteToggleMidi;
-    if (0 == strcmp(action, "audio-togglemutecassette"))  return (ButtonEvent)actionMuteToggleCassette;
+    if (0 == strcmp(action, "audio-togglemutemaster"))    return THEME_ACTION(actionMuteToggleMaster);
+    if (0 == strcmp(action, "audio-togglemutepsg"))       return THEME_ACTION(actionMuteTogglePsg);
+    if (0 == strcmp(action, "audio-togglemutepcm"))       return THEME_ACTION(actionMuteTogglePcm);
+    if (0 == strcmp(action, "audio-togglemuteio"))        return THEME_ACTION(actionMuteToggleIo);
+    if (0 == strcmp(action, "audio-togglemutescc"))       return THEME_ACTION(actionMuteToggleScc);
+    if (0 == strcmp(action, "audio-togglemutekeyboard"))  return THEME_ACTION(actionMuteToggleKeyboard);
+    if (0 == strcmp(action, "audio-togglemutemsxmusic"))  return THEME_ACTION(actionMuteToggleMsxMusic);
+    if (0 == strcmp(action, "audio-togglemutemsxaudio"))  return THEME_ACTION(actionMuteToggleMsxAudio);
+    if (0 == strcmp(action, "audio-togglemutemoonsound")) return THEME_ACTION(actionMuteToggleMoonsound);
+    if (0 == strcmp(action, "audio-togglemutesfg"))       return THEME_ACTION(actionMuteToggleYamahaSfg);
+    if (0 == strcmp(action, "audio-togglemutemidi"))      return THEME_ACTION(actionMuteToggleMidi);
+    if (0 == strcmp(action, "audio-togglemutecassette"))  return THEME_ACTION(actionMuteToggleCassette);
     
-    if (0 == strcmp(action, "printer-forceformfeed"))   return (ButtonEvent)actionPrinterForceFormFeed;
+    if (0 == strcmp(action, "printer-forceformfeed"))   return THEME_ACTION(actionPrinterForceFormFeed);
 
-    if (0 == strcmp(action, "video-gamma"))        return (ButtonEvent)actionVideoSetGamma;
-    if (0 == strcmp(action, "video-brightness"))   return (ButtonEvent)actionVideoSetBrightness;
-    if (0 == strcmp(action, "video-contrast"))     return (ButtonEvent)actionVideoSetContrast;
-    if (0 == strcmp(action, "video-saturation"))   return (ButtonEvent)actionVideoSetSaturation;
-    if (0 == strcmp(action, "video-scanlines"))    return (ButtonEvent)actionVideoSetScanlines;
-    if (0 == strcmp(action, "video-rfmodulation")) return (ButtonEvent)actionVideoSetRfModulation;
-    if (0 == strcmp(action, "video-colormode"))    return (ButtonEvent)actionVideoSetColorMode;
-    if (0 == strcmp(action, "video-filter"))       return (ButtonEvent)actionVideoSetFilter;
-    if (0 == strcmp(action, "video-enable-mon1"))  return (ButtonEvent)actionVideoEnableMon1;
-    if (0 == strcmp(action, "video-enable-mon2"))  return (ButtonEvent)actionVideoEnableMon2;
-    if (0 == strcmp(action, "video-enable-mon3"))  return (ButtonEvent)actionVideoEnableMon3;
+    if (0 == strcmp(action, "video-gamma"))        return THEME_ACTION(actionVideoSetGamma);
+    if (0 == strcmp(action, "video-brightness"))   return THEME_ACTION(actionVideoSetBrightness);
+    if (0 == strcmp(action, "video-contrast"))     return THEME_ACTION(actionVideoSetContrast);
+    if (0 == strcmp(action, "video-saturation"))   return THEME_ACTION(actionVideoSetSaturation);
+    if (0 == strcmp(action, "video-scanlines"))    return THEME_ACTION(actionVideoSetScanlines);
+    if (0 == strcmp(action, "video-rfmodulation")) return THEME_ACTION(actionVideoSetRfModulation);
+    if (0 == strcmp(action, "video-colormode"))    return THEME_ACTION(actionVideoSetColorMode);
+    if (0 == strcmp(action, "video-filter"))       return THEME_ACTION(actionVideoSetFilter);
+    if (0 == strcmp(action, "video-enable-mon1"))  return THEME_ACTION(actionVideoEnableMon1);
+    if (0 == strcmp(action, "video-enable-mon2"))  return THEME_ACTION(actionVideoEnableMon2);
+    if (0 == strcmp(action, "video-enable-mon3"))  return THEME_ACTION(actionVideoEnableMon3);
     
-    if (0 == strcmp(action, "level-master"))      return (ButtonEvent)actionVolumeSetMaster;
-    if (0 == strcmp(action, "level-psg"))         return (ButtonEvent)actionVolumeSetPsg;
-    if (0 == strcmp(action, "level-pcm"))         return (ButtonEvent)actionVolumeSetPcm;
-    if (0 == strcmp(action, "level-io"))          return (ButtonEvent)actionVolumeSetIo;
-    if (0 == strcmp(action, "level-io"))          return (ButtonEvent)actionVolumeSetIo;
-    if (0 == strcmp(action, "level-scc"))         return (ButtonEvent)actionVolumeSetScc;
-    if (0 == strcmp(action, "level-keyboard"))    return (ButtonEvent)actionVolumeSetKeyboard;
-    if (0 == strcmp(action, "level-msxmusic"))    return (ButtonEvent)actionVolumeSetMsxMusic;
-    if (0 == strcmp(action, "level-msxaudio"))    return (ButtonEvent)actionVolumeSetMsxAudio;
-    if (0 == strcmp(action, "level-moonsound"))   return (ButtonEvent)actionVolumeSetMoonsound;
-    if (0 == strcmp(action, "level-sfg"))         return (ButtonEvent)actionVolumeSetYamahaSfg;
-    if (0 == strcmp(action, "level-midi"))        return (ButtonEvent)actionVolumeSetMidi;
-    if (0 == strcmp(action, "level-cassette"))    return (ButtonEvent)actionVolumeSetCassette;
-    if (0 == strcmp(action, "pan-psg"))           return (ButtonEvent)actionPanSetPsg;
-    if (0 == strcmp(action, "pan-pcm"))           return (ButtonEvent)actionPanSetPcm;
-    if (0 == strcmp(action, "pan-io"))            return (ButtonEvent)actionPanSetIo;
-    if (0 == strcmp(action, "pan-scc"))           return (ButtonEvent)actionPanSetScc;
-    if (0 == strcmp(action, "pan-keyboard"))      return (ButtonEvent)actionPanSetKeyboard;
-    if (0 == strcmp(action, "pan-msxmusic"))      return (ButtonEvent)actionPanSetMsxMusic;
-    if (0 == strcmp(action, "pan-msxaudio"))      return (ButtonEvent)actionPanSetMsxAudio;
-    if (0 == strcmp(action, "pan-moonsound"))     return (ButtonEvent)actionPanSetMoonsound;
-    if (0 == strcmp(action, "pan-sfg"))           return (ButtonEvent)actionPanSetYamahaSfg;
-    if (0 == strcmp(action, "pan-midi"))          return (ButtonEvent)actionPanSetMidi;
-    if (0 == strcmp(action, "pan-cassette"))      return (ButtonEvent)actionPanSetCassette;
+    if (0 == strcmp(action, "level-master"))      return THEME_ACTION(actionVolumeSetMaster);
+    if (0 == strcmp(action, "level-psg"))         return THEME_ACTION(actionVolumeSetPsg);
+    if (0 == strcmp(action, "level-pcm"))         return THEME_ACTION(actionVolumeSetPcm);
+    if (0 == strcmp(action, "level-io"))          return THEME_ACTION(actionVolumeSetIo);
+    if (0 == strcmp(action, "level-scc"))         return THEME_ACTION(actionVolumeSetScc);
+    if (0 == strcmp(action, "level-keyboard"))    return THEME_ACTION(actionVolumeSetKeyboard);
+    if (0 == strcmp(action, "level-msxmusic"))    return THEME_ACTION(actionVolumeSetMsxMusic);
+    if (0 == strcmp(action, "level-msxaudio"))    return THEME_ACTION(actionVolumeSetMsxAudio);
+    if (0 == strcmp(action, "level-moonsound"))   return THEME_ACTION(actionVolumeSetMoonsound);
+    if (0 == strcmp(action, "level-sfg"))         return THEME_ACTION(actionVolumeSetYamahaSfg);
+    if (0 == strcmp(action, "level-midi"))        return THEME_ACTION(actionVolumeSetMidi);
+    if (0 == strcmp(action, "level-cassette"))    return THEME_ACTION(actionVolumeSetCassette);
+    if (0 == strcmp(action, "pan-psg"))           return THEME_ACTION(actionPanSetPsg);
+    if (0 == strcmp(action, "pan-pcm"))           return THEME_ACTION(actionPanSetPcm);
+    if (0 == strcmp(action, "pan-io"))            return THEME_ACTION(actionPanSetIo);
+    if (0 == strcmp(action, "pan-scc"))           return THEME_ACTION(actionPanSetScc);
+    if (0 == strcmp(action, "pan-keyboard"))      return THEME_ACTION(actionPanSetKeyboard);
+    if (0 == strcmp(action, "pan-msxmusic"))      return THEME_ACTION(actionPanSetMsxMusic);
+    if (0 == strcmp(action, "pan-msxaudio"))      return THEME_ACTION(actionPanSetMsxAudio);
+    if (0 == strcmp(action, "pan-moonsound"))     return THEME_ACTION(actionPanSetMoonsound);
+    if (0 == strcmp(action, "pan-sfg"))           return THEME_ACTION(actionPanSetYamahaSfg);
+    if (0 == strcmp(action, "pan-midi"))          return THEME_ACTION(actionPanSetMidi);
+    if (0 == strcmp(action, "pan-cassette"))      return THEME_ACTION(actionPanSetCassette);
 
-    if (0 == strcmp(action, "slider-rensha"))       return (ButtonEvent)actionRenshaSetLevel;
+    if (0 == strcmp(action, "slider-rensha"))       return THEME_ACTION(actionRenshaSetLevel);
 
-    if (0 == strcmp(action, "slider-emuspeed"))     return (ButtonEvent)actionEmuSpeedSet;
+    if (0 == strcmp(action, "slider-emuspeed"))     return THEME_ACTION(actionEmuSpeedSet);
     
-    if (0 == strcmp(action, "cart1-setautoreset"))   return (ButtonEvent)actionSetCartAutoReset;
-    if (0 == strcmp(action, "diska-setautoreset"))   return (ButtonEvent)actionSetDiskAutoResetA;
-    if (0 == strcmp(action, "cas-setautorewind"))    return (ButtonEvent)actionSetCasAutoRewind;
-    if (0 == strcmp(action, "sprite-setenable"))     return (ButtonEvent)actionSetSpriteEnable;
-    if (0 == strcmp(action, "switch-setfdctiming"))  return (ButtonEvent)actionSetFdcTiming;
-    if (0 == strcmp(action, "switch-setnospritelimits"))  return (ButtonEvent)actionSetNoSpriteLimits;
-    if (0 == strcmp(action, "switch-togglemsxkeyboardquirk")) return (ButtonEvent)actionToggleMsxKeyboardQuirk;
-    if (0 == strcmp(action, "switch-setmsxaudio"))   return (ButtonEvent)actionSetMsxAudioSwitch;
-    if (0 == strcmp(action, "switch-setfront"))      return (ButtonEvent)actionSetFrontSwitch;
-    if (0 == strcmp(action, "switch-setpause"))      return (ButtonEvent)actionSetPauseSwitch;
-    if (0 == strcmp(action, "audio-setrecord"))      return (ButtonEvent)actionSetWaveCapture;
-    if (0 == strcmp(action, "mouse-setcapture"))     return (ButtonEvent)actionSetMouseCapture;
-    if (0 == strcmp(action, "window-setfullscreen")) return (ButtonEvent)actionSetFullscreen;
-    if (0 == strcmp(action, "cas-setreadonly"))      return (ButtonEvent)actionSetCasReadonly;
-    if (0 == strcmp(action, "audio-setmute"))        return (ButtonEvent)actionSetVolumeMute;
-    if (0 == strcmp(action, "audio-setstereo"))      return (ButtonEvent)actionSetVolumeStereo;
+    if (0 == strcmp(action, "cart1-setautoreset"))   return THEME_ACTION(actionSetCartAutoReset);
+    if (0 == strcmp(action, "diska-setautoreset"))   return THEME_ACTION(actionSetDiskAutoResetA);
+    if (0 == strcmp(action, "cas-setautorewind"))    return THEME_ACTION(actionSetCasAutoRewind);
+    if (0 == strcmp(action, "sprite-setenable"))     return THEME_ACTION(actionSetSpriteEnable);
+    if (0 == strcmp(action, "switch-setfdctiming"))  return THEME_ACTION(actionSetFdcTiming);
+    if (0 == strcmp(action, "switch-setnospritelimits"))  return THEME_ACTION(actionSetNoSpriteLimits);
+    if (0 == strcmp(action, "switch-togglemsxkeyboardquirk")) return THEME_ACTION(actionToggleMsxKeyboardQuirk);
+    if (0 == strcmp(action, "switch-setmsxaudio"))   return THEME_ACTION(actionSetMsxAudioSwitch);
+    if (0 == strcmp(action, "switch-setfront"))      return THEME_ACTION(actionSetFrontSwitch);
+    if (0 == strcmp(action, "switch-setpause"))      return THEME_ACTION(actionSetPauseSwitch);
+    if (0 == strcmp(action, "audio-setrecord"))      return THEME_ACTION(actionSetWaveCapture);
+    if (0 == strcmp(action, "mouse-setcapture"))     return THEME_ACTION(actionSetMouseCapture);
+    if (0 == strcmp(action, "window-setfullscreen")) return THEME_ACTION(actionSetFullscreen);
+    if (0 == strcmp(action, "cas-setreadonly"))      return THEME_ACTION(actionSetCasReadonly);
+    if (0 == strcmp(action, "audio-setmute"))        return THEME_ACTION(actionSetVolumeMute);
+    if (0 == strcmp(action, "audio-setstereo"))      return THEME_ACTION(actionSetVolumeStereo);
 
-    if (0 == strcmp(action, "theme-maximize"))       return (ButtonEvent)actionMaximizeWindow;
-    if (0 == strcmp(action, "theme-minimize"))       return (ButtonEvent)actionMinimizeWindow;
-    if (0 == strcmp(action, "theme-close"))          return (ButtonEvent)actionCloseWindow;
+    if (0 == strcmp(action, "theme-maximize"))       return THEME_ACTION(actionMaximizeWindow);
+    if (0 == strcmp(action, "theme-minimize"))       return THEME_ACTION(actionMinimizeWindow);
+    if (0 == strcmp(action, "theme-close"))          return THEME_ACTION(actionCloseWindow);
 
-    if (0 == strcmp(action, "theme-setpage"))        buttonEvent = (ButtonEvent)themeSetPageFromHash;
-    if (0 == strcmp(action, "theme-openwindow"))     buttonEvent = (ButtonEvent)themeCollectionOpenWindow;
+    ThemeAction themeAction = ThemeAction();
+    bool isSetPage    = 0 == strcmp(action, "theme-setpage");
+    bool isOpenWindow = 0 == strcmp(action, "theme-openwindow");
 
+    if (isSetPage)    themeAction.button = themeSetPageButton;
+    if (isOpenWindow) themeAction.button = themeOpenWindowButton;
 
-    if (buttonEvent != NULL) {
+    if (themeAction.button != NULL) {
         const char* argaStr = el->Attribute(arg1Tag);
-        if (argaStr != NULL) {
-            const char* argaStr = el->Attribute(arg1Tag);
-            *arg1 = 0;
-            *arg2 = themeGetNameHash(argaStr);
+        if (argaStr == NULL) {
+            return ThemeAction();
+        }
+        *arg2 = themeGetNameHash(argaStr);
 
-            if (buttonEvent == (ButtonEvent)themeSetPageFromHash) {
-                *arg1 = (LONG_PTR)theme;
-            }
-            if (buttonEvent == (ButtonEvent)themeCollectionOpenWindow) {
-                *arg1 = (LONG_PTR)themeCollection;
-            }
+        if (isSetPage) {
+            *arg1 = (LONG_PTR)theme;
+        }
+        if (isOpenWindow) {
+            *arg1 = (LONG_PTR)themeCollection;
         }
     }
 
-	return buttonEvent;
+	return themeAction;
 }
 
 static int getKeyCode(TiXmlElement* el, char* triggerName)
@@ -981,7 +1014,7 @@ static void addSlider(ThemeCollection* themeCollection, Theme* theme, ThemePage*
     }
 
     LONG_PTR arga, argb;
-    SliderEvent action = (SliderEvent)getAction(el, "action", "arga", "argb", &arga, &argb, themeCollection, theme, dx, dy);
+    SliderEvent action = getAction(el, "action", "arga", "argb", &arga, &argb, themeCollection, theme, dx, dy).slider;
 
     AsDirection direction = AS_BOTH;
     const char* align = el->Attribute("direction");
@@ -1010,7 +1043,7 @@ static void addSlider(ThemeCollection* themeCollection, Theme* theme, ThemePage*
     }
 
     LONG_PTR relArga, relArgb;
-    ButtonEvent release = getAction(el, "release", "relarga", "relargb", &relArga, &relArgb, themeCollection, theme, dx, dy);
+    ButtonEvent release = getAction(el, "release", "relarga", "relargb", &relArga, &relArgb, themeCollection, theme, dx, dy).button;
 
 
     themePageAddSlider(themePage, activeSliderCreate(x, y, cols, bitmap, action, max, direction, sensitivity, release, relArga, relArgb), trigger, visible);
@@ -1046,7 +1079,7 @@ static void addButton(ThemeCollection* themeCollection, Theme* theme, ThemePage*
     }
 
     LONG_PTR arga, argb;
-    ButtonEvent action = getAction(el, "action", "arga", "argb", &arga, &argb, themeCollection, theme, dx, dy);
+    ButtonEvent action = getAction(el, "action", "arga", "argb", &arga, &argb, themeCollection, theme, dx, dy).button;
 
     themePageAddButton(themePage, activeButtonCreate(x, y, cols, activeNotify, bitmap, action, arga, argb), trigger, visible, THEME_TRIGGER_NONE);
 }
@@ -1079,7 +1112,7 @@ static void addToggleButton(ThemeCollection* themeCollection, Theme* theme, Them
     }
 
     LONG_PTR arga, argb;
-    ButtonEvent action = getAction(el, "action", "arga", "argb", &arga, &argb, themeCollection, theme, dx, dy);
+    ButtonEvent action = getAction(el, "action", "arga", "argb", &arga, &argb, themeCollection, theme, dx, dy).button;
 
     int activeNotify = 0;
     el->QueryIntAttribute("activenotify", &activeNotify);
@@ -1119,10 +1152,10 @@ static void addDualButton(ThemeCollection* themeCollection, Theme* theme, ThemeP
     }
 
     LONG_PTR arg1x, arg1y;
-    ButtonEvent action1 = getAction(el, "action1", "arg1x", "arg1y", &arg1x, &arg1y, themeCollection, theme, dx, dy);
+    ButtonEvent action1 = getAction(el, "action1", "arg1x", "arg1y", &arg1x, &arg1y, themeCollection, theme, dx, dy).button;
     
     LONG_PTR arg2x, arg2y;
-    ButtonEvent action2 = getAction(el, "action2", "arg2x", "arg2y", &arg2x, &arg2y, themeCollection, theme, dx, dy);
+    ButtonEvent action2 = getAction(el, "action2", "arg2x", "arg2y", &arg2x, &arg2y, themeCollection, theme, dx, dy).button;
 
     int vertical = 0;
     const char* align = el->Attribute("direction");
@@ -1169,7 +1202,7 @@ static void addKeyButton(ThemeCollection* themeCollection, Theme* theme, ThemePa
     
     ThemeTrigger trigger = (ThemeTrigger)(THEME_TRIGGER_FIRST_KEY_CONFIG + keycode);
     ThemeTrigger pressed = (ThemeTrigger)(THEME_TRIGGER_FIRST_KEY_PRESSED + keycode);
-    ButtonEvent action   = (ButtonEvent)actionKeyPress;
+    ButtonEvent action   = THEME_ACTION(actionKeyPress).button;
 
     themePageAddToggleButton(themePage, activeToggleButtonCreate(srcX + x, srcY + y, 999, 0, bitmap, action, keycode, -1), 
                          trigger, visible, pressed);
