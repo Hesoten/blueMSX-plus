@@ -361,6 +361,7 @@ static void tellBreakpointAfterRestore(CtrlCall* call, Int32 pc, int pastTest)
         ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, where the CPU waits in a "
                     "HALT: it stops there only when it arrives at it again.\n",
                     (unsigned)pc);
+        jsonOutString(&call->out, "breakpoint_at_pc", "halt");
     }
     else if (pastTest) {
         ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, but this restore was made "
@@ -368,11 +369,13 @@ static void tellBreakpointAfterRestore(CtrlCall* call, Int32 pc, int pastTest)
                     "step over or step out), which the CPU had "
                     "already tested: the next bmsx_run_until runs the instruction at "
                     "0x%04X without stopping there.\n", (unsigned)pc, (unsigned)pc);
+        jsonOutString(&call->out, "breakpoint_at_pc", "passes");
     }
     else {
         ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, so the next bmsx_run_until "
                     "stops there again at once, before anything runs. (A restore made while "
                     "stopped at a breakpoint runs past it instead.)\n", (unsigned)pc);
+        jsonOutString(&call->out, "breakpoint_at_pc", "stops");
     }
 }
 

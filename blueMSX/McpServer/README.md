@@ -443,14 +443,14 @@ the segment address of the stored bytes.
 
 | Tool | More |
 |---|---|
-| `bmsx_status` | The segment in each Z80 page shows both 8 kB halves on an 8 kB mapper, as `seg3,seg5`. While paused also whether the CPU is the Z80 or the R800 (turbo R), and the screen mode, named as BASIC does (`SCREEN 1`, `SCREEN 0 WIDTH 80`), or that the mode bits are mixed or undefined. While paused an `int:` line also gives the CPU's /INT and the devices requesting an interrupt. With a V9990 (GFX9000, Video9000), while paused, it also says whether the V9990's picture is shown, in which mode, and whether it is superimposed on the VDP's (with a V9968 cartridge, whether its picture is shown and in which mode); the vdp lines still describe the VDP (V9938, V9958 or TMS99x8), not the V9990. While running, the machine's name and the frames run instead. |
+| `bmsx_status` | The segment in each Z80 page shows both 8 kB halves on an 8 kB mapper, as `seg3,seg5`. While paused also whether the CPU is the Z80 or the R800 (turbo R), and the screen mode, named as BASIC does (`SCREEN 1`, `SCREEN 0 WIDTH 80`), or that the mode bits are mixed or undefined. While paused an `int:` line also gives the CPU's /INT and the devices requesting an interrupt. With a V9990 (GFX9000, Video9000), while paused, it also says whether the V9990's picture is shown, in which mode, and whether it is superimposed on the VDP's (with a V9968 cartridge, whether its picture is shown and in which mode); the vdp lines still describe the VDP (V9938, V9958 or TMS99x8), not the V9990. While running, the machine's name and the frames run instead. The registers `CLKH:CLKL` count the clock of the CPU running now: the board tick (21477270 Hz) divided by 6 on a Z80, 3 on the R800 and 4 in the Panasonic 1.5x mode. They jump when a turbo R switches CPU, and wrap with the 32-bit tick every 199.98 s. |
 | `bmsx_mem_resolve` | In SCREEN 7, 8 and 10-12 (not in the V9968's SP3), while paused, it also gives the chips' byte number for a `vram:` address, which is where the debugger window's VRAM view shows the byte. |
 | `bmsx_stack` | A frame is marked when no CALL, RST or HALT ends just before it in the segment paged in now, since its label may then be wrong. `history=N` adds the last N instructions the CPU ran (up to 256 of the last 4096 kept), oldest first. |
 | `bmsx_dasm` | From a Z80 address it reads on as the Z80 sees memory and says where another slot or segment starts, up to 0xFFFF; from a segment address it stops at the end of that segment. |
 | `bmsx_break` | `when` stops only while an expression holds (registers, `[addr]`, `@label`), and `skip` passes over the first N times it holds. The stop reply and the list give how often it was reached and how often the expression held. `log` records values instead of stopping (see Logpoints). |
 | `bmsx_vdp` | `chip` picks the machine's VDP (the default), a V9968 cartridge's or a V9990's. `show=raster` (the machine's VDP only) only starts the log on its first call, so run or step a frame and read again. |
 | `bmsx_devices` | An index holds only until a reset, a cartridge change or a state load. Memory blocks are listed, not dumped. |
-| `bmsx_trace` | Recording is held per connection: `op=arm` starts it and the end of the connection drops it. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given, which it needs (`dir=in` records INs instead, `both` both). About 57000 recent records stay readable, so pause or step frames between reads. `op=log` reads the logpoints' records instead, which are kept apart and shared by every connection (see Logpoints). |
+| `bmsx_trace` | Recording is held per connection: `op=arm` starts it and the end of the connection drops it. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given, which it needs (`dir=in` records INs instead, `both` both). About 57000 recent records stay readable, so pause or step frames between reads. `vdpreg` records the R#2 page writes and per-frame tallies, not every register write: `bmsx_vdp show=raster` logs those. A read without `after` starts at this connection's first arm; records of a class another connection or the Geo3D Perf window armed earlier can show. On the socket, each arm replies `armed_at` (where this arm began, also for an arm that adds nothing) and `read_after` (where a read without `after` starts); pass `after=armed_at` to start at this arm. `op=log` reads the logpoints' records instead, which are kept apart and shared by every connection (see Logpoints). |
 
 Read Only allows the reading tools (`bmsx_status`, `bmsx_slots`, the bank
 list, `bmsx_mem_read`, `bmsx_mem_resolve`, `bmsx_stack`, `bmsx_dasm`,
@@ -848,7 +848,12 @@ file; for a state file use `--state` at launch.
 - A breakpoint at the restored PC: restored from a pause, the next
   `run_until` stops there at once; restored while stopped at a breakpoint (or
   at the end of a step over or step out), the next `run_until` runs past it;
-  restored into a HALT, it fires when the CPU arrives there again.
+  restored into a HALT, it fires when the CPU arrives there again. On the
+  socket the restore reply says which in `breakpoint_at_pc`: `stops`,
+  `passes` or `halt`. It is absent when nothing at PC would stop the next
+  `run_until` (a logpoint, a `when` that does not hold now, a `skip` not used
+  up), with one exception: a logpoint whose record fills the log to its stop
+  mark (see Logpoints) stops at once with no `breakpoint_at_pc`.
 - Take and restore are refused with `busy` while a dialog or menu is open.
 
 ## Typing (bmsx_type), keys and the screen (PNG, screenshots)
@@ -943,6 +948,11 @@ says, and an error reply carries the members its op wrote before it failed
 (`typed` on `type`). Two outcomes of `key` and `type` changed codes: on a
 stopped emulator they answer `no_machine` (was `input_failed`), and keys
 dropped by a stop answer `input_dropped` (was `input_interrupted`).
+
+`status` on a paused machine adds `tick`, the board tick (21477270 Hz, 32
+bits, wrapping every 199.98 s). Compare tick differences (mod 2^32), not
+`CLKH:CLKL`, across a CPU switch; turning them into CPU cycles needs the
+divisor of the CPU running (see `bmsx_status` in Tools and errors).
 
 # Acknowledgements
 

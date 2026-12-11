@@ -240,13 +240,14 @@ int ctrlOpTraceArm(CtrlCall* call)
     if ((refused = readDir(call, &dir)) != 0 || (refused = readPorts(call, ports, dir)) != 0) {
         return refused;
     }
+    /* Read at every arm, even one that adds nothing: armed_at is where this arm began. */
+    seq = debugTraceSeq();
     /* The ports go in before the class, so its first OUTs and INs are not missed. */
     if (mask & IO_BIT) {
         debugTracePortsHold(session->tracePorts, ports);
     }
     add = mask & ~session->traceMask;
     if (add != 0) {
-        seq = debugTraceSeq();
         debugTraceArm(add, 1);
         /* The ring is made by the first arm; without it nothing is armed. */
         if ((debugTraceArmed & add) != add) {
@@ -282,6 +283,8 @@ int ctrlOpTraceArm(CtrlCall* call)
                     "tight loop and flood the ring; the vdpcmd class's wait lines already count "
                     "the polling of a command's CE\n");
     }
+    jsonOutUInt(&call->out, "armed_at", seq);
+    jsonOutUInt(&call->out, "read_after", session->traceArmSeq);
     return ctrlReplyDone(call);
 }
 

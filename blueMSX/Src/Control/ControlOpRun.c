@@ -30,6 +30,7 @@
 #include "ControlStatus.h"
 #include "ControlProtocol.h"
 #include "ControlPeer.h"
+#include "Board.h"
 #include "Debugger.h"
 #include "Emulator.h"
 #include "Properties.h"
@@ -760,6 +761,7 @@ int ctrlOpStatus(CtrlCall* call)
         /* A turbo R switches CPU, and CLKH/CLKL count the clock of the one running. */
         ctrlTextAdd(&call->text, "cpu:     %s\n", r800DebugIsR800() ? "R800" : "Z80");
         ctrlStatusDescribeVdp(&call->text);
+        jsonOutUInt(&call->out, "tick", boardSystemTime());
     }
     else if (stateAsFound != EMU_STOPPED) {
         /* What a running machine may say: which one it is, and how far it has run. */

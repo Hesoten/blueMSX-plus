@@ -75,7 +75,10 @@ const McpTool mcpTools[] = {
     "and every VDP register with the screen mode they add up to. The VDP registers "
     "are write only to the Z80, so this is the only way to see what the program "
     "set them to -- start here when the screen is wrong. It also says whether a V9990 "
-    "picture (GFX9000, Video9000) or a V9968 cartridge picture is shown.",
+    "picture (GFX9000, Video9000) or a V9968 cartridge picture is shown. CLKH:CLKL count "
+    "the clock of the CPU running now: board ticks (21477270 Hz) divided by 6 on a Z80, 3 "
+    "on the R800 and 4 in the Panasonic 1.5x mode, so they jump when the CPU switches and "
+    "wrap every 200 s.",
     SCHEMA("\"properties\":{}"),
     READ_ONLY,
     "status",
@@ -456,7 +459,8 @@ const McpTool mcpTools[] = {
     "VRAM byte and can flood the ring (vdpreg's per-frame tallies count CPU VRAM traffic for "
     "far less); 0x99 takes two OUTs per VRAM address or register set, and a status poll loop "
     "can flood it with INs (vdpcmd's wait lines count CE polling). "
-    "Times are board ticks (VDP cycles, 1368 per line). Core lines, where the "
+    "Times are board ticks (VDP cycles, 1368 per line, 21477270 Hz); op=log t is the low 32 "
+    "bits and wraps every ~200 s. Core lines, where the "
     "record breaks (start, stop, load, reset, arm, rewind), are always shown. The ring, shared "
     "with the Geo3D Perf window, keeps about 57000 recent records readable, so pause or "
     "step frames (bmsx_run how=frame) between reads, else older records are dropped (the "

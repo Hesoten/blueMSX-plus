@@ -301,7 +301,9 @@ static const CtrlOp opTable[] = {
       CTRL_ACT_DENIED,
       "  trace.arm    class = geo3d|vdpcmd|vdpreg|cpu|io (joined with commas; default\n"
       "               " CTRL_TRACE_CLASS_DEFAULT "), ports (io only, and needed by it),\n"
-      "               dir = out|in|both (io only; default out) (held by this connection)\n" },
+      "               dir = out|in|both (io only; default out) (held by this connection);\n"
+      "               vdpreg is R#2 writes and per-frame tallies, not every register\n"
+      "               write: vdp show=raster logs those\n" },
     { "trace.disarm",      CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpTraceDisarm, OP_ARGS(traceArmArgs),
       CTRL_ACT_DENIED,
       "  trace.disarm class         (default: every class this connection holds; io gives back\n"
