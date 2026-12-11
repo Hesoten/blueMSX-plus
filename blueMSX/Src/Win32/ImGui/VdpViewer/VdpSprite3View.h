@@ -53,10 +53,10 @@ public:
     void selection(const VdpDebugState* s, Focus& f);
     void summary(const VdpDebugState* s, char* out, size_t size);
 
-    /* The Screen tab's boxes and per-line counts. Before its picture: screenBegin, then
-    ** screenLine for each displayed line with its image row, left edge (in image dots)
-    ** and band, NULL where the picture is not of the frame end. */
-    void screenBegin(const VdpDebugState* s, bool boxes, bool counts);
+    /* The Screen tab's boxes and per-line counts. Before its picture: screenBegin with the
+    ** picture's width, then screenLine for each displayed line with its image row, left edge
+    ** (in image dots) and band, NULL where the picture is not of the frame end. */
+    void screenBegin(const VdpDebugState* s, bool boxes, bool counts, int picW);
     void screenLine(int d, int row, int org, const VdpBand* b);
     void screenOverlay(ImDrawList* dl, const ui::CanvasXf& xf, float marksW) const;
     /* The plane or the line under the mouse on the status line; false for neither. */
@@ -128,7 +128,7 @@ private:
 
     bool scrBoxes = false, scrCounts = false;
     int  scrLimit = SP3_LIMIT;   /* scrLimit: the emulator's, 64 when told to draw them all */
-    int  scrRow[SP3_LINES], scrOrg[SP3_LINES];
+    int  scrRow[SP3_LINES], scrOrg[SP3_LINES], scrPicW;
     uint8_t  scrState[SP3_LINES];                 /* Sp3LineState, SP3_LINE_OFF without a row */
     uint64_t scrDrop[SP3_LINES];                  /* bit n: plane n is past scrLimit on the line */
 };

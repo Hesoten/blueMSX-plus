@@ -43,6 +43,7 @@
 #ifndef NO_FRAMEBUFFER
 typedef struct {
     int doubleWidth; // width shift: the line holds maxWidth << doubleWidth pixels
+    int hAdjust;     // V99x8: the display starts (8 + hAdjust) << doubleWidth pixels into the line
     UInt16 buffer[FB_MAX_LINE_WIDTH];
 } LineBuffer;
 #endif

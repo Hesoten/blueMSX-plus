@@ -176,6 +176,7 @@ typedef struct {
     int    hAdjust;         /* the left border is (8 + hAdjust (+ hAdjustSc0 in text modes)) << shift samples, as at the frame's end */
     int    hAdjustSc0;
     UInt8  shift[VDP_SHOT_ROWS];
+    Int8   hAdj[VDP_SHOT_ROWS];  /* the left border of row y is (8 + hAdj[y]) << shift[y] samples, as the row was drawn */
     UInt16 pix[VDP_SHOT_ROWS][VDP_SHOT_WIDTH];
     /* While the sprite split is armed: each row drawn again without sprites
     ** as its line ended (sprBg), the samples its sprites could cover

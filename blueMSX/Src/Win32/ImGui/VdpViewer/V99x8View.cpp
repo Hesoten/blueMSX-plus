@@ -2714,17 +2714,20 @@ private:
     }
 
     /* The first display sample of display line d, in 544ths of a row (shift-0
-    ** rows are widened to 544 samples too); R#18 and R#25 by the line's band. */
+    ** rows are widened to 544 samples too), from the adjust the row was drawn with. */
     int outOrigin(const VdpDebugState* s, const VdpFrameShot* o, int d) const
     {
-        int adj = o->hAdjust;
-        int b = raster.valid && raster.lines > 0 ? vdpRasterBandAt(raster, d < 0 ? 0 : d >= raster.lines ? raster.lines - 1 : d) : -1;
-        if (b >= 0) {
-            /* As the emulated VDP's onScrModeChange works HAdjust out. */
-            const UInt8* r = raster.bands[b].regs;
-            adj = vdpSetAdjust(r[18], false) + ((r[25] & 0x08) ? 4 : 0);
-        }
-        return (8 + adj + (textLine(s, d) ? o->hAdjustSc0 : 0)) * 2;
+        int y = d + outFirstLine(s, o) - o->displayOffset;
+        if (y >= 0 && y < o->rows) return (8 + o->hAdj[y]) * 2;
+        return (8 + o->hAdjust + (textLine(s, d) ? o->hAdjustSc0 : 0)) * 2;
+    }
+
+    /* With Borders off the picture is the 512 samples after the standard 8-dot border. The display
+    ** area of a line starts outShift samples into it, or before it if negative. */
+    static const int OUT_CROP = 16;
+    int outShift(const VdpDebugState* s, const VdpFrameShot* o, int d) const
+    {
+        return outOrigin(s, o, d) - OUT_CROP;
     }
 
     static uint32_t argb1555ToRgba(UInt16 c)
@@ -2790,13 +2793,10 @@ private:
         outPic.img.assign((size_t)outPic.w * outPic.h, 0);
         outRowApprox.assign(outPic.h, 0);
         for (int d = 0; d < raster.lines; d++) {
-            int y = d + outFirstLine(s, o) - o->displayOffset, x0 = outOrigin(s, o, d);
+            int y = d + outFirstLine(s, o) - o->displayOffset;
             if (y < 0 || y >= o->rows) continue;
             outRowApprox[d] = !outRowLayer(o, y, layer, row.data());
-            for (int x = 0; x < 512; x++) {
-                int i = x0 + x;
-                outPic.img[(size_t)d * 512 + x] = i >= 0 && i < VDP_SHOT_WIDTH ? row[i] : 0;
-            }
+            memcpy(&outPic.img[(size_t)d * 512], &row[OUT_CROP], 512 * sizeof(uint32_t));
         }
     }
 
@@ -2854,7 +2854,7 @@ private:
         if (!tab && (o == NULL || o->sprTabCount == 0)) return;
         typedef BoxRun Run;
         std::vector<Run> open;
-        int lines = tab ? scene.lines : raster.lines;
+        int lines = tab ? scene.lines : raster.lines, picW = tab ? 512 : outPic.w;
         for (int d = 0; d <= lines; d++) {
             for (Run& r : open) r.live = false;
             int rowState = 0, y = d < lines ? (tab ? d : rowOfDisplayLine(d)) : -1;
@@ -2863,7 +2863,7 @@ private:
             if (tab && fr != NULL) rowState = scene.lineState[d] == SS_EXACT ? SS_EXACT : VDP_SPR_ROW_APPROX;
             /* SPD or a blank screen on this row: the VDP draws no sprite. */
             if (fr != NULL && fr->off == NULL) {
-                int L = (d + fr->vscroll) & 0xff, org = outPicBorders && !tab ? outOrigin(s, o, d) : 0;
+                int L = (d + fr->vscroll) & 0xff, org = tab ? 0 : outPicBorders ? outOrigin(s, o, d) : outShift(s, o, d);
                 const VdpSpriteLine& ln = fr->line[L];
                 for (int k = 0; k < ln.count; k++) {
                     int n = ln.id[k], row = vdpSpriteRow(*fr, n, L);
@@ -2888,9 +2888,10 @@ private:
             }
             for (size_t i = 0; i < open.size();) {
                 if (open[i].live) { i++; continue; }
-                /* Sprites show only over the display, not on the borders. */
+                /* Clip the boxes to the display area, where sprites are visible, and to the picture. */
                 Run r = open[i];
-                int x0 = r.x0 > r.org ? r.x0 : r.org, x1 = r.x0 + r.w < r.org + 512 ? r.x0 + r.w : r.org + 512;
+                int lo = r.org > 0 ? r.org : 0, hi = r.org + 512 < picW ? r.org + 512 : picW;
+                int x0 = r.x0 > lo ? r.x0 : lo, x1 = r.x0 + r.w < hi ? r.x0 + r.w : hi;
                 r.x0 = x0;
                 r.w = x1 - x0;
                 if (r.w > 0) done.push_back(r);
@@ -2993,7 +2994,8 @@ private:
         int d = displayLineOfRow(y), st;
         const VdpSpriteFrame* fr = d >= 0 ? rowFrame(ovState, outShot, d, &st) : NULL;
         if (fr == NULL || fr->off != NULL) return -1;
-        int L = (d + fr->vscroll) & 0xff, dot = (x - (outPicBorders ? outOrigin(ovState, outShot, d) : 0)) >> 1;
+        int org = outPicBorders ? outOrigin(ovState, outShot, d) : outShift(ovState, outShot, d);
+        int L = (d + fr->vscroll) & 0xff, dot = (x - org) >> 1;
         if (dot < 0 || dot >= 256) return -1;
         int n = vdpSpriteAt(*fr, L, dot);
         if (n >= 0) {
@@ -3084,7 +3086,7 @@ private:
         int row = outPicBorders ? h.y : h.y + outFirstLine(s, o) - o->displayOffset;
         int line = row + o->displayOffset;
         int d = line - outFirstLine(s, o);
-        int origin = outOrigin(s, o, d), x544 = outPicBorders ? h.x : h.x + origin;
+        int origin = outOrigin(s, o, d), x544 = outPicBorders ? h.x : h.x + OUT_CROP;
         uint32_t c = outPic.img[(size_t)h.y * outPic.w + h.x];
         int shift = row >= 0 && row < o->rows && o->shift[row] ? 1 : 0;
         int dot = (x544 - origin) >> (1 - shift), dots = 256 << shift;
@@ -3182,9 +3184,7 @@ private:
         /* Without a new picture the last one stays, dimmed; one copied for another tab has no samples. */
         if (o != NULL && o->pixels) {
             char key[64];
-            /* The crop follows the bands' modes, which come with the raster log. */
-            snprintf(key, sizeof(key), "o%d/%d/%d/%u/%d/%d", outBorders, raster.lines, s->screenMode, outBorders ? 0u : shell::rasterVersion(),
-                     outBorders ? 0 : outFirstLine(s, o), layer);
+            snprintf(key, sizeof(key), "o%d/%d/%d/%d/%d", outBorders, raster.lines, s->screenMode, outBorders ? 0 : outFirstLine(s, o), layer);
             bool decoded = outPic.needsDecodeAt(ver, key);
             if (decoded) {
                 decodeOutput(s, o, layer);
@@ -3244,12 +3244,12 @@ private:
     ** the picture is not of the snapshot's frame, or is the frame before below the beam. */
     void sp3Lines(const VdpDebugState* s, const VdpFrameShot* o, bool counts)
     {
-        sp3.screenBegin(s, boxes, counts);
+        sp3.screenBegin(s, boxes, counts, outPic.w);
         bool same = o != NULL && !o->stale && (!raster.valid || o->frameStart == s->raster[0].frameStart);
         for (int d = 0; same && d < raster.lines; d++) {
             int bi = vdpRasterBandAt(raster, d), shot = d + outFirstLine(s, o) - o->displayOffset;
             bool drawn = bi >= 0 && (o->ended || shot < o->drawnRow);
-            sp3.screenLine(d, rowOfDisplayLine(d), outPicBorders ? outOrigin(s, o, d) : 0, drawn ? &raster.bands[bi] : NULL);
+            sp3.screenLine(d, rowOfDisplayLine(d), outPicBorders ? outOrigin(s, o, d) : outShift(s, o, d), drawn ? &raster.bands[bi] : NULL);
         }
     }
 

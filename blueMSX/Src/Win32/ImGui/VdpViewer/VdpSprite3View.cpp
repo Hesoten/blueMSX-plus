@@ -92,6 +92,7 @@ Sp3Panel::Sp3Panel()
     memset(fitKey, 0, sizeof(fitKey));
     memset(scrRow, 0, sizeof(scrRow));
     memset(scrOrg, 0, sizeof(scrOrg));
+    scrPicW = 0;
     memset(scrState, 0, sizeof(scrState));
     memset(scrDrop, 0, sizeof(scrDrop));
 }
@@ -1093,7 +1094,7 @@ bool Sp3Panel::layer(const VdpDebugState* s, int lines, bool noLimit, uint32_t* 
     return true;
 }
 
-void Sp3Panel::screenBegin(const VdpDebugState* s, bool boxes, bool counts)
+void Sp3Panel::screenBegin(const VdpDebugState* s, bool boxes, bool counts, int picW)
 {
     /* Each line's own band says whether it has sprites, so scan them all. */
     const Sp3Frame& fm = frame(s, true);
@@ -1101,6 +1102,7 @@ void Sp3Panel::screenBegin(const VdpDebugState* s, bool boxes, bool counts)
     hotNext = -1;
     scrBoxes = boxes;
     scrCounts = counts;
+    scrPicW = picW;
     scrLimit = vdpGetNoSpritesLimit() ? SP3_PLANES : SP3_LIMIT;
     memset(scrState, SP3_LINE_OFF, sizeof(scrState));
     for (int d = 0; d < SP3_LINES; d++) {
@@ -1146,7 +1148,14 @@ void Sp3Panel::screenBox(ImDrawList* dl, const ui::CanvasXf& xf, int n, bool me)
         int e = d;
         while (e < p.lastLine && scrState[e + 1] == SP3_LINE_SAME && sp3SourceRow(f, n, e + 1) >= 0 &&
                scrRow[e + 1] == scrRow[e] + 1 && scrOrg[e + 1] == scrOrg[d]) e++;
-        float xa = (float)(scrOrg[d] + 2 * x0[0]), xb = (float)(scrOrg[d] + 2 * x1[0]);
+        /* Clip the box to the display area and to the picture. */
+        int lo = scrOrg[d] > 0 ? scrOrg[d] : 0, hi = scrOrg[d] + 512 < scrPicW ? scrOrg[d] + 512 : scrPicW;
+        int ia = scrOrg[d] + 2 * x0[0], ib = scrOrg[d] + 2 * x1[0];
+        float xa = (float)(ia > lo ? ia : lo), xb = (float)(ib < hi ? ib : hi);
+        if (xb <= xa) {
+            d = e + 1;
+            continue;
+        }
         ImVec2 a = xf.toScreen(xa, (float)scrRow[d]), b = xf.toScreen(xb, (float)(scrRow[e] + 1));
         ImU32 col = 0;
         dl->AddRect(a, b, ui::WithAlpha(t.layer, 200), 0, lw + th * 2);

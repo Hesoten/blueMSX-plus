@@ -966,6 +966,9 @@ static void showEarly(void* ref)
                 memcpy(draw->line[y].buffer + from, last->line[y].buffer + from, (width - from) * sizeof(UInt16));
             }
             draw->line[y].doubleWidth = shift;
+            if (from == 0) {
+                draw->line[y].hAdjust = last->line[y].hAdjust;
+            }
         }
     }
     vdp->flippedEarly  = 1;
@@ -3896,18 +3899,22 @@ static void shotCopy(VdpFrameShot* out, int y, FrameBuffer* src, int from, int t
     int width = MIN(src->maxWidth << shift, VDP_SHOT_WIDTH);
 
     out->shift[y] = (UInt8)shift;
+    if (from == 0) {
+        out->hAdj[y] = (Int8)src->line[y].hAdjust;
+    }
     to = MIN(to, width);
     if (to > from && out->pixels) {
         memcpy(out->pix[y] + from, src->line[y].buffer + from, (to - from) * sizeof(UInt16));
     }
 }
 
-static void shotKey(VdpFrameShot* out, int y, int shift)
+static void shotKey(VdpFrameShot* out, int y, int shift, int adj)
 {
     int width = MIN(out->maxWidth << shift, VDP_SHOT_WIDTH);
     int x;
 
     out->shift[y] = (UInt8)shift;
+    out->hAdj[y]  = (Int8)adj;
     for (x = 0; out->pixels && x < width; x++) {
         out->pix[y][x] = 0x8000;
     }
@@ -4264,7 +4271,7 @@ static void sprSplitLineDone(VDP* vdp, int from)
     UInt16* line;
     UInt16* start;
     UInt8* sprites;
-    int savedShift, savedScanline, savedReScroll;
+    int savedShift, savedHAdjust, savedScanline, savedReScroll;
     int shift, width, state, noSprites, x, i;
 
     /* Line -1 lays out row 0's sprites. */
@@ -4313,6 +4320,7 @@ static void sprSplitLineDone(VDP* vdp, int from)
     line = fb->line[y].buffer;
     memcpy(saved, line, sizeof(saved));
     savedShift    = fb->line[y].doubleWidth;
+    savedHAdjust  = fb->line[y].hAdjust;
     savedScanline = frameBufferGetScanline();
     savedReScroll = vdp->reScroll;
 
@@ -4330,6 +4338,7 @@ static void sprSplitLineDone(VDP* vdp, int from)
 
     memcpy(line, saved, sizeof(saved));
     fb->line[y].doubleWidth = savedShift;
+    fb->line[y].hAdjust = savedHAdjust;
     frameBufferSetScanline(savedScanline);
 
     memset(plane->mask[y], 0, sizeof(plane->mask[y]));
@@ -4438,6 +4447,7 @@ int vdpDebugCaptureFrame(int index, VdpFrameShot* out, int pixels)
     FrameBuffer* head;
     UInt32 flips;
     int drawing;
+    int keyAdj;
     int y;
 
     out->valid = 0;
@@ -4493,6 +4503,8 @@ int vdpDebugCaptureFrame(int index, VdpFrameShot* out, int pixels)
     out->interlace       = head->interlace;
     out->interlaceRaster = head->interlaceRaster;
 
+    /* Rows with no picture use the adjust at the frame's end, plus the text mode offset in a text mode. */
+    keyAdj = out->hAdjust + (vdp->screenMode == 0 || vdp->screenMode == 13 ? out->hAdjustSc0 : 0);
     for (y = 0; y < out->rows; y++) {
         if (y < out->drawnRow) {
             shotCopy(out, y, draw, 0, VDP_SHOT_WIDTH);
@@ -4503,7 +4515,7 @@ int vdpDebugCaptureFrame(int index, VdpFrameShot* out, int pixels)
                 shotCopy(out, y, last, out->drawnSamples, VDP_SHOT_WIDTH);
             }
             else {
-                shotKey(out, y, shift);
+                shotKey(out, y, shift, keyAdj);
             }
             shotCopy(out, y, draw, 0, out->drawnSamples);
         }
@@ -4511,7 +4523,7 @@ int vdpDebugCaptureFrame(int index, VdpFrameShot* out, int pixels)
             shotCopy(out, y, last, 0, VDP_SHOT_WIDTH);
         }
         else {
-            shotKey(out, y, 0);
+            shotKey(out, y, 0, keyAdj);
         }
     }
     /* The sprite split and tables are recorded for the machine's VDP only. */
