@@ -5123,31 +5123,25 @@ private:
         return cols;
     }
 
-    /* The patterns' two heading lines. */
-    static float sprPatTitleH()
-    {
-        return ImGui::GetTextLineHeight() * 2 + ui::Px(6);
-    }
-
     /* A part's size at a scale, its title included; the patterns wrap in rowW. */
     ImVec2 sprPartSize(int part, float sc, float rowW) const
     {
-        float title = ImGui::GetTextLineHeight() + ui::Px(6);
+        float title = partTitleH();
         float lh = ImGui::GetTextLineHeight();
         if (part == SPT_PLACE) return ImVec2(sprBandsW() + 256 * sc, title + scene.lines * sc);
         if (part == SPT_ATTRS) {
             float tile = sprTileDots() * sc, tileL = sprTileDots() * sprLineScale(sc);
-            float grid = 4 * (lh + tile + ui::Px(6)), lineRow = ui::Px(10) + lh + ui::Px(4) + lh + tileL + lh;
+            float grid = 4 * (lh + tile + ui::Px(6)), lineRow = ui::Px(10) + lh * 2 + ui::Px(4) + lh + tileL + lh;
             return ImVec2(8 * (tile + ui::Px(4)), title + grid + lineRow);
         }
         if (part == SPT_MAG) {
             float grid = sprTileDots() * sc;
-            return ImVec2(sprMagLabelW() + grid + ui::Px(8) + ui::Px(14) + ui::Px(44), title + grid + ui::Px(8) + lh * 3);
+            return ImVec2(sprMagLabelW() + grid + ui::Px(8) + ui::Px(14) + ui::Px(44), lh + title + grid + ui::Px(8) + lh * 4);
         }
         if (part == SPT_PATS) {
             float tile = sprTileDots() * sc;
             int cols = sprPatCols(tile, rowW), count = sprTileDots() == 16 ? 64 : 256, rows = (count + cols - 1) / cols;
-            return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), sprPatTitleH() + rows * sprPatPitch(tile));
+            return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), partTitleH() + rows * sprPatPitch(tile));
         }
         return ImVec2(0, 0);
     }
@@ -5220,7 +5214,7 @@ private:
         L.height = y > 0 ? y - gap : 0;
         /* What Fit fits: every other part and the patterns' first row. */
         for (int p = 0; p < SPT_COUNT; p++) {
-            if (has[p]) L.fitH = fmaxf(L.fitH, p == SPT_PATS ? L.at[p].y + sprPatTitleH() + sprPatPitch(tile) : L.at[p].y + L.size[p].y);
+            if (has[p]) L.fitH = fmaxf(L.fitH, p == SPT_PATS ? L.at[p].y + partTitleH() + sprPatPitch(tile) : L.at[p].y + L.size[p].y);
         }
         return L;
     }
@@ -5373,17 +5367,13 @@ private:
     }
 
     /* The heat and count bands and the placement, at a; hover and pins. */
-    void sprDrawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, float p)
+    void sprDrawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, float p, float partW)
     {
         const UiTokens& t = uiTokens();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, ts(TS_SPR_TAB_PLACE));
-        float tw = ImGui::CalcTextSize(ts(TS_SPR_TAB_PLACE)).x;
-        ui::PopFont();
-        dl->AddText(ImVec2(at.x + tw + ui::Px(8), at.y), t.textSecondary, ts(TS_SPR_TAB_PLACE_SUB));
-        float y0 = floorf(at.y + lh + ui::Px(6)), heatX = at.x, countX = heatX + ui::Px(6) + ui::Px(2), countW = ui::Px(24);
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_PLACE));
+        float y0 = floorf(at.y + partTitleH()), heatX = at.x, countX = heatX + ui::Px(6) + ui::Px(2), countW = ui::Px(24);
         ImVec2 img(at.x + sprBandsW(), y0);
         int lines = scene.lines;
         sprRenderPlace(s);
@@ -5724,16 +5714,14 @@ private:
         bool versions = sprSlotSel >= 0 ? scene.slots[sprSlotSel].versions : sprSelSlot.versions;
         ImDrawList* dl = ImGui::GetWindowDrawList();
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), tile = fr.size * t, cellW = tile + ui::Px(4);
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t_.text, ts(TS_SPR_TAB_ATTRS));
-        ui::PopFont();
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_ATTRS));
         int ids[32];
         for (int n = 0; n < 32; n++) ids[n] = n;
         sprNotePatterns();
         sprRenderTiles(s, fr, ids, 32, 8, sprAtlasPic, &sprAtlasHash);
         int pinAttr = pinnedSpriteAttr(f), pinN = pinAttr >= 0 ? f.a : -1;
         bool pinHere = pinAttr >= 0 && (pinAttr & ~0x7f) == sprSel.attr;
-        float y0 = floorf(at.y + lh + ui::Px(6));
+        float y0 = floorf(at.y + partTitleH());
         for (int n = 0; n < 32; n++) {
             float x = at.x + (n % 8) * cellW, y = y0 + floorf((n / 8) * (lh + tile + ui::Px(6)));
             ImVec2 a(x, y + lh), b(x + tile, y + lh + tile);
@@ -5892,7 +5880,7 @@ private:
         int slot = slotOfAttr(pinAttr, sprPinLine);
         const SprAgg* pag = slot >= 0 ? &scene.agg[(size_t)slot * 32 + f.a] : NULL;
         if (pag == NULL && pinAttr >= 0 && sprSlotSel < 0 && sprSelKept && (pinAttr & ~0x7f) == sprSel.attr) pag = &sprSelAgg[f.a];
-        if (pag != NULL) {
+        if (pag != NULL && (pag->firstDropped >= 0 || sprPinLine >= 0)) {
             *why = pag->firstDropped >= 0 ? ROW_PIN_DROP : ROW_PIN;
             return pag->firstDropped >= 0 ? pag->firstDropped : sprPinLine;
         }
@@ -5932,21 +5920,20 @@ private:
         const VdpSpriteFrame* fr = rowFrame(line);
         bool other = fr == NULL;
         if (fr == NULL) fr = sceneShows(line) ? sceneFrame(line) : NULL;
-        if (fr == NULL) return;
-        int L = (line + fr->vscroll) & 0xff, count = fr->line[L].count;
+        int L = fr != NULL ? (line + fr->vscroll) & 0xff : 0, count = fr != NULL ? fr->line[L].count : 0;
         static const ToolStringId whyText[] = { TS_SPR_TAB_WHY_HOVER, TS_SPR_TAB_WHY_FIXED, TS_SPR_TAB_WHY_HELD, TS_SPR_TAB_WHY_PIN_DROP,
                                                 TS_SPR_TAB_WHY_PIN, TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
-        char cap[256];
-        int at2 = textf(cap, sizeof(cap), ts(TS_SPR_TAB_LINE), line, count);
-        if (why > ROW_NONE && at2 > 0 && at2 < (int)sizeof(cap)) at2 += textf(cap + at2, sizeof(cap) - at2, "%s", ts(whyText[why - 1]));
-        if (other && at2 > 0 && at2 < (int)sizeof(cap)) textf(cap + at2, sizeof(cap) - at2, ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
-        bool overCap = ImGui::ItemAdd(ImRect(at, ImVec2(at.x + partW, at.y + lh)), 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-        ui::TextFit(dl, at, at.x + partW, cap, t_.textSecondary, overCap);
+        char cap[256], table[64] = "";
+        if (other && fr != NULL) textf(table, sizeof(table), ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
+        /* With no sprites there is no busiest line to name. */
+        bool named = line >= 0 && why > ROW_NONE && (count > 0 || why < ROW_OVER);
+        lineRowTitle(dl, at, at.x + partW, line < 0 ? 0 : line, count, named ? ts(whyText[why - 1]) : NULL, table);
+        if (count == 0) return;
         int ids[32];
         for (int k = 0; k < count; k++) ids[k] = fr->line[L].id[k];
-        if (count > 0) sprRenderTiles(s, *fr, ids, count, count, sprLinePic, &sprLineHash);
+        sprRenderTiles(s, *fr, ids, count, count, sprLinePic, &sprLineHash);
         float tile = fr->size * t, cellW = ceilf(fmaxf(tile, ImGui::CalcTextSize("#31").x)) + ui::Px(4), fence = floorf(ui::Px(14));
-        float y = floorf(at.y + lh + ui::Px(4) + lh);
+        float y = floorf(at.y + lh * 2 + ui::Px(4) + lh);
         dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + partW, y + tile + lh + ui::Px(2)), true);
         /* Only whole tiles, each hoverable; the rest are counted as "+N" at the end. */
         float right = at.x + partW;
@@ -6087,10 +6074,8 @@ private:
             else if (sprPinKeep != NULL && sprPinKeepAttr == pinnedSpriteAttr(f)) { fr = sprPinKeep; pinAway = (int)(sprSceneSeq - sprPinSeenSeq); }
         }
         if (fr == NULL || n < 0) {
-            ImGui::SetCursorScreenPos(at);
-            ImGui::PushTextWrapPos(at.x + partW);
-            note(ts(TS_SPR_TAB_MAG_HINT));
-            ImGui::PopTextWrapPos();
+            partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE));
+            wrappedText(ImVec2(at.x, at.y + lh), partW, ts(TS_SPR_TAB_MAG_HINT), t.textSecondary);
             return;
         }
         const VdpSprite& sp = fr->spr[n];
@@ -6101,18 +6086,16 @@ private:
             if (d0 < 0) d0 = d;
             d1 = d;
         }
-        char head[256];
-        int hl = d0 >= 0 ? textf(head, sizeof(head), ts(TS_SPR_TAB_MAG), n, sp.pattern, sp.x, d0, d1) : textf(head, sizeof(head), ts(TS_SPR_TAB_MAG_OFF), n, sp.pattern, sp.x);
-        if (slot >= 0 && slot != sprSlotSel && hl > 0) hl += textf(head + hl, sizeof(head) - hl, ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, head);
-        ui::PopFont();
-        if (slot < 0 && pinAway > SPR_AWAY_SHOWN) {
-            char old[128];
-            textf(old, sizeof(old), ts(TS_SPR_PIN_OLD), SPR_AWAY_SHOWN);
-            dl->AddText(ImVec2(at.x, at.y + lh), t.caution, old);
-        }
-        float y0 = floorf(at.y + lh + ui::Px(6)), gx = floorf(at.x + sprMagLabelW()), size = (float)fr->size;
+        char id[320], head[256];
+        int hl = d0 >= 0 ? textf(head, sizeof(head), ts(TS_SPR_TAB_MAG), sp.pattern, sp.x, d0, d1) : textf(head, sizeof(head), ts(TS_SPR_TAB_MAG_OFF), sp.pattern, sp.x);
+        if (slot >= 0 && slot != sprSlotSel && hl > 0) textf(head + hl, sizeof(head) - hl, ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
+        /* The caution takes the second line, so that line's text goes beside the title. */
+        bool old = slot < 0 && pinAway > SPR_AWAY_SHOWN;
+        snprintf(id, sizeof(id), old ? "#%d  %s" : "#%d", n, head);
+        if (old) textf(head, sizeof(head), ts(TS_SPR_PIN_OLD), SPR_AWAY_SHOWN);
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE), id);
+        partLine(dl, ImVec2(at.x, at.y + lh), at.x + partW, head, old ? t.caution : t.textSecondary);
+        float y0 = floorf(at.y + lh + partTitleH()), gx = floorf(at.x + sprMagLabelW()), size = (float)fr->size;
         ImVec2 ga(gx, y0), gb(gx + size * m, y0 + size * m);
         int prevSt = -2;
         for (int r = 0; r < fr->size; r++) {
@@ -6150,11 +6133,7 @@ private:
         char why[512];
         sprWhy(s, *fr, n, slot, why, sizeof(why));
         const char* w = why + strspn(why, " ");
-        if (*w == 0) return;
-        ImGui::SetCursorScreenPos(ImVec2(at.x, gb.y + ui::Px(8)));
-        ImGui::PushTextWrapPos(at.x + partW);
-        ImGui::TextUnformatted(w);
-        ImGui::PopTextWrapPos();
+        if (*w) wrappedText(ImVec2(at.x, gb.y + ui::Px(8)), partW, w);
     }
 
     /* Pattern k in the magnifier: its dots in its owner's colours, and a token per user with its colours
@@ -6178,19 +6157,14 @@ private:
             else textf(who, sizeof(who), ts(TS_SPR_PAT_SPRITES), users);
             textf(head + hl, sizeof(head) - hl, " \xC2\xB7 %s", who);
         }
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, head);
-        ui::PopFont();
-        if (!here) {
-            char why[256];
-            textf(why, sizeof(why), ts(TS_SPR_PAT_OTHER_BASE), sprSel.patBase);
-            dl->PushClipRect(at, ImVec2(at.x + partW, at.y + lh * 2), true);
-            dl->AddText(ImVec2(at.x, at.y + lh), t.caution, why);
-            dl->PopClipRect();
-            return;
-        }
+        char why[256] = "";
+        if (!here) textf(why, sizeof(why), ts(TS_SPR_PAT_OTHER_BASE), sprSel.patBase);
+        /* The caution takes the second line, so the pattern's name goes beside the title. */
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE), here ? NULL : head);
+        partLine(dl, ImVec2(at.x, at.y + lh), at.x + partW, here ? head : why, here ? t.textSecondary : t.caution);
+        if (!here) return;
         int o = u.owner[k.p];
-        float y0 = floorf(at.y + lh + ui::Px(6)), gx = floorf(at.x + sprMagLabelW()), size = (float)k.size;
+        float y0 = floorf(at.y + lh + partTitleH()), gx = floorf(at.x + sprMagLabelW()), size = (float)k.size;
         ImVec2 ga(gx, y0), gb(gx + size * m, y0 + size * m);
         ImU32 grey = ui::WithAlpha(t.textTertiary, 0xa0);
         for (int r = 0; r < k.size; r++) {
@@ -6512,12 +6486,7 @@ private:
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
         if (sprView.fr == NULL) return;
         const VdpSpriteFrame& fr = *sprView.fr;
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, ts(TS_SPR_TAB_PATS));
-        ui::PopFont();
-        dl->PushClipRect(at, ImVec2(at.x + partW, at.y + lh * 2 + ui::Px(6)), true);
-        dl->AddText(ImVec2(at.x, at.y + lh + ui::Px(2)), t.textSecondary, ts(TS_SPR_TAB_PATS_SUB));
-        dl->PopClipRect();
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_PATS), ts(TS_SPR_TAB_PATS_SUB));
         /* Users of the selected table and the one owning the colours. */
         SprPatUse u;
         sprPatUse(s, fr, u);
@@ -6532,7 +6501,7 @@ private:
         vdpDecodeSpriteSheetUsers(spr(s), fr, owner, rgb, (t.textTertiary & 0x00ffffffu) | 0xa0000000u, sprPatPic.img, &sprPatPic.w, &sprPatPic.h);
         sprPatPic.uploadChanged(&sprPatHash);
         int step = fr.size == 16 ? 4 : 1, count = 256 / step, rows = (count + cols - 1) / cols;
-        float y0 = floorf(at.y + sprPatTitleH()), tile = fr.size * q, cellW = tile + ui::Px(4), pitch = sprPatPitch(tile);
+        float y0 = floorf(at.y + partTitleH()), tile = fr.size * q, cellW = tile + ui::Px(4), pitch = sprPatPitch(tile);
         uint32_t recent[8] = {};
         for (int i = 0; i < sprPatRingLen; i++) {
             for (int w = 0; w < 8; w++) recent[w] |= sprPatRing[i][w];
@@ -6674,7 +6643,7 @@ private:
             if (anchor == SPT_PATS && sprLastL.patCols > 0) {
                 float sc = sprLastL.scale[SPT_PATS], tile = sprTileDots() * sc, pitch = sprPatPitch(tile);
                 float x = m.x - floorf(sprLastO.x + sprLastL.at[SPT_PATS].x);
-                float y = m.y - floorf(sprLastO.y + ui::Px(4) + sprLastL.at[SPT_PATS].y) - sprPatTitleH();
+                float y = m.y - floorf(sprLastO.y + ui::Px(4) + sprLastL.at[SPT_PATS].y) - partTitleH();
                 int c = (int)floorf(x / (tile + ui::Px(4))), r = (int)floorf(y / pitch);
                 if (y >= 0 && c >= 0 && c < sprLastL.patCols) {
                     cell = r * sprLastL.patCols + c;
@@ -6701,7 +6670,7 @@ private:
             if (cell >= 0 && L.patCols > 0) {
                 float tile = sprTileDots() * L.scale[SPT_PATS];
                 a.x += (cell % L.patCols) * (tile + ui::Px(4));
-                a.y += sprPatTitleH() + (cell / L.patCols) * sprPatPitch(tile) + ImGui::GetTextLineHeight();
+                a.y += partTitleH() + (cell / L.patCols) * sprPatPitch(tile) + ImGui::GetTextLineHeight();
             }
             ImVec2 tgt = moved ? a : ImVec2(a.x + dot.x * L.scale[anchor], a.y + dot.y * L.scale[anchor]);
             ImVec2 off = moved ? ImVec2(0, 0) : ImVec2(m.x - childAt.x, m.y - childAt.y);
@@ -6721,7 +6690,7 @@ private:
         sprLastO = ImVec2(o.x, o.y - ui::Px(4));
         /* Each part from a whole pixel, so its dots come out even. */
         auto partAt = [&](int p) { return ImVec2(floorf(o.x + L.at[p].x), floorf(o.y + L.at[p].y)); };
-        sprDrawPlace(s, f, partAt(SPT_PLACE), L.scale[SPT_PLACE]);
+        sprDrawPlace(s, f, partAt(SPT_PLACE), L.scale[SPT_PLACE], L.size[SPT_PLACE].x);
         if (L.size[SPT_ATTRS].x > 0) {
             sprDrawAttrs(s, f, partAt(SPT_ATTRS), L.scale[SPT_ATTRS], L.size[SPT_ATTRS].x);
         }

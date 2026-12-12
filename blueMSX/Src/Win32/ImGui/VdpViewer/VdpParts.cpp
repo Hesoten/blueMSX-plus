@@ -179,6 +179,63 @@ void note(const char* text)
     ImGui::PopStyleColor();
 }
 
+void wrappedText(ImVec2 at, float w, const char* text, ImU32 col)
+{
+    ImGui::SetCursorScreenPos(at);
+    /* The wrap position is in the window's space. */
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
+    ImGui::PushStyleColor(ImGuiCol_Text, col ? col : uiTokens().text);
+    ImGui::TextUnformatted(text);
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
+void partLine(ImDrawList* dl, ImVec2 at, float maxX, const char* text, ImU32 col)
+{
+    ImRect box(at, ImVec2(maxX, at.y + ImGui::GetTextLineHeight()));
+    bool hovered = ImGui::ItemAdd(box, 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    ui::TextFit(dl, at, maxX, text, col, hovered);
+}
+
+void partTitle(ImDrawList* dl, ImVec2 at, float maxX, const char* title, const char* note)
+{
+    const UiTokens& t = uiTokens();
+    ui::PushFont(UI_FONT_STRONG);
+    partLine(dl, at, maxX, title, t.text);
+    float x = at.x + ImGui::CalcTextSize(title).x + ui::Px(8);
+    ui::PopFont();
+    if (note && *note && x + ui::Px(16) < maxX) partLine(dl, ImVec2(x, at.y), maxX, note, t.textSecondary);
+}
+
+float partTitleH()
+{
+    return ImGui::GetTextLineHeight() + ui::Px(8);
+}
+
+float cellNumberEm(const char* widest, float cell)
+{
+    return ImGui::CalcTextSize(widest).x + ui::Px(2) > cell ? 11.0f : 0.0f;
+}
+
+void cellNumber(ImDrawList* dl, ImVec2 at, float em, ImU32 col, const char* num)
+{
+    float lh = ImGui::GetTextLineHeight();
+    ui::PushFont(UI_FONT_BODY, em);
+    dl->AddText(ImVec2(at.x, at.y + lh - ImGui::GetTextLineHeight()), col, num);
+    ui::PopFont();
+}
+
+void lineRowTitle(ImDrawList* dl, ImVec2 at, float maxX, int line, int count, const char* why, const char* table)
+{
+    char text[320];
+    partTitle(dl, at, maxX, ts(TS_SPR_TAB_LINE));
+    int k = count <= 0 ? textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_NONE), line) :
+            count == 1 ? textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_ONE), line) : textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_COUNT), line, count);
+    if (why && k > 0 && k < (int)sizeof(text)) k += textf(text + k, sizeof(text) - k, ts(TS_SPR_TAB_LINE_WHY), why);
+    if (table && k > 0 && k < (int)sizeof(text)) textf(text + k, sizeof(text) - k, "%s", table);
+    partLine(dl, ImVec2(at.x, at.y + ImGui::GetTextLineHeight()), maxX, text, uiTokens().textSecondary);
+}
+
 void emptyView(const char* text)
 {
     ImGui::Dummy(ImVec2(0, ui::Px(16)));

@@ -67,6 +67,22 @@ float monoWidth(const char* const* texts, int n);
 
 /* A secondary line that wraps at the card's edge. */
 void note(const char* text);
+/* text wrapped in w px from at; col 0: the text colour. */
+void wrappedText(ImVec2 at, float w, const char* text, ImU32 col = 0);
+/* One line of a part of a tab, cut at maxX; the whole text on hover when cut. */
+void partLine(ImDrawList* dl, ImVec2 at, float maxX, const char* text, ImU32 col);
+/* A part's heading: the title in the strong font, then its note (NULL: none) on the same line. */
+void partTitle(ImDrawList* dl, ImVec2 at, float maxX, const char* title, const char* note = NULL);
+/* The height of partTitle and the gap under it. */
+float partTitleH();
+/* The size for a table's numbers, the longest of them widest, in cells cell px apart: 0 the usual one,
+** smaller where that does not fit. */
+float cellNumberEm(const char* widest, float cell);
+/* A number over a cell at at, on the bottom of a text line. */
+void cellNumber(ImDrawList* dl, ImVec2 at, float em, ImU32 col, const char* num);
+/* The line row's two heading lines: the title, then the line, how many sprites it has, why it was picked
+** (NULL: unsaid) and which other table they are in (NULL: the shown one). */
+void lineRowTitle(ImDrawList* dl, ImVec2 at, float maxX, int line, int count, const char* why, const char* table = NULL);
 /* A view with nothing to show: one muted sentence where the picture goes. */
 void emptyView(const char* text);
 /* A row of pattern cells: the number, the tile, then a band of chips under it. */

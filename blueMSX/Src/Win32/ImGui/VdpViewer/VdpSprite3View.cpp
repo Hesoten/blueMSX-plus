@@ -70,7 +70,7 @@ float pageLabelH()
 float lineRowH(int N)
 {
     float lh = ImGui::GetTextLineHeight(), rowH = 16.0f * N + lh + ui::Px(2);
-    return ui::Px(4) + lh + ui::Px(4) + rowH + lh + ui::Px(2) + rowH;
+    return ui::Px(4) + lh + parts::partTitleH() + rowH + lh + ui::Px(2) + rowH;
 }
 
 /* Screen px a dot of the magnifier for a plane of rows pattern rows at zoom N. */
@@ -469,7 +469,7 @@ void Sp3Panel::header(const VdpDebugState* s)
 /* A part's size at zoom N, its title included. */
 ImVec2 Sp3Panel::partSize(int part, int N) const
 {
-    float lh = ImGui::GetTextLineHeight(), title = lh + ui::Px(6), px = (float)N;
+    float lh = ImGui::GetTextLineHeight(), title = parts::partTitleH(), px = (float)N;
     if (part == PART_PLACE) return ImVec2(placeBandW() + 256 * px, title + fr->lines * px);
     if (part == PART_ATTRS) {
         float h = title;
@@ -479,9 +479,9 @@ ImVec2 Sp3Panel::partSize(int part, int N) const
     if (part == PART_MAG) {
         float gh = 0;
         for (int rows = 16; rows <= 128; rows *= 2) gh = fmaxf(gh, rows * magScale(rows, N));
-        return ImVec2(fmaxf(magLabelW() + 16 * magScale(16, N), 16 * ui::Px(14)), title + gh + ui::Px(8) + ui::Px(12));
+        return ImVec2(fmaxf(magLabelW() + 16 * magScale(16, N), 16 * ui::Px(14)), lh + title + gh + ui::Px(8) + ui::Px(12));
     }
-    return ImVec2(256 * px, lh * 2 + ui::Px(6) + pageCount * (pageLabelH() + 256 * px));
+    return ImVec2(256 * px, title + pageCount * (pageLabelH() + 256 * px));
 }
 
 /* The parts at zoom N in the widest tier that fits W: three columns, two, or one. */
@@ -519,7 +519,7 @@ Sp3Panel::Layout Sp3Panel::layoutAt(float W, int N) const
     L.width = x - gap;
     /* What Fit fits: every other part and the patterns' first row of tiles. */
     for (int p = 0; p < PART_COUNT; p++) {
-        float bottom = p == PART_PATS ? L.at[p].y + ImGui::GetTextLineHeight() * 2 + ui::Px(6) + pageLabelH() + 16.0f * N : L.at[p].y + L.size[p].y;
+        float bottom = p == PART_PATS ? L.at[p].y + parts::partTitleH() + pageLabelH() + 16.0f * N : L.at[p].y + L.size[p].y;
         L.fitH = fmaxf(L.fitH, bottom);
     }
     return L;
@@ -560,13 +560,9 @@ void Sp3Panel::drawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, int N)
     const Sp3Frame& fm = *fr;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), px = (float)N;
-    ui::PushFont(UI_FONT_STRONG);
-    dl->AddText(at, t.text, ts(TS_SPR_TAB_PLACE));
-    float tw = ImGui::CalcTextSize(ts(TS_SPR_TAB_PLACE)).x;
-    ui::PopFont();
-    dl->AddText(ImVec2(at.x + tw + ui::Px(8), at.y), t.textSecondary, ts(TS_SPR_TAB_PLACE_SUB));
+    parts::partTitle(dl, at, at.x + placeBandW() + 256 * px, ts(TS_SPR_TAB_PLACE));
     int lines = fm.lines;
-    float y0 = floorf(at.y + lh + ui::Px(6));
+    float y0 = floorf(at.y + parts::partTitleH());
     ImVec2 img(at.x + placeBandW(), y0), end(img.x + 256 * px, y0 + lines * px);
     char key[64];
     snprintf(key, sizeof(key), "%d/%d/%08X", lines, dropped, t.critical);
@@ -708,10 +704,8 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
     const Sp3Frame& fm = *fr;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), px = (float)N, tile = 16 * px, cellW = tile + ui::Px(4);
-    ui::PushFont(UI_FONT_STRONG);
-    dl->AddText(at, t.text, ts(TS_SPR_TAB_ATTRS));
-    ui::PopFont();
-    float y = floorf(at.y + lh + ui::Px(6));
+    parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_ATTRS));
+    float y = floorf(at.y + parts::partTitleH()), em = parts::cellNumberEm("63", cellW);
     for (int r = 0; r < 4; r++) {
         for (int c = 0; c < 16; c++) {
             int n = r * 16 + c;
@@ -721,7 +715,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
             bool isHot = n == hot, isPin = n == pin;
             char num[8];
             snprintf(num, sizeof(num), "%d", n);
-            dl->AddText(ImVec2(x, y), isHot || isPin ? t.accent : p.step >= fm.stopStep ? t.textTertiary : t.textSecondary, num);
+            parts::cellNumber(dl, ImVec2(x, y), em, isHot || isPin ? t.accent : p.step >= fm.stopStep ? t.textTertiary : t.textSecondary, num);
             atlasImage(dl, n, a, px);
             parts::canvasGrid(cv, dl, a, b, px, px);
             tileMarks(dl, n, a, b, px);
@@ -786,19 +780,17 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), px = (float)N;
     int why = WHY_BUSIEST, line = lineRowPick(&why);
-    if (line < 0) return;
+    /* No line has sprites: line 0, with none, keeps the heading in place. */
+    bool named = line >= 0;
+    if (line < 0) line = 0;
     static const ToolStringId whyText[] = { TS_SPR_TAB_WHY_HOVER, TS_SPR_TAB_WHY_FIXED, TS_SPR_TAB_WHY_PIN_DROP, TS_SPR_TAB_WHY_PIN,
                                             TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
     int count = fm.count[line];
-    char cap[256];
-    int cl = textf(cap, sizeof(cap), ts(TS_SPR_TAB_LINE), line, count);
-    if (cl > 0 && cl < (int)sizeof(cap)) textf(cap + cl, sizeof(cap) - cl, "%s", ts(whyText[why]));
-    bool overCap = ImGui::ItemAdd(ImRect(at, ImVec2(at.x + partW, at.y + lh)), 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-    ui::TextFit(dl, at, at.x + partW, cap, t.textSecondary, overCap);
+    parts::lineRowTitle(dl, at, at.x + partW, line, count, named ? ts(whyText[why]) : NULL);
     /* Two rows of 16 cells as wide as the attribute tiles: the 16 drawn, a fence, then the dropped.
     ** Each tile is the 16 rows about the row the line samples, so every cell is as tall. */
     float tile = 16 * px, cellW = tile + ui::Px(4), rowH = tile + lh + ui::Px(2);
-    float y1 = floorf(at.y + lh + ui::Px(4)), y2 = floorf(y1 + rowH + lh + ui::Px(2));
+    float y1 = floorf(at.y + lh + parts::partTitleH()), y2 = floorf(y1 + rowH + lh + ui::Px(2));
     int dropShown = count - SP3_LIMIT < SP3_LIMIT ? count - SP3_LIMIT : SP3_LIMIT;
     char more[16] = "";
     if (count > 2 * SP3_LIMIT) {
@@ -864,20 +856,18 @@ void Sp3Panel::drawMag(const VdpDebugState* s, ImVec2 at, int N, float partW)
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
     int n = hot >= 0 ? hot : pin;
     if (n < 0) {
-        ImGui::SetCursorScreenPos(at);
-        ImGui::PushTextWrapPos(at.x + partW);
-        parts::note(ts(TS_SPR_TAB_MAG_HINT));
-        ImGui::PopTextWrapPos();
+        parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE));
+        parts::wrappedText(ImVec2(at.x, at.y + lh), partW, ts(TS_SPR_TAB_MAG_HINT), t.textSecondary);
         return;
     }
     const Sp3Plane& p = fm.p[n];
-    char head[256];
-    if (p.firstLine >= 0) textf(head, sizeof(head), ts(TS_SP3_TAB_MAG), n, p.page, p.pattern, p.x, p.firstLine, p.lastLine, p.mgx, p.height);
-    else textf(head, sizeof(head), ts(TS_SP3_TAB_MAG_OFF), n, p.page, p.pattern, p.x, p.mgx, p.height);
-    ui::PushFont(UI_FONT_STRONG);
-    ui::TextFit(dl, at, at.x + partW, head, t.text, false);
-    ui::PopFont();
-    float m = magScale(p.rows, N), y0 = floorf(at.y + lh + ui::Px(6)), gx = floorf(at.x + magLabelW());
+    char id[16], head[256];
+    snprintf(id, sizeof(id), "#%d", n);
+    if (p.firstLine >= 0) textf(head, sizeof(head), ts(TS_SP3_TAB_MAG), p.page, p.pattern, p.x, p.firstLine, p.lastLine, p.mgx, p.height);
+    else textf(head, sizeof(head), ts(TS_SP3_TAB_MAG_OFF), p.page, p.pattern, p.x, p.mgx, p.height);
+    parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE), id);
+    parts::partLine(dl, ImVec2(at.x, at.y + lh), at.x + partW, head, t.textSecondary);
+    float m = magScale(p.rows, N), y0 = floorf(at.y + lh + parts::partTitleH()), gx = floorf(at.x + magLabelW());
     ImVec2 ga(gx, y0), gb(gx + 16 * m, y0 + p.rows * m);
     atlasImage(dl, n, ga, m);
     /* The first display line each row, as the tile shows it, is in range on. */
@@ -928,16 +918,11 @@ void Sp3Panel::drawPats(const VdpDebugState* s, Focus& f, ImVec2 at, int N, floa
     const UiTokens& t = uiTokens();
     const Sp3Frame& fm = *fr;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    float lh = ImGui::GetTextLineHeight(), px = (float)N;
-    ui::PushFont(UI_FONT_STRONG);
-    dl->AddText(at, t.text, ts(TS_SPR_TAB_PATS));
-    ui::PopFont();
+    float px = (float)N;
     char sub[256];
     textf(sub, sizeof(sub), ts(TS_SP3_TAB_PATS_SUB), sheetPs);
-    ImVec2 subAt(at.x, at.y + lh + ui::Px(2));
-    bool overSub = ImGui::ItemAdd(ImRect(subAt, ImVec2(at.x + partW, subAt.y + lh)), 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-    ui::TextFit(dl, subAt, at.x + partW, sub, t.textSecondary, overSub);
-    float y = floorf(at.y + lh * 2 + ui::Px(6));
+    parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_PATS), sub);
+    float y = floorf(at.y + parts::partTitleH());
     /* Each page under its own label, the sheet N px a dot. */
     for (int i = 0; i < pageCount; i++) {
         char lab[64];
