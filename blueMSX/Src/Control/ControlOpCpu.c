@@ -140,7 +140,7 @@ int ctrlOpRegWrite(CtrlCall* call)
     ctrlTextAdd(&call->text, "%s was 0x%X, is now 0x%X\n", name,
                 (unsigned)previous, (unsigned)value);
     /* No run state: this request saw no stop, so any state could be stale. */
-    ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN, CTRL_STATUS_STATE_UNSAID);
+    ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN, CTRL_STATUS_STATE_UNSAID);
     jsonOutInt(&call->out, "previous", previous);
     return ctrlReplyDone(call);
 }

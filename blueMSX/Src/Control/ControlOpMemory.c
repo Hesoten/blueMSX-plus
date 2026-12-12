@@ -224,6 +224,7 @@ int ctrlOpMemRead(CtrlCall* call)
     UInt32   compared = 0;
     UInt32   differ = 0;
     CtrlAddrInfo stored;
+    char     at[64];
     int      result;
     int      byPaging;
 
@@ -254,6 +255,10 @@ int ctrlOpMemRead(CtrlCall* call)
     }
     differ = countStorageDiffer(&addr, (UInt32)count, &stored, &compared);
     describeHexDump(&call->text, &addr, dataBuffer, (UInt32)count);
+    ctrlAddrPrint(&addr, at, sizeof(at));
+    jsonOutString(&call->out, "at", at);
+    jsonOutInt(&call->out, "count", count);
+    jsonOutHex(&call->out, "data", dataBuffer, (UInt32)count);
     if (differ > 0) {
         char printed[48];
         ctrlAddrPrint(&stored.canonical, printed, sizeof(printed));

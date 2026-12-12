@@ -145,7 +145,7 @@ static int refuseUnlessPaused(CtrlCall* call)
 static int replyLostStep(CtrlCall* call)
 {
     call->session->stopCursor = ctrlStopSeq();
-    ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN, (int)emulatorGetState());
+    ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN, (int)emulatorGetState());
     return ctrlReplyDone(call);
 }
 
@@ -333,7 +333,7 @@ static int runFrames(CtrlCall* call, int change, Int32 count)
         if (!timedOut) {
             return replyLostStep(call);
         }
-        ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN, (int)emulatorGetState());
+        ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN, (int)emulatorGetState());
         return ctrlReplyDone(call);
     }
     if (stop.reason != CTRL_STOP_FRAME) {
@@ -360,7 +360,7 @@ static int runFrames(CtrlCall* call, int change, Int32 count)
     if (change) {
         jsonOutBool(&call->out, "gave_up", gaveUp);
     }
-    ctrlStatusDescribe(&call->text, stop.reason,
+    ctrlStatusDescribe(&call->text, &call->out, stop.reason,
                        stop.reason == CTRL_STOP_MACHINE ? machineStopState(&stop) : EMU_PAUSED);
     ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
@@ -467,7 +467,7 @@ static int reportStepStop(CtrlCall* call, CtrlStop* stop, const UInt16* stopAt,
         }
     }
     jsonOutString(&call->out, "reason", ctrlStopReasonText(stop->reason));
-    ctrlStatusDescribe(&call->text, stop->reason,
+    ctrlStatusDescribe(&call->text, &call->out, stop->reason,
                        stop->reason == CTRL_STOP_MACHINE ? machineStopState(stop)
                                                          : EMU_PAUSED);
     ctrlWatchDescribeStop(&call->text, &call->out, stop);
@@ -579,7 +579,7 @@ static int reportRunState(CtrlCall* call, const char* how)
         call->session->stopCursor = ctrlStopSeq();
     }
     /* From the request, not emulatorGetState(), which lags the stop. */
-    ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN,
+    ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN,
                        strcmp(how, "resume") == 0 ? EMU_RUNNING : EMU_PAUSED);
     ctrlViewRelease(&view);
     return ctrlReplyDone(call);
@@ -642,7 +642,7 @@ static int reportUnreadStop(CtrlCall* call)
     jsonOutUInt(&call->out, "stop_seq", stop.seq);
     ctrlTextAdd(&call->text, "this stop happened before the call and nothing ran; "
                 "call again to continue\n");
-    ctrlStatusDescribe(&call->text, stop.reason, EMU_PAUSED);
+    ctrlStatusDescribe(&call->text, &call->out, stop.reason, EMU_PAUSED);
     ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     return ctrlReplyDone(call);
@@ -718,7 +718,7 @@ int ctrlOpRunUntil(CtrlCall* call)
         jsonOutString(&call->out, "reason", ctrlStopReasonText(stop.reason));
         jsonOutUInt(&call->out, "stop_seq", stop.seq);
         /* Not emulatorGetState(), which lags the stop. */
-        ctrlStatusDescribe(&call->text, stop.reason,
+        ctrlStatusDescribe(&call->text, &call->out, stop.reason,
                            stop.reason == CTRL_STOP_MACHINE ? machineStopState(&stop)
                                                             : EMU_PAUSED);
         ctrlWatchDescribeStop(&call->text, &call->out, &stop);
@@ -733,7 +733,7 @@ int ctrlOpRunUntil(CtrlCall* call)
         call->session->stopCursor = ctrlStopSeq();
         ctrlTextAdd(&call->text, "paused it, as pause_at_timeout asked: read what you need, "
                     "then run on with bmsx_run_until\n");
-        ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN, EMU_PAUSED);
+        ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN, EMU_PAUSED);
     }
     if (ctrlStopDropped() > 0) {
         jsonOutUInt(&call->out, "stops_dropped", ctrlStopDropped());
@@ -778,13 +778,12 @@ int ctrlOpStatus(CtrlCall* call)
             call->session->stopCursor = stop.seq;
         }
     }
-    ctrlStatusDescribe(&call->text, reason, stateAsFound);
+    ctrlStatusDescribe(&call->text, &call->out, reason, stateAsFound);
     /* Registers, the CPU and the VDP only from a paused machine. */
     if (call->view.held == DBG_ACCESS_VIEW) {
         /* A turbo R switches CPU, and CLKH/CLKL count the clock of the one running. */
         ctrlTextAdd(&call->text, "cpu:     %s\n", r800DebugIsR800() ? "R800" : "Z80");
         ctrlStatusDescribeVdp(&call->text);
-        jsonOutUInt(&call->out, "tick", boardSystemTime());
     }
     else if (stateAsFound != EMU_STOPPED) {
         /* What a running machine may say: which one it is, and how far it has run. */

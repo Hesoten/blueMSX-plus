@@ -662,6 +662,13 @@ void jsonOutEndObject(JsonOut* out)
     out->needComma = 1;
 }
 
+void jsonOutBeginObjectMember(JsonOut* out, const char* key)
+{
+    beginMember(out, key);
+    putc1(out, '{');
+    out->needComma = 0;
+}
+
 void jsonOutBeginArray(JsonOut* out, const char* key)
 {
     beginMember(out, key);
@@ -717,6 +724,23 @@ void jsonOutBool(JsonOut* out, const char* key, int value)
     else {
         put(out, "false", 5);
     }
+}
+
+void jsonOutHex(JsonOut* out, const char* key, const UInt8* data, UInt32 count)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    UInt32 i;
+
+    beginMember(out, key);
+    putc1(out, '"');
+    for (i = 0; i < count; i++) {
+        char pair[2];
+
+        pair[0] = digits[data[i] >> 4];
+        pair[1] = digits[data[i] & 15];
+        put(out, pair, 2);
+    }
+    putc1(out, '"');
 }
 
 void jsonOutRaw(JsonOut* out, const char* members, int length)

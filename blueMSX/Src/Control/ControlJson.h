@@ -88,6 +88,8 @@ typedef struct {
 void jsonOutInit(JsonOut* out, char* buffer, int capacity);
 void jsonOutBeginObject(JsonOut* out);
 void jsonOutEndObject(JsonOut* out);
+/* An object member, ended with jsonOutEndObject. */
+void jsonOutBeginObjectMember(JsonOut* out, const char* key);
 /* An array member; its elements are objects, each begun with jsonOutBeginObject. */
 void jsonOutBeginArray(JsonOut* out, const char* key);
 void jsonOutEndArray(JsonOut* out);
@@ -96,6 +98,8 @@ void jsonOutInt(JsonOut* out, const char* key, Int32 value);
 void jsonOutUInt(JsonOut* out, const char* key, UInt32 value);
 void jsonOutInt64(JsonOut* out, const char* key, Int64 value);
 void jsonOutBool(JsonOut* out, const char* key, int value);
+/* The bytes as one string, two hex digits each. */
+void jsonOutHex(JsonOut* out, const char* key, const UInt8* data, UInt32 count);
 /* Members another JsonOut wrote, as they stand there between the commas. */
 void jsonOutRaw(JsonOut* out, const char* members, int length);
 

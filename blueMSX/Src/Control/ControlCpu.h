@@ -28,6 +28,9 @@
 /* The CPU's register bank in a snapshot the caller took, or NULL. */
 DbgRegisterBank* ctrlCpuRegisterBankIn(DbgSnapshot* snapshot);
 
+/* The entry of a register bank with that name, in any case, or -1. */
+int ctrlCpuRegisterIndex(const DbgRegisterBank* regs, const char* name);
+
 /* The program counter from a snapshot the caller took, or -1. */
 Int32 ctrlCpuPcIn(DbgSnapshot* snapshot);
 

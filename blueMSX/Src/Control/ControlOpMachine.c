@@ -278,7 +278,7 @@ int ctrlOpReset(CtrlCall* call)
     if (emulatorGetState() == EMU_PAUSED && ctrlStopGet(call->session->stopCursor, &stop)) {
         stopReason = stop.reason;
     }
-    ctrlStatusDescribe(&call->text, stopReason, (int)emulatorGetState());
+    ctrlStatusDescribe(&call->text, &call->out, stopReason, (int)emulatorGetState());
     return ctrlReplyDone(call);
 }
 
@@ -517,7 +517,7 @@ static int snapshotOp(CtrlCall* call, int restore)
     }
     jsonOutUInt(&call->out, "machine_generation", dbgMachineGeneration());
     /* The registers are those of the snapshot. */
-    ctrlStatusDescribe(&call->text, stopReason, EMU_PAUSED);
+    ctrlStatusDescribe(&call->text, &call->out, stopReason, EMU_PAUSED);
     return ctrlReplyDone(call);
 }
 

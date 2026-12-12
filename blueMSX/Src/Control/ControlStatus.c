@@ -107,6 +107,41 @@ static void statusPcSymbol(CtrlText* text, Int32 pc)
     }
 }
 
+/* Where the machine is, as members; needs a view. */
+static void statusMembers(JsonOut* out, DbgSnapshot* snapshot, Int32 pc)
+{
+    const DbgRegisterBank* regs = ctrlCpuRegisterBankIn(snapshot);
+    const DbgDevice* vdp = dbgSnapshotFindDeviceWithRegisters(snapshot, DBGTYPE_VIDEO);
+    int    scan = vdp != NULL ? ctrlCpuRegisterIndex(vdp->registerBank[0], "SCAN") : -1;
+    UInt32 i;
+
+    jsonOutUInt(out, "tick", boardSystemTime());
+    jsonOutUInt(out, "frame", emulatorGetMachineFrame());
+    if (scan >= 0) {
+        jsonOutUInt(out, "scan", vdp->registerBank[0]->reg[scan].value);
+    }
+    if (pc >= 0) {
+        int   slot;
+        int   subSlot;
+        Int32 segment = ctrlSlotsPagedIn((UInt16)pc, &slot, &subSlot);
+
+        jsonOutInt(out, "pc", pc);
+        if (segment >= 0) {
+            jsonOutInt(out, "pc_segment", segment);
+        }
+    }
+    if (regs == NULL) {
+        return;
+    }
+    jsonOutBeginObjectMember(out, "regs");
+    for (i = 0; i < regs->count; i++) {
+        if (regs->reg[i].name[0] != 0) {
+            jsonOutUInt(out, regs->reg[i].name, regs->reg[i].value);
+        }
+    }
+    jsonOutEndObject(out);
+}
+
 /* The CPU's interrupt lines and the board's pending requests, side by side; needs a view. */
 static void statusInt(CtrlText* text)
 {
@@ -173,7 +208,7 @@ static const char* statusNotRead(int access, int noMachine)
                                            "not while the machine runs";
 }
 
-void ctrlStatusDescribe(CtrlText* text, int stopReason, int stateAsFound)
+void ctrlStatusDescribe(CtrlText* text, JsonOut* out, int stopReason, int stateAsFound)
 {
     DbgSnapshot* snapshot;
     /* No machine now is the state, whatever the request found. */
@@ -191,6 +226,7 @@ void ctrlStatusDescribe(CtrlText* text, int stopReason, int stateAsFound)
     if (snapshot != NULL) {
         pc = ctrlCpuPcIn(snapshot);
         ctrlStatusListRegisters(text, ctrlCpuRegisterBankIn(snapshot), "regs:");
+        statusMembers(out, snapshot, pc);
         statusInt(text);
         dbgSnapshotDestroy(snapshot);
     }

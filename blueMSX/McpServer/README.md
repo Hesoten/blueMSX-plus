@@ -1276,8 +1276,26 @@ answer `input_dropped`. On a paused machine they answer ok with
 `wp.set` made while the machine runs add `set_while_running: true`: hits
 before that moment were not caught.
 
-`status` on a paused machine adds `tick`, the board tick (21477270 Hz, 32
-bits, wrapping every 199.98 s). Compare tick differences (mod 2^32), not
+Every reply whose text prints the registers (`status`, `run.until`, `run`,
+`reset`, `reg.write`, `bank.set`, `snapshot.take` and `snapshot.restore`) also
+has the values as members. They are absent while the machine runs:
+
+- `pc`, and `regs`: an object with the registers of the text, such as `AF` and
+  `SP`, as numbers.
+- `pc_segment`: the segment paged in at PC; absent when the slot there has no
+  segments.
+- `frame`: the machine frame, counted in VDP frames since power on
+  (`machine_frame` of `run` with `how` `frame` is the same number).
+- `scan`: the raster line, `SCAN` in the text of `status`.
+- `tick`: the board tick (21477270 Hz, 32 bits, wrapping every 199.98 s).
+
+`mem.read` replies with `at`, `count` and `data`, the bytes in hex digits.
+`mem.write` takes `at` and `data` in the same form, up to 511 bytes in one
+write. `trace.read` replies with `head`, the seq of the newest record, `next`,
+the seq of the last record read, `dropped` and `more`. Pass `next` as `after`
+to read on.
+
+To measure time, compare differences of `tick` (mod 2^32), not
 `CLKH:CLKL`, across a CPU switch; turning them into CPU cycles needs the
 divisor of the CPU running (see `bmsx_status` in Tools and errors).
 

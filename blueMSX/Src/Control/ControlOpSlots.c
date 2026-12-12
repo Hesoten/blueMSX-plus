@@ -350,7 +350,7 @@ int ctrlOpBankSet(CtrlCall* call)
         ctrlTextAdd(&call->text, "%s\n", note);
     }
     tellPc(&call->text, banks, reg);
-    ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN, CTRL_STATUS_STATE_UNSAID);
+    ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN, CTRL_STATUS_STATE_UNSAID);
     outSegment(&call->out, "segment", banks->type->get(banks->ref, reg));
     outSegment(&call->out, "previous", previous);
     outSegment(&call->out, "program", banks->program[reg]);
