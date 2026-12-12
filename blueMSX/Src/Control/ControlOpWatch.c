@@ -457,6 +457,7 @@ static int setWatch(CtrlCall* call, const WatchTarget* target, const WatchArgs* 
     if (args->log) {
         reportWatchLog(call, logId);
     }
+    ctrlNoteSetWhileRunning(call);
     return ctrlReplyDone(call);
 }
 

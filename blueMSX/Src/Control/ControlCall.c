@@ -305,6 +305,13 @@ void ctrlCallReleaseView(CtrlCall* call)
     ctrlViewRelease(&call->view);
 }
 
+void ctrlNoteSetWhileRunning(CtrlCall* call)
+{
+    if (emulatorGetState() == EMU_RUNNING) {
+        jsonOutBool(&call->out, "set_while_running", 1);
+    }
+}
+
 int ctrlCallTakeView(CtrlCall* call, CtrlView* view)
 {
     return ctrlRefuseAccess(call, ctrlViewTake(view, DBG_ACCESS_VIEW, CTRL_VIEW_TIMEOUT_MS));

@@ -752,6 +752,7 @@ JSON の型が違う値には `bad_arg` を返します。
 `key` と `type` の 2 つの結果はエラーコードが変わりました。停止中のエミュレータでは `no_machine`(以前は `input_failed`)を、停止で破棄されたキーには `input_dropped`(以前は `input_interrupted`)を返します。
 一時停止中のマシンでは、`queued: true` を付けて成功を返します(以前は `input_failed`)。
 `type` の `key_events` は、待ちを数えなくなりました。
+実行中に行った `bp.set` と `wp.set` には `set_while_running: true` が付きます。その時点より前のヒットは捕捉されていません。
 
 一時停止中の `status` には `tick` が付きます。ボードのティック(21477270 Hz、32 ビット、199.98 秒ごとに一周)です。
 CPU の切り替えをまたぐときは、`CLKH:CLKL` ではなく tick の差(2^32 を法として)で比べます。

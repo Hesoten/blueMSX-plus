@@ -42,6 +42,9 @@
 /* After an answer read from the layout of a running machine, as ram: is. */
 #define CTRL_TEXT_RUNNING_LAYOUT "The segment paged in there was read while the machine runs, so " \
                                  "a moment later it can be another one; pause first to pin a fixed one."
+/* Follows it on the same line when a breakpoint was set then. */
+#define CTRL_TEXT_SET_WHILE_RUNNING " It was set while the machine ran, so hits before this " \
+                                    "moment were not caught."
 
 /* An argument an op reads: its name, its kind and, for text, the most bytes it takes. */
 typedef struct {
@@ -124,5 +127,9 @@ void ctrlCallReleaseView(CtrlCall* call);
 int  ctrlCallTakeView(CtrlCall* call, CtrlView* view);
 /* The reply to a view or hold not taken (a DBG_ACCESS_ result); 0 for DBG_ACCESS_OK. */
 int  ctrlRefuseAccess(CtrlCall* call, int result);
+
+/* A breakpoint or watch set on a running machine caught nothing before the set: the member
+** set_while_running says so. */
+void ctrlNoteSetWhileRunning(CtrlCall* call);
 
 #endif

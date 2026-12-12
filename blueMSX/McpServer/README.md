@@ -969,6 +969,8 @@ the members its op wrote before it failed (`typed` on `type`). Two outcomes of
 `input_dropped` (was `input_interrupted`). On a paused machine they answer ok
 with `queued: true` (was `input_failed`). `key_events` of `type` no longer
 counts the waits.
+`bp.set` and `wp.set` made while the machine runs add
+`set_while_running: true`: hits before that moment were not caught.
 
 `status` on a paused machine adds `tick`, the board tick (21477270 Hz, 32
 bits, wrapping every 199.98 s). Compare tick differences (mod 2^32), not

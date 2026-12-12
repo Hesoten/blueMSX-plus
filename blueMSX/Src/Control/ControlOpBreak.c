@@ -194,7 +194,7 @@ static void reportSegmentBreak(CtrlCall* call, const CtrlAddr* addr, const CtrlA
                     info->canonical.slot, info->canonical.subSlot,
                     (int)info->canonical.segment, (unsigned)addr->offset);
         if (emulatorGetState() == EMU_RUNNING) {
-            ctrlTextAdd(&call->text, "%s\n", CTRL_TEXT_RUNNING_LAYOUT);
+            ctrlTextAdd(&call->text, "%s%s\n", CTRL_TEXT_RUNNING_LAYOUT, CTRL_TEXT_SET_WHILE_RUNNING);
         }
     }
     else if (setting) {
@@ -292,6 +292,9 @@ static int breakOp(CtrlCall* call, int setting)
     }
     if (conditional) {
         reportCondition(call, &info, &cond, ctrlCallText(call, "when"));
+    }
+    if (setting) {
+        ctrlNoteSetWhileRunning(call);
     }
     return ctrlReplyDone(call);
 }
