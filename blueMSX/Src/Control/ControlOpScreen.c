@@ -49,7 +49,7 @@ static int screenAsText(CtrlCall* call)
 static int screenAsPng(CtrlCall* call, const char* wanted)
 {
     char path[CTRL_PATH_MAX];
-    char err[CTRL_PATH_MAX + 240];
+    char err[CTRL_PATH_MAX + 300];
     int  result;
 
     /* Any path the user can write to; read only gets the default file only. */
@@ -59,7 +59,7 @@ static int screenAsPng(CtrlCall* call, const char* wanted)
                               "this emulator is set to read only, so it writes the "
                               "screenshot only to its own file; leave out path.");
     }
-    result = ctrlScreenPng(wanted[0] != 0 ? wanted : NULL,
+    result = ctrlScreenPng(&call->view, wanted[0] != 0 ? wanted : NULL,
                            path, sizeof(path), err, sizeof(err));
     ctrlActivityNoteFile(CTRL_ACT_SCREEN_SAVE, result == CTRL_SCREEN_OK ? path : wanted,
                          result == CTRL_SCREEN_OK ? CTRL_ACT_DONE : CTRL_ACT_FAILED);

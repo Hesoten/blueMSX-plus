@@ -37,6 +37,8 @@ void* archScreenCapture(ScreenCaptureType type, int* bitmapSize, int onlyBmp);
 void archScreenCaptureAs(void);
 /* Screenshot straight to a named file, no dialog. Not every port implements it. */
 int archScreenCaptureToFile(ScreenCaptureType type, const char *fname);
+/* The last finished frame as a PNG in memory, for the caller to free; NULL when none. */
+void* archScreenCapturePng(ScreenCaptureType type, int* size);
 
 void archUpdateEmuDisplayConfig();
 int  archUpdateEmuDisplay(int synchronous);
