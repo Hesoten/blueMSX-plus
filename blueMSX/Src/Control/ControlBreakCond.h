@@ -59,6 +59,9 @@ int  ctrlBreakCondOthersStop(const CtrlBreakCondAt* at);
 /* For a listed breakpoint with a condition or skip: its when, hits, matched and skip. */
 void ctrlBreakCondDescribeCounts(CtrlText* text, const CtrlBreakCondAt* at,
                                  const DbgBreakCounts* counts);
+/* After a snapshot was restored: names the breakpoints whose skip has counted hits, in text only
+** when there are any, and gives how many there are in out. */
+void ctrlBreakCondDescribeSkipsUsed(CtrlText* text, JsonOut* out);
 /* For a stop where a breakpoint with a condition or skip stopped, also one a step ended at:
 ** a line, and hits and matched in out. */
 void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* stop);

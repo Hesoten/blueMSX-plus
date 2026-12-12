@@ -21,6 +21,7 @@
 ******************************************************************************
 */
 #include "ControlOp.h"
+#include "ControlBreakCond.h"
 #include "ControlMachine.h"
 #include "ControlStopLog.h"
 #include "ControlSnapshotArg.h"
@@ -457,6 +458,7 @@ static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int hadH
     if (atBreakpoint) {
         tellBreakpointAfterRestore(call, pc);
     }
+    ctrlBreakCondDescribeSkipsUsed(&call->text, &call->out);
     tellMachineLeftBehind(&call->text, "restore", hadHunt, hadUndo);
     ctrlTextAdd(&call->text, "the emulator's own step back (when rewind is on) can go back "
                 "only to moments after this restore.\n");
@@ -507,7 +509,11 @@ static int snapshotOp(CtrlCall* call, int restore)
     else {
         describeRestore(call, name, pc, hadHunt, hadUndo);
         describeRestoredKeys(call, droppedKeys, requeuedKeys);
-        stopReason = CTRL_STOP_UNKNOWN;
+        /* Not a new stop, which would end a wait and use up a seq. */
+        if (stopReason != CTRL_STOP_UNKNOWN) {
+            ctrlStopRelabel(stop.seq, CTRL_STOP_RESTORE);
+        }
+        stopReason = CTRL_STOP_RESTORE;
     }
     jsonOutUInt(&call->out, "machine_generation", dbgMachineGeneration());
     /* The registers are those of the snapshot. */

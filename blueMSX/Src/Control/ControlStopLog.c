@@ -70,6 +70,7 @@ const char* ctrlStopReasonText(int reason)
     case CTRL_STOP_STEP_BACK:  return "step_back";
     case CTRL_STOP_FRAME:      return "frame";
     case CTRL_STOP_PROFILE:    return "profile";
+    case CTRL_STOP_RESTORE:    return "restore";
     default:                   return "unknown";
     }
 }

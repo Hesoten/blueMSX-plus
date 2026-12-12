@@ -962,6 +962,7 @@ stop the machine is paused at is reported the same way. The stop reasons are:
   further; or a rewind or max speed hold that began from a pause was released;
   or that rewind reached the oldest moment it keeps.
 - `profile`: the `until` of `bmsx_profile` was reached.
+- `restore`: a snapshot was restored, and the machine has not run since.
 - `machine`: stopped, reset or replaced.
 
 Each step waits for the emulator's next frame when it syncs to the display,
@@ -1034,12 +1035,15 @@ file use `--state` at launch.
   are done, then call again.
 - If DOS wrote to a disk image after the take, its FAT in RAM goes back but
   the image does not, so reset before it writes to that disk again.
-- Breakpoints and watches stay as they are. The emulator's own step back can
-  go back only to moments after the restore. After a restore the window and
-  `as=png` show the old picture until a frame runs; `as=text` is current. If
-  a Sony HBI-V1 is capturing a picture at the moment of the restore, that
-  capture never finishes; the cartridge works again from its next command.
-  The emulator's own rewind has the same effect.
+- Breakpoints and watches stay as they are. A breakpoint with `skip` also keeps
+  the hits it has counted. The reply names those with counted hits (on the
+  socket, `skips_used` is their number); set one again to count from the
+  restore.
+- The emulator's own step back can go back only to moments after the restore.
+  After a restore the window and `as=png` show the old picture until a frame
+  runs; `as=text` is current. If a Sony HBI-V1 is capturing a picture at the
+  moment of the restore, that capture never finishes; the cartridge works again
+  from its next command. The emulator's own rewind has the same effect.
 - Whether a breakpoint at the restored PC stops the machine depends on where
   the snapshot was taken, not on where it is restored. On the socket the
   restore reply says which case applies in `breakpoint_at_pc`:

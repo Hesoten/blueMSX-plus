@@ -24,6 +24,7 @@
 #include "ControlAddress.h"
 #include "ControlProtocol.h"
 #include "DebugLogpoints.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Room for a when for each segment breakpoint and each plain one with a record. */
@@ -212,6 +213,59 @@ void ctrlBreakCondDescribeCounts(CtrlText* text, const CtrlBreakCondAt* at,
     }
     ctrlTextAdd(text, "  hits %u  matched %u  skip %u", (unsigned)counts->hits,
                 (unsigned)counts->matched, (unsigned)counts->skip);
+}
+
+#define SKIPS_NAMED 4
+
+/* Adds one whose skip has counted hits, by name for the first SKIPS_NAMED of them. */
+static void addSkipUsed(CtrlText* names, const char* at, const DbgBreakCounts* counts, int* used)
+{
+    if (counts->skip == 0 || counts->matched == 0) {
+        return;
+    }
+    if (*used < SKIPS_NAMED) {
+        ctrlTextAdd(names, "%s%s (matched %u, skip %u)", *used > 0 ? ", " : "", at,
+                    (unsigned)counts->matched, (unsigned)counts->skip);
+    }
+    (*used)++;
+}
+
+void ctrlBreakCondDescribeSkipsUsed(CtrlText* text, JsonOut* out)
+{
+    UInt16   plain[CTRL_PLAIN_LIST_MAX];
+    int      plainCount = dbgListKeptBreakpoints(plain, CTRL_PLAIN_LIST_MAX);
+    DbgBreakCounts counts;
+    CtrlText names;
+    char     nameBuffer[SKIPS_NAMED * 96];
+    char     at[64];
+    int      slot, subSlot, segment, offset;
+    int      used = 0;
+    int      i;
+
+    ctrlTextInit(&names, nameBuffer, sizeof(nameBuffer));
+    for (i = 0; i < dbgSegmentBreakpointCapacity(); i++) {
+        if (dbgGetSegmentBreakpoint(i, &slot, &subSlot, &segment, &offset) &&
+            dbgGetSegmentBreakpointCounts(i, &counts))
+        {
+            ctrlAddrPrintSegment(at, sizeof(at), 1, slot, subSlot, segment, (UInt32)offset);
+            addSkipUsed(&names, at, &counts, &used);
+        }
+    }
+    for (i = 0; i < plainCount; i++) {
+        if (dbgGetKeptBreakpointCounts(plain[i], &counts)) {
+            snprintf(at, sizeof(at), "0x%04X", plain[i]);
+            addSkipUsed(&names, at, &counts, &used);
+        }
+    }
+    if (used > 0) {
+        ctrlTextAdd(text, "%d breakpoint%s with skip still count%s the hits from before the restore: "
+                    "%s", used, used == 1 ? "" : "s", used == 1 ? "s" : "", nameBuffer);
+        if (used > SKIPS_NAMED) {
+            ctrlTextAdd(text, " and %d more", used - SKIPS_NAMED);
+        }
+        ctrlTextAdd(text, ". To count from here, set %s again.\n", used == 1 ? "it" : "them");
+    }
+    jsonOutInt(out, "skips_used", used);
 }
 
 void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* stop)
