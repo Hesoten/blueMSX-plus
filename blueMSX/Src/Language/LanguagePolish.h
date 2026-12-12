@@ -381,6 +381,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "uruchom do zatrzymania";
     ls->activityVerbBreakClearAll = "usuń wszystkie pułapki";
     ls->activityVerbScreenText = "odczytaj tekst ekranu";
+    ls->activityVerbSnapshotDelete = "usuń migawkę";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Trace Logger";           

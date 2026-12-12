@@ -59,6 +59,7 @@
 #include "RewindInput.h"
 #include "FileHistory.h"
 #include "Utf8Conv.h"
+#include "ArchTimer.h"
 
 #ifndef _WIN32
 /* Non-Windows: paths are already UTF-8, so just copy. */
@@ -130,10 +131,23 @@ static UInt32* ramStateTime;
 static UInt64* ramStateTime64;
 static int     stateFrequency;
 
-/* The "mem" prefix keeps it in memory, beside the rewind ring's memN states. */
-#define SNAPSHOT_STATE "memsnapshot"
-/* Dropped when the machine is built again or a cartridge changes, as it no longer fits. */
-static int     snapshotTaken;
+/* The "mem" prefix keeps them in memory, beside the rewind ring's memN states. */
+#define SNAPSHOT_STATE       "memsnapshot"
+#define SNAPSHOT_NAMED_STATE "memsnap_%s"
+/* Dropped when the machine is built again or a cartridge changes, as they no longer fit;
+** the names a cartridge change dropped are kept until the machine is built again. */
+typedef struct {
+    int                inUse;
+    BoardSnapshotInfo  info;
+    KeyMatrixSnapshot* keys;
+} Snapshot;
+static Snapshot snapshots[BOARD_SNAPSHOT_MAX];
+/* Oldest first. */
+static struct {
+    char   name[BOARD_SNAPSHOT_NAME_MAX + 1];
+    UInt32 tick;
+} droppedSnapshots[BOARD_SNAPSHOT_MAX];
+static int      droppedSnapshotCount;
 static int     enableSnapshots;
 static int     useRom;
 static int     useMegaRom;
@@ -1605,32 +1619,242 @@ static int boardRewindLoad(int drop)
     return boardLoadStateInPlace(stateFile, DEBUG_TRACE_REWIND);
 }
 
-int boardSnapshotTake(void)
+/* NULL names the one with no name; 0 for a name that is not 1 to 16 of A-Z a-z 0-9 _ . - */
+static int snapshotCheckName(const char* name, const char** checked)
 {
+    int i;
+
+    *checked = name != NULL ? name : "";
+    if (name == NULL) {
+        return 1;
+    }
+    for (i = 0; name[i] != 0; i++) {
+        char c = name[i];
+
+        if (i == BOARD_SNAPSHOT_NAME_MAX ||
+            !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '.' || c == '-')) {
+            return 0;
+        }
+    }
+    return i > 0;
+}
+
+static void snapshotZipName(const char* name, char* zip)
+{
+    if (name[0] == 0) {
+        strcpy(zip, SNAPSHOT_STATE);
+    }
+    else {
+        sprintf(zip, SNAPSHOT_NAMED_STATE, name);
+    }
+}
+
+static Snapshot* snapshotFind(const char* name)
+{
+    int i;
+
+    for (i = 0; boardRunning && i < BOARD_SNAPSHOT_MAX; i++) {
+        if (snapshots[i].inUse && strcmp(snapshots[i].info.name, name) == 0) {
+            return &snapshots[i];
+        }
+    }
+    return NULL;
+}
+
+static void snapshotDrop(Snapshot* snapshot)
+{
+    char zip[32];
+
+    snapshotZipName(snapshot->info.name, zip);
+    memZipFileDelete(zip);
+    keyMatrixInputFreeSnapshot(snapshot->keys);
+    snapshot->keys = NULL;
+    snapshot->inUse = 0;
+}
+
+/* The index in droppedSnapshots, or -1. */
+static int droppedSnapshotFind(const char* name)
+{
+    int i;
+
+    for (i = 0; i < droppedSnapshotCount; i++) {
+        if (strcmp(droppedSnapshots[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void droppedSnapshotRemove(int index)
+{
+    if (index >= 0) {
+        droppedSnapshotCount--;
+        memmove(&droppedSnapshots[index], &droppedSnapshots[index + 1],
+                (droppedSnapshotCount - index) * sizeof(droppedSnapshots[0]));
+    }
+}
+
+/* The machine is built again: their states went with the memory store of the last run. */
+static void snapshotsClear(void)
+{
+    int i;
+
+    for (i = 0; i < BOARD_SNAPSHOT_MAX; i++) {
+        keyMatrixInputFreeSnapshot(snapshots[i].keys);
+    }
+    memset(snapshots, 0, sizeof(snapshots));
+    droppedSnapshotCount = 0;
+}
+
+/* A cartridge change: the states no longer fit the machine, so their memory goes now. */
+static void snapshotsDropAll(void)
+{
+    int i;
+
+    for (i = 0; i < BOARD_SNAPSHOT_MAX; i++) {
+        if (!snapshots[i].inUse) {
+            continue;
+        }
+        /* A take removed its name, so none is in the list twice. */
+        if (droppedSnapshotCount == BOARD_SNAPSHOT_MAX) {
+            droppedSnapshotRemove(0);
+        }
+        strcpy(droppedSnapshots[droppedSnapshotCount].name, snapshots[i].info.name);
+        droppedSnapshots[droppedSnapshotCount++].tick = boardSystemTime();
+        snapshotDrop(&snapshots[i]);
+    }
+}
+
+int boardSnapshotTake(const char* name, Int32 pc)
+{
+    Snapshot* snapshot;
+    UInt64 time64;
+    char zip[32];
+    int  i;
+
     if (!boardRunning) {
         return BOARD_SNAPSHOT_FAILED;
+    }
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
     }
     if (diskHasHostMedium()) {
         return BOARD_SNAPSHOT_HOST_MEDIUM;
     }
-    snapshotTaken = boardSaveState(SNAPSHOT_STATE, 0);
-    return snapshotTaken ? BOARD_SNAPSHOT_OK : BOARD_SNAPSHOT_FAILED;
+    snapshot = snapshotFind(name);
+    for (i = 0; snapshot == NULL && i < BOARD_SNAPSHOT_MAX; i++) {
+        if (!snapshots[i].inUse) {
+            snapshot = &snapshots[i];
+        }
+    }
+    if (snapshot == NULL) {
+        return BOARD_SNAPSHOT_FULL;
+    }
+    snapshotZipName(name, zip);
+    strcpy(snapshot->info.name, name);
+    snapshot->inUse = 1;
+    keyMatrixInputFreeSnapshot(snapshot->keys);
+    snapshot->keys = keyMatrixInputSave(boardSystemTime64());
+    if (snapshot->keys == NULL || !boardSaveState(zip, 0)) {
+        snapshotDrop(snapshot);
+        return BOARD_SNAPSHOT_FAILED;
+    }
+    time64 = boardSystemTime64();
+    snapshot->info.pc         = pc;
+    snapshot->info.tick       = boardSystemTime();
+    snapshot->info.frame      = vdpGetMachineFrame();
+    snapshot->info.emulatedMs = (UInt32)(time64 / boardFrequency64() * 1000 +
+                                         time64 % boardFrequency64() * 1000 / boardFrequency64());
+    snapshot->info.takenMs    = archGetSystemUpTime(1000);
+    droppedSnapshotRemove(droppedSnapshotFind(name));
+    return BOARD_SNAPSHOT_OK;
 }
 
-int boardSnapshotRestore(void)
+int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
 {
-    if (!boardRunning || !snapshotTaken) {
+    Snapshot* snapshot;
+    char zip[32];
+    int  dropped;
+
+    *droppedKeys = 0;
+    *requeuedKeys = 0;
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    if ((snapshot = snapshotFind(name)) == NULL) {
+        return BOARD_SNAPSHOT_NONE;
+    }
+    /* A load of a zip that is not there would put every device back to its defaults. */
+    snapshotZipName(name, zip);
+    if (!memZipFileExists(zip)) {
+        snapshotDrop(snapshot);
         return BOARD_SNAPSHOT_NONE;
     }
     if (diskHasHostMedium()) {
         return BOARD_SNAPSHOT_HOST_MEDIUM;
     }
-    boardLoadStateInPlace(SNAPSHOT_STATE, DEBUG_TRACE_LOAD);
+    /* First, as the load cannot be refused any more. */
+    if ((dropped = keyMatrixInputRestore(snapshot->keys, requeuedKeys)) < 0) {
+        return BOARD_SNAPSHOT_KEYS_FULL;
+    }
+    *droppedKeys = dropped;
+    boardLoadStateInPlace(zip, DEBUG_TRACE_LOAD);
     /* The ring holds moments after the snapshot, so a step back would jump forward. */
     ramStateCount = 0;
     rewindInputReset();
     keyMatrixInputForgetDone();
     return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotDelete(const char* name)
+{
+    Snapshot* snapshot;
+
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    if ((snapshot = snapshotFind(name)) == NULL) {
+        return BOARD_SNAPSHOT_NONE;
+    }
+    snapshotDrop(snapshot);
+    return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotFind(const char* name, BoardSnapshotInfo* info)
+{
+    Snapshot* snapshot;
+
+    if (!snapshotCheckName(name, &name) || (snapshot = snapshotFind(name)) == NULL) {
+        return 0;
+    }
+    *info = snapshot->info;
+    return 1;
+}
+
+int boardSnapshotList(BoardSnapshotInfo* infos, int max)
+{
+    int n = 0;
+    int i;
+
+    for (i = 0; boardRunning && i < BOARD_SNAPSHOT_MAX && n < max; i++) {
+        if (snapshots[i].inUse) {
+            infos[n++] = snapshots[i].info;
+        }
+    }
+    return n;
+}
+
+int boardSnapshotDroppedByCartridge(const char* name, UInt32* tick)
+{
+    int index;
+
+    snapshotCheckName(name, &name);
+    if ((index = droppedSnapshotFind(name)) < 0) {
+        return 0;
+    }
+    *tick = droppedSnapshots[index].tick;
+    return 1;
 }
 
 /* Loads a state of this same machine over the running one without building it
@@ -1701,7 +1925,7 @@ static int boardLoadStateInPlace(const char* stateFile, int traceReason)
         boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
     }
 #endif
-    keyMatrixInputBoardRearm(traceReason == DEBUG_TRACE_REWIND);
+    keyMatrixInputBoardRearm();
     /* A hunt or a write journal kept by an agent was about the machine before this. */
     dbgNotifyMachineChanged();
     debugTraceResume(traceReason, boardSystemTime(), 0);
@@ -1731,7 +1955,7 @@ int boardRun(Machine* machine,
     UInt32 stashedInt = 0;
 
     syncToRealClock = syncCallback;
-    snapshotTaken   = 0;
+    snapshotsClear();
 
     videoManagerReset();
     debugDeviceManagerReset();
@@ -1926,8 +2150,8 @@ int boardRun(Machine* machine,
         ramStateCur   = 0;
         ramStateCount = 0;
         ramMaxStates  = stateFrequency > 0 ? reverseBufferCnt : 0;
-        /* One more than the ring uses, so a snapshot never takes a slot from step back. */
-        memZipFileSystemCreate(ramMaxStates + 1);
+        /* More than the ring uses, so a snapshot never takes a slot from step back. */
+        memZipFileSystemCreate(ramMaxStates + BOARD_SNAPSHOT_MAX);
 
         if (stateFrequency > 0) {
             ramStateTime = calloc(ramMaxStates, sizeof(UInt32));
@@ -2595,7 +2819,7 @@ void boardChangeCartridge(int cartNo, RomType romType, char* cart, char* cartZip
             boardFlushDeviceFiles();
         }
         dbgBreakpointsOnCartridgeChanged();
-        snapshotTaken = 0;
+        snapshotsDropAll();
         dbgNotifyMachineChanged();
     }
 }

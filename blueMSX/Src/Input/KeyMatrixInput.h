@@ -97,6 +97,18 @@ int keyMatrixInputTookOver(UInt32* droppedMs);
 ** commands would have let go, as soon as the wait under way ends. */
 void keyMatrixInputCancel(void);
 
+/* What a machine state does not hold: the event codes held from outside the emulator, and
+** those queued with the wait under way, as they were at now, the 64-bit board time, which a
+** rewind may have gone back to. NULL when out of memory. */
+typedef struct KeyMatrixSnapshot KeyMatrixSnapshot;
+
+KeyMatrixSnapshot* keyMatrixInputSave(UInt64 now);
+void               keyMatrixInputFreeSnapshot(KeyMatrixSnapshot* saved);
+/* Before a state is loaded in place: the event codes held and queued become the saved ones,
+** the text commands stay. Returns the key events dropped that were queued since the save, with
+** *requeued those put back that had left the queue; -1, with nothing done, when all do not fit. */
+int                keyMatrixInputRestore(const KeyMatrixSnapshot* saved, int* requeued);
+
 /* Non-zero while commands wait for the machine to run again through what it ran
 ** before a rewind: what it was given then comes from the rewind input log. */
 int keyMatrixInputHeldBack(void);
@@ -116,8 +128,8 @@ void keyMatrixInputTakeOver(UInt64 now, int requeue);
 /* Called by the board around a run, from the emulation thread. */
 void keyMatrixInputBoardStart(void);
 void keyMatrixInputBoardStop(void);
-/* After a state is loaded over the running machine, which drops every board timer.
-** A rewind keeps the wait under way to its end; another load ends it. */
-void keyMatrixInputBoardRearm(int rewound);
+/* After a state is loaded over the running machine, which drops every board timer. The wait
+** under way keeps its end: a rewind moves the clock back, and a restore brings its own wait. */
+void keyMatrixInputBoardRearm(void);
 
 #endif

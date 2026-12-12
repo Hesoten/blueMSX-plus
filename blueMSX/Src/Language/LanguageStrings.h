@@ -380,6 +380,7 @@ typedef struct {
     char* activityVerbRunUntilStop;
     char* activityVerbBreakClearAll;
     char* activityVerbScreenText;
+    char* activityVerbSnapshotDelete;
     char* menuToolsDebugger;
     char* menuToolsTrainer;
     char* menuToolsTraceLogger;

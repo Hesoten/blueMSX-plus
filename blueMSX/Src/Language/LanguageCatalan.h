@@ -381,6 +381,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "executa fins aturar-se";
     ls->activityVerbBreakClearAll = "treu tots els punts d'interrupció";
     ls->activityVerbScreenText = "llegeix text de pantalla";
+    ls->activityVerbSnapshotDelete = "esborra instantània";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Trace Logger";           

@@ -97,5 +97,7 @@ int ctrlOpTraceLog(CtrlCall* call);
 int ctrlOpReset(CtrlCall* call);
 int ctrlOpSnapshotTake(CtrlCall* call);
 int ctrlOpSnapshotRestore(CtrlCall* call);
+int ctrlOpSnapshotDelete(CtrlCall* call);
+int ctrlOpSnapshotList(CtrlCall* call);
 
 #endif

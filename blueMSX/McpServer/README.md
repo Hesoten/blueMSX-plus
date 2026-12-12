@@ -30,7 +30,7 @@ Some examples of requests, and what the agent does to answer them.
 | "Give me 99 lives" / "skip that check" | Writes memory or a CPU register. Writes to RAM and video memory can be undone. |
 | "Type RUN and tell me what is on the screen." | Types into the machine and reads the screen back as text, or saves it as a PNG file in graphics modes. |
 | "I rebuilt the ROM. Run it again." | Hard-resets the machine, so the new ROM file is read. |
-| "Remember this moment so we can try the boss again." | Takes a snapshot of the machine and goes back to it as often as you like. |
+| "Remember this moment so we can try the boss again." | Takes a snapshot of the machine and goes back to it as often as you like. It can keep up to 8, by name. |
 
 On megaROMs it can read, disassemble and break on banks that are not
 switched in, and with a symbol file that records banks it uses the right
@@ -291,7 +291,7 @@ What the agent cannot do, and what it does instead:
 |---|---|
 | Insert or eject a cartridge, disk or tape while the emulator runs | For a file rebuilt under the same name, a hard reset reads it again. For another file or mapper type, start the emulator again (`--rom1`, `--romtype1`, `--diskA`). |
 | Change the machine while the emulator runs | Start the emulator again with `--machine`. |
-| Save a state to a file, or load one | A snapshot keeps one state in memory. To start from a state file, use `--state` when starting the emulator. |
+| Save a state to a file, or load one | Snapshots keep up to 8 states in memory. To start from a state file, use `--state` when starting the emulator. |
 | Change the emulation speed | `--speed` when starting the emulator. |
 | Record and replay a session | Not possible. |
 | Stop when video memory is read | A watch with `on=read` stops on reads of memory and on IN from a port; on port 0x98 it stops on the CPU's reads of video memory. |
@@ -361,8 +361,9 @@ While the machine runs these still work: `bmsx_status` (the state, the
 segments paged in, the machine's name and the frames run; no registers, CPU
 or VDP), `bmsx_slots` (without the `*` marks of switched banks),
 `bmsx_mem_resolve` of a `vram:` address or of a segment past the end,
-breakpoints and watches (set, clear, list), `bmsx_hunt op=end`, `bmsx_key`
-and `bmsx_type`, `bmsx_screen as=png` (`as=auto` gives the PNG),
+breakpoints and watches (set, clear, list), `bmsx_hunt op=end`,
+`bmsx_snapshot op=list`, `bmsx_key` and `bmsx_type`,
+`bmsx_screen as=png` (`as=auto` gives the PNG),
 `bmsx_symbols`, `bmsx_trace`, `bmsx_reset`, `bmsx_run how=pause`,
 `how=resume`, `how=frame` and `how=change`, and `bmsx_run_until`.
 `how=step`, `step_over` and `step_out` are refused with `not_paused`.
@@ -839,10 +840,29 @@ The reply of a hard reset names what did not start afresh:
 - Segment breakpoints stay at the same segment and offset; check them against
   the new symbols.
 
-`bmsx_snapshot` needs a paused machine, and the machine stays paused after a
-restore. A soft reset does not drop the snapshot. There is no snapshot to a
-file; for a state file use `--state` at launch.
+`bmsx_snapshot` needs a paused machine to take, restore or delete, and the
+machine stays paused after a restore. Up to 8 snapshots are kept, the one with
+no name included: `name` (1 to 16 of `A-Z a-z 0-9 _ . -`) picks one, and
+without it take, restore and delete use the one with no name. A take under a
+name already kept replaces it; a ninth name is refused with `snapshot_limit`
+and a bad one with `bad_name`, both listing the names kept. `op=list` gives
+each one's PC, board tick, frame and emulated time (on the socket, the array
+`snapshots`), and `op=delete` frees one. A soft reset does not drop the
+snapshots. A hard reset, a machine change or a state load drops them all, and
+so does a cartridge change; a restore then answers `no_snapshot`, saying a
+cartridge change forgot it. There is no snapshot to a file; for a state file
+use `--state` at launch.
 
+- The keys held and queued by `bmsx_key` and `bmsx_type` go back to how they
+  were when the snapshot was taken: a key held then is held again, and keys
+  that were queued then and have gone in since are queued again. Keys sent
+  after the take are dropped if they are still queued, and what the program
+  did with those already delivered is undone too. The reply counts the key
+  events queued again and dropped (`requeued_keys` and `dropped_keys` on the
+  socket); keys queued since before the take just stay queued and are in
+  neither. A restore is refused with `key_queue_full`, and nothing changes,
+  when its keys do not fit beside those another program has queued in the
+  emulator: let the machine run until they are done, then call again.
 - If DOS wrote to a disk image after the take, its FAT in RAM goes back but
   the image does not, so reset before it writes to that disk again.
 - Breakpoints and watches stay as they are. The emulator's own step back can
@@ -859,6 +879,9 @@ file; for a state file use `--state` at launch.
   `run_until` (a logpoint, a `when` that does not hold now, a `skip` not used
   up), with one exception: a logpoint whose record fills the log to its stop
   mark (see Logpoints) stops at once with no `breakpoint_at_pc`.
+- With rewind on, many takes in a row raise the emulator's memory until the
+  rewind buffer is full. At one take per frame it rose by 72 MB on an MSX2
+  (steady after 1800 takes) and by 190 MB on a turbo R after 900.
 - Take and restore are refused with `busy` while a dialog or menu is open.
 
 ## Typing (bmsx_type), keys and the screen (PNG, screenshots)
@@ -909,7 +932,8 @@ queued, and keys answered with `queued: true` while paused. `bmsx_status`
 gives the key events still queued and, once to each connection, those a stop
 dropped (`queued_key_events` and `keys_dropped_at_stop` on the socket). Every
 count of key events, `key_events` included, is of keys going down or up, not
-of the waits between them.
+of the waits between them. A snapshot restore drops the keys queued after its
+take.
 
 `bmsx_screen` returns text in text modes (SCREEN 0, SCREEN 0 WIDTH 80 and
 SCREEN 1, including the 27 rows of 212-line mode); in graphics modes, or

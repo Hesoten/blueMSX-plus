@@ -405,6 +405,7 @@ char* langActivityVerbStepOut();
 char* langActivityVerbRunUntilStop();
 char* langActivityVerbBreakClearAll();
 char* langActivityVerbScreenText();
+char* langActivityVerbSnapshotDelete();
 char* langMenuToolsDebugger();
 char* langMenuToolsTrainer();
 char* langMenuToolsTraceLogger();

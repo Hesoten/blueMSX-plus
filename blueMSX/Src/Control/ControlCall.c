@@ -200,7 +200,7 @@ static int replyError(CtrlCall* call, const char* code, const char* message, int
         message = undeclared;
         pos     = -1;
     }
-    /* Past the comma after ok; whole members only, as out writes no nesting. */
+    /* Past the comma after ok; all the members or none, as one cut short is no JSON. */
     if (call->membersAt > 0 && !jsonOutOverflowed(&call->out) &&
         strcmp(code, "internal") != 0 && strcmp(code, "too_long") != 0 &&
         call->out.length - call->membersAt - 1 > 0 &&

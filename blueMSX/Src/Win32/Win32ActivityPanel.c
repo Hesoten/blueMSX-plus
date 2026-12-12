@@ -72,7 +72,7 @@ static const LangText verbNames[CTRL_ACT_VERB_COUNT] = {
     langActivityVerbType, langActivityVerbResetSoft, langActivityVerbKeyPress,
     langActivityVerbKeyRelease, langActivityVerbSnapshotRestore, langActivityVerbStepOver,
     langActivityVerbStepOut, langActivityVerbRunUntilStop, langActivityVerbBreakClearAll,
-    langActivityVerbScreenText
+    langActivityVerbScreenText, langActivityVerbSnapshotDelete
 };
 
 static const LangText columnTitles[COLUMN_COUNT] = {

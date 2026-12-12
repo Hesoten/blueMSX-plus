@@ -389,6 +389,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "정지할 때까지 실행";
     ls->activityVerbBreakClearAll = "중단점 모두 해제";
     ls->activityVerbScreenText = "화면 문자 읽기";
+    ls->activityVerbSnapshotDelete = "스냅샷 삭제";
     ls->menuOptions             = "옵션";
     ls->menuHelp                = "도움말";
 

@@ -621,6 +621,10 @@ static void beginMember(JsonOut* out, const char* key)
 
 void jsonOutBeginObject(JsonOut* out)
 {
+    /* The next element of an array. */
+    if (out->needComma) {
+        putc1(out, ',');
+    }
     putc1(out, '{');
     out->inObject = 1;
     out->needComma = 0;
@@ -630,6 +634,20 @@ void jsonOutEndObject(JsonOut* out)
 {
     putc1(out, '}');
     out->inObject = 0;
+    out->needComma = 1;
+}
+
+void jsonOutBeginArray(JsonOut* out, const char* key)
+{
+    beginMember(out, key);
+    putc1(out, '[');
+    out->needComma = 0;
+}
+
+void jsonOutEndArray(JsonOut* out)
+{
+    putc1(out, ']');
+    out->needComma = 1;
 }
 
 void jsonOutString(JsonOut* out, const char* key, const char* value)

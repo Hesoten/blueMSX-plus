@@ -381,6 +381,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "executar até parar";
     ls->activityVerbBreakClearAll = "remover todos os breakpoints";
     ls->activityVerbScreenText = "ler texto da tela";
+    ls->activityVerbSnapshotDelete = "excluir snapshot";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Trace Logger";           

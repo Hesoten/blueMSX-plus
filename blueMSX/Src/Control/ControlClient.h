@@ -62,7 +62,8 @@
 #define CTRL_ACT_RUN_UNTIL_STOP 33
 #define CTRL_ACT_BREAK_CLEAR_ALL 34
 #define CTRL_ACT_SCREEN_TEXT 35
-#define CTRL_ACT_VERB_COUNT  36
+#define CTRL_ACT_SNAPSHOT_DELETE 36
+#define CTRL_ACT_VERB_COUNT  37
 
 /* How an entry ended; DONE unless it says otherwise. */
 #define CTRL_ACT_DONE         0

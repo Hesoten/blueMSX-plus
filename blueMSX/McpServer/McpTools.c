@@ -637,18 +637,23 @@ const McpTool mcpTools[] = {
 {
     "bmsx_snapshot",
     "Keep the whole machine state in the emulator's memory (take) and go back to it "
-    "(restore), as often as needed, to retry a scene that takes minutes to reach. One "
-    "snapshot: take replaces it. Restore puts back the CPU, RAM, VRAM and chips, the "
+    "(restore), as often as needed, to retry a scene that takes minutes to reach. Up to "
+    "8 snapshots by name, the one with no name included: take replaces one of the same "
+    "name, list names them, delete frees one. Restore puts back the CPU, RAM, VRAM and "
+    "chips, the "
     "SRAM of FM-PAC, PAC, MEGA-SCSI, WAVE-SCSI, ESE-RAM, ESE-SCC and the ColecoVision Opcode "
     "SaveRAM, and the firmware SRAM of the FS-A1WX/WSX and turbo R (their 2 kB Matsushita "
     "SRAM is not put back); other cartridges' SRAM and flash, and disk contents, are NOT "
     "put back, and the tape is not wound back. Breakpoints stay as they are, and the hunt "
-    "and the undo journal are dropped. "
-    "A hard reset, a machine change, a state load or a cartridge change drops the snapshot; "
+    "and the undo journal are dropped. Keys held and queued by bmsx_key and bmsx_type go "
+    "back to how they were at the take: keys sent after it are dropped. "
+    "A hard reset, a machine change, a state load or a cartridge change drops the snapshots; "
     "a disk or tape swapped after it is not noticed. Refused while a folder the MSX has "
     "written to, or a physical drive, is in a disk drive.",
     SCHEMA("\"properties\":{"
-           "\"op\":{\"type\":\"string\",\"enum\":[\"take\",\"restore\"]}},"
+           "\"op\":{\"type\":\"string\",\"enum\":[\"take\",\"restore\",\"list\",\"delete\"]},"
+           "\"name\":{\"type\":\"string\",\"description\":\"for take, restore and delete: "
+           "1 to 16 of A-Z a-z 0-9 _ . -; left out, the one with no name\"}},"
            "\"required\":[\"op\"]"),
     DESTROYS_NOT_IDEMPOTENT,
     "snapshot.",

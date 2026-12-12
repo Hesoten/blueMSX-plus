@@ -28,6 +28,7 @@
 #include "Board.h"
 #include "VDP.h"
 #include "ArchEvent.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define MATRIX_ROWS     12
@@ -47,6 +48,7 @@ typedef struct {
     UInt8  type;
     UInt8  row;
     UInt16 value;       /* the mask, the wait, or an event code */
+    UInt32 seq;         /* when an event-code command was queued; 0 for the others */
 } Command;
 
 #define CODES_MAX 256
@@ -82,6 +84,7 @@ static int         droppedEvents;
 ** if none did. */
 static int         droppedKeys;
 static UInt32      droppedKeysEpoch;
+static UInt32      submitSeq;       /* of the event-code command queued last */
 
 /* The commands done over the rewind window, by the 64-bit board time each left
 ** the queue (a wait when it ended), so a take over can queue again those done
@@ -222,6 +225,7 @@ static int parse(const char* text, Command* out, int room)
         default:
             return -1;
         }
+        out[n].seq = 0;
         n++;
         p = skipSpace(p);
     }
@@ -262,7 +266,8 @@ int keyMatrixInputRemaining(void)
     return n;
 }
 
-/* Commands that only control requests queue, unlike text commands. */
+/* Commands that only control requests queue, unlike text commands. A take over is excluded: a
+** state load also ends the replay that it would end. */
 static int isEventCommand(UInt8 type)
 {
     return type == CMD_CODE_DOWN || type == CMD_CODE_UP || type == CMD_WAIT_FRAMES;
@@ -351,6 +356,7 @@ static int eventsValid(const KeyMatrixEvent* events, int eventCount)
     return 1;
 }
 
+/* Under the lock. */
 static void eventCommand(const KeyMatrixEvent* event, Command* command)
 {
     command->type  = (UInt8)(event->kind == KM_DOWN ? CMD_CODE_DOWN :
@@ -358,6 +364,7 @@ static void eventCommand(const KeyMatrixEvent* event, Command* command)
                                                     : CMD_WAIT_FRAMES);
     command->row   = 0;
     command->value = event->code;
+    command->seq   = ++submitSeq;
 }
 
 UInt32 keyMatrixInputEpoch(void)
@@ -481,6 +488,7 @@ int keyMatrixInputSubmitTakeOver(UInt32 epoch, const KeyMatrixEvent* events, int
     }
     kept[n].type    = CMD_TAKE_OVER;
     kept[n].row     = 0;
+    kept[n].seq     = 0;
     kept[n++].value = 0;
     for (i = 0; i < eventCount; i++) {
         eventCommand(&events[i], &kept[n++]);
@@ -552,6 +560,7 @@ void keyMatrixInputCancel(void)
         if (release[i] && heldCode[i]) {
             kept[n].type    = CMD_CODE_UP;
             kept[n].row     = 0;
+            kept[n].seq     = ++submitSeq;
             kept[n++].value = (UInt16)i;
         }
     }
@@ -616,6 +625,7 @@ static void noteKey(UInt64 now, int type, int row, int value)
     c.type  = (UInt8)type;
     c.row   = (UInt8)row;
     c.value = (UInt16)value;
+    c.seq   = 0;
     noteDone(now, &c);
 }
 
@@ -662,81 +672,224 @@ void keyMatrixInputForgetDone(void)
     dropLock();
 }
 
-void keyMatrixInputTakeOver(UInt64 now, int requeue)
-{
-    static Command merged[QUEUE_SIZE];
-    UInt8 rows[MATRIX_ROWS];
-    UInt8 codes[CODES_MAX];
-    int   kept = 0;
-    int   n = 0;
-    int   i;
+/* The keys held and the commands queued at a board time that a rewind may have gone back to. */
+typedef struct {
+    UInt8   rows[MATRIX_ROWS];
+    UInt8   codes[CODES_MAX];
+    int     kept;           /* the commands in done that were done by then */
+    int     waiting;
+    UInt64  waitStart;
+    UInt32  waitEnd;
+    int     count;
+    Command commands[QUEUE_SIZE];
+} InputState;
 
-    takeLock();
+/* Under the lock: the keys down at now, and the queue then, with what was done after now at
+** its front. Without requeue that is left out, and the keys it would have let go are up. */
+static const InputState* keysAt(UInt64 now, int requeue)
+{
+    static InputState m;
+    int i;
+
     /* A take over asked by the agent is next: what it gives up is not queued again. */
     if (count > 0 && queue[head].type == CMD_TAKE_OVER) {
         requeue = 0;
     }
-    memcpy(rows, baseHeld, sizeof(rows));
-    memcpy(codes, baseHeldCode, sizeof(codes));
-    while (kept < doneCount && done[(doneHead + kept) % QUEUE_SIZE].time <= now) {
-        applyHeld(&done[(doneHead + kept) % QUEUE_SIZE].command, rows, codes);
-        kept++;
+    m.kept = 0;
+    m.count = 0;
+    memcpy(m.rows, baseHeld, sizeof(m.rows));
+    memcpy(m.codes, baseHeldCode, sizeof(m.codes));
+    while (m.kept < doneCount && done[(doneHead + m.kept) % QUEUE_SIZE].time <= now) {
+        applyHeld(&done[(doneHead + m.kept) % QUEUE_SIZE].command, m.rows, m.codes);
+        m.kept++;
     }
     /* Never at the cost of what is still queued, which may hold a key's release. */
-    if (requeue && doneCount - kept + count > QUEUE_SIZE) {
+    if (requeue && doneCount - m.kept + count > QUEUE_SIZE) {
         requeue = 0;
     }
     /* A wait under way now is under way again, to the end it had; one begun
     ** after now starts again when it is reached. */
-    if (waiting && waitStart > now) {
-        waiting = 0;
-    }
+    m.waiting = waiting && waitStart <= now;
+    m.waitStart = waitStart;
+    m.waitEnd = waitEnd;
     /* Not queued again, the keys it would have let go are let go now. */
-    for (i = kept; !requeue && i < doneCount; i++) {
+    for (i = m.kept; !requeue && i < doneCount; i++) {
         const Command* c = &done[(doneHead + i) % QUEUE_SIZE].command;
         if (c->type == CMD_CODE_UP) {
-            codes[c->value] = 0;
+            m.codes[c->value] = 0;
         }
         if (c->type == CMD_UP) {
-            rows[c->row] &= (UInt8)~c->value;
+            m.rows[c->row] &= (UInt8)~c->value;
         }
     }
-    for (i = kept; requeue && i < doneCount; i++) {
+    for (i = m.kept; requeue && i < doneCount; i++) {
         const Done* d = &done[(doneHead + i) % QUEUE_SIZE];
-        if (i == kept && d->start <= now &&
+        if (i == m.kept && d->start <= now &&
             (d->command.type == CMD_WAIT || d->command.type == CMD_WAIT_FRAMES)) {
-            waiting = 1;
-            waitStart = d->start;
-            waitEnd = d->end;
+            m.waiting = 1;
+            m.waitStart = d->start;
+            m.waitEnd = d->end;
         }
-        merged[n++] = d->command;
+        m.commands[m.count++] = d->command;
     }
-    for (i = 0; i < count && n < QUEUE_SIZE; i++) {
-        merged[n++] = queue[(head + i) % QUEUE_SIZE];
+    for (i = 0; i < count; i++) {
+        m.commands[m.count++] = queue[(head + i) % QUEUE_SIZE];
     }
-    memcpy(queue, merged, n * sizeof(Command));
+    return &m;
+}
+
+void keyMatrixInputTakeOver(UInt64 now, int requeue)
+{
+    const InputState* m;
+    int i;
+
+    takeLock();
+    m = keysAt(now, requeue);
+    memcpy(queue, m->commands, m->count * sizeof(Command));
     head = 0;
-    count = n;
-    doneCount = kept;
+    count = m->count;
+    waiting = m->waiting;
+    waitStart = m->waitStart;
+    waitEnd = m->waitEnd;
+    doneCount = m->kept;
 
     for (i = 0; i < MATRIX_ROWS; i++) {
-        if (held[i] & ~rows[i]) {
-            noteKey(now, CMD_UP, i, held[i] & ~rows[i]);
-            press(i, held[i] & ~rows[i], 0);
+        if (held[i] & ~m->rows[i]) {
+            noteKey(now, CMD_UP, i, held[i] & ~m->rows[i]);
+            press(i, held[i] & ~m->rows[i], 0);
         }
-        if (rows[i] & ~held[i]) {
-            noteKey(now, CMD_DOWN, i, rows[i] & ~held[i]);
-            press(i, rows[i] & ~held[i], 1);
+        if (m->rows[i] & ~held[i]) {
+            noteKey(now, CMD_DOWN, i, m->rows[i] & ~held[i]);
+            press(i, m->rows[i] & ~held[i], 1);
         }
     }
     for (i = 1; i < CODES_MAX; i++) {
-        if (heldCode[i] != codes[i]) {
-            noteKey(now, codes[i] ? CMD_CODE_DOWN : CMD_CODE_UP, 0, i);
-            inputEventInject(i, codes[i]);
-            heldCode[i] = codes[i];
+        if (heldCode[i] != m->codes[i]) {
+            noteKey(now, m->codes[i] ? CMD_CODE_DOWN : CMD_CODE_UP, 0, i);
+            inputEventInject(i, m->codes[i]);
+            heldCode[i] = m->codes[i];
         }
     }
     dropLock();
+}
+
+struct KeyMatrixSnapshot {
+    UInt8   codes[CODES_MAX];
+    int     waiting;        /* the first command is a wait under way */
+    UInt64  waitStart;
+    UInt32  waitEnd;
+    UInt32  seq;            /* submitSeq then: a later command was queued since */
+    int     count;
+    Command commands[1];
+};
+
+KeyMatrixSnapshot* keyMatrixInputSave(UInt64 now)
+{
+    KeyMatrixSnapshot* saved;
+    const InputState* m;
+    int i;
+
+    takeLock();
+    m = keysAt(now, 1);
+    saved = malloc(sizeof(KeyMatrixSnapshot) + m->count * sizeof(Command));
+    if (saved != NULL) {
+        memcpy(saved->codes, m->codes, sizeof(saved->codes));
+        /* A take over still to come is not saved, so its keys are let go already. */
+        for (i = 1; i < CODES_MAX; i++) {
+            saved->codes[i] = saved->codes[i] && !takeOverRelease[i];
+        }
+        saved->waiting   = m->waiting && m->count > 0 && m->commands[0].type == CMD_WAIT_FRAMES;
+        saved->waitStart = m->waitStart;
+        saved->waitEnd   = m->waitEnd;
+        saved->seq       = submitSeq;
+        saved->count     = 0;
+        for (i = 0; i < m->count; i++) {
+            if (isEventCommand(m->commands[i].type)) {
+                saved->commands[saved->count++] = m->commands[i];
+            }
+        }
+    }
+    dropLock();
+    return saved;
+}
+
+void keyMatrixInputFreeSnapshot(KeyMatrixSnapshot* saved)
+{
+    free(saved);
+}
+
+/* Under the lock: a text command holds the key of the event code down. */
+static int heldInRow(int code)
+{
+    int row;
+    int bit;
+
+    for (row = 0; row < MATRIX_ROWS; row++) {
+        for (bit = 0; bit < 8; bit++) {
+            if ((held[row] & (1 << bit)) && matrix[row][7 - bit] == code) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Under the lock: the event-code command queued as seq is still in the queue. */
+static int seqQueued(UInt32 seq)
+{
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (queue[(head + i) % QUEUE_SIZE].seq == seq) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int keyMatrixInputRestore(const KeyMatrixSnapshot* saved, int* requeued)
+{
+    static Command text[QUEUE_SIZE];
+    UInt8 release[CODES_MAX];
+    int   wasWaiting;
+    int   textCount;
+    int   dropped = 0;
+    int   i;
+
+    takeLock();
+    /* A text wait under way stays with the text commands, and starts again. */
+    wasWaiting = waiting;
+    waiting = 0;
+    queuedText(text, &textCount, release);
+    if (saved->count + textCount > QUEUE_SIZE) {
+        waiting = wasWaiting;
+        dropLock();
+        return -1;
+    }
+    for (i = 0; i < count; i++) {
+        const Command* c = &queue[(head + i) % QUEUE_SIZE];
+        dropped += isKeyCommand(c->type) && (Int32)(c->seq - saved->seq) > 0;
+    }
+    *requeued = 0;
+    for (i = 0; i < saved->count; i++) {
+        *requeued += isKeyCommand(saved->commands[i].type) && !seqQueued(saved->commands[i].seq);
+    }
+    memset(takeOverRelease, 0, sizeof(takeOverRelease));
+    memcpy(queue, saved->commands, saved->count * sizeof(Command));
+    memcpy(queue + saved->count, text, textCount * sizeof(Command));
+    head      = 0;
+    count     = saved->count + textCount;
+    waiting   = saved->waiting;
+    waitStart = saved->waitStart;
+    waitEnd   = saved->waitEnd;
+    for (i = 1; i < CODES_MAX; i++) {
+        if (heldCode[i] != saved->codes[i]) {
+            inputEventInject(i, saved->codes[i] || heldInRow(i));
+            heldCode[i] = saved->codes[i];
+        }
+    }
+    dropLock();
+    return dropped;
 }
 
 void keyMatrixInputRunTakeOver(void)
@@ -778,7 +931,7 @@ void keyMatrixInputRunTakeOver(void)
     }
     dropLock();
     /* The keys behind it go in now, not at the next look at the queue. */
-    keyMatrixInputBoardRearm(1);
+    keyMatrixInputBoardRearm();
 }
 
 /* Carries out commands until a wait or the end of the queue, and sleeps until
@@ -899,15 +1052,9 @@ void keyMatrixInputBoardStart(void)
     boardTimerAdd(timer, boardSystemTime() + 1);
 }
 
-/* The timer is not part of a state, so a load leaves it unarmed and the queue stuck.
-** A load that is not a rewind can move the clock anywhere, so a wait's end means nothing. */
-void keyMatrixInputBoardRearm(int rewound)
+/* The timer is not part of a state, so a load leaves it unarmed and the queue stuck. */
+void keyMatrixInputBoardRearm(void)
 {
-    takeLock();
-    if (!rewound && waiting) {
-        waitEnd = boardSystemTime();
-    }
-    dropLock();
     if (timer != NULL) {
         boardTimerAdd(timer, boardSystemTime() + 1);
     }

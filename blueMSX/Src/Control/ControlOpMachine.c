@@ -70,10 +70,6 @@ static void tellMachineLeftBehind(CtrlText* text, const char* event, int hadHunt
     "SRAM and flash (ASCII 8/16 SRAM, flash ROMs and the like) and disk contents do NOT: " \
     "they keep what was written after the snapshot."
 
-/* When the snapshot was taken and its PC, for the restore reply. */
-static UInt32 snapshotAtMs;
-static Int32  snapshotPc;
-
 /* The drives whose contents a snapshot cannot take back. */
 static void snapshotNameHostMedia(CtrlText* text)
 {
@@ -299,14 +295,79 @@ static int refuseInsideInstruction(CtrlCall* call, int pastTest, const char* wha
     return 0;
 }
 
-/* The snapshot could not be taken or put back; returns 0 when it was. */
-static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* what)
+#define SNAPSHOT_QUOTED_MAX (BOARD_SNAPSHOT_NAME_MAX + 4)
+
+/* " \"name\"" to follow the word snapshot, or nothing for the one with no name. */
+static const char* namedAs(const char* name, char* out, int outLen)
 {
+    if (name == NULL) {
+        return "";
+    }
+    snprintf(out, (size_t)outLen, " \"%s\"", name);
+    return out;
+}
+
+/* The names a refusal lists, so the next call can pick one. */
+static void nameSnapshots(CtrlText* text)
+{
+    BoardSnapshotInfo infos[BOARD_SNAPSHOT_MAX];
+    int count = boardSnapshotList(infos, BOARD_SNAPSHOT_MAX);
+    int i;
+
+    ctrlTextAdd(text, count == 0 ? " There are no snapshots." : " Existing snapshots:");
+    for (i = 0; i < count; i++) {
+        ctrlTextAdd(text, " %s%s", infos[i].name[0] != 0 ? infos[i].name : "(no name)",
+                    i + 1 < count ? "," : ".");
+    }
+}
+
+/* There is no snapshot of that name to restore or delete. */
+static int refuseNoSnapshot(CtrlCall* call, const char* name, const char* what)
+{
+    const char* verb = strcmp(what, "deleted") == 0 ? "delete" : "restore";
+    char   quoted[SNAPSHOT_QUOTED_MAX];
+    UInt32 tick;
+
+    if (boardSnapshotDroppedByCartridge(name, &tick)) {
+        ctrlTextAdd(&call->text, "no snapshot%s to %s: it was forgotten by a cartridge change "
+                    "at tick %u, as a state no longer fits the machine once a cartridge "
+                    "changes. Nothing was %s.", namedAs(name, quoted, sizeof(quoted)), verb,
+                    (unsigned)tick, what);
+    }
+    else if (name != NULL) {
+        ctrlTextAdd(&call->text, "no snapshot%s to %s: none was taken by that name, or a "
+                    "hard reset, a machine change or a state load has dropped it since. "
+                    "Nothing was %s.", namedAs(name, quoted, sizeof(quoted)), verb, what);
+    }
+    else {
+        ctrlTextAdd(&call->text, "no snapshot to %s: none was taken, or a hard reset, a "
+                    "machine change, a state load or a cartridge change has dropped it "
+                    "since. Take one with op=take.", verb);
+    }
+    nameSnapshots(&call->text);
+    return ctrlReplyTextAsError(call, "no_snapshot");
+}
+
+/* The snapshot could not be taken, put back or deleted; returns 0 when it was. */
+static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, const char* what)
+{
+    char quoted[SNAPSHOT_QUOTED_MAX];
+
     if (outcome == BOARD_SNAPSHOT_NONE) {
-        return ctrlReplyError(call, "no_snapshot",
-                              "no snapshot to restore: none was taken, or a hard reset, a "
-                              "machine change, a state load or a cartridge change has dropped "
-                              "it since. Take one with op=take.");
+        return refuseNoSnapshot(call, name, what);
+    }
+    if (outcome == BOARD_SNAPSHOT_BAD_NAME) {
+        ctrlTextAdd(&call->text, "a snapshot name is 1 to %d letters, digits, _ . or -, so "
+                    "nothing was %s.", BOARD_SNAPSHOT_NAME_MAX, what);
+        nameSnapshots(&call->text);
+        return ctrlReplyTextAsError(call, "bad_name");
+    }
+    if (outcome == BOARD_SNAPSHOT_FULL) {
+        ctrlTextAdd(&call->text, "%d snapshots are kept, the most there can be (the one with "
+                    "no name counts), so nothing was taken. Delete one with op=delete, or "
+                    "take one again under a name it has.", BOARD_SNAPSHOT_MAX);
+        nameSnapshots(&call->text);
+        return ctrlReplyTextAsError(call, "snapshot_limit");
     }
     if (outcome == BOARD_SNAPSHOT_HOST_MEDIUM) {
         ctrlTextAdd(&call->text, "a disk drive holds a medium that cannot be put back with the "
@@ -316,23 +377,32 @@ static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* what)
                     "the MSX's changes back), or use a disk image.");
         return ctrlReplyTextAsError(call, "host_medium");
     }
+    if (outcome == BOARD_SNAPSHOT_KEYS_FULL) {
+        return ctrlReplyError(call, "key_queue_full",
+                              "the keys queued when the snapshot was taken do not fit beside "
+                              "the keys another program has queued now, so nothing was "
+                              "restored. Let the machine run until those are done, pause it "
+                              "and call again.");
+    }
     if (outcome != BOARD_SNAPSHOT_OK) {
-        return ctrlReplyError(call, "snapshot_failed",
-                              "the snapshot could not be stored whole (a state holds at most 64 "
-                              "device parts, and this machine with its cartridges may need "
-                              "more). There is no snapshot now: an earlier one was "
-                              "dropped as well.");
+        return ctrlReplyErrorf(call, "snapshot_failed",
+                               "the snapshot could not be stored whole (a state holds at most 64 "
+                               "device parts, and this machine with its cartridges may need "
+                               "more). There is no snapshot%s now: an earlier one%s was "
+                               "dropped as well.", namedAs(name, quoted, sizeof(quoted)),
+                               name != NULL ? " of that name" : "");
     }
     return 0;
 }
 
-static void describeTake(CtrlCall* call, Int32 pc)
+static void describeTake(CtrlCall* call, const char* name)
 {
-    int i;
+    BoardSnapshotInfo infos[BOARD_SNAPSHOT_MAX];
+    char quoted[SNAPSHOT_QUOTED_MAX];
+    int  kept = boardSnapshotList(infos, BOARD_SNAPSHOT_MAX);
+    int  i;
 
-    snapshotAtMs = archGetSystemUpTime(1000);
-    snapshotPc   = pc;
-    ctrlTextAdd(&call->text, "took a snapshot here, replacing any earlier one. It is kept in "
+    ctrlTextAdd(&call->text, "took a snapshot%s here, replacing any earlier one%s. It is kept in "
                 "the emulator's memory, uncompressed (about 1 to 2 MB), "
                 "until a hard reset, a machine change, a state load or a cartridge "
                 "change drops it. Restoring puts back the CPU, RAM, VRAM and the other "
@@ -340,7 +410,13 @@ static void describeTake(CtrlCall* call, Int32 pc)
                 "not noticed: a restore leaves the new one in, with the disk "
                 "controller as it was, and does not wind the tape back. Breakpoints "
                 "and watchpoints are not part of it "
-                "and stay as they are.\n");
+                "and stay as they are. A restore puts the keys held and queued through "
+                "agent control back as they are now, and drops keys sent after now.\n",
+                namedAs(name, quoted, sizeof(quoted)), name != NULL ? " of that name" : "");
+    if (kept > 1) {
+        ctrlTextAdd(&call->text, "%d of at most %d snapshots are kept (op=list names them).\n",
+                    kept, BOARD_SNAPSHOT_MAX);
+    }
     for (i = 0; i < MAXDRIVES; i++) {
         char drive[64];
 
@@ -379,16 +455,37 @@ static void tellBreakpointAfterRestore(CtrlCall* call, Int32 pc, int pastTest)
     }
 }
 
-static void describeRestore(CtrlCall* call, Int32 pc, int pastTest, int hadHunt, int hadUndo)
+static void describeRestoredKeys(CtrlCall* call, int droppedKeys, int requeuedKeys)
 {
+    if (droppedKeys > 0) {
+        ctrlTextAdd(&call->text, "dropped %d key events still queued: keys sent after a "
+                    "snapshot do not carry over its restore.\n", droppedKeys);
+    }
+    if (requeuedKeys > 0) {
+        ctrlTextAdd(&call->text, "queued again the %d key events that were queued when the "
+                    "snapshot was taken.\n", requeuedKeys);
+    }
+    jsonOutInt(&call->out, "dropped_keys", droppedKeys);
+    jsonOutInt(&call->out, "requeued_keys", requeuedKeys);
+}
+
+static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int pastTest,
+                            int hadHunt, int hadUndo)
+{
+    BoardSnapshotInfo info;
+    char quoted[SNAPSHOT_QUOTED_MAX];
     int i;
     int atBreakpoint = ctrlCpuBreakpointAt(pc);
     int writableDisk = 0;
 
-    ctrlTextAdd(&call->text, "put the machine back to the snapshot taken %u s ago at "
+    if (!boardSnapshotFind(name, &info)) {
+        memset(&info, 0, sizeof(info));
+    }
+    ctrlTextAdd(&call->text, "put the machine back to the snapshot%s taken %u s ago at "
                 "PC=0x%04X; it is paused, as it was before this call. " SNAPSHOT_SRAM_TEXT "\n",
-                (unsigned)((archGetSystemUpTime(1000) - snapshotAtMs) / 1000),
-                (unsigned)(snapshotPc & 0xffff));
+                namedAs(name, quoted, sizeof(quoted)),
+                (unsigned)((archGetSystemUpTime(1000) - info.takenMs) / 1000),
+                (unsigned)(info.pc & 0xffff));
     for (i = 0; i < MAXDRIVES; i++) {
         writableDisk |= diskPresent(i) && !diskReadOnly(i) && !diskIsDir(i) && boardDriveAttached(i);
     }
@@ -422,12 +519,15 @@ static int snapshotOp(CtrlCall* call, int restore)
 {
     int refused;
     const char* what = restore ? "restored" : "taken";
+    const char* name = ctrlCallText(call, "name");
     int hadHunt = call->session->hunt != NULL;
     int hadUndo = ctrlMemUndoDepth() > 0;
     CtrlStop stop;
     int stopReason = CTRL_STOP_UNKNOWN;
     int pastTest;
     int outcome;
+    int droppedKeys = 0;
+    int requeuedKeys = 0;
     Int32 pc = -1;
 
     /* Copied on this thread from the parked machine, as the window's thread would. */
@@ -443,19 +543,21 @@ static int snapshotOp(CtrlCall* call, int restore)
         return refused;
     }
 
-    outcome = restore ? boardSnapshotRestore() : boardSnapshotTake();
-    if ((refused = refuseSnapshotNotDone(call, outcome, what)) != 0) {
+    outcome = restore ? boardSnapshotRestore(name, &droppedKeys, &requeuedKeys)
+                      : boardSnapshotTake(name, ctrlCpuPc());
+    if ((refused = refuseSnapshotNotDone(call, outcome, name, what)) != 0) {
         return refused;
     }
 
-    ctrlActivityNoteOn(restore ? CTRL_ACT_SNAPSHOT_RESTORE : CTRL_ACT_SNAPSHOT, NULL, NULL,
+    ctrlActivityNoteOn(restore ? CTRL_ACT_SNAPSHOT_RESTORE : CTRL_ACT_SNAPSHOT, name, NULL,
                        CTRL_ACT_DONE);
     pc = ctrlCpuPc();
     if (!restore) {
-        describeTake(call, pc);
+        describeTake(call, name);
     }
     else {
-        describeRestore(call, pc, pastTest, hadHunt, hadUndo);
+        describeRestore(call, name, pc, pastTest, hadHunt, hadUndo);
+        describeRestoredKeys(call, droppedKeys, requeuedKeys);
         stopReason = CTRL_STOP_UNKNOWN;
     }
     jsonOutUInt(&call->out, "machine_generation", dbgMachineGeneration());
@@ -472,4 +574,61 @@ int ctrlOpSnapshotTake(CtrlCall* call)
 int ctrlOpSnapshotRestore(CtrlCall* call)
 {
     return snapshotOp(call, 1);
+}
+
+int ctrlOpSnapshotDelete(CtrlCall* call)
+{
+    const char* name = ctrlCallText(call, "name");
+    char quoted[SNAPSHOT_QUOTED_MAX];
+    int  refused;
+
+    /* The emulation thread saves its rewind states to the same memory store. */
+    if ((refused = ctrlRefuseUnlessViewed(call)) != 0) {
+        return refused;
+    }
+    if ((refused = refuseSnapshotNotDone(call, boardSnapshotDelete(name), name, "deleted")) != 0) {
+        return refused;
+    }
+    ctrlActivityNoteOn(CTRL_ACT_SNAPSHOT_DELETE, name, NULL, CTRL_ACT_DONE);
+    ctrlTextAdd(&call->text, "deleted the snapshot%s and freed its memory.",
+                namedAs(name, quoted, sizeof(quoted)));
+    nameSnapshots(&call->text);
+    ctrlTextAdd(&call->text, "\n");
+    return ctrlReplyDone(call);
+}
+
+int ctrlOpSnapshotList(CtrlCall* call)
+{
+    BoardSnapshotInfo infos[BOARD_SNAPSHOT_MAX];
+    const char* machine = propGetGlobalProperties()->emulation.machineName;
+    int count;
+    int i;
+    int refused;
+
+    if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0) {
+        return refused;
+    }
+    count = boardSnapshotList(infos, BOARD_SNAPSHOT_MAX);
+    ctrlTextAdd(&call->text, "%d of at most %d snapshots kept, of the machine %s%s\n", count,
+                BOARD_SNAPSHOT_MAX, machine, count > 0 ? ":" : ".");
+    jsonOutBeginArray(&call->out, "snapshots");
+    for (i = 0; i < count; i++) {
+        const BoardSnapshotInfo* s = &infos[i];
+
+        ctrlTextAdd(&call->text, "  %-16s PC=%04X  tick %u  frame %u  %u.%03u s emulated, "
+                    "taken %u s ago\n", s->name[0] != 0 ? s->name : "(no name)",
+                    (unsigned)(s->pc & 0xffff), (unsigned)s->tick, (unsigned)s->frame,
+                    (unsigned)(s->emulatedMs / 1000), (unsigned)(s->emulatedMs % 1000),
+                    (unsigned)((archGetSystemUpTime(1000) - s->takenMs) / 1000));
+        jsonOutBeginObject(&call->out);
+        jsonOutString(&call->out, "name", s->name);
+        jsonOutInt(&call->out, "pc", s->pc);
+        jsonOutUInt(&call->out, "tick", s->tick);
+        jsonOutUInt(&call->out, "frame", s->frame);
+        jsonOutUInt(&call->out, "emulated_ms", s->emulatedMs);
+        jsonOutString(&call->out, "machine", machine);
+        jsonOutEndObject(&call->out);
+    }
+    jsonOutEndArray(&call->out);
+    return ctrlReplyDone(call);
 }

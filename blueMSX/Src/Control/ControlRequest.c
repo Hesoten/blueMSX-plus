@@ -86,6 +86,10 @@ static const CtrlArg runUntilArgs[] = {
 static const CtrlArg resetArgs[] = {
     { "how", CTRL_ARG_TEXT, 15 }, { NULL }
 };
+/* Longer than a name may be, so that the op refuses a long one and lists the existing names. */
+static const CtrlArg snapshotArgs[] = {
+    { "name", CTRL_ARG_TEXT, 63 }, { NULL }
+};
 static const CtrlArg bpSetArgs[] = {
     { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "when", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX },
     { "skip", CTRL_ARG_INT, 0 }, { "log", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX }, { NULL }
@@ -208,12 +212,19 @@ static const CtrlOp opTable[] = {
     { "reset",             CTRL_OP_CHANGES, CTRL_OP_SELF, ctrlOpReset, OP_ARGS(resetArgs),
       CTRL_ACT_DENIED,
       "  reset        how = hard|soft\n" },
-    { "snapshot.take",     CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpSnapshotTake, NULL,
+    { "snapshot.take",     CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpSnapshotTake, OP_ARGS(snapshotArgs),
       CTRL_ACT_SNAPSHOT,
-      "  snapshot.take              (one machine state, kept in memory)\n" },
-    { "snapshot.restore",  CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpSnapshotRestore, NULL,
+      "  snapshot.take    name      (a machine state kept in memory; up to 8 by name,\n"
+      "                             the one with no name included)\n" },
+    { "snapshot.restore",  CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpSnapshotRestore, OP_ARGS(snapshotArgs),
       CTRL_ACT_SNAPSHOT_RESTORE,
-      "  snapshot.restore\n" },
+      "  snapshot.restore name\n" },
+    { "snapshot.list",     CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpSnapshotList, NULL,
+      CTRL_ACT_DENIED,
+      "  snapshot.list\n" },
+    { "snapshot.delete",   CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpSnapshotDelete, OP_ARGS(snapshotArgs),
+      CTRL_ACT_SNAPSHOT_DELETE,
+      "  snapshot.delete  name\n" },
     { "bp.set",            CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpBpSet, OP_ARGS(bpSetArgs),
       CTRL_ACT_BREAK_SET,
       "  bp.set       at, when, skip, log\n"

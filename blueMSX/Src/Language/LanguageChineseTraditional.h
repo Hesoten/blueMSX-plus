@@ -381,6 +381,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "執行至停止";
     ls->activityVerbBreakClearAll = "清除所有中斷點";
     ls->activityVerbScreenText = "讀取螢幕文字";
+    ls->activityVerbSnapshotDelete = "刪除快照";
     ls->menuToolsDebugger       = "偵錯工具";               
     ls->menuToolsTrainer        = "訓練器";                
     ls->menuToolsTraceLogger    = "追蹤記錄器";           

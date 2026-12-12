@@ -301,6 +301,11 @@ void memZipFileDelete(const char* zipName)
     memZipFileDestroy(memZipFileFind(zipName));
 }
 
+int memZipFileExists(const char* zipName)
+{
+    return memZipFileFind(zipName) != NULL;
+}
+
 MemZipFile* memZipFileCreate(const char* zipName)
 {
     int i;

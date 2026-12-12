@@ -78,6 +78,9 @@ typedef struct {
 void jsonOutInit(JsonOut* out, char* buffer, int capacity);
 void jsonOutBeginObject(JsonOut* out);
 void jsonOutEndObject(JsonOut* out);
+/* An array member; its elements are objects, each begun with jsonOutBeginObject. */
+void jsonOutBeginArray(JsonOut* out, const char* key);
+void jsonOutEndArray(JsonOut* out);
 void jsonOutString(JsonOut* out, const char* key, const char* value);
 void jsonOutInt(JsonOut* out, const char* key, Int32 value);
 void jsonOutUInt(JsonOut* out, const char* key, UInt32 value);

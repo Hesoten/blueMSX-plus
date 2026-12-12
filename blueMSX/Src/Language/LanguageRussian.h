@@ -381,6 +381,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "выполнять до остановки";
     ls->activityVerbBreakClearAll = "снять все точки останова";
     ls->activityVerbScreenText = "прочитать текст с экрана";
+    ls->activityVerbSnapshotDelete = "удалить снимок";
     ls->menuToolsDebugger       = "Дебаггер";               
     ls->menuToolsTrainer        = "Коды";                
     ls->menuToolsTraceLogger    = "Логгер клавиатуры";           
