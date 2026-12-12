@@ -471,6 +471,9 @@ private:
     ViewPicture          curPic;                 /* the Cursors tab's screen */
     std::vector<UInt32>  curLines, curLinesDrawn;  /* bitmapLines for it, now and as drawn */
     ui::CanvasState      sprCv;
+    float                sprFitKey[5] = {};  /* what Fit's zoom sprFitN was found for, with the language's text */
+    const char*          sprFitLang = NULL;
+    int                  sprFitN = 0;
     bool                 sprDropped = true, sprBoxes = false;
     int                  sprHot = -1, sprHotNext = -1;        /* the sprite under the mouse */
     int                  sprPatHot = -1, sprPatHotNext = -1;  /* the pattern under the mouse */
@@ -1551,9 +1554,9 @@ private:
 
     /* ---- Sprites: P1 and P2's 125 sprites ---- */
 
-    enum { SP_PLACE, SP_ATTRS, SP_MAG, SP_PATS, SP_COUNT };
+    enum { SP_PLACE, SP_LINE, SP_ATTRS, SP_MAG, SP_PATS, SP_COUNT };
     /* The parts at a zoom: where each goes in the child, its size and screen px a dot. */
-    struct SprLayout { ImVec2 at[SP_COUNT], size[SP_COUNT]; float scale[SP_COUNT]; float width, height; int patCols; };
+    struct SprLayout { ImVec2 at[SP_COUNT], size[SP_COUNT]; float scale[SP_COUNT]; float width, height; int patCols; bool patsUnder; };
 
     /* The sprites laid out again when VRAM, the registers or the chip changed. */
     void ensureSprites(const V9990DebugState* s)
@@ -1852,7 +1855,7 @@ private:
         ui::PopFont();
     }
 
-    /* The 125 attributes as tiles, 16 a row; under them the chosen line's sprites. */
+    /* The 125 attributes as tiles, 16 a row. */
     void sprDrawAttrs(const V9990DebugState* s, Focus& f, ImVec2 at, float sc, float partW)
     {
         const UiTokens& t = uiTokens();
@@ -1883,7 +1886,6 @@ private:
                 sprPoint(s, f, n, ImGui::IsItemClicked(ImGuiMouseButton_Left));
             }
         }
-        sprDrawLineRow(s, f, ImVec2(at.x, floorf(y0 + 8 * rowH + ui::Px(10))), sc, partW);
     }
 
     /* The line under the mouse, else the one fixed by a click, else the pinned sprite's first
@@ -1909,8 +1911,8 @@ private:
         return best;
     }
 
-    /* The chosen line's sprites in range in the order the chip checks them; the fence after the 16 places. */
-    void sprDrawLineRow(const V9990DebugState* s, Focus& f, ImVec2 at, float sc, float partW)
+    /* The chosen line's sprites in range at tl px a dot, in the order the chip checks them; the fence after the 16 places. */
+    void sprDrawLineRow(const V9990DebugState* s, Focus& f, ImVec2 at, float tl, float partW)
     {
         const UiTokens& t = uiTokens();
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1922,13 +1924,11 @@ private:
         static const ToolStringId whyText[] = { TS_SPR_TAB_WHY_HOVER, TS_SPR_TAB_WHY_FIXED, TS_SPR_TAB_WHY_PIN_DROP,
                                                 TS_SPR_TAB_WHY_PIN, TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
         lineRowTitle(dl, at, at.x + partW, line, ln.count, why > 0 ? ts(whyText[why - 1]) : NULL);
-        /* Tiles as large as fit the 16 places and the fence in the part, never below 1 px a dot. */
-        float fence = floorf(ui::Px(14)), tl = fmaxf(1.0f, floorf(sc * 0.75f));
-        while (tl > 1 && V9_SPRITE_PLACES * (16 * tl + ui::Px(4)) + fence > partW) tl -= 1;
+        float fence = floorf(ui::Px(14));
         float tile = 16 * tl, cellW = tile + ui::Px(4);
         bool over = false;
         for (int k = ln.places; k < ln.count; k++) over = over || !spr.spr[ln.id[k]].pr0;
-        float y = floorf(at.y + lh * 2 + ui::Px(4) + lh);
+        float y = floorf(at.y + lineRowTop(true));
         dl->PushClipRect(at, ImVec2(at.x + partW, y + tile + lh + ui::Px(2)), true);
         float right = at.x + partW;
         auto tileX = [&](int k) { return at.x + k * cellW + (k >= ln.places ? fence : 0); };
@@ -1976,10 +1976,7 @@ private:
         }
         if (ln.count > ln.places && ln.places < shown) {
             float fx = at.x + ln.places * cellW + fence / 2 - ui::Px(2);
-            dl->AddLine(ImVec2(fx, y - lh), ImVec2(fx, y + tile), t.critical, th * 2);
-            char lim[64];
-            textf(lim, sizeof(lim), ts(TS_SPR_TAB_FENCE), V9_SPRITE_PLACES);
-            dl->AddText(ImVec2(fx + ui::Px(3), y - lh - ui::Px(2)), t.critical, lim);
+            lineRowFence(dl, fx, y, y + tile, right, V9_SPRITE_PLACES, true);
         }
         dl->PopClipRect();
     }
@@ -2034,8 +2031,15 @@ private:
         }
     }
 
-    /* The hovered sprite or pattern, else the pinned sprite: its dots, each row's state and why. */
-    void sprDrawMag(const V9990DebugState* s, const Focus& f, ImVec2 at, float m, float partW)
+    /* Where the magnifier's text starts when it is right of the picture. */
+    static float sprMagTextX(float m)
+    {
+        return ui::Px(30) + 16 * m + ui::Px(24);
+    }
+
+    /* The hovered sprite or pattern, else the pinned sprite: its dots, each row's state, then its colours
+    ** and why, under the picture or right of it (side). */
+    void sprDrawMag(const V9990DebugState* s, const Focus& f, ImVec2 at, float m, float partW, bool side)
     {
         const UiTokens& t = uiTokens();
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2088,16 +2092,17 @@ private:
         }
         canvasGrid(sprCv, dl, ga, gb, m, m);
         dl->AddRect(ga, gb, t.controlStrongStroke, 0, th);
-        float by = gb.y + ui::Px(8);
+        float tx = side ? floorf(at.x + sprMagTextX(m)) : gx, by = side ? y0 : gb.y + ui::Px(8);
         char palText[64];
         textf(palText, sizeof(palText), ts(TS_V9_SPR_PALETTE), sc * 16, sc * 16 + 15, sc);
-        dl->AddText(ImVec2(gx, by), t.textSecondary, palText);
-        sprColourBlock(s, ImVec2(gx, by + lh + ui::Px(2)), sc, used & ~1u);
+        dl->AddText(ImVec2(tx, by), t.textSecondary, palText);
+        sprColourBlock(s, ImVec2(tx, by + lh + ui::Px(2)), sc, used & ~1u);
         if (n < 0) return;
         char why[512];
         sprWhy(n, why, sizeof(why));
         const char* w = why + strspn(why, " ");
-        if (*w) wrappedText(ImVec2(at.x, by + lh + ui::Px(24)), partW, w);
+        if (!side) tx = at.x;
+        if (*w) wrappedText(ImVec2(tx, by + lh + ui::Px(24)), at.x + partW - tx, w);
     }
 
     /* The 256 patterns at R#25, in the colours of the sprites using them; grey ones unused now. */
@@ -2170,62 +2175,108 @@ private:
         }
     }
 
-    /* Pattern cells a row in rowW px: 16, else fewer by halves. */
+    /* Pattern cells a row in rowW px: 32, else fewer by halves. */
     static int sprPatCols(float tile, float rowW)
     {
-        int cols = 16;
+        int cols = 32;
         while (cols > 1 && cols * (tile + ui::Px(4)) - ui::Px(4) > rowW) cols /= 2;
         return cols;
     }
 
-    /* A part's size at scale sc, its title included; the patterns wrap in rowW. */
-    ImVec2 sprPartSize(int part, float sc, float rowW) const
+    /* The tallest text sprWhy gives, wrapped in w px. */
+    static float sprWhyH(float w)
     {
-        float lh = ImGui::GetTextLineHeight(), title = partTitleH();
-        if (part == SP_PLACE) return ImVec2(sprBandW() + spr.width * sc, title + V9_SPRITE_LINES * sc * spr.width / 256);
-        if (part == SP_ATTRS) {
-            float tile = 16 * sc, tl = fmaxf(1.0f, floorf(sc * 0.75f));
-            return ImVec2(16 * (tile + ui::Px(4)) - ui::Px(4), title + 8 * floorf(lh + tile + ui::Px(6)) + ui::Px(10) + lh * 4 + ui::Px(4) + 16 * tl);
+        char text[512];
+        float h = ImGui::CalcTextSize(ts(TS_V9_SPR_WHY_SPD), NULL, false, w).y;
+        for (int i = 0; i < 5; i++) {
+            int at = i == 0 ? textf(text, sizeof(text), ts(TS_V9_SPR_WHY_PR0), 200, 211) : i == 1 ? textf(text, sizeof(text), "%s", ts(TS_V9_SPR_WHY_PR0_PAST)) :
+                     i == 2 ? textf(text, sizeof(text), ts(TS_V9_SPR_WHY_OFF_X), 1000, 200, 211) : i == 3 ? textf(text, sizeof(text), ts(TS_V9_SPR_WHY_DROPPED), 200, 16, 16) :
+                     textf(text, sizeof(text), "%s", ts(TS_SPR_WHY_OFF_SCREEN));
+            at += textf(text + at, sizeof(text) - at, ts(TS_V9_SPR_WHY_FRONT), 200, 256);
+            textf(text + at, sizeof(text) - at, ts(TS_V9_SPR_WHY_UNDER), 200);
+            h = fmaxf(h, ImGui::CalcTextSize(text, NULL, false, w).y);
         }
-        if (part == SP_MAG) return ImVec2(ui::Px(30) + 16 * sc + ui::Px(150), lh + title + 16 * sc + ui::Px(8) + lh * 6 + ui::Px(24));
-        float tile = 16 * sc;
-        int cols = sprPatCols(tile, rowW);
+        return h;
+    }
+
+    /* A part's size at scale sc, its title included, in the w px its column has; side as for sprDrawMag. */
+    ImVec2 sprPartSize(int part, float sc, float w, bool side = false) const
+    {
+        float lh = ImGui::GetTextLineHeight(), title = partTitleH(), tile = 16 * sc;
+        if (part == SP_PLACE) return ImVec2(sprBandW() + spr.width * sc, title + V9_SPRITE_LINES * sc * spr.width / 256);
+        if (part == SP_LINE) return ImVec2(w, lineRowTop(true) + tile + lineRowNumberH());
+        if (part == SP_ATTRS) return ImVec2(16 * (tile + ui::Px(4)) - ui::Px(4), title + 8 * floorf(lh + tile + ui::Px(6)) - ui::Px(6));
+        if (part == SP_MAG && side) return ImVec2(w, lh + title + fmaxf(tile, lh + ui::Px(24) + sprWhyH(w - sprMagTextX(sc))));
+        if (part == SP_MAG) return ImVec2(w, lh + title + tile + ui::Px(8) + lh + ui::Px(24) + sprWhyH(w));
+        int cols = sprPatCols(tile, w);
         return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), title + ((256 + cols - 1) / cols) * sprPatPitch(tile));
     }
 
     /* The parts at zoom N: placement 256 * N px wide, attributes and patterns at N px a dot, the
-    ** magnifier at 8 N; all but the patterns on one row when they fit W, else in fewer a row. */
+    ** magnifier at 8 N; in three columns, the patterns under all of them, else in two, the magnifier and
+    ** patterns under the others, else in one. Two columns stack those two when that gives 32 patterns a row. */
     SprLayout sprLayoutAt(float W, int N) const
     {
         SprLayout L = {};
         L.scale[SP_PLACE] = (float)N * 256 / spr.width;
-        L.scale[SP_ATTRS] = (float)N;
+        L.scale[SP_ATTRS] = L.scale[SP_PATS] = (float)N;
         L.scale[SP_MAG] = fmaxf(6.0f, 8.0f * N);
-        L.scale[SP_PATS] = (float)N;
-        float gap = ui::Px(12);
-        for (int p = 0; p < SP_COUNT; p++) L.size[p] = sprPartSize(p, L.scale[p], W);
-        std::vector<std::vector<int>> rows;
-        float beside = W - L.size[SP_MAG].x - gap;
-        if (L.size[SP_PLACE].x + L.size[SP_ATTRS].x + L.size[SP_MAG].x + gap * 2 <= W) rows = { { SP_PLACE, SP_ATTRS, SP_MAG }, { SP_PATS } };
-        else if (L.size[SP_PLACE].x + L.size[SP_ATTRS].x + gap <= W && sprPatCols(16.0f * N, beside) >= 8) rows = { { SP_PLACE, SP_ATTRS }, { SP_MAG, SP_PATS } };
-        else if (L.size[SP_PLACE].x + L.size[SP_ATTRS].x + gap <= W) rows = { { SP_PLACE, SP_ATTRS }, { SP_MAG }, { SP_PATS } };
-        else rows = { { SP_PLACE }, { SP_ATTRS }, { SP_MAG }, { SP_PATS } };
-        float patW = rows.size() == 2 && rows[1].size() == 2 ? beside : W;
-        L.size[SP_PATS] = sprPartSize(SP_PATS, L.scale[SP_PATS], patW);
-        L.patCols = sprPatCols(16.0f * N, patW);
-        float y = 0;
-        for (const std::vector<int>& r : rows) {
-            float x = 0, h = 0;
-            for (int p : r) {
-                L.at[p] = ImVec2(x, y);
-                x += L.size[p].x + gap;
-                h = fmaxf(h, L.size[p].y);
-            }
-            y += h + gap;
-            L.width = fmaxf(L.width, x - gap);
+        float gap = partGap().x, place = sprPartSize(SP_PLACE, L.scale[SP_PLACE], W).x, attrs = sprPartSize(SP_ATTRS, (float)N, W).x;
+        /* The magnifier's picture or its sixteen colours, whichever is wider; with room for text beside the other parts. */
+        float mag = ui::Px(30) + fmaxf(16 * L.scale[SP_MAG], 16 * ui::Px(13)), left = fmaxf(place, mag);
+        float magWide = ui::Px(30) + 16 * L.scale[SP_MAG] + ui::Px(150);
+        bool wide = place + gap + attrs + gap + magWide <= W, one = !wide && left + gap + attrs > W;
+        if (wide) left = place;
+        /* Wider where there is room: the line row's 16 places, the fence, one past it and "+99". */
+        float fence = floorf(ui::Px(14)), cell = ui::Px(4), tl = fmaxf(1.0f, floorf(N * 0.75f));
+        float need = (V9_SPRITE_PLACES + 1) * (16 * tl + cell) + fence + ImGui::CalcTextSize("+99").x;
+        float spare = W - left - gap - attrs - (wide ? gap + magWide : 0);
+        if (!one && need > left) left += fminf(need - left, spare);
+        float x = one ? 0 : floorf(left) + gap, magX = wide ? x + attrs + gap : 0;
+        L.patsUnder = !wide && !one && sprPatCols(16.0f * N, W - x) < 32 && sprPatCols(16.0f * N, W) == 32;
+        float room[SP_COUNT];
+        room[SP_PLACE] = room[SP_LINE] = one ? W : x - gap;
+        room[SP_MAG] = wide || one || L.patsUnder ? W - magX : x - gap;
+        room[SP_ATTRS] = W - x;
+        room[SP_PATS] = wide || L.patsUnder ? W : W - x;
+        /* Tiles as large as fit the 16 places and the fence, never below 1 px a dot. */
+        while (tl > 1 && V9_SPRITE_PLACES * (16 * tl + cell) + fence > room[SP_LINE]) tl -= 1;
+        L.scale[SP_LINE] = tl;
+        for (int p = 0; p < SP_COUNT; p++) L.size[p] = sprPartSize(p, L.scale[p], room[p], L.patsUnder);
+        L.patCols = sprPatCols(16.0f * N, room[SP_PATS]);
+        L.width = wide ? magX + magWide : one ? fmaxf(fmaxf(place, attrs), mag) : x + attrs;
+        /* The patterns' heading runs to W. */
+        L.size[SP_PATS].x = fmaxf(L.size[SP_PATS].x, room[SP_PATS]);
+        float y;
+        if (wide) {
+            y = fmaxf(stackParts({ SP_ATTRS }, x, 0, L.size, L.at), stackParts({ SP_MAG }, magX, 0, L.size, L.at));
+            y = fmaxf(stackParts({ SP_PLACE, SP_LINE }, 0, 0, L.size, L.at), y);
+            y = stackParts({ SP_PATS }, 0, y, L.size, L.at);
         }
-        L.height = y - gap;
+        else if (!one) {
+            y = stackRows({ SP_PLACE, SP_LINE }, { SP_ATTRS }, SP_MAG, SP_PATS, L.patsUnder, x, L.size, L.at);
+        }
+        else y = stackParts({ SP_PLACE, SP_LINE, SP_ATTRS, SP_MAG, SP_PATS }, 0, 0, L.size, L.at);
+        L.height = y - partGap().y;
         return L;
+    }
+
+    /* Fit: the largest zoom whose parts fit across, and down the placement with what is above the magnifier
+    ** and, unless under it, the patterns; looked for again only when what the layouts depend on changed. */
+    int sprFitZoom(float W, float H)
+    {
+        float key[5] = { W, H, (float)spr.width, ImGui::GetTextLineHeight(), ui::Px(100) };
+        const char* lang = ts(TS_SPR_TAB_MAG_HINT);
+        if (sprFitN > 0 && sprFitLang == lang && memcmp(key, sprFitKey, sizeof(key)) == 0) return sprFitN;
+        memcpy(sprFitKey, key, sizeof(key));
+        sprFitLang = lang;
+        sprFitN = 1;
+        for (int N = 16; N > 1 && sprFitN == 1; N--) {
+            SprLayout L = sprLayoutAt(W, N);
+            float down = fmaxf(L.size[SP_PLACE].y + partGap().y, fmaxf(L.at[SP_MAG].y, L.patsUnder ? 0 : L.at[SP_PATS].y));
+            if (L.width <= W && down <= H) sprFitN = N;
+        }
+        return sprFitN;
     }
 
     /* Mode, size, the limit and the tables, then the notes on one line, the rest on hover. */
@@ -2282,11 +2333,13 @@ private:
         ui::CommandBarRight(ui::ZoomControlsWidth());
         ui::ZoomControls("zoom", sprCv);
         ui::EndCommandBar();
+        beginPartHeader();
         sprHeader(s);
+        endPartHeader();
         sprRenderTiles(s);
 
-        ImVec2 avail = ImGui::GetContentRegionAvail(), childAt = ImGui::GetCursorScreenPos();
-        float W = avail.x - ImGui::GetStyle().ScrollbarSize - ui::Px(8);
+        ImVec2 avail = ImGui::GetContentRegionAvail();
+        float W = partRoomW(avail.x);
         ui::CanvasZoom& zs = sprCv.z();
         zs.zoom = zs.zoom < 1 ? 1 : zs.zoom > 32 ? 32 : zs.zoom;
         int z = ui::CanvasWheelZoom(sprCv);
@@ -2294,38 +2347,23 @@ private:
             zs.zoom = z;
             zs.fit = false;
         }
-        int N = zs.zoom;
-        if (zs.fit) {
-            /* Fit: the largest zoom whose parts fit across, and whose first row fits down. */
-            N = 1;
-            for (int k = 16; k > 1; k--) {
-                SprLayout L = sprLayoutAt(W, k);
-                if (L.width <= W && L.at[SP_PATS].y <= avail.y) { N = k; break; }
-            }
-        }
+        int N = zs.fit ? sprFitZoom(W, avail.y) : zs.zoom;
         SprLayout L = sprLayoutAt(W, N);
-        float bar = ImGui::GetStyle().ScrollbarSize;
-        bool over = L.height + ui::Px(8) > avail.y, overX = false;
-        for (int i = 0; i < 2; i++) {
-            overX = L.width > avail.x - (over ? bar : 0);
-            over = L.height + ui::Px(8) > avail.y - (overX ? bar : 0);
-        }
-        ImVec2 content(fmaxf(W, L.width), L.height + ui::Px(8));
+        PartScroll ps = partScroll(ImVec2(L.width, L.height), avail);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGuiWindowFlags bars = (over ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
-                                (overX ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
+        ImGuiWindowFlags bars = (ps.y ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
+                                (ps.x ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
         ImGui::BeginChild("spr", avail, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | bars);
         ImGui::PopStyleVar();
-        (void)childAt;
-        ImVec2 o = ImGui::GetCursorScreenPos();
-        o.y += ui::Px(4);
+        ImVec2 corner = ImGui::GetCursorScreenPos(), o(corner.x + partOrigin().x, corner.y + partOrigin().y);
         auto partAt = [&](int p) { return ImVec2(floorf(o.x + L.at[p].x), floorf(o.y + L.at[p].y)); };
         sprDrawPlace(s, f, partAt(SP_PLACE), L.scale[SP_PLACE], L.size[SP_PLACE].x);
+        sprDrawLineRow(s, f, partAt(SP_LINE), L.scale[SP_LINE], L.size[SP_LINE].x);
         sprDrawAttrs(s, f, partAt(SP_ATTRS), L.scale[SP_ATTRS], L.size[SP_ATTRS].x);
-        sprDrawMag(s, f, partAt(SP_MAG), L.scale[SP_MAG], L.size[SP_MAG].x);
+        sprDrawMag(s, f, partAt(SP_MAG), L.scale[SP_MAG], L.size[SP_MAG].x, L.patsUnder);
         sprDrawPats(partAt(SP_PATS), L.scale[SP_PATS], L.size[SP_PATS].x, L.patCols);
-        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y - ui::Px(4)));
-        ImGui::Dummy(content);
+        ImGui::SetCursorScreenPos(corner);
+        ImGui::Dummy(ps.content);
         bool hovered = ImGui::IsWindowHovered();
         ImGui::EndChild();
         ui::CanvasShown(sprCv, (float)N, hovered);
@@ -2450,6 +2488,7 @@ private:
         shell::wantFrame();
         char head[256];
         textf(head, sizeof(head), ts(TS_V9_CUR_HEAD), modeName(s->mode), s->regs[28] & 0x0f);
+        ImGui::Indent(partOrigin().x);
         ImGui::PushStyleColor(ImGuiCol_Text, t.textSecondary);
         ImGui::TextUnformatted(head);
         ImGui::PopStyleColor();
@@ -2457,6 +2496,7 @@ private:
         ImGui::PushStyleColor(ImGuiCol_Text, t.caution);
         ImGui::TextUnformatted((s->regs[8] & 0x40) ? ts(TS_V9_CUR_NOTE_SPD) : "");
         ImGui::PopStyleColor();
+        ImGui::Unindent(partOrigin().x);
 
         Cursor k[2] = { cursorOf(s, 0), cursorOf(s, 1) };
         int sw = screenWidth(s->mode), lines = screenLines(s), ax, ay;
@@ -2484,14 +2524,14 @@ private:
             N = 1;
             for (int n = 16; n > 1; n--) {
                 sizeAt(n, &px, &py, &m, &w, &h);
-                if (w <= avail.x - ImGui::GetStyle().ScrollbarSize && h <= avail.y) { N = n; break; }
+                if (partOrigin().x + w <= avail.x - ImGui::GetStyle().ScrollbarSize && h <= avail.y) { N = n; break; }
             }
         }
         sizeAt(N, &px, &py, &m, &w, &h);
         ImGui::BeginChild("cur", avail, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_HorizontalScrollbar);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 o = ImGui::GetCursorScreenPos();
-        o = ImVec2(floorf(o.x), floorf(o.y + ui::Px(4)));
+        o = ImVec2(floorf(o.x + partOrigin().x), floorf(o.y + ui::Px(4)));
         float th = fmaxf(1.0f, ui::Px(1));
         partTitle(dl, o, o.x + sw * px, ts(TS_SPR_TAB_PLACE), ts(TS_V9_CUR_PLACE_SUB));
         ImVec2 img(o.x, floorf(o.y + lh + ui::Px(6))), end(img.x + sw * px, img.y + lines * py);

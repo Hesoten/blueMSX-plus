@@ -89,7 +89,7 @@ private:
 
     void ensureAtlas(const VdpDebugState* s);
     void atlasImage(ImDrawList* dl, int n, ImVec2 a, float px) const;
-    void swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a) const;
+    void swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a, float w) const;
     int  attrRows(int r) const;
     int  tallest() const;
     void header(const VdpDebugState* s);

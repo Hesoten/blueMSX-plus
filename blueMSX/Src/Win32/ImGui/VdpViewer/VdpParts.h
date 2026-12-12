@@ -23,6 +23,7 @@
 #ifndef VDP_PARTS_H
 #define VDP_PARTS_H
 
+#include <initializer_list>
 #include "imgui.h"
 #include "ImGuiWidgets.h"
 
@@ -75,6 +76,32 @@ void partLine(ImDrawList* dl, ImVec2 at, float maxX, const char* text, ImU32 col
 void partTitle(ImDrawList* dl, ImVec2 at, float maxX, const char* title, const char* note = NULL);
 /* The height of partTitle and the gap under it. */
 float partTitleH();
+/* Places the parts (indices into size and at) under one another from x, y; a part of no width is
+** left out. The y below the last one, the gap included. */
+float stackParts(std::initializer_list<int> parts, float x, float y, const ImVec2* size, ImVec2* at);
+/* Two columns, the right one from x: left and right from the top, then mag under both of them with pats
+** right of it, or under it (under). The y below the last one, the gap included. */
+float stackRows(std::initializer_list<int> left, std::initializer_list<int> right, int mag, int pats, bool under,
+                float x, const ImVec2* size, ImVec2* at);
+/* The gap between columns of parts, and between the parts of one. */
+ImVec2 partGap();
+/* Around a tab's own lines above the parts: in line with them, and no space between. */
+void beginPartHeader();
+void endPartHeader();
+/* Where the parts start in their child, in line with the command bar's first button. */
+ImVec2 partOrigin();
+/* The width for the parts in a child w px wide: the same room at the right, then the scrollbar. */
+float partRoomW(float w);
+/* The scrollbars parts of size need in a child of avail, each taking room from the other way, and the child's content. */
+struct PartScroll { bool x, y; ImVec2 content; };
+PartScroll partScroll(ImVec2 size, ImVec2 avail);
+/* How wide the line row's second line is for a busiest line over the limit. */
+float lineRowHeadW();
+/* The line row's tiles from its top, with room for the fence's label over them or not; its numbers' height. */
+float lineRowTop(bool label);
+float lineRowNumberH();
+/* The fence at x beside tiles at y..y1 and its label: right of it, or left where it would pass right. */
+void lineRowFence(ImDrawList* dl, float x, float y, float y1, float right, int limit, bool label);
 /* The size for a table's numbers, the longest of them widest, in cells cell px apart: 0 the usual one,
 ** smaller where that does not fit. */
 float cellNumberEm(const char* widest, float cell);

@@ -212,6 +212,105 @@ float partTitleH()
     return ImGui::GetTextLineHeight() + ui::Px(8);
 }
 
+ImVec2 partGap()
+{
+    return ImVec2(ui::Px(24), ui::Px(20));
+}
+
+void beginPartHeader()
+{
+    ImGui::Indent(partOrigin().x);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0));
+}
+
+void endPartHeader()
+{
+    ImGui::PopStyleVar();
+    ImGui::Unindent(partOrigin().x);
+}
+
+ImVec2 partOrigin()
+{
+    return ImVec2(ui::Px(8), ui::Px(8));
+}
+
+float partRoomW(float w)
+{
+    return w - partOrigin().x * 2 - ImGui::GetStyle().ScrollbarSize;
+}
+
+PartScroll partScroll(ImVec2 size, ImVec2 avail)
+{
+    ImVec2 o = partOrigin();
+    float bar = ImGui::GetStyle().ScrollbarSize, w = o.x + size.x, h = o.y + size.y + ui::Px(12);
+    PartScroll s = { false, h > avail.y, ImVec2(0, h) };
+    for (int i = 0; i < 2; i++) {
+        s.x = w > avail.x - (s.y ? bar : 0);
+        s.y = h > avail.y - (s.x ? bar : 0);
+    }
+    s.content.x = s.x ? w + o.x : w;
+    return s;
+}
+
+static float smallLineH()
+{
+    ui::PushFont(UI_FONT_BODY, 11);
+    float h = ImGui::GetTextLineHeight();
+    ui::PopFont();
+    return h;
+}
+
+float lineRowHeadW()
+{
+    char text[128];
+    int k = textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_COUNT), 200, 20);
+    textf(text + k, sizeof(text) - k, ts(TS_SPR_TAB_LINE_WHY), ts(TS_SPR_TAB_WHY_OVER));
+    return ceilf(ImGui::CalcTextSize(text).x);
+}
+
+float lineRowTop(bool label)
+{
+    return ImGui::GetTextLineHeight() + (label ? ImGui::GetTextLineHeight() + ui::Px(2) + smallLineH() : partTitleH());
+}
+
+float lineRowNumberH()
+{
+    return ui::Px(1) + smallLineH();
+}
+
+void lineRowFence(ImDrawList* dl, float x, float y, float y1, float right, int limit, bool label)
+{
+    const UiTokens& t = uiTokens();
+    float h = label ? smallLineH() : 0;
+    char text[64];
+    textf(text, sizeof(text), ts(TS_SPR_TAB_FENCE), limit);
+    dl->AddLine(ImVec2(x, y - h), ImVec2(x, y1), t.critical, fmaxf(1.0f, ui::Px(1)) * 2);
+    if (!label) return;
+    ui::PushFont(UI_FONT_BODY, 11);
+    float w = ImGui::CalcTextSize(text).x, tx = x + ui::Px(4);
+    if (tx + w > right) tx = x - ui::Px(4) - w;
+    dl->AddText(ImVec2(tx, y - h - ui::Px(1)), t.critical, text);
+    ui::PopFont();
+}
+
+float stackParts(std::initializer_list<int> parts, float x, float y, const ImVec2* size, ImVec2* at)
+{
+    for (int p : parts) {
+        if (size[p].x <= 0) continue;
+        at[p] = ImVec2(x, y);
+        y += size[p].y + partGap().y;
+    }
+    return y;
+}
+
+float stackRows(std::initializer_list<int> left, std::initializer_list<int> right, int mag, int pats, bool under,
+                float x, const ImVec2* size, ImVec2* at)
+{
+    float y = fmaxf(stackParts(left, 0, 0, size, at), stackParts(right, x, 0, size, at));
+    float below = stackParts({ mag }, 0, y, size, at);
+    return under ? stackParts({ pats }, 0, below, size, at) : fmaxf(below, stackParts({ pats }, x, y, size, at));
+}
+
 float cellNumberEm(const char* widest, float cell)
 {
     return ImGui::CalcTextSize(widest).x + ui::Px(2) > cell ? 11.0f : 0.0f;

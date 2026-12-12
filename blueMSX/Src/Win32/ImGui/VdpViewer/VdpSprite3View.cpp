@@ -66,11 +66,17 @@ float pageLabelH()
     return ImGui::GetTextLineHeight() + ui::Px(2);
 }
 
+/* The line row starts as far below the attribute tiles as another part, their rows ending in Px(6). */
+float lineRowGap()
+{
+    return parts::partGap().y - ui::Px(6);
+}
+
 /* The line row under the attribute tiles: caption, the 16 drawn, the fence, the dropped. */
 float lineRowH(int N)
 {
     float lh = ImGui::GetTextLineHeight(), rowH = 16.0f * N + lh + ui::Px(2);
-    return ui::Px(4) + lh + parts::partTitleH() + rowH + lh + ui::Px(2) + rowH;
+    return lineRowGap() + lh + parts::partTitleH() + rowH + lh + ui::Px(2) + rowH;
 }
 
 /* Screen px a dot of the magnifier for a plane of rows pattern rows at zoom N. */
@@ -414,13 +420,13 @@ void Sp3Panel::atlasImage(ImDrawList* dl, int n, ImVec2 a, float px) const
     ui::ImageNearest(dl, atlasPic.tex.id(), a, b, ImVec2(u, v), ImVec2(u + 16.0f / 256, v + rows / 512.0f));
 }
 
-/* The 16 colours of palette set ps from a as SP3 sprites show them, colour 0 clear. */
-void Sp3Panel::swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a) const
+/* The 16 colours of palette set ps from a as SP3 sprites show them, colour 0 clear, narrower to fit in w. */
+void Sp3Panel::swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a, float w) const
 {
     const UiTokens& t = uiTokens();
-    float sw = ui::Px(12);
+    float gap = ui::Px(2), sw = fminf(ui::Px(12), floorf((w + gap) / 16 - gap));
     for (int c = 0; c < 16; c++) {
-        ImVec2 c0(a.x + c * (sw + ui::Px(2)), a.y), c1(c0.x + sw, c0.y + sw);
+        ImVec2 c0(a.x + c * (sw + gap), a.y), c1(c0.x + sw, c0.y + sw);
         if (c == 0) parts::drawCheckerRect(dl, c0, c1);
         else dl->AddRectFilled(c0, c1, (ImU32)sp3Rgba(s, ps & 15, c));
         dl->AddRect(c0, c1, t.controlStroke);
@@ -494,7 +500,7 @@ Sp3Panel::Layout Sp3Panel::layoutAt(float W, int N) const
         { { PART_PLACE, PART_ATTRS, PART_MAG, PART_PATS }, { -1 }, { -1 } },
     };
     Layout L = {};
-    float gap = ui::Px(12);
+    float gap = parts::partGap().x, vgap = parts::partGap().y;
     for (int p = 0; p < PART_COUNT; p++) {
         L.size[p] = partSize(p, N);
         L.scale[p] = (float)N;
@@ -509,11 +515,13 @@ Sp3Panel::Layout Sp3Panel::layoutAt(float W, int N) const
         float y = 0, w = 0;
         for (int j = 0; j < 4 && tiers[L.tier][i][j] >= 0; j++) {
             int p = tiers[L.tier][i][j];
+            /* Beside the attribute table the magnifier starts no higher than the line row, which is under the table. */
+            if (p == PART_MAG && L.tier == 1) y = fmaxf(y, L.size[PART_ATTRS].y - lineRowH(N) + lineRowGap());
             L.at[p] = ImVec2(x, y);
-            y += L.size[p].y + gap;
+            y += L.size[p].y + vgap;
             w = fmaxf(w, L.size[p].x);
         }
-        L.height = fmaxf(L.height, y - gap);
+        L.height = fmaxf(L.height, y - vgap);
         x += w + gap;
     }
     L.width = x - gap;
@@ -736,7 +744,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
         }
         y += lh + attrRows(r) * px + ui::Px(6);
     }
-    drawLineRow(f, ImVec2(at.x, floorf(y + ui::Px(4))), N, partW);
+    drawLineRow(f, ImVec2(at.x, floorf(y + lineRowGap())), N, partW);
 }
 
 namespace {
@@ -897,7 +905,7 @@ void Sp3Panel::drawMag(const VdpDebugState* s, ImVec2 at, int N, float partW)
     }
     parts::canvasGrid(cv, dl, ga, gb, m, m);
     dl->AddRect(ga, gb, t.controlStrongStroke, 0, th);
-    swatchRow(dl, s, p.ps, ImVec2(gx, gb.y + ui::Px(8)));
+    swatchRow(dl, s, p.ps, ImVec2(gx, gb.y + ui::Px(8)), at.x + partW - gx);
     /* Held while the mouse is over it, so it does not fall back to the pin. */
     ImGui::SetCursorScreenPos(ga);
     ImGui::InvisibleButton("##sp3mag", ImVec2(gb.x - ga.x, gb.y - ga.y));
@@ -982,7 +990,9 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     ui::EndCommandBar();
 
     choosePages();
+    parts::beginPartHeader();
     header(s);
+    parts::endPartHeader();
     ensureAtlas(s);
     /* The sheets read VRAM, R#6, the palette set and the fixed colours alone, so they wait for those to change. */
     unsigned pal = fnvWords(s->paletteExt + (sheetPs << 4), 16);
@@ -1003,7 +1013,7 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
 
     /* As the mode 1/2 tab: the parts in a child, a scrollbar only for what does not fit. */
     ImVec2 avail = ImGui::GetContentRegionAvail(), childAt = ImGui::GetCursorScreenPos();
-    float W = avail.x - ImGui::GetStyle().ScrollbarSize - ui::Px(8);
+    float W = parts::partRoomW(avail.x);
     ui::CanvasZoom& zs = cv.z();
     zs.zoom = zs.zoom < 1 ? 1 : zs.zoom > 32 ? 32 : zs.zoom;
     /* Ctrl+wheel keeps the dot under the mouse where it is, or the part's corner in view when it moves. */
@@ -1022,41 +1032,34 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     }
     int N = zs.fit ? fitZoom(W, avail.y) : zs.zoom;
     Layout L = layoutAt(W, N);
-    float bar = ImGui::GetStyle().ScrollbarSize;
-    bool over = L.height + ui::Px(8) > avail.y, overX = false;
-    for (int i = 0; i < 2; i++) {
-        overX = L.width > avail.x - (over ? bar : 0);
-        over = L.height + ui::Px(8) > avail.y - (overX ? bar : 0);
-    }
-    ImVec2 content(fmaxf(W, L.width), L.height + ui::Px(8));
-    ImVec2 scroll(overX ? -1.0f : 0.0f, over ? -1.0f : 0.0f);
+    parts::PartScroll ps = parts::partScroll(ImVec2(L.width, L.height), avail);
+    ImVec2 scroll(ps.x ? -1.0f : 0.0f, ps.y ? -1.0f : 0.0f), org = parts::partOrigin();
     if (anchor >= 0) {
-        ImVec2 a(L.at[anchor].x, L.at[anchor].y + ui::Px(4));
+        ImVec2 a(org.x + L.at[anchor].x, org.y + L.at[anchor].y);
         bool moved = L.tier != lastL.tier;
         ImVec2 tgt = moved ? a : ImVec2(a.x + dot.x * L.scale[anchor], a.y + dot.y * L.scale[anchor]);
-        ImVec2 off = moved ? ImVec2(0, 0) : ImVec2(m.x - childAt.x, m.y - childAt.y);
-        if (overX) scroll.x = fmaxf(0, tgt.x - off.x);
-        if (over) scroll.y = fmaxf(0, tgt.y - off.y);
-        ImGui::SetNextWindowContentSize(content);
+        ImVec2 off = moved ? org : ImVec2(m.x - childAt.x, m.y - childAt.y);
+        if (ps.x) scroll.x = fmaxf(0, tgt.x - off.x);
+        if (ps.y) scroll.y = fmaxf(0, tgt.y - off.y);
+        ImGui::SetNextWindowContentSize(ps.content);
     }
     if (scroll.x >= 0 || scroll.y >= 0) ImGui::SetNextWindowScroll(scroll);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGuiWindowFlags bars = (over ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
-                            (overX ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
+    ImGuiWindowFlags bars = (ps.y ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
+                            (ps.x ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
     ImGui::BeginChild("sp3", avail, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | bars);
     ImGui::PopStyleVar();
-    ImVec2 o = ImGui::GetCursorScreenPos();
-    o.y += ui::Px(4);
+    ImVec2 corner = ImGui::GetCursorScreenPos(), o(corner.x + org.x, corner.y + org.y);
     lastL = L;
-    lastO = ImVec2(o.x, o.y - ui::Px(4));
+    lastO = o;
     /* Each part from a whole pixel, so its dots come out even. */
     auto partAt = [&](int p) { return ImVec2(floorf(o.x + L.at[p].x), floorf(o.y + L.at[p].y)); };
     drawPlace(s, f, partAt(PART_PLACE), N);
-    drawAttrs(f, partAt(PART_ATTRS), N, L.size[PART_ATTRS].x);
+    drawAttrs(f, partAt(PART_ATTRS), N, L.tier == 0 ? L.size[PART_ATTRS].x : W - L.at[PART_ATTRS].x);
     drawMag(s, partAt(PART_MAG), N, L.size[PART_MAG].x);
     drawPats(s, f, partAt(PART_PATS), N, L.size[PART_PATS].x);
-    ImGui::SetCursorScreenPos(ImVec2(o.x, o.y - ui::Px(4)));
-    ImGui::Dummy(content);
+    ImGui::SetCursorScreenPos(corner);
+    ImGui::Dummy(ps.content);
     bool hovered = ImGui::IsWindowHovered();
     ImGui::EndChild();
     ui::CanvasShown(cv, (float)N, hovered);
@@ -1394,6 +1397,6 @@ void Sp3Panel::selectionBody(const VdpDebugState* s, Focus&)
     }
     ImGui::EndGroup();
     /* The 16 colours of its palette set as SP3 sprites show them, colour 0 clear. */
-    swatchRow(dl, s, q.ps, ImGui::GetCursorScreenPos());
+    swatchRow(dl, s, q.ps, ImGui::GetCursorScreenPos(), 16 * ui::Px(14));
     ImGui::Dummy(ImVec2(16 * (ui::Px(12) + ui::Px(2)), ui::Px(12)));
 }
