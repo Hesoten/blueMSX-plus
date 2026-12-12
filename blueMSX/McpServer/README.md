@@ -1082,6 +1082,35 @@ routine gives the same result as the old one:
 Two moments need two snapshots, here the one with no name and `old`.
 `snapshot` is therefore required: `""` is the one with no name.
 
+Three things can give a result that is not the routine's fault:
+
+- A VDP command that is still running: the picture is unfinished on that side.
+  The replies to the take, the compare and the dump say when a command was
+  running (`vdp_busy` and `saved_vdp_busy` below). A reply without such a
+  line means that no command was running. Do not let the program run on to wait
+  for the command: the two sides then run for different times, and the program
+  may draw over the picture. Make the CPU wait at the end of the routine instead,
+  on each side:
+  1. When the machine has stopped there, write a jump to itself:
+     `bmsx_mem_write at=pc data="18 FE"`. If PC is in ROM, write it in free RAM
+     and set PC to that address.
+  2. Set `iff1` and `iff2` to 0 with `bmsx_reg_write`. Do this only now: with
+     interrupts off, a routine that waits for one never reaches its end.
+  3. Use `bmsx_run how=frame count=2` and take (or compare) again, until the
+     reply no longer says that a command was running.
+
+  Restoring the snapshot of the start undoes all of this. A snapshot taken in the
+  loop contains the loop, so to go on with the program, restore an earlier one.
+  A command that exchanges its data with the CPU (HMMC, LMMC, LMCM) never ends
+  this way: do not repeat the last step, and compare it as it is. If the routine
+  only queues commands that an interrupt handler sends, leave `iff1` and `iff2`
+  as they are.
+- A version that needs a different time: everything after it happens at other
+  moments, so counters and stack bytes in RAM differ. Compare the routine's own
+  output, not all of RAM.
+- A breakpoint with `skip`: `op=restore` does not set back the hits it has
+  counted. Set it again before step 3.
+
 - `ranges` is up to 8 of `address/count` joined with commas, each up to 262144
   bytes, with the addresses of `bmsx_mem_read`. A segment range can continue
   into the next segments, so `ram:seg0/0x20000` is the first 128 kB of the
@@ -1104,7 +1133,10 @@ On the socket the reply has `equal`, `snapshot`, `saved_tick`, `saved_pc` and
 `ranges`. Each range has `at`, `count`, `equal`, `diff_bytes`, `diff_runs`,
 `crc32` and `saved_crc32`, `first_diff` and `last_diff` (offsets in the range)
 when it differs, and `diffs`: the runs listed, each with `offset`, `at`,
-`count` and the first 16 bytes `live` and `saved` in hex.
+`count` and the first 16 bytes `live` and `saved` in hex. A `vram:` range also
+has `vdp_busy` (a VDP command is running now) and `saved_vdp_busy` (one was
+running when the snapshot was taken). The reply to `snapshot.take` has
+`vdp_busy` too.
 
 ## Writing memory to a file (bmsx_mem_dump)
 
@@ -1125,8 +1157,10 @@ another program. It needs Full access.
   not changed.
 
 On the socket the reply has `path`, `bytes` and `ranges`, each with `at`,
-`file_offset`, `count` and `crc32` (the CRC-32 of zip files, as a number). With
-`snapshot` it also has `snapshot`, `saved_tick` and `saved_pc`.
+`file_offset`, `count` and `crc32` (the CRC-32 of zip files, as a number). A
+`vram:` range also has `vdp_busy`: a VDP command was running at the moment
+written, so the picture is unfinished. With `snapshot` the reply also has
+`snapshot`, `saved_tick` and `saved_pc`.
 
 ## Typing (bmsx_type), keys and the screen (PNG, screenshots)
 

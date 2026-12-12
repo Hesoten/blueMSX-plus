@@ -138,7 +138,11 @@ const McpTool mcpTools[] = {
     "ones stored in RAM and video memory; a read by the Z80 can differ, as at 0xFFFF or SCC "
     "registers. A range is refused if its paging or VRAM layout has changed since the take, "
     "or if the snapshot does not contain it (a ROM). Needs a paused machine and does not "
-    "change it.",
+    "change it. If the reply to the take or the compare says that a VDP command was "
+    "running, the picture is unfinished on that side; the steps to let it finish are in "
+    "bmsx_reference topic=mem_compare. "
+    "If the versions need different times, counters and stack bytes in RAM differ too, so "
+    "compare the routine's own output.",
     SCHEMA("\"properties\":{" RANGES_PROPERTY ","
            "\"snapshot\":{\"type\":\"string\",\"description\":\"the name given to bmsx_snapshot "
            "op=take; an empty string is the one with no name\"},"
