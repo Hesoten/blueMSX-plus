@@ -23,10 +23,12 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ImGuiTheme.h"
 #include "VdpParts.h"
+#include "ToolText.h"
 
 #ifndef BLUEMSX_IMGUI_CONFIG
 #error "Build ImGui files with IMGUI_USER_CONFIG set to imconfig_bluemsx.h"
@@ -152,6 +154,13 @@ void steadyTooltip(SteadyTip& t, ImGuiID id, const char* text)
     if (steadyTipBegin(t, id)) snprintf(t.text, sizeof(t.text), "%s", text);
     ImGui::TextUnformatted(t.text);
     steadyTipEnd(t);
+}
+
+const char* pausedText(bool unknown)
+{
+    /* The strings start with a space for the status line; skip it here. */
+    const char* text = ts(unknown ? TS_OUT_PAUSED_UNKNOWN : TS_OUT_PAUSED);
+    return text + strspn(text, " ");
 }
 
 float monoWidth(const char* const* texts, int n)

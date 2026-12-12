@@ -59,6 +59,8 @@ bool steadyTipBegin(SteadyTip& t, ImGuiID id);
 /* Ends t's tooltip, noting its width as the auto-fit counts it. */
 void steadyTipEnd(SteadyTip& t);
 void steadyTooltip(SteadyTip& t, ImGuiID id, const char* text);
+/* The tooltip text for a picture paused mid-frame. unknown: there is no previous frame to show below the beam. */
+const char* pausedText(bool unknown);
 /* The widest of n texts in the monospace font, as a fixed table column's width: without it
 ** the column fits the cells of the frame before, which on its first frame are none. */
 float monoWidth(const char* const* texts, int n);
