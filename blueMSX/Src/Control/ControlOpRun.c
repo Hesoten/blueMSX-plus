@@ -21,6 +21,8 @@
 ******************************************************************************
 */
 #include "ControlOp.h"
+#include "ControlAddress.h"
+#include "ControlAddressArg.h"
 #include "ControlStep.h"
 #include "ControlBreakCond.h"
 #include "ControlWatch.h"
@@ -626,9 +628,79 @@ int ctrlOpRun(CtrlCall* call)
     return replied != 0 ? replied : reportRunState(call, how);
 }
 
+/* The at and count of run.until, and whether the machine was paused when they were read. */
+typedef struct {
+    int          given;
+    int          paused;        /* a view was taken, so the machine is paused at PC */
+    CtrlAddrInfo info;
+    char         at[64];
+    UInt32       count;
+} RunTarget;
+
+/* Reads at and count, if given, and keeps call's view until the stop is armed. Returns 0, or
+** the refusal. */
+static int readRunTarget(CtrlCall* call, RunTarget* target)
+{
+    CtrlAddr addr;
+    Int64    count = CTRL_RUN_UNTIL_COUNT_MIN;
+    int      refused;
+
+    target->given = ctrlCallGiven(call, "at");
+    if (!target->given) {
+        return !ctrlCallGiven(call, "count") ? 0 :
+               ctrlReplyError(call, "bad_arg", "\"count\" goes with at: it is the number of "
+                              "arrivals at that address");
+    }
+    if (ctrlCallInt64(call, "count", &count) &&
+        (count < CTRL_RUN_UNTIL_COUNT_MIN || count > CTRL_RUN_UNTIL_COUNT_MAX))
+    {
+        return ctrlReplyErrorf(call, "out_of_range", "count must be between %d and %d",
+                               CTRL_RUN_UNTIL_COUNT_MIN, CTRL_RUN_UNTIL_COUNT_MAX);
+    }
+    target->count = count > 0 ? (UInt32)count : CTRL_RUN_UNTIL_COUNT_MIN;
+    if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0 ||
+        (refused = ctrlRefuseAccess(call, ctrlViewTakeBest(&call->view,
+                                                           CTRL_VIEW_TIMEOUT_MS))) != 0 ||
+        (refused = ctrlAddrArgReadCode(call, CTRL_ADDR_ARG_NEEDS_MACHINE, "bmsx_run_until",
+                                       &addr, &target->info)) != 0 ||
+        (refused = ctrlAddrArgRefusePastEnd(call, &addr)) != 0 ||
+        (refused = ctrlAddrArgRefusePagedOut(call, &target->info, "to wait for")) != 0)
+    {
+        return refused;
+    }
+    target->paused = call->view.held == DBG_ACCESS_VIEW;
+    ctrlAddrPrint(&target->info.canonical, target->at, sizeof(target->at));
+    if (!target->paused && addr.space == CTRL_SPACE_CPU && target->info.canonical.segment >= 0) {
+        ctrlTextAdd(&call->text, "waiting for %s. %s\n", target->at, CTRL_TEXT_RUNNING_LAYOUT);
+    }
+    return 0;
+}
+
+/* Reports whether the target was reached. stop is the stop that ended the run, or NULL if
+** there was none. */
+static void reportRunTarget(CtrlCall* call, const RunTarget* target, const CtrlStop* stop,
+                            UInt32 arrivals)
+{
+    int reached = stop != NULL && stop->breakHit.runStop;
+
+    if (!target->given) {
+        return;
+    }
+    jsonOutString(&call->out, "at", target->at);
+    jsonOutBool(&call->out, "reached", reached);
+    jsonOutUInt(&call->out, "arrivals", arrivals);
+    ctrlTextAdd(&call->text, "%s was %sreached", target->at, reached ? "" : "not ");
+    if (target->count > 1) {
+        ctrlTextAdd(&call->text, reached ? ": arrival %u of %u" :
+                    " often enough: %u of %u arrivals", (unsigned)arrivals,
+                    (unsigned)target->count);
+    }
+    ctrlTextAdd(&call->text, "\n");
+}
+
 /* If the machine is in an unread stop, reports it instead of running. Returns 0 if not,
 ** else the reply. */
-static int reportUnreadStop(CtrlCall* call)
+static int reportUnreadStop(CtrlCall* call, const RunTarget* target)
 {
     CtrlStop stop;
 
@@ -642,6 +714,8 @@ static int reportUnreadStop(CtrlCall* call)
     jsonOutUInt(&call->out, "stop_seq", stop.seq);
     ctrlTextAdd(&call->text, "this stop happened before the call and nothing ran; "
                 "call again to continue\n");
+    /* This call ran nothing, so report reached=false. */
+    reportRunTarget(call, target, NULL, 0);
     ctrlStatusDescribe(&call->text, &call->out, stop.reason, EMU_PAUSED);
     ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
@@ -650,7 +724,7 @@ static int reportUnreadStop(CtrlCall* call)
 
 /* The wait ended with no stop: why, and what the machine is doing. Returns 0 when it is a
 ** plain timeout said in the text, else the refusal. */
-static int reportNoStop(CtrlCall* call, Int32 timeout)
+static int reportNoStop(CtrlCall* call, const RunTarget* target, UInt32 arrivals, Int32 timeout)
 {
     int state = (int)emulatorGetState();
 
@@ -677,12 +751,61 @@ static int reportNoStop(CtrlCall* call, Int32 timeout)
     else {
         ctrlTextAdd(&call->text, "still running after %d ms\n", (int)timeout);
     }
+    reportRunTarget(call, target, NULL, arrivals);
     return 0;
+}
+
+/* Resumes the machine, or lets it run on, and waits for a stop. The target is armed only in
+** this function, which clears it before returning. Returns non-zero with a stop, else 0, with
+** *refused set when the machine was not resumed. */
+static int runToStop(CtrlCall* call, const RunTarget* target, Int32 timeout, CtrlStop* stop,
+                     UInt32* arrivals, int* refused)
+{
+    const CtrlAddr* at = &target->info.canonical;
+    /* With a target, use the state from when it was read, as the machine may have stopped since. */
+    int paused = target->given ? target->paused : emulatorGetState() == EMU_PAUSED;
+    int stopped = 0;
+
+    *refused  = 0;
+    *arrivals = 0;
+    if (paused) {
+        /* Report only a stop from this run. */
+        call->session->stopCursor = ctrlStopSeq();
+    }
+    else {
+        /* Skip unread stops from earlier runs. */
+        while (ctrlStopGet(call->session->stopCursor, stop) &&
+               stop->runGeneration != emulatorGetStateSeq())
+        {
+            call->session->stopCursor = stop->seq;
+        }
+    }
+    if (target->given) {
+        dbgSetRunStop(at->slot, at->subSlot, at->segment >= 0 ? at->segment : -1,
+                      at->segment >= 0 ? (int)at->offset : target->info.z80Address,
+                      target->count, paused);
+        ctrlCallReleaseView(call);
+    }
+    if (paused && (*refused = refuseResume(call, dbgResume())) == 0) {
+        ctrlActivityNoteOn(CTRL_ACT_RUN_UNTIL_STOP, target->given ? target->at : NULL, NULL,
+                           CTRL_ACT_DONE);
+    }
+    /* Hold no view while waiting: the machine must run to reach a stop. */
+    if (*refused == 0) {
+        stopped = ctrlStopWait(call->session->stopCursor, timeout, stop);
+    }
+    /* Reached just as the wait ended: its stop is about to be posted. */
+    if (target->given && dbgClearRunStop(arrivals) && !stopped && *refused == 0) {
+        stopped = ctrlStopWait(call->session->stopCursor, 1000, stop);
+    }
+    return stopped;
 }
 
 int ctrlOpRunUntil(CtrlCall* call)
 {
-    CtrlStop stop;
+    CtrlStop  stop;
+    RunTarget target = { 0 };
+    UInt32    arrivals;
     Int32 timeout = ctrlCallInt(call, "timeout_ms", CTRL_RUN_UNTIL_TIMEOUT_MS_DEFAULT);
     int   pauseAtTimeout = ctrlCallBool(call, "pause_at_timeout", 0);
     int   replied;
@@ -691,32 +814,18 @@ int ctrlOpRunUntil(CtrlCall* call)
         return ctrlReplyErrorf(call, "out_of_range", "timeout_ms must be between %d and %d",
                                CTRL_RUN_UNTIL_TIMEOUT_MS_MIN, CTRL_RUN_UNTIL_TIMEOUT_MS_MAX);
     }
-    if ((replied = reportUnreadStop(call)) != 0) {
+    if ((replied = readRunTarget(call, &target)) != 0 ||
+        (replied = reportUnreadStop(call, &target)) != 0)
+    {
+        ctrlCallReleaseView(call);
         return replied;
     }
 
-    if (emulatorGetState() == EMU_PAUSED) {
-        /* Report only a stop from this run. */
-        call->session->stopCursor = ctrlStopSeq();
-        if ((replied = refuseResume(call, dbgResume())) != 0) {
-            return replied;
-        }
-        ctrlActivityNoteOn(CTRL_ACT_RUN_UNTIL_STOP, NULL, NULL, CTRL_ACT_DONE);
-    }
-    else {
-        /* Skip unread stops from earlier runs. */
-        while (ctrlStopGet(call->session->stopCursor, &stop) &&
-               stop.runGeneration != emulatorGetStateSeq())
-        {
-            call->session->stopCursor = stop.seq;
-        }
-    }
-
-    /* Hold no view while waiting: the machine must run to reach a stop. */
-    if (ctrlStopWait(call->session->stopCursor, timeout, &stop)) {
+    if (runToStop(call, &target, timeout, &stop, &arrivals, &replied)) {
         call->session->stopCursor = stop.seq;
         jsonOutString(&call->out, "reason", ctrlStopReasonText(stop.reason));
         jsonOutUInt(&call->out, "stop_seq", stop.seq);
+        reportRunTarget(call, &target, &stop, arrivals);
         /* Not emulatorGetState(), which lags the stop. */
         ctrlStatusDescribe(&call->text, &call->out, stop.reason,
                            stop.reason == CTRL_STOP_MACHINE ? machineStopState(&stop)
@@ -724,7 +833,9 @@ int ctrlOpRunUntil(CtrlCall* call)
         ctrlWatchDescribeStop(&call->text, &call->out, &stop);
         ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     }
-    else if ((replied = reportNoStop(call, timeout)) != 0) {
+    else if (replied != 0 ||
+             (replied = reportNoStop(call, &target, arrivals, timeout)) != 0)
+    {
         return replied;
     }
     else if (pauseAtTimeout && dbgPause()) {

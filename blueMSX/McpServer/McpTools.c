@@ -231,9 +231,15 @@ const McpTool mcpTools[] = {
 {
     "bmsx_run_until",
     "Let the machine run and wait for it to stop, reporting why. This is how "
-    "to wait for a breakpoint: do not poll bmsx_status in a loop. With "
-    "pause_at_timeout, a wait that times out pauses the machine, so it can be read.",
-    SCHEMA("\"properties\":{"
+    "to wait for a breakpoint: do not poll bmsx_status in a loop. With at, it runs until the CPU "
+    "reaches that address (the next arrival when PC is already there), without setting or changing "
+    "a breakpoint; nothing stays set after the call. With pause_at_timeout, a wait that times "
+    "out pauses the machine, so it can be read.",
+    SCHEMA("\"properties\":{" AT_PROPERTY ","
+           "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_RUN_UNTIL_COUNT_MIN) ","
+           "\"minimum\":" CTRL_STR(CTRL_RUN_UNTIL_COUNT_MIN) ",\"maximum\":"
+           CTRL_STR(CTRL_BREAK_SKIP_MAX) ",\"description\":\"with at: stop at this arrival there, "
+           "counted from this call\"},"
            "\"timeout_ms\":{\"type\":\"integer\",\"default\":"
            CTRL_STR(CTRL_RUN_UNTIL_TIMEOUT_MS_DEFAULT) ","
            "\"minimum\":" CTRL_STR(CTRL_RUN_UNTIL_TIMEOUT_MS_MIN) ",\"maximum\":"

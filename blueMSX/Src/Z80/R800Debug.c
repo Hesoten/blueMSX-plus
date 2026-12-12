@@ -181,6 +181,11 @@ static int dbgWriteRegister(R800Debug* dbg, char* name, int regIndex, UInt32 val
 }
 
 
+UInt32 r800DebugInstructionCount(void)
+{
+    return dbg != NULL ? dbg->r800->instCnt : 0;
+}
+
 /* The callbacks get the CPU's ref, which is NULL, so this reads the one CPU directly. */
 static int cpuWaitsInHalt(void)
 {

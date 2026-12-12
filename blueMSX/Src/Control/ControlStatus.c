@@ -82,6 +82,8 @@ static void statusState(CtrlText* text, int stopReason, EmuState state)
         /* The JSON reason keeps the short word; this line says what it covers. */
         ctrlTextAdd(text, "   stopped by: %s",
                     stopReason == CTRL_STOP_MACHINE ? "machine stopped, reset or replaced" :
+                    stopReason == CTRL_STOP_RUN_TARGET ? "arrived at the address given to "
+                                                         "bmsx_run_until" :
                     stopReason == CTRL_STOP_PROFILE ? "profile, as until was reached; read the "
                                                       "result with bmsx_profile op=read"
                                                     : ctrlStopReasonText(stopReason));

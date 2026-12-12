@@ -180,6 +180,33 @@ int ctrlAddrArgRead(CtrlCall* call, int flags, CtrlAddr* addr)
            ? 0 : ctrlReplyError(call, "bad_address", err);
 }
 
+int ctrlAddrArgReadCode(CtrlCall* call, int flags, const char* what, CtrlAddr* addr,
+                        CtrlAddrInfo* info)
+{
+    int refused;
+
+    if ((refused = ctrlAddrArgRead(call, flags, addr)) != 0 ||
+        (refused = ctrlAddrArgResolve(call, addr, info)) != 0)
+    {
+        return refused;
+    }
+    if (info->canonical.space != CTRL_SPACE_SLOT) {
+        return ctrlReplyErrorf(call, "bad_address",
+                               "%s needs an address in a slot, where code can run", what);
+    }
+    return 0;
+}
+
+int ctrlAddrArgRefusePagedOut(CtrlCall* call, const CtrlAddrInfo* info, const char* what)
+{
+    if (info->canonical.segment >= 0 || info->z80Address >= 0) {
+        return 0;
+    }
+    return ctrlReplyErrorf(call, "paged_out",
+                           "no segment is known for that address and the slot is not "
+                           "paged in there, so there is no address %s", what);
+}
+
 int ctrlAddrArgRefuseNoVram(CtrlCall* call, UInt32 address, UInt32 size, int mode)
 {
     Int32    unbacked = ctrlVramUnbacked(address, size, mode);

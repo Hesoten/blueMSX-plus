@@ -961,9 +961,30 @@ stop the machine is paused at is reported the same way. The stop reasons are:
   or a step back, by a frame or to a screen update, arrived or could go back no
   further; or a rewind or max speed hold that began from a pause was released;
   or that rewind reached the oldest moment it keeps.
+- `arrived`: the address given in `at` was reached (see below).
 - `profile`: the `until` of `bmsx_profile` was reached.
 - `restore`: a snapshot was restored, and the machine has not run since.
 - `machine`: stopped, reset or replaced.
+
+`bmsx_run_until at=ADDRESS` runs until the CPU reaches that address, without a
+breakpoint of your own to set and clear. `at` takes the same forms as for
+`bmsx_break`, and an address in a mapper slot means the segment paged in there
+at the call. `count=N` stops at the Nth arrival, counted from 0 at every call.
+
+- If PC is already at that address, the stop is the next arrival there.
+- If something else stops the machine first, the reply gives that reason and
+  says that the address was not reached. The stop at the address is removed then,
+  and also after a timeout, a reset or a lost connection.
+- It is separate from your breakpoints and is not in their list. A breakpoint
+  set at the same address counts, logs and stops as usual. When it stops as
+  well, the reason is `breakpoint`.
+- An arrival in an interrupt handler or in a recursive call counts as well. SP
+  in the reply shows which one it is.
+- To time a routine, use `bmsx_profile`, not two stops: when an interrupt is
+  accepted right after the RET, its handler runs before the stop at the return
+  address.
+- On the socket, the reply has `at` (with the slot and segment), `reached` and
+  `arrivals`, also after a timeout.
 
 Each step waits for the emulator's next frame when it syncs to the display,
 so a long step count is slower than a breakpoint with `run_until`. After a
@@ -1068,22 +1089,42 @@ file use `--state` at launch.
 ## Comparing memory with a snapshot (bmsx_mem_compare)
 
 `bmsx_mem_compare` compares memory as it is now with the same memory in a
-snapshot and lists the bytes that differ. To check that a new version of a
-routine gives the same result as the old one:
+snapshot and lists the bytes that differ. `snapshot` is required: `""` is the
+one with no name.
 
-1. Pause where the routine is called and take the start: `bmsx_snapshot
-   op=take`.
-2. Run the old version to its end (a breakpoint and `bmsx_run_until`) and take
-   the result: `op=take name=old`.
-3. Go back with `op=restore`, switch to the new version (write its address to
-   PC, or write its bytes) and run it to its end.
-4. `bmsx_mem_compare ranges=0xC000/0x2000,vram:0/0x8000 snapshot=old`.
+To check that a new version of a routine (NEW) gives the same result as the old
+one (OLD), at a real call in the program:
 
-Two moments need two snapshots, here the one with no name and `old`.
-`snapshot` is therefore required: `""` is the one with no name.
+1. `bmsx_run_until at=@OLD`: the machine stops at the routine, with real inputs.
+2. `bmsx_mem_read at=sp count=2`: the return address (RET), low byte first.
+3. `bmsx_snapshot op=take name=in`.
+4. `bmsx_run_until at=RET`: the reply shows the registers after the old version.
+5. `bmsx_snapshot op=take name=old`.
+6. `bmsx_snapshot op=restore name=in`.
+7. `bmsx_reg_write reg=pc value=@NEW`, or write the new bytes over the old ones
+   with `bmsx_mem_write`.
+8. `bmsx_run_until at=RET`.
+9. `bmsx_mem_compare ranges=0xC000/0x1000,vram:0/0x4000 snapshot=old`. It does
+   not compare the registers: compare those in the replies to steps 4 and 8.
 
-Three things can give a result that is not the routine's fault:
+To choose the inputs yourself, prepare them before step 3. Set each register
+with `bmsx_reg_write`, PC (OLD) and SP included, and write a return address
+where SP points: `bmsx_mem_write at=sp data="00 C7"` for RET=0xC700. Steps 1 and
+2 are then not needed. The snapshot `in` contains the registers, the stack and
+the return address for both versions. For another input, restore `in`, change
+only what differs, and take it again.
 
+Limits, and differences that are not the routine's fault:
+
+- Interrupts: the handlers change RAM and the bytes below SP, at other points
+  when the versions need different times. Set `iff1` and `iff2` to 0 with
+  `bmsx_reg_write` before step 3. This does not help when the routine contains
+  EI, and a routine that waits for an interrupt then never returns.
+- RET: choose an address that the routine does not run through itself. After
+  a RET, SP is 2 higher than at the start of the routine; check it in steps 4
+  and 8. A routine that reads inline bytes after its CALL returns to the address
+  after them. For one that does not return with RET, give the address where it
+  ends.
 - A VDP command that is still running: the picture is unfinished on that side.
   The replies to the take, the compare and the dump say when a command was
   running (`vdp_busy` and `saved_vdp_busy` below). A reply without such a
@@ -1108,8 +1149,14 @@ Three things can give a result that is not the routine's fault:
 - A version that needs a different time: everything after it happens at other
   moments, so counters and stack bytes in RAM differ. Compare the routine's own
   output, not all of RAM.
+- A patch in ROM: a snapshot does not contain the ROM, so `op=restore` does not
+  put the old bytes back. Keep both versions in memory at different addresses,
+  or write the old bytes back yourself.
 - A breakpoint with `skip`: `op=restore` does not set back the hits it has
-  counted. Set it again before step 3.
+  counted. `count` of `bmsx_run_until` starts from 0 at every call.
+- Memory outside the ranges, disks, tapes and flash are not compared.
+
+The arguments and their limits:
 
 - `ranges` is up to 8 of `address/count` joined with commas, each up to 262144
   bytes, with the addresses of `bmsx_mem_read`. A segment range can continue

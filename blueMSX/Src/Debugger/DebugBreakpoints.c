@@ -80,6 +80,14 @@ static BreakRecord plainRecord[MAX_PLAIN_RECORDS];
 static volatile UInt8 plainRecordAt[0x10000];
 /* Where a step over or out stops, regardless of breakpoints there. */
 static volatile UInt8 stepStop[0x10000];
+/* The stop of dbgSetRunStop, outside segmentBp so that a breakpoint there keeps its entry.
+** Only the emulation thread writes the arrivals while it is in use. */
+static SegmentBreakpoint runStop;
+static volatile UInt32 runStopCount;
+static volatile UInt32 runStopArrivals;
+static volatile int    runStopSkipFirst;
+static UInt16 runStopSkipPc;
+static UInt32 runStopSkipInstruction; /* the instruction count there */
 static DbgBreakHit lastHit;
 /* Bumped by every fill, so each set of a condition has its own resetAsked. */
 static UInt32 fillStamp;
@@ -111,19 +119,25 @@ static int segmentSizeOrBankSize(int slot, int subSlot)
     return segmentSize > 0 ? segmentSize : 0x2000;
 }
 
+static int isArmedAt(const SegmentBreakpoint* bp, UInt16 address)
+{
+    int n;
+
+    for (n = 0; bp->inUse && n < bp->armedCount; n++) {
+        if (bp->armed[n] == address) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int someSegmentWants(UInt16 address)
 {
     int i;
-    int n;
 
     for (i = 0; i < MAX_SEGMENT_BREAKPOINTS; i++) {
-        if (!segmentBp[i].inUse) {
-            continue;
-        }
-        for (n = 0; n < segmentBp[i].armedCount; n++) {
-            if (segmentBp[i].armed[n] == address) {
-                return 1;
-            }
+        if (isArmedAt(&segmentBp[i], address)) {
+            return 1;
         }
     }
 
@@ -132,7 +146,8 @@ static int someSegmentWants(UInt16 address)
 
 static int someoneWants(UInt16 address)
 {
-    return plainBreakpoint[address] || stepStop[address] || someSegmentWants(address);
+    return plainBreakpoint[address] || stepStop[address] || isArmedAt(&runStop, address) ||
+           someSegmentWants(address);
 }
 
 /* Every bank that can show the segment, as a device claims it even while it reports none
@@ -340,6 +355,53 @@ void dbgClearStepStop(UInt16 address)
         boardClearBreakpoint(address);
     }
     unlockWriters();
+}
+
+/* Retires the run stop, with the writers' lock held. */
+static void dropRunStop(void)
+{
+    if (runStop.inUse) {
+        rearmSegment(&runStop, 0);
+    }
+}
+
+void dbgSetRunStop(int slot, int subSlot, int segment, int offset, UInt32 count, int skipFirst)
+{
+    const CpuRegs* regs = r800DebugRegisters();
+
+    lockWriters();
+    dropRunStop();
+    runStop.slot    = slot;
+    runStop.subSlot = subSlot;
+    runStop.segment = segment;
+    runStop.offset  = offset;
+    runStopCount    = count;
+    runStopArrivals = 0;
+    runStopSkipFirst = skipFirst && regs != NULL;
+    if (runStopSkipFirst) {
+        runStopSkipPc          = regs->PC.W;
+        runStopSkipInstruction = r800DebugInstructionCount();
+    }
+    archMemoryBarrier();
+    runStop.inUse = 1;
+    if (segment >= 0) {
+        armSegment(&runStop);
+    }
+    else {
+        runStop.armed[0]   = (UInt16)offset;
+        runStop.armedCount = 1;
+        boardSetBreakpoint((UInt16)offset);
+    }
+    unlockWriters();
+}
+
+int dbgClearRunStop(UInt32* arrivals)
+{
+    lockWriters();
+    dropRunStop();
+    *arrivals = runStopArrivals;
+    unlockWriters();
+    return *arrivals >= runStopCount;
 }
 
 int dbgHasBreakpoint(UInt16 address)
@@ -648,6 +710,8 @@ void dbgBreakpointsOnEmulatorStart(void)
 
     /* The new CPU has none: the kept ones are set here, and plugins set theirs after this. */
     lockWriters();
+    runStop.inUse      = 0;
+    runStop.armedCount = 0;
     for (i = 0; i < 0x10000; i++) {
         plainBreakpoint[i] = keptBreakpoint[i];
         unkeptBreakpoint[i] = 0;
@@ -668,11 +732,14 @@ void dbgBreakpointsOnCartridgeChanged(void)
 {
     int i;
 
-    if (segmentBpCount == 0) {
+    if (segmentBpCount == 0 && !runStop.inUse) {
         return;
     }
     /* A cartridge change reports other segments: arm where they are now, drop the rest. */
     lockWriters();
+    if (runStop.inUse && runStop.segment >= 0) {
+        rearmSegment(&runStop, 1);
+    }
     for (i = 0; i < MAX_SEGMENT_BREAKPOINTS; i++) {
         if (segmentBp[i].inUse) {
             rearmSegment(&segmentBp[i], 1);
@@ -882,6 +949,31 @@ static int breakpointStops(BreakRecord* record, UInt16 address, int mode, DbgBre
     return 2;
 }
 
+/* Counts an arrival at the run stop; non-zero when it is the one to stop at. */
+static int runStopReached(UInt16 address)
+{
+    int skips;
+    int slot;
+    int subSlot;
+    int bank;
+
+    if (!isArmedAt(&runStop, address)) {
+        return 0;
+    }
+    if (runStop.segment >= 0 &&
+        (segmentPagedAt(address, &slot, &subSlot, &bank) != runStop.segment ||
+         slot != runStop.slot || subSlot != runStop.subSlot ||
+         address - bank * 0x2000 != runStop.offset))
+    {
+        return 0;
+    }
+    /* A pause stops before the breakpoint test, so the instruction it stopped at comes here. */
+    skips = runStopSkipFirst && address == runStopSkipPc &&
+            r800DebugInstructionCount() == runStopSkipInstruction;
+    runStopSkipFirst = 0;
+    return !skips && ++runStopArrivals == runStopCount;
+}
+
 /* Evaluates every breakpoint at address, so each counts its hit even after one stops. */
 static int decide(UInt16 address, int mode, DbgBreakHit* hit)
 {
@@ -898,6 +990,10 @@ static int decide(UInt16 address, int mode, DbgBreakHit* hit)
     hit->address = address;
     hit->segment = -1;
 
+    if (mode == DECIDE_COUNT && runStopReached(address)) {
+        stops = 1;
+        hit->runStop = 1;
+    }
     if (unkeptBreakpoint[address]) {
         stops = 1;
         hit->byUser = 1;

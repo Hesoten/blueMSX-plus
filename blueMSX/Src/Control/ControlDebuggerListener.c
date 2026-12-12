@@ -51,6 +51,7 @@ static void onPause(void* ref, int cause, UInt32 runGeneration)
     int    watchAccess = DBG_WATCH_ON_WRITE;
     int    watchPc = -1;
     UInt32 watchLogFullId = 0;
+    int    reason = ctrlStopReasonOf(cause);
     DbgBreakHit breakHit;
 
     if (cause == DBG_STOP_WATCH) {
@@ -59,8 +60,11 @@ static void onPause(void* ref, int cause, UInt32 runGeneration)
     }
     if (cause == DBG_STOP_BREAKPOINT) {
         dbgBreakpointLastHit(&breakHit);
+        if (breakHit.runStop && !breakHit.byUser) {
+            reason = CTRL_STOP_RUN_TARGET;
+        }
     }
-    ctrlStopPost(ctrlStopReasonOf(cause), runGeneration, watchType, watchAddress, watchMode,
+    ctrlStopPost(reason, runGeneration, watchType, watchAddress, watchMode,
                  watchKind, watchAccess, watchPc, watchLogFullId,
                  cause == DBG_STOP_BREAKPOINT ? &breakHit : NULL);
 }

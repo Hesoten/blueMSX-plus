@@ -37,6 +37,12 @@ int  ctrlAddrArgReadText(CtrlCall* call, const char* typed, int flags, CtrlAddr*
                          char* err, int errLen);
 /* Refuses an address not on this machine, or atUnread; else fills info. */
 int  ctrlAddrArgResolve(CtrlCall* call, const CtrlAddr* addr, CtrlAddrInfo* info);
+/* Reads "at" and resolves it for code: refuses video memory, saying that what needs a slot. */
+int  ctrlAddrArgReadCode(CtrlCall* call, int flags, const char* what, CtrlAddr* addr,
+                         CtrlAddrInfo* info);
+/* Refuses a slot without segments that is not paged in there, so it has no Z80 address to
+** use as what says ("to put a breakpoint at"). */
+int  ctrlAddrArgRefusePagedOut(CtrlCall* call, const CtrlAddrInfo* info, const char* what);
 /* Refuses a segment past the slot's last one, which has no memory, or atUnread. */
 int  ctrlAddrArgRefusePastEnd(CtrlCall* call, const CtrlAddr* addr);
 /* Refuses a vram: range with a byte that has no video memory in that screen mode. */

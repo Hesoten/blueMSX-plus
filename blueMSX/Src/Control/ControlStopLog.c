@@ -71,6 +71,7 @@ const char* ctrlStopReasonText(int reason)
     case CTRL_STOP_FRAME:      return "frame";
     case CTRL_STOP_PROFILE:    return "profile";
     case CTRL_STOP_RESTORE:    return "restore";
+    case CTRL_STOP_RUN_TARGET: return "arrived";
     default:                   return "unknown";
     }
 }

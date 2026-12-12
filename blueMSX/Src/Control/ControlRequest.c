@@ -90,6 +90,7 @@ static const CtrlArg stackArgs[] = {
     { "count", CTRL_ARG_INT, 0 }, { "history", CTRL_ARG_INT, 0 }, { NULL }
 };
 static const CtrlArg runUntilArgs[] = {
+    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 },
     { "timeout_ms", CTRL_ARG_INT, 0 }, { "pause_at_timeout", CTRL_ARG_BOOL, 0 }, { NULL }
 };
 static const CtrlArg resetArgs[] = {
@@ -240,7 +241,8 @@ static const CtrlOp opTable[] = {
       "  stack        count, history  (history: the last N instructions run)\n" },
     { "run.until",         CTRL_OP_CHANGES, CTRL_OP_SELF, ctrlOpRunUntil, OP_ARGS(runUntilArgs),
       CTRL_ACT_RUN_UNTIL_STOP,
-      "  run.until    timeout_ms, pause_at_timeout\n" },
+      "  run.until    at, count, timeout_ms, pause_at_timeout  (at: until the count-th arrival\n"
+      "                          there, apart from the breakpoints)\n" },
     { "reset",             CTRL_OP_CHANGES, CTRL_OP_SELF, ctrlOpReset, OP_ARGS(resetArgs),
       CTRL_ACT_DENIED,
       "  reset        how = hard|soft\n" },

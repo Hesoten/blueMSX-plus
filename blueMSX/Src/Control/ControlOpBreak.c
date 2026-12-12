@@ -50,13 +50,12 @@ static int applyBreak(CtrlCall* call, const CtrlAddrInfo* info, int setting,
                       const DbgBreakCondition* cond, const char* when)
 {
     CtrlBreakCondAt at;
+    int refused = ctrlAddrArgRefusePagedOut(call, info, !setting && emulatorGetState() == EMU_RUNNING
+                                            ? "to put a breakpoint at. " CTRL_TEXT_RUNNING_LAYOUT
+                                            : "to put a breakpoint at");
 
-    if (info->canonical.segment < 0 && info->z80Address < 0) {
-        return ctrlReplyErrorf(call, "paged_out",
-                               "no segment is known for that address and the slot is not "
-                               "paged in there, so there is no address to put a breakpoint "
-                               "at%s", !setting && emulatorGetState() == EMU_RUNNING
-                               ? ". " CTRL_TEXT_RUNNING_LAYOUT : "");
+    if (refused != 0) {
+        return refused;
     }
     breakAtOf(info, &at);
     /* A segment one stops only while that segment is paged in. */
@@ -256,16 +255,10 @@ static int breakOp(CtrlCall* call, int setting)
     {
         return refused;
     }
-    if ((refused = ctrlAddrArgRead(call, CTRL_ADDR_ARG_NEEDS_MACHINE |
-                                       (setting ? 0 : CTRL_ADDR_ARG_TELLS_KEPT), &addr)) != 0) {
+    if ((refused = ctrlAddrArgReadCode(call, CTRL_ADDR_ARG_NEEDS_MACHINE |
+                                       (setting ? 0 : CTRL_ADDR_ARG_TELLS_KEPT), "a breakpoint",
+                                       &addr, &info)) != 0) {
         return refused;
-    }
-    if ((refused = ctrlAddrArgResolve(call, &addr, &info)) != 0) {
-        return refused;
-    }
-    if (info.canonical.space != CTRL_SPACE_SLOT) {
-        return ctrlReplyError(call, "bad_address",
-                              "a breakpoint needs an address in a slot, where code can run");
     }
     if (setting && (refused = ctrlAddrArgRefusePastEnd(call, &addr)) != 0) {
         return refused;

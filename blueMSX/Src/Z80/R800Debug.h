@@ -68,6 +68,9 @@ int r800DebugBreakpointTested(void);
 ** taken. It is cleared when the CPU resumes, by a reset and by another load. */
 void r800DebugSetResumePoint(int tested);
 
+/* How many instructions the CPU has run; a repeat of LDIR and the like adds none. */
+UInt32 r800DebugInstructionCount(void);
+
 /* On the emulation thread: the start of the instruction running, or -1 when not known. */
 int r800DebugInstructionPc(void);
 

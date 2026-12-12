@@ -273,6 +273,7 @@ typedef struct {
     UInt32 stamp;       /* as in DbgBreakCounts, to tell a later set apart */
     int    logFull;     /* a logpoint's record filled the log, which stopped it */
     UInt32 logFullId;   /* that logpoint's id; hits and matched may be another breakpoint's */
+    int    runStop;     /* dbgSetRunStop's count was reached at address */
 } DbgBreakHit;
 
 void dbgSetBreakpoint(UInt16 address);
@@ -327,6 +328,13 @@ int  dbgGetSegmentBreakpointCounts(int index, DbgBreakCounts* out);
 /* A stop for a step over or out, apart from the user's breakpoints: always stops. */
 void dbgSetStepStop(UInt16 address);
 void dbgClearStepStop(UInt16 address);
+
+/* One stop apart from the breakpoints and not listed with them: the count-th arrival at an offset
+** into a segment, or at a Z80 address when segment is -1. skipFirst passes over the instruction
+** at the PC of a paused machine. A machine start drops it. */
+void dbgSetRunStop(int slot, int subSlot, int segment, int offset, UInt32 count, int skipFirst);
+/* Returns whether it stopped the machine, and in arrivals how often the CPU arrived there. */
+int  dbgClearRunStop(UInt32* arrivals);
 
 /* Once at startup, with debuggerCreateLocks: the lock every writer of the tables takes. */
 void dbgBreakpointsCreateLock(void);
