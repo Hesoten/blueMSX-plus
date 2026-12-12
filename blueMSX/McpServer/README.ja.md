@@ -1076,6 +1076,9 @@ JSON の型が違う値には `bad_arg` を返します。
 操作が受け付けないキーには、そのキーと受け付ける引数の名前を添えて `unknown_arg` を返します(`op` と `id` はどの要求にも付けられます)。
 同じキーが 2 回ある要求と、行全体が 1 つの JSON オブジェクトになっていない要求には `bad_arg` を返します。
 
+`at` と、`reg.write` の `value` には、文字列のほかに数値も指定できます。返答の `pc`、`stopped_at`、`regs` の値を、そのまま送り返せます。
+`at` の数値は、Z80 から見えるアドレスです。`show=vram` を指定した `vdp` では、VRAM のアドレスです。
+
 返答の文は MCP のツール名で書かれています(「pause it first (bmsx_run how=pause)」など)。
 ソケットでは、各ツールが操作に対応します。
 例えば、`bmsx_run` は `run`、`bmsx_break op=set` は `bp.set`、`bmsx_bank` は `bank.list` または `bank.set` です。

@@ -144,7 +144,7 @@
 #define CTRL_TEXT_WANT_INT            "a whole number, as in 16 or \"0x10\""
 #define CTRL_TEXT_WANT_STRING         "a string in quotes, with valid escapes"
 #define CTRL_TEXT_WANT_BOOL           "true or false"
-#define CTRL_TEXT_WANT_INT_OR_STRING  "a whole number or a string"
+#define CTRL_TEXT_WANT_INT_OR_STRING  "a whole number or a string, as in 16 or \"0x10\""
 #define CTRL_PROFILE_TOP_DEFAULT        20
 #define CTRL_PROFILE_TOP_MIN            1
 #define CTRL_PROFILE_TOP_MAX            500

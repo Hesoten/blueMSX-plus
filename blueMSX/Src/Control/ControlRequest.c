@@ -57,16 +57,16 @@ static int ctrlOpHelp(CtrlCall* call);
 
 /* What each op reads, in the order its help row names them. */
 static const CtrlArg bankSetArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "segment", CTRL_ARG_INT_OR_TEXT, 7 }, { NULL }
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "segment", CTRL_ARG_INT_OR_TEXT, 7 }, { NULL }
 };
 static const CtrlArg memReadArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 }, { NULL }
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 }, { NULL }
 };
 static const CtrlArg memWriteArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "data", CTRL_ARG_TEXT, CTRL_LINE_MAX - 1 }, { NULL }
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "data", CTRL_ARG_TEXT, CTRL_LINE_MAX - 1 }, { NULL }
 };
 static const CtrlArg memResolveArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { NULL }
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { NULL }
 };
 static const CtrlArg memCompareArgs[] = {
     { "ranges", CTRL_ARG_TEXT, CTRL_RANGES_MAX * (CTRL_AT_MAX + 1) - 1 },
@@ -78,7 +78,7 @@ static const CtrlArg memDumpArgs[] = {
     { "replace", CTRL_ARG_BOOL, 0 }, { NULL }
 };
 static const CtrlArg regWriteArgs[] = {
-    { "reg", CTRL_ARG_TEXT, 15 }, { "value", CTRL_ARG_TEXT, 95 }, { NULL }
+    { "reg", CTRL_ARG_TEXT, 15 }, { "value", CTRL_ARG_AS_TEXT, 95 }, { NULL }
 };
 static const CtrlArg undoArgs[] = {
     { "count", CTRL_ARG_INT, 0 }, { NULL }
@@ -90,7 +90,7 @@ static const CtrlArg stackArgs[] = {
     { "count", CTRL_ARG_INT, 0 }, { "history", CTRL_ARG_INT, 0 }, { NULL }
 };
 static const CtrlArg runUntilArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 },
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 },
     { "timeout_ms", CTRL_ARG_INT, 0 }, { "pause_at_timeout", CTRL_ARG_BOOL, 0 }, { NULL }
 };
 static const CtrlArg resetArgs[] = {
@@ -101,19 +101,19 @@ static const CtrlArg snapshotArgs[] = {
     { "name", CTRL_ARG_TEXT, 63 }, { NULL }
 };
 static const CtrlArg bpSetArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "when", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX },
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "when", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX },
     { "skip", CTRL_ARG_INT, 0 }, { "log", CTRL_ARG_TEXT, CTRL_BREAK_WHEN_MAX }, { NULL }
 };
 static const CtrlArg bpClearArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { NULL }
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { NULL }
 };
 static const CtrlArg wpSetArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "port", CTRL_ARG_INT, 0 },
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "port", CTRL_ARG_INT, 0 },
     { "condition", CTRL_ARG_TEXT, 15 }, { "value", CTRL_ARG_INT, 0 }, { "size", CTRL_ARG_INT, 0 },
     { "on", CTRL_ARG_TEXT, 15 }, { "log", CTRL_ARG_BOOL, 0 }, { NULL }
 };
 static const CtrlArg wpClearArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "port", CTRL_ARG_INT, 0 }, { "on", CTRL_ARG_TEXT, 15 },
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "port", CTRL_ARG_INT, 0 }, { "on", CTRL_ARG_TEXT, 15 },
     { NULL }
 };
 static const CtrlArg huntStartArgs[] = {
@@ -126,7 +126,7 @@ static const CtrlArg huntListArgs[] = {
     { "first", CTRL_ARG_INT, 0 }, { "count", CTRL_ARG_INT, 0 }, { NULL }
 };
 static const CtrlArg dasmArgs[] = {
-    { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 }, { NULL }
+    { "at", CTRL_ARG_AS_TEXT, CTRL_AT_MAX }, { "count", CTRL_ARG_INT, 0 }, { NULL }
 };
 static const CtrlArg symLoadArgs[] = {
     { "path", CTRL_ARG_TEXT, CTRL_PATH_MAX - 1 }, { "slot", CTRL_ARG_TEXT, 31 },
@@ -151,7 +151,7 @@ static const CtrlArg screenArgs[] = {
 };
 static const CtrlArg vdpArgs[] = {
     { "show", CTRL_ARG_TEXT, 11 }, { "chip", CTRL_ARG_TEXT, 11 }, { "run", CTRL_ARG_INT, 0 },
-    { "item", CTRL_ARG_TEXT, 15 }, { "at", CTRL_ARG_TEXT, 15 }, { "count", CTRL_ARG_INT, 0 },
+    { "item", CTRL_ARG_TEXT, 15 }, { "at", CTRL_ARG_AS_TEXT, 15 }, { "count", CTRL_ARG_INT, 0 },
     { NULL }
 };
 static const CtrlArg devicesArgs[] = {
@@ -487,8 +487,13 @@ static int opVerb(const char* op, const char* request)
 static int namedTarget(const char* request, char target[CTRL_PATH_MAX])
 {
     static const char* const keys[] = { "at", "keys", "reg", NULL };
-    int i;
+    Int64 at;
+    int   i;
 
+    if (jsonGetInt64(request, "at", &at) && !jsonGetString(request, "at", target, CTRL_PATH_MAX)) {
+        snprintf(target, CTRL_PATH_MAX, "0x%04I64X", at);
+        return 0;
+    }
     for (i = 0; keys[i] != NULL; i++) {
         if (jsonGetString(request, keys[i], target, CTRL_PATH_MAX) && target[0] != 0) {
             return 0;

@@ -38,10 +38,18 @@ static int readText(CtrlCall* call, const CtrlArg* arg, CtrlArgValue* value, int
     char* text = argArena + *used;
     int   room = (int)sizeof(argArena) - *used;
     int   result = jsonGetText(call->request, arg->name, text, arg->size + 1 < room ? arg->size + 1 : room);
+    Int64 number;
 
     if (result == JSON_TOO_LONG) {
         return ctrlReplyErrorf(call, "arg_too_long", "\"%s\" is too long: it takes at most %d bytes",
                                arg->name, arg->size);
+    }
+    if (result == JSON_WRONG_TYPE && arg->type == CTRL_ARG_AS_TEXT &&
+        jsonGetInt64(call->request, arg->name, &number) && room > 20)
+    {
+        /* Hexadecimal: only a decimal number typed as text gets a note about how it was read. */
+        sprintf(text, number < 0 ? "%I64d" : "0x%I64X", number);
+        result = JSON_TEXT_OK;
     }
     if (result == JSON_WRONG_TYPE) {
         return ctrlReplyErrorf(call, "bad_arg", "\"%s\" must be %s", arg->name,
@@ -62,7 +70,7 @@ static int readArgument(CtrlCall* call, const CtrlArg* arg, CtrlArgValue* value,
     int kind;
     int flag = 0;
 
-    if (arg->type == CTRL_ARG_TEXT) {
+    if (arg->type == CTRL_ARG_TEXT || arg->type == CTRL_ARG_AS_TEXT) {
         return readText(call, arg, value, used);
     }
     kind = jsonGetKind(call->request, arg->name);

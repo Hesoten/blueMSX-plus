@@ -1309,6 +1309,11 @@ take answers `unknown_arg`, naming it and the ones the op takes; `op` and `id`
 go with every request. A key given twice, or a line that is not one whole JSON
 object, answers `bad_arg`.
 
+`at` and the `value` of `reg.write` can be a number as well as text, so `pc`,
+`stopped_at` and the members of `regs` in a reply can be sent back as they are.
+A number in `at` is an address the Z80 sees, or for `vdp` with `show=vram` a
+video memory address.
+
 Reply texts name the MCP tools, as in "pause it first (bmsx_run how=pause)".
 On the socket each tool is an op: `bmsx_run` is `run`, `bmsx_break op=set` is
 `bp.set`, `bmsx_bank` is `bank.list` or `bank.set`, and so on; `help` lists

@@ -34,8 +34,9 @@
 #define SCHEMA(body) "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\"," \
                      "\"type\":\"object\"," body "}"
 
+/* No type, so that a number is accepted as well. */
 #define AT_PROPERTY \
-    "\"at\":{\"type\":\"string\",\"description\":" \
+    "\"at\":{\"description\":" \
     "\"Where. One of: 0xC000 (what the Z80 sees now), slot1.0:seg5+0x100 (a " \
     "segment of a slot, whether or not it is paged in), ram:seg12+0x1A30 (the " \
     "memory mapper in page 3), vram:0x1B00 (as the program addresses video memory " \
@@ -109,7 +110,7 @@ const McpTool mcpTools[] = {
     "register switches it again. Switch back before resuming if the program should not run "
     "with it.",
     SCHEMA("\"properties\":{"
-           "\"at\":{\"type\":\"string\",\"description\":\"for a switch: the Z80 address "
+           "\"at\":{\"description\":\"for a switch: the Z80 address "
            "of the bank, such as 0x8000, in the slot paged in there now\"},"
            "\"segment\":{\"description\":\"a segment number, counted from the start of the "
            "ROM or flash, or \\\"sram\\\" for the SRAM of an SRAM cartridge; given, it "
@@ -461,7 +462,7 @@ const McpTool mcpTools[] = {
            "\"item\":{\"type\":\"string\",\"description\":\"geo3d, as a string: a face or edge "
            "number for its vertices, rows and VDP commands, or a range such as \\\"0-63\\\" to "
            "list\"},"
-           "\"at\":{\"type\":\"string\",\"description\":\"vram: the first address, written as "
+           "\"at\":{\"description\":\"vram: the first address, written as "
            "in an address: \\\"0x1B00\\\", \\\"1B00h\\\" or decimal\"},"
            "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_MEM_READ_COUNT_DEFAULT)
            ",\"minimum\":" CTRL_STR(CTRL_MEM_READ_COUNT_MIN) ",\"maximum\":"
@@ -699,7 +700,7 @@ const McpTool mcpTools[] = {
            "\"reg\":{\"type\":\"string\",\"description\":"
            "\"AF BC DE HL, the alternates AF1 BC1 DE1 HL1, IX IY SP PC I R IM "
            "IFF1 IFF2, or a half: A F B C D E H L IXH IXL IYH IYL\"},"
-           "\"value\":{\"type\":\"string\",\"description\":"
+           "\"value\":{\"description\":"
            "\"0x4000, 4000h, a decimal number, or a label as @DRAW_SPRITES. A "
            "bare number is decimal.\"}},"
            "\"required\":[\"reg\",\"value\"]"),
@@ -860,7 +861,7 @@ static void refuseUnknownArgument(const McpTool* tool, const char* properties, c
 }
 
 /* Checks a value against the schema's type and, for a string, its enum if any. With no type
-** (a bank segment), accepts a number or a string the copier can decode. */
+** (an address, a bank segment), accepts a number or a string the copier can decode. */
 static int checkArgumentValue(const McpTool* tool, const char* arguments, const char* key,
                               const char* property, char* out, int outLen)
 {
@@ -957,7 +958,7 @@ int mcpToolCheck(const McpTool* tool, const char* arguments, char* out, int outL
 static int copyFailed;
 
 /* Copies one argument by its type: an integer is not clamped, as the emulator checks its
-** range. With no type (a bank segment), a string or else a number. 0 when unreadable. */
+** range. With no type (an address, a bank segment), a string or else a number. 0 when unreadable. */
 static int copyValue(const char* arguments, const char* key, const char* type, JsonOut* request)
 {
     static char text[MCP_LINE_MAX];
@@ -971,10 +972,10 @@ static int copyValue(const char* arguments, const char* key, const char* type, J
         jsonOutBool(request, key, flag);
         return 1;
     }
-    if (strcmp(type, "string") == 0 || (type[0] == 0 && jsonGetKind(arguments, key) == JSON_STRING)) {
-        if (!jsonGetString(arguments, key, text, sizeof(text))) {
-            return 0;
-        }
+    /* With no type, "4010" stays text, so the emulator says how it read the number. */
+    if ((strcmp(type, "string") == 0 || type[0] == 0) &&
+        jsonGetString(arguments, key, text, sizeof(text)))
+    {
         jsonOutString(request, key, text);
         return 1;
     }
