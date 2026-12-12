@@ -80,13 +80,12 @@ const McpTool mcpTools[] = {
     "paged into each Z80 page and, while it is paused, every CPU register, the "
     "CPU's /INT line (and /NMI when low) and, as board requests, the devices holding "
     "an interrupt request on the board (shown apart: some machines wire them otherwise), "
-    "and every VDP register with the screen mode they add up to. The VDP registers "
-    "are write only to the Z80, so this is the only way to see what the program "
-    "set them to -- start here when the screen is wrong. It also says whether a V9990 "
-    "picture (GFX9000, Video9000) or a V9968 cartridge picture is shown. CLKH:CLKL count "
-    "the clock of the CPU running now: board ticks (21477270 Hz) divided by 6 on a Z80, 3 "
-    "on the R800 and 4 in the Panasonic 1.5x mode, so they jump when the CPU switches and "
-    "wrap every 200 s.",
+    "and every VDP register with the screen mode they add up to. The VDP registers are write "
+    "only to the Z80; this and bmsx_vdp show what the program set them to. Check them first when "
+    "the screen is wrong. It also says whether a V9990 picture (GFX9000, Video9000) or a V9968 "
+    "cartridge picture is shown. CLKH:CLKL count the clock of the CPU running now: board ticks "
+    "(21477270 Hz) divided by 6 on a Z80, 3 on the R800 and 4 in the Panasonic 1.5x mode, so "
+    "they jump when the CPU switches and wrap every 200 s.",
     SCHEMA("\"properties\":{}"),
     READ_ONLY,
     "status",
@@ -300,8 +299,8 @@ const McpTool mcpTools[] = {
     "Find a variable with no symbol for it, by how its value changes. Start a "
     "hunt, let the machine change the thing you can see (a score, a life "
     "count), then refine by how it changed. Repeat until a few candidates are "
-    "left. Unlike the usual version of this, it searches all of physical "
-    "mapper RAM and video RAM, not only the 64kB the Z80 can see. A hunt belongs to "
+    "left. It searches the RAM of every slot that reports it, "
+    "in all segments, and video memory, not only the 64kB the Z80 can see. A hunt belongs to "
     "the connection: a cancelled call reconnects without it, so start it again.",
     SCHEMA("\"properties\":{"
            "\"op\":{\"type\":\"string\",\"enum\":[\"start\",\"refine\",\"list\",\"end\"]},"
@@ -706,12 +705,10 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_undo",
-    "Put back what bmsx_mem_write overwrote, most recent first. Writing is "
-    "allowed, so there has to be a way back: what goes wrong is usually not "
-    "the bytes but the place, and by then the old bytes exist nowhere else. "
-    "Restores the bytes only -- whatever the program did after reading them "
-    "has already happened. A write through the Z80's bus into ROM cannot be "
-    "taken back, and bmsx_mem_write says so at the time.",
+    "Put back the bytes bmsx_mem_write overwrote, most recent write first. Only the bytes are "
+    "restored: what the program did after reading them is not undone. A write to ROM, flash or a "
+    "mapper register, or one that crosses into another segment or slot, cannot be undone; the "
+    "reply of bmsx_mem_write says so.",
     SCHEMA("\"properties\":{"
            "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_UNDO_COUNT_DEFAULT) ","
            "\"minimum\":" CTRL_STR(CTRL_UNDO_COUNT_MIN) ",\"maximum\":"

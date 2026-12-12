@@ -9,8 +9,8 @@ operates the machine, reads memory, sets breakpoints, presses keys and
 reports back on its own.
 
 The agent can connect only when you allow it (in the emulator's menu, or
-with an option when it is started), and the emulator shows you everything it
-did.
+with an option when it is started), and the emulator lists the agent's
+actions in a window.
 
 # For users
 
@@ -140,11 +140,11 @@ reconnects if the emulator is restarted.
 If you stop the agent in the middle of a request, or close its session, the
 emulator stops that request too.
 
-Breakpoints the agent sets stop the machine for you too. They usually go
-when the session ends; those set on a bank, and watches, stay until they are
-cleared, except logpoints (breakpoints and watches that only record), which
-end with the session too. The debugger window shows none of the agent's
-breakpoints and watches.
+Breakpoints the agent sets stop the machine for you too. When the session
+ends, plain breakpoints (set on an address) and all logpoints (breakpoints
+and watches that only record) are cleared. Other breakpoints set on a bank,
+and other watches, stay until they are cleared. The debugger window shows
+none of the agent's breakpoints and watches.
 
 If several emulators accept connections and you always want one of them,
 register the server with its machine name:
@@ -195,8 +195,10 @@ Below them, each action is one row, oldest first:
 Refused and failed actions, and writes the memory did not keep, are drawn in
 amber.
 
-Reading registers, the slots or the VDP leaves no row, so the window is not a
-complete list of what the agent looked at.
+Reading the registers or the slots adds no row, and neither does reading the
+banks, the stack, the devices or the video chips, looking up symbols, listing
+breakpoints, watches and snapshots, or recording a trace or a profile. The
+window is therefore not a complete list of what the agent read.
 
 Ctrl and + / − change the text size, and Ctrl+0 resets it.
 
@@ -271,13 +273,13 @@ gives out other segments.
 - Searching memory for a value covers RAM and video memory. The machine has
   to run between the steps of a search; with Read Only you start it again
   yourself.
-- A flash cartridge (ASCII16-X, Yamanooto, Flash-ROM SCC and the Mega Flash
-  Rom SCC family) keeps what the MSX flashed in a file named after the ROM
-  (`game.flash` or `game.sram`) in the `SRAM` folder of blueMSX+, and the next
-  start uses it, so a rebuilt ROM may not be what runs. The agent is told
-  when it resets the machine, but not when the emulator is started fresh:
-  delete that file (or have the agent delete it) before starting a rebuilt
-  ROM.
+- What the MSX writes to the flash of a cartridge (ASCII16-X, Yamanooto,
+  Flash-ROM SCC and the Mega Flash Rom SCC family) is saved in a file named
+  after the ROM (`game.flash` or `game.sram`) in the `SRAM` folder of
+  blueMSX+. The next start uses that file, so the old program may run instead
+  of a rebuilt ROM. The agent is told this only by a hard reset, not when the
+  emulator is started: delete that file (or have the agent delete it) before
+  starting a rebuilt ROM.
 - A snapshot puts back only the machine: not the disks, the tape, or the
   SRAM and flash of most cartridges.
 - Typing needs the machine to be ready to read the keyboard; keys sent while
@@ -391,7 +393,7 @@ Every tool that takes an address accepts these forms:
 | `slot1.0:seg5+0x100` | Offset 0x100 in segment 5 of slot 1, subslot 0, whether or not it is paged in. |
 | `slot0.0+0x0100` | Z80 address 0x0100 in a slot that reports no segments; readable only while that slot is paged into that Z80 page. |
 | `ram:seg12+0x1A30` | Offset 0x1A30 in segment 12 of the memory mapper in the slot page 3 (0xC000-0xFFFF) shows. If page 3 shows another slot, the machine's built-in mapper; machines without a memory mapper (most MSX1) cannot use it. The reply says which slot it took. |
-| `vram:0x1B00` | Video memory, at the address the program uses through the VDP (R#14 and ports 0x98/0x99, or a VDP command). In SCREEN 7, 8 and 10-12 the VDP interleaves its two 64 kB banks, so vram:0x8001 is not the 0x8001st byte of the chips; the tools still mean the program's address. A V9968 does not interleave them in SP3, and with 256 kB interleaves each 128 kB half on its own. |
+| `vram:0x1B00` | Video memory, at the address the program uses through the VDP (R#14 and ports 0x98/0x99, or a VDP command). In SCREEN 7, 8 and 10-12 the VDP interleaves its two 64 kB banks, so vram:0x8001 is byte 0x14000 of the chips; the tools still mean the program's address. A V9968 does not interleave them in SP3, and with 256 kB interleaves each 128 kB half on its own. |
 
 A segment is what the user part calls a bank. Every address the tools print
 is in one of these forms and can be passed back unchanged. A Z80 address is
@@ -500,28 +502,34 @@ a cancelled call reconnects, so start them again.
 `bmsx_mem_write` writes at most 511 bytes per call, however the bytes are
 written (`"3E 01 C9"`, `"0x3E, 0x01"`, `"3E01C9"`). More is refused with
 `arg_too_long` naming `data`, and nothing is written; data longer than one
-request line is refused with `line_too_long`. A write to RAM or video memory
-can be taken back with `bmsx_undo`, for the last 32 writes; a reset or a
-snapshot restore drops that journal.
+request line is refused with `line_too_long`.
 
-A write that goes to ROM, flash or a mapper register reaches the device in
-that slot, which decides what it does (often a bank switch, whose old value
-cannot be read); read back to see, and it cannot be undone. A write to a bank
-register of a switchable mapper counts as a switch of yours (see
-`bmsx_bank`). A write that crosses from one segment into the next cannot be
-undone either, nor can a register write (`bmsx_reg_write` says the old value,
-so it can be put back by hand). Undo puts the bytes back even if the
-program changed them since.
+`bmsx_undo` takes back the last 32 writes to RAM or video memory. It puts the
+bytes back even if the program changed them since. A reset, a snapshot restore,
+a state load, a rewind or a step back clears the undo journal.
+
+These cannot be undone:
+
+- A write to ROM, flash, SRAM or a mapper register. Its effect depends on the
+  device in that slot (often it switches a bank, whose old value cannot be
+  read), so read back to see the result. A write to a bank register of a
+  switchable mapper counts as a switch you made (see `bmsx_bank`).
+- A write that crosses from one segment into the next or, in a slot without
+  segments, from one Z80 page into the next.
+- A register write. `bmsx_reg_write` says the old value, so it can be put back
+  by hand.
 
 ## Switching a bank (bmsx_bank)
 
-A segment switched by you is marked with `*` in `bmsx_slots` and in the run
-card. The reply says how to switch back before resuming. Segment numbers
-count from the start of the ROM or flash, whatever offset a Yamanooto program
-has set. `segment="sram"` pages in the SRAM of the SRAM cartridges. A segment
-no bank value of the program can select (an ASCII16 nf ROM whose size is not
-a power of two) is refused with `out_of_range`. While the SRAM is switched
-into a window the program writes, its writes there go to the SRAM file.
+A segment switched by you is marked with `*` in `bmsx_slots` and in the
+replies that show the machine's state, such as those of `bmsx_status` and
+`bmsx_run_until`. The reply says how to switch back before resuming. Segment
+numbers count from the start of the ROM or flash, whatever offset a Yamanooto
+program has set. `segment="sram"` pages in the SRAM of the SRAM cartridges. A
+segment that no bank register value can select (an ASCII16 nf ROM whose size
+is not a power of two) is refused with `out_of_range`. While the SRAM is
+switched into a window the program writes, its writes there go to the SRAM
+file.
 
 Switches are not undone by `bmsx_undo`. A snapshot taken while a bank is
 switched keeps that segment as the program's.
@@ -604,17 +612,22 @@ An unknown name is refused with the full list.
 
 Symbols are keyed by slot, subslot, segment and address. A file with bank (or
 SLD page) numbers is bound to one slot: by the `slot` argument, or by its file
-name matching the ROM's, if that ROM has enough segments. An SLD file whose
-Z80 pages each hold one of its pages is read as a flat program, and the load
-says so. Otherwise it stays unbound and gives no labels and no `@name`; the
-reply lists the slots that could hold it, and the file is loaded again with
-one of them, as in `slot="1.0"`. A slot whose segments are larger than the
-file's pages, so that a page would never show at the address it was assembled
-for, is neither bound nor listed. A slot that reports no segments is never
-bound: a file named after its ROM stays unbound, and `slot=` naming it is
-refused. A file is never bound by size alone. After the cartridge is swapped,
-the status says so. Symbols at 0xC000 and above are never bound to a ROM,
-since page 3 is RAM.
+name matching the ROM's, if that ROM has enough segments. Otherwise it stays
+unbound and gives no labels and no `@name`; the reply lists the slots that
+could hold it, and the file is loaded again with one of them, as in
+`slot="1.0"`.
+
+- An SLD file with only one SLD page in each Z80 page is read as a flat program
+  (no banks), and the load says so.
+- A slot whose segments are larger than the file's pages is neither bound nor
+  listed, because a page would never show at the address it was assembled for.
+- A slot that reports no segments is never bound: a file named after its ROM
+  stays unbound, and `slot=` naming it is refused.
+- A file is never bound by size alone.
+- Symbols at 0xC000 and above are never bound to a ROM, since page 3 is RAM.
+
+If the cartridge is changed later, `bmsx_symbols op=status` shows the file as
+unbound.
 
 A banked file bound to the memory mapper reads its banks as the mapper's own
 segments; 8 kB SLD pages on its 16 kB segments are read as page n = seg n/2.
@@ -648,7 +661,8 @@ cartridge) and video RAM; not battery backed SRAM, MegaRAM or flash. Wider
 widths test every byte offset, so a 2-byte value at X also shows at X-1 until
 an exact value is given. A value to compare with (`eq`, `lt`, `in_range` and
 the like) must fit the width (0 to 255 for `u8`, -128 to 127 for `s8`, and so
-on). A reset or a snapshot restore ends the hunt.
+on). A reset, a snapshot restore, a state load, a rewind or a step back ends
+the hunt.
 
 Video memory is searched in the layout the VDP had when the hunt started; if
 the screen mode changes the layout during the hunt, the list says so. On a
@@ -912,18 +926,21 @@ Limits:
 
 ## Running and stepping (run_until, step)
 
-`run_until` waits for a new stop; a stop that happened before the call and was
-not yet shown (one met while a `resume` was being answered, for example), or
-in a new session the stop the machine is paused at, is reported once, saying
-"this stop happened before the call". The stop reasons are `breakpoint`,
-`watchpoint`, `step`, `user` (a pause), `step_back` (the debugger's step back
-to the previous instruction ended), `vram_timing` (the debugger's VRAM access
-check, MSX1 VDP only), `frame` (the emulator paused itself on a frame of the
-picture on screen: a frame step ended, a step back a frame or to a screen
-update arrived or could go back no further, a rewind or max speed hold begun
-from a pause was let go, or that rewind reached the oldest moment it keeps)
-`profile` (the `until` of `bmsx_profile` was reached) and
-`machine` (stopped, reset or replaced).
+`run_until` waits for a new stop. An earlier stop that was not reported yet
+(for example, one that happened while a `resume` was being answered) is
+reported once, with "this stop happened before the call". In a new session, the
+stop the machine is paused at is reported the same way. The stop reasons are:
+
+- `breakpoint`, `watchpoint` and `step`.
+- `user`: a pause.
+- `step_back`: the debugger went back one instruction.
+- `vram_timing`: the debugger's VRAM access check (MSX1 VDP only).
+- `frame`: the emulator paused on a displayed frame. Either a frame step ended;
+  or a step back, by a frame or to a screen update, arrived or could go back no
+  further; or a rewind or max speed hold that began from a pause was released;
+  or that rewind reached the oldest moment it keeps.
+- `profile`: the `until` of `bmsx_profile` was reached.
+- `machine`: stopped, reset or replaced.
 
 Each step waits for the emulator's next frame when it syncs to the display,
 so a long step count is slower than a breakpoint with `run_until`. After a
@@ -996,9 +1013,10 @@ use `--state` at launch.
   the image does not, so reset before it writes to that disk again.
 - Breakpoints and watches stay as they are. The emulator's own step back can
   go back only to moments after the restore. After a restore the window and
-  `as=png` show the old picture until a frame runs; `as=text` is current. As
-  with the emulator's own rewind, a Sony HBI-V1 restored during a capture
-  does not finish it until its next command.
+  `as=png` show the old picture until a frame runs; `as=text` is current. If
+  a Sony HBI-V1 is capturing a picture at the moment of the restore, that
+  capture never finishes; the cartridge works again from its next command.
+  The emulator's own rewind has the same effect.
 - Whether a breakpoint at the restored PC stops the machine depends on where
   the snapshot was taken, not on where it is restored. If it was taken at a
   pause, the next `run_until` stops there at once. If it was taken at a
@@ -1086,13 +1104,14 @@ that read the keyboard themselves.
 
 While the machine is paused (or stopped at a breakpoint), `bmsx_key` and
 `bmsx_type` queue the keys behind any already queued and answer at once
-(`queued: true`, with `key_events` and `queued_events` on the socket). They go
-in, in the order sent, at a key poll after the machine runs;
+(`queued: true`, with `key_events` and `queued_events` on the socket). They
+are entered in the order sent, at a key poll after the machine runs;
 `bmsx_run how=frame` runs a known amount. `bmsx_type` is refused while a key
-is held, or queued to be held, by `bmsx_key how=press`. After a step back the
-machine first replays the input it was given before, up to where the rewind
-began; keys sent without `take_over` go in after that, and the reply says so
-(`waits_for_replay: true`). `take_over=true` sends them first instead.
+is held, or queued to be held, by `bmsx_key how=press`. After a step back, a
+frame back or a rewind, the machine first replays the input it was given
+before, up to the moment it was rewound from; keys sent without `take_over`
+are entered after that, and the reply says so (`waits_for_replay: true`).
+`take_over=true` sends them first instead.
 
 Text longer than one call can type is refused before anything is typed. A
 reply means the keys reached the keyboard, not that the program read them.
@@ -1184,14 +1203,12 @@ them.
 
 Scripts: read the sections above first. Replies carry members (`next`,
 `stop_seq`, `typed`, ...) that the text also says, and an error reply carries
-the members its op wrote before it failed (`typed` on `type`). Two outcomes of
-`key` and `type` changed codes: on a stopped emulator they answer
-`no_machine` (was `input_failed`), and keys dropped by a stop answer
-`input_dropped` (was `input_interrupted`). On a paused machine they answer ok
-with `queued: true` (was `input_failed`). `key_events` of `type` no longer
-counts the waits.
-`bp.set` and `wp.set` made while the machine runs add
-`set_while_running: true`: hits before that moment were not caught.
+the members its op wrote before it failed (`typed` on `type`). On a stopped
+emulator `key` and `type` answer `no_machine`, and keys dropped by a stop
+answer `input_dropped`. On a paused machine they answer ok with
+`queued: true`. `key_events` of `type` does not count the waits. `bp.set` and
+`wp.set` made while the machine runs add `set_while_running: true`: hits
+before that moment were not caught.
 
 `status` on a paused machine adds `tick`, the board tick (21477270 Hz, 32
 bits, wrapping every 199.98 s). Compare tick differences (mod 2^32), not
