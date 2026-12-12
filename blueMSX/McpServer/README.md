@@ -997,10 +997,13 @@ use `--state` at launch.
   `as=png` show the old picture until a frame runs; `as=text` is current. As
   with the emulator's own rewind, a Sony HBI-V1 restored during a capture
   does not finish it until its next command.
-- A breakpoint at the restored PC: restored from a pause, the next
-  `run_until` stops there at once; restored while stopped at a breakpoint (or
-  at the end of a step over or step out), the next `run_until` runs past it;
-  restored into a HALT, it fires when the CPU arrives there again. On the
+- Whether a breakpoint at the restored PC stops the machine depends on where
+  the snapshot was taken, not on where it is restored. If it was taken at a
+  pause, the next `run_until` stops there at once. If it was taken at a
+  breakpoint stop (or at the end of a step over or step out), the next
+  `run_until` runs past it. If it was taken in a HALT, the machine stops when
+  the CPU reaches that address again. If you write PC after the restore, the
+  breakpoint at the new PC stops the machine. On the
   socket the restore reply says which in `breakpoint_at_pc`: `stops`,
   `passes` or `halt`. It is absent when nothing at PC would stop the next
   `run_until` (a logpoint, a `when` that does not hold now, a `skip` not used

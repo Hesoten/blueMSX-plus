@@ -282,9 +282,10 @@ int ctrlOpReset(CtrlCall* call)
 }
 
 /* A machine stopped inside an instruction cannot be copied or put back there. */
-static int refuseInsideInstruction(CtrlCall* call, int pastTest, const char* what)
+static int refuseInsideInstruction(CtrlCall* call, const char* what)
 {
-    if (boardIsParkedInBreakpointStop() && !pastTest) {
+    /* The stop's reason is no use here, as the end of a step over counts as a breakpoint stop. */
+    if (boardIsParkedInBreakpointStop() && !r800DebugStoppedBeforeInstruction()) {
         return ctrlReplyErrorf(call, "inside_instruction",
                                "the machine stopped in the middle of an instruction (at a "
                                "watchpoint, or at a VRAM access check of the debugger), and a "
@@ -429,9 +430,8 @@ static void describeTake(CtrlCall* call, const char* name)
     ctrlSlotsDescribeSwitched(&call->text, CTRL_SLOTS_BANKS_SNAPSHOT);
 }
 
-/* The CPU tests a breakpoint after the timer call a pause parks in and before the
-** instruction a breakpoint stop parks at; a restore leaves either as it was. */
-static void tellBreakpointAfterRestore(CtrlCall* call, Int32 pc, int pastTest)
+/* Whether the breakpoint at PC stops the machine depends on where the snapshot was taken. */
+static void tellBreakpointAfterRestore(CtrlCall* call, Int32 pc)
 {
     if (r800DebugWaitsInHalt()) {
         ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, where the CPU waits in a "
@@ -439,18 +439,17 @@ static void tellBreakpointAfterRestore(CtrlCall* call, Int32 pc, int pastTest)
                     (unsigned)pc);
         jsonOutString(&call->out, "breakpoint_at_pc", "halt");
     }
-    else if (pastTest) {
-        ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, but this restore was made "
-                    "while the machine was stopped at a breakpoint (or at the end of a "
-                    "step over or step out), which the CPU had "
-                    "already tested: the next bmsx_run_until runs the instruction at "
-                    "0x%04X without stopping there.\n", (unsigned)pc, (unsigned)pc);
+    else if (r800DebugBreakpointTested()) {
+        ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, but the snapshot was taken "
+                    "at a breakpoint stop (or at the end of a step over or step out): the "
+                    "next bmsx_run_until runs the instruction at 0x%04X without stopping "
+                    "there.\n", (unsigned)pc, (unsigned)pc);
         jsonOutString(&call->out, "breakpoint_at_pc", "passes");
     }
     else {
         ctrlTextAdd(&call->text, "a breakpoint is set at 0x%04X, so the next bmsx_run_until "
-                    "stops there again at once, before anything runs. (A restore made while "
-                    "stopped at a breakpoint runs past it instead.)\n", (unsigned)pc);
+                    "stops there at once, before anything runs: the snapshot was taken at a "
+                    "pause, not at a breakpoint stop.\n", (unsigned)pc);
         jsonOutString(&call->out, "breakpoint_at_pc", "stops");
     }
 }
@@ -469,8 +468,8 @@ static void describeRestoredKeys(CtrlCall* call, int droppedKeys, int requeuedKe
     jsonOutInt(&call->out, "requeued_keys", requeuedKeys);
 }
 
-static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int pastTest,
-                            int hadHunt, int hadUndo)
+static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int hadHunt,
+                            int hadUndo)
 {
     BoardSnapshotInfo info;
     char quoted[SNAPSHOT_QUOTED_MAX];
@@ -503,7 +502,7 @@ static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int past
                     "this restore.\n");
     }
     if (atBreakpoint) {
-        tellBreakpointAfterRestore(call, pc, pastTest);
+        tellBreakpointAfterRestore(call, pc);
     }
     tellMachineLeftBehind(&call->text, "restore", hadHunt, hadUndo);
     ctrlTextAdd(&call->text, "the emulator's own step back (when rewind is on) can go back "
@@ -524,7 +523,6 @@ static int snapshotOp(CtrlCall* call, int restore)
     int hadUndo = ctrlMemUndoDepth() > 0;
     CtrlStop stop;
     int stopReason = CTRL_STOP_UNKNOWN;
-    int pastTest;
     int outcome;
     int droppedKeys = 0;
     int requeuedKeys = 0;
@@ -537,9 +535,7 @@ static int snapshotOp(CtrlCall* call, int restore)
     if (ctrlStopLatest(&stop)) {
         stopReason = stop.reason;
     }
-    /* Decided where it stopped, not by the stop's label: a step over ends at a breakpoint. */
-    pastTest = r800DebugStoppedBeforeInstruction();
-    if ((refused = refuseInsideInstruction(call, pastTest, what)) != 0) {
+    if ((refused = refuseInsideInstruction(call, what)) != 0) {
         return refused;
     }
 
@@ -556,7 +552,7 @@ static int snapshotOp(CtrlCall* call, int restore)
         describeTake(call, name);
     }
     else {
-        describeRestore(call, name, pc, pastTest, hadHunt, hadUndo);
+        describeRestore(call, name, pc, hadHunt, hadUndo);
         describeRestoredKeys(call, droppedKeys, requeuedKeys);
         stopReason = CTRL_STOP_UNKNOWN;
     }

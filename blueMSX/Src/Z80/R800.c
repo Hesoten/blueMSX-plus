@@ -6244,6 +6244,7 @@ void r800Reset(R800 *r800, UInt32 cpuTime) {
     r800->intState       = INT_HIGH;
     r800->nmiState       = INT_HIGH;
     r800->nmiEdge        = 0;
+    r800->resumePoint    = R800_RESUME_NONE;
 
 #ifdef ENABLE_CALLSTACK
     r800->callstackSize = 0;
@@ -6374,6 +6375,8 @@ void r800Execute(R800* r800) {
             traceNewPc(r800);
         }
 #endif
+        /* A restored snapshot taken before the breakpoint test below resumes here. */
+boundary:
         if ((Int32)(r800->timeout - r800->systemTime) <= 0) {
 #if TIME_TRACE_SIZE > 0
             traceAgePages(r800);
@@ -6401,6 +6404,23 @@ void r800Execute(R800* r800) {
             }
             fresh = r800->pcTraceFresh;
 #endif
+            if (r800->resumePoint != R800_RESUME_NONE) {
+                int tested = r800->resumePoint == R800_RESUME_AFTER_BREAK_TEST;
+
+                r800->resumePoint = R800_RESUME_NONE;
+                if (r800->terminate) {
+                    break;
+                }
+                if (!tested) {
+                    goto boundary;
+                }
+#ifdef ENABLE_BREAKPOINTS
+                if (r800->profileOn) {
+                    r800->profileCb(r800, R800_PROFILE_BREAK_RESUME);
+                }
+#endif
+                goto execute;
+            }
         }
 
         if (r800->oldCpuMode != CPU_UNKNOWN) {
@@ -6437,6 +6457,11 @@ void r800Execute(R800* r800) {
                     }
                     fresh = r800->pcTraceFresh;
 #endif
+                    if (r800->resumePoint == R800_RESUME_BEFORE_BREAK_TEST && !r800->terminate) {
+                        r800->resumePoint = R800_RESUME_NONE;
+                        goto boundary;
+                    }
+                    r800->resumePoint = R800_RESUME_NONE;
                     if (r800->profileOn) {
                         r800->profileCb(r800, R800_PROFILE_BREAK_RESUME);
                     }
@@ -6448,6 +6473,7 @@ void r800Execute(R800* r800) {
         }
 #endif
 
+execute:
         executeInstruction(r800, readOpcode(r800, r800->regs.PC.W++));
 
         if (r800->regs.halt) {

@@ -158,6 +158,10 @@ static int dbgWriteRegister(R800Debug* dbg, char* name, int regIndex, UInt32 val
     case 11:
         dbg->r800->regs.PC.W = (UInt16)value;
         dbg->r800->regs.halt = 0;
+        /* The breakpoint at the new PC has not been tested. */
+        if (dbg->r800->resumePoint == R800_RESUME_AFTER_BREAK_TEST) {
+            dbg->r800->resumePoint = R800_RESUME_BEFORE_BREAK_TEST;
+        }
 #if TIME_TRACE_SIZE > 0
         /* The flag is stored only at stops between instructions. */
         if (!dbg->r800->pcTraceParked) {
@@ -446,6 +450,22 @@ int r800DebugNmiLow(void)
 int r800DebugStoppedBeforeInstruction(void)
 {
     return stoppedBeforeInstruction;
+}
+
+int r800DebugBreakpointTested(void)
+{
+    if (dbg != NULL && dbg->r800->resumePoint != R800_RESUME_NONE) {
+        return dbg->r800->resumePoint == R800_RESUME_AFTER_BREAK_TEST;
+    }
+    return stoppedBeforeInstruction;
+}
+
+void r800DebugSetResumePoint(int tested)
+{
+    if (dbg != NULL) {
+        dbg->r800->resumePoint = tested ? R800_RESUME_AFTER_BREAK_TEST
+                                        : R800_RESUME_BEFORE_BREAK_TEST;
+    }
 }
 
 int r800DebugInstructionPc(void)

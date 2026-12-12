@@ -115,6 +115,7 @@ void r800LoadState(R800* r800)
     }
     /* A state from an older build holds its own costs; use this build's. */
     r800UpdateDelays(r800);
+    r800->resumePoint = R800_RESUME_NONE;
 
     r800LoadRegisterState(state, r800->regs,        00);
     r800LoadRegisterState(state, r800->regBanks[0], 01);

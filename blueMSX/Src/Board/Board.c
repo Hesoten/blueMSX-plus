@@ -57,6 +57,7 @@
 #include "JoystickPort.h"
 #include "KeyMatrixInput.h"
 #include "RewindInput.h"
+#include "R800Debug.h"
 #include "FileHistory.h"
 #include "Utf8Conv.h"
 #include "ArchTimer.h"
@@ -138,6 +139,7 @@ static int     stateFrequency;
 ** the names a cartridge change dropped are kept until the machine is built again. */
 typedef struct {
     int                inUse;
+    int                breakpointTested; /* r800DebugBreakpointTested() */
     BoardSnapshotInfo  info;
     KeyMatrixSnapshot* keys;
 } Snapshot;
@@ -1761,6 +1763,7 @@ int boardSnapshotTake(const char* name, Int32 pc)
         return BOARD_SNAPSHOT_FAILED;
     }
     time64 = boardSystemTime64();
+    snapshot->breakpointTested = r800DebugBreakpointTested();
     snapshot->info.pc         = pc;
     snapshot->info.tick       = boardSystemTime();
     snapshot->info.frame      = vdpGetMachineFrame();
@@ -1800,6 +1803,7 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
     }
     *droppedKeys = dropped;
     boardLoadStateInPlace(zip, DEBUG_TRACE_LOAD);
+    r800DebugSetResumePoint(snapshot->breakpointTested);
     /* The ring holds moments after the snapshot, so a step back would jump forward. */
     ramStateCount = 0;
     rewindInputReset();

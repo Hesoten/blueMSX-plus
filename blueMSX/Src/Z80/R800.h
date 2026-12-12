@@ -237,6 +237,13 @@ typedef int   (*R800ProfileCb)(void*, int);
 #define R800_PROFILE_TIMER_RESUME 4
 #define R800_PROFILE_BREAK_RESUME 5
 
+/* Where the CPU resumes after a snapshot is restored. BEFORE_BREAK_TEST: before the timers, the
+** refresh and the breakpoint test that precede an instruction. AFTER_BREAK_TEST, for a snapshot
+** taken at a breakpoint stop: at the instruction itself. */
+#define R800_RESUME_NONE              0
+#define R800_RESUME_BEFORE_BREAK_TEST 1
+#define R800_RESUME_AFTER_BREAK_TEST  2
+
 
 /*****************************************************
 ** Status flags.
@@ -331,6 +338,8 @@ typedef struct
     UInt8         pcTraceFresh;     /* newest entry unrun, kept from the last boundary stop */
     UInt8         pcTraceParked;    /* in timerCb or breakpointCb: between two instructions */
 #endif
+
+    UInt8         resumePoint;      /* R800_RESUME_, cleared when the CPU resumes */
 
     /* Trace only, never saved: the source, and the HALT and interrupt open. */
     UInt16        traceSource;
