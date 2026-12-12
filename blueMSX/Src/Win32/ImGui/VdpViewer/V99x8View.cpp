@@ -6042,7 +6042,7 @@ private:
         else if (dropFrom >= 0) at = textf(out, size, ts(TS_SPR_WHY_DROPPED), dropFrom, dropTo, dropD0, dropD1, fr.limit);
         else if (cc > 0) at = textf(out, size, "%s", ts(TS_SPR_WHY_CC));
         else if (bits == 0) at = textf(out, size, "%s", ts(TS_SPR_WHY_EMPTY));
-        else if (!any) at = textf(out, size, "%s", ts(TS_SPR_WHY_COLOUR0));
+        else if (!any) at = textf(out, size, "%s", ts(vdpIsMsx1(s) ? TS_SPR_WHY_COLOUR0_MSX1 : TS_SPR_WHY_COLOUR0));
         else {
             if (size > 0) out[0] = 0;
             at = 0;

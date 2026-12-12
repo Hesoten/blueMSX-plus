@@ -249,6 +249,7 @@ TS(SPR_WHY_OTHER_TABLE,       "The lines where this sprite is use another table,
 TS(SPR_WHY_DROPPED,           "Rows %d-%d (lines %d-%d) are dropped: over the limit of %d per line.", "行" NB "%d-%d（ライン" NB "%d-%d）は、1" NB "ラインの上限の" NB "%d" NB "個を超えるため欠落します。")
 TS(SPR_WHY_CC,                "Rows with CC = 1 are not shown: no lower-numbered sprite with CC = 0 is on the same line.", "CC" NB "が" NB "1" NB "の行は、同じラインに番号の小さい" NB "CC" NB "=" NB "0" NB "のスプライトがないため、表示されません。")
 TS(SPR_WHY_COLOUR0,           "Its colour is 0 and R#8 TP is 0 (colour 0 is transparent), so no dots are shown.", "色が" NB "0" NB "で、R#8" NB "の" NB "TP" NB "が" NB "0（色" NB "0" NB "は透明）のため、ドットは表示されません。")
+TS(SPR_WHY_COLOUR0_MSX1,      "Its colour is 0 (transparent), so no dots are shown.", "色が" NB "0（透明）のため、ドットは表示されません。")
 TS(SPR_WHY_EMPTY,             "Its pattern has no dot set.", "パターンにドットがありません。")
 TS(SPR_WHY_COLLIDES,          " It collides with another sprite.", "ほかのスプライトと衝突します。")
 TS(SPR_TAB_PATS,              "Patterns", "パターン")
