@@ -27,7 +27,7 @@
 #include "Debugger.h"
 
 #define CTRL_STOP_UNKNOWN    0
-#define CTRL_STOP_USER       1  /* somebody pressed pause                  */
+#define CTRL_STOP_USER       1  /* a pause was asked for                   */
 #define CTRL_STOP_STEP       2  /* a single step finished                  */
 #define CTRL_STOP_BREAKPOINT 3  /* a breakpoint fired                      */
 #define CTRL_STOP_MACHINE    4  /* the machine stopped or was replaced     */

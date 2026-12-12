@@ -86,7 +86,7 @@ static UInt64 widen(UInt32 time)
     return t;
 }
 
-/* The low word becomes now, and the whole only ever moves forward. */
+/* Sets the low word to now; the 64-bit time never goes back. */
 static void reanchor(UInt32 now)
 {
     UInt64 next = (anchor & ~(UInt64)0xFFFFFFFF) | now;
@@ -356,7 +356,7 @@ int debugTraceRead(UInt32 afterSeq, DebugTraceRecord* out, int max, UInt32* firs
         return 0;
     }
     /* Too far behind, or lapped while reading: skip to an eighth of the ring
-    ** past the oldest, so the writer does not take it at once. */
+    ** past the oldest, so it is not overwritten at once. */
     for (tries = 0; tries < 4; tries++) {
         UInt32 oldest = h - (DEBUG_TRACE_RING - DEBUG_TRACE_RING / 8);
         if ((Int32)(oldest - start) > 0) {

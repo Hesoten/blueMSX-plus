@@ -109,7 +109,7 @@ static int readAddress(CtrlCall* call, const char* key, int* out)
 static void describeConfig(CtrlText* text, const DbgProfileConfig* cfg)
 {
     if (cfg->from < 0) {
-        ctrlTextAdd(text, "from the arm to the disarm");
+        ctrlTextAdd(text, "from op=arm to op=disarm");
     }
     else if (cfg->to < 0) {
         ctrlTextAdd(text, "the routine at 0x%04X up to its return (the RET counted)", cfg->from);
@@ -302,7 +302,7 @@ static void addOccurrenceTotals(CtrlCall* call, const DbgProfile* p)
         addOccurrenceText(text, p);
     }
     if (p->breaks > 0) {
-        ctrlTextAdd(text, "the timeline broke %u time%s since the arm (a reset, a load, a rewind "
+        ctrlTextAdd(text, "the timeline broke %u time%s since op=arm (a reset, a load, a rewind "
                     "or a step back)\n", p->breaks, p->breaks == 1 ? "" : "s");
     }
 

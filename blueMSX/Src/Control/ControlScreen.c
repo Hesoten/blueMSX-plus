@@ -93,8 +93,8 @@ static int screenTables(TextScreen* screen, char* err, int errLen)
 
     if (screen->columns == 0) {
         snprintf(err, (size_t)errLen,
-                 "%s does not hold characters in a grid, so there is "
-                 "no text to read. Ask for \"png\" instead.", ctrlVramModeName(screen->mode));
+                 "%s has no character grid, so there is no text to read. Ask for \"png\" "
+                 "instead.", ctrlVramModeName(screen->mode));
         return 0;
     }
     if (vdpDebugGetRegisters(registers, 64) < 3) {
@@ -314,7 +314,7 @@ int ctrlScreenText(CtrlView* view, CtrlText* out, char* err, int errLen)
     char       seen[256];
     int        superimposed;
 
-    /* The VDP of a running machine is not read, its mode no more than its tables. */
+    /* Neither the mode nor the tables are read from the VDP of a running machine. */
     if (view == NULL || view->held != DBG_ACCESS_VIEW) {
         copyError(err, errLen, "the emulation thread could not be stopped in time");
         return 0;
@@ -357,8 +357,8 @@ int ctrlScreenPng(CtrlView* view, const char* wantedPath, char* pathOut, int pat
     int   result = CTRL_FILE_FAILED;
     void* png;
 
-    /* Minimized while Agent Control was Off draws nothing; the frame after it can be half old
-    ** lines, and Blend frames mixes that into the next one. */
+    /* Nothing is drawn while minimized with Agent Control Off. The next frame can be half old
+    ** lines, and Blend frames mixes it into the one after. */
     if (emulatorGetFramesDrawnSinceMinimized() < 3) {
         int fullAccess = ctrlGateLevel() == CTRL_GATE_FULL;
         int superimposed;
@@ -375,7 +375,7 @@ int ctrlScreenPng(CtrlView* view, const char* wantedPath, char* pathOut, int pat
                  "an old picture. %s ask again%s.%s%s",
                  fullAccess ? "Let the machine run at least three frames (bmsx_run how=resume, "
                         "then how=pause) and"
-                      : "Ask the person to let the machine run for a moment, then",
+                      : "Ask the user to let the machine run for a moment, then",
                  textMode ? ", or use as=text" : "",
                  fullAccess ? " This lets the program go on past where it stopped, so first read "
                         "what you need at this stop (registers" : "",

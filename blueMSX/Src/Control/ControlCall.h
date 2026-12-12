@@ -35,13 +35,13 @@
 #define CTRL_TEXT_CHANGING   "the emulator window is changing the machine, or has a menu or " \
                              "dialog open; call again once it is closed"
 /* Why the machine was not resumed or stepped; what was not done follows. */
-#define CTRL_TEXT_FOLDER_DISK_BUSY "the emulator window has a question about a folder disk " \
-                                   "open, or is changing the machine"
+#define CTRL_TEXT_FOLDER_DISK_BUSY "the emulator window has a question open about a " \
+                                   "directory inserted as a disk, or is changing the machine"
 /* Ends a reply cut short because it holds no more. */
-#define CTRL_TEXT_CUT "\n... the reply was cut here: it holds no more\n"
+#define CTRL_TEXT_CUT "\n... the reply was cut here: it reached its maximum length\n"
 /* After an answer read from the layout of a running machine, as ram: is. */
-#define CTRL_TEXT_RUNNING_LAYOUT "The segment paged in there was read while the machine runs, so " \
-                                 "a moment later it can be another one; pause first to pin a fixed one."
+#define CTRL_TEXT_RUNNING_LAYOUT "The segment paged in there was read while the machine runs and " \
+                                 "can change at any time; pause first to be sure which one it is."
 /* Follows it on the same line when a breakpoint was set then. */
 #define CTRL_TEXT_SET_WHILE_RUNNING " It was set while the machine ran, so hits before this " \
                                     "moment were not caught."
@@ -119,19 +119,19 @@ int  ctrlReplyErrorf(CtrlCall* call, const char* code, const char* format, ...);
 /* The refusals, and the calls below that may refuse, return 0 when the request may go on,
 ** else the length of the refusal. */
 
-/* The emulator is stopped, so nothing reads as the machine; suffix is added, or NULL. */
+/* Refuses when the emulator is stopped; suffix is added to the message, or NULL. */
 int  ctrlRefuseWithoutMachine(CtrlCall* call, const char* suffix);
-/* The machine runs, or there is none: the op reads what only a view of a paused one may. */
+/* Refuses unless the op holds a view of a paused machine, which it needs to read. */
 int  ctrlRefuseUnlessViewed(CtrlCall* call);
-/* Lets go of what the dispatcher holds, before the op changes the machine itself. */
+/* Releases the view or hold, before the op changes the machine itself. */
 void ctrlCallReleaseView(CtrlCall* call);
 /* For an op that holds nothing: takes a view of the paused machine, else refuses. */
 int  ctrlCallTakeView(CtrlCall* call, CtrlView* view);
 /* The reply to a view or hold not taken (a DBG_ACCESS_ result); 0 for DBG_ACCESS_OK. */
 int  ctrlRefuseAccess(CtrlCall* call, int result);
 
-/* A breakpoint or watch set on a running machine caught nothing before the set: the member
-** set_while_running says so. */
+/* Adds the member set_while_running: a breakpoint or watch set on a running machine missed
+** any hit before the set. */
 void ctrlNoteSetWhileRunning(CtrlCall* call);
 
 #endif

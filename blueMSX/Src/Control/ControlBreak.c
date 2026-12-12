@@ -30,8 +30,8 @@
 /* The owner number the last client gave in its hello, or 0. */
 static int         lastOwner;
 
-/* Plain breakpoints dropped after their client left without coming back, kept for the hello
-** of droppedOwner, the owner that set them; one hello from another owner is also told. */
+/* How many plain breakpoints were dropped after their client left for good. Reported at the
+** next hello of droppedOwner, who set them, and at one hello from another owner. */
 static int         droppedAfterLeaving;
 
 static int         droppedOwner;
@@ -47,18 +47,17 @@ static int         leftPending;
 
 static UInt32      leftAtMs;
 
-/* Logpoints end with the client that set them, so none can fill the log and stop the
-** machine once it is gone; the plain ones go with the plain breakpoints, after which the
-** caller calls dbgLogCancelStop. */
+/* Drops a departed client's logpoints, so that they cannot fill the log and stop the machine.
+** The plain ones go with the plain breakpoints, after which the caller calls
+** dbgLogCancelStop. */
 static void dropLogpoints(void)
 {
     ctrlBreakCondClearSegmentLogs();
     ctrlWatchDropLogs();
 }
 
-/* With no request being served, for a client that left without session.end and did not
-** come back in time: drops its logpoints and the plain breakpoints it kept, which a later
-** hello counts. */
+/* For a client that left without session.end and did not come back in time: drops its
+** logpoints and plain breakpoints, counted for a later hello. No request may be running. */
 static void dropDeparted(void)
 {
     UInt16 kept[CTRL_PLAIN_LIST_MAX + 1];
@@ -71,7 +70,7 @@ static void dropDeparted(void)
     }
     ctrlBreakCondClearPlain();
     dbgLogCancelStop();
-    /* One owner's count at a time: an earlier owner's that was not yet told is lost. */
+    /* Only one owner's count is kept; an earlier owner's unreported count is lost. */
     if (droppedOwner != lastOwner) {
         droppedAfterLeaving = 0;
     }

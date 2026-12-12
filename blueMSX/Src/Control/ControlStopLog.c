@@ -212,7 +212,7 @@ int ctrlStopLatest(CtrlStop* out)
         got = out->seq == seq;
     }
     unlock();
-    /* A resume, start or reset since then means the machine has moved on. */
+    /* After a resume, start or reset, the stop is no longer current. */
     return got && out->runGeneration == emulatorGetStateSeq();
 }
 

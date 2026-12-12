@@ -270,17 +270,17 @@ int ctrlOpTraceArm(CtrlCall* call)
         int in  = DEBUG_TRACE_PORT_HELD(ports, 0x98 | DEBUG_TRACE_PORT_IN);
 
         if (out || in) {
-            ctrlTextAdd(&call->text, "0x98 takes %s for every VRAM byte the CPU %s, which can flood "
-                        "the ring (shared with the Geo3D Perf window) and drop records; for how "
-                        "much the CPU moves to and from VRAM, the vdpreg class's cpu vram lines "
-                        "count it once a frame\n",
+            ctrlTextAdd(&call->text, "0x98 takes %s for every VRAM byte the CPU %s, which can "
+                        "quickly fill the ring (the record buffer, shared with the Geo3D Perf "
+                        "window) and drop records; for how much the CPU moves to and from VRAM, "
+                        "the vdpreg class's cpu vram lines count it once a frame\n",
                         out && in ? "an OUT or an IN" : out ? "an OUT" : "an IN",
                         out && in ? "writes or reads" : out ? "writes" : "reads");
         }
     }
     if ((mask & IO_BIT) && DEBUG_TRACE_PORT_HELD(ports, 0x99 | DEBUG_TRACE_PORT_IN)) {
         ctrlTextAdd(&call->text, "IN 0x99 reads the VDP status, which a program may poll in a "
-                    "tight loop and flood the ring; the vdpcmd class's wait lines already count "
+                    "tight loop and fill the ring; the vdpcmd class's wait lines already count "
                     "the polling of a command's CE\n");
     }
     jsonOutUInt(&call->out, "armed_at", seq);
@@ -295,8 +295,8 @@ int ctrlOpTraceDisarm(CtrlCall* call)
     int    refused;
 
     if (ctrlCallGiven(call, "ports") || ctrlCallGiven(call, "dir")) {
-        return ctrlReplyError(call, "bad_arg", "disarm gives back all of io's ports, both ways; "
-                              "arm io again with the ones to keep");
+        return ctrlReplyError(call, "bad_arg", "disarm releases all of io's ports, in both "
+                              "directions; arm io again with the ones to keep");
     }
     if (ctrlCallGiven(call, "class") && (refused = readClasses(call, &mask)) != 0) {
         return refused;
@@ -463,7 +463,7 @@ int ctrlOpTraceRead(CtrlCall* call)
         memcpy(reader.ports, session->tracePorts, sizeof(reader.ports));
         if ((reader.mask & IO_BIT) && (session->traceMask & IO_BIT) == 0) {
             return ctrlReplyError(call, "bad_arg", "class io needs \"ports\" on read while this "
-                                  "connection holds no io ports (disarm gives them back)");
+                                  "connection holds no io ports (disarm releases them)");
         }
     }
     if (count < CTRL_TRACE_COUNT_MIN || count > CTRL_TRACE_COUNT_MAX) {
@@ -530,9 +530,9 @@ int ctrlOpTraceRead(CtrlCall* call)
             break;
         }
     }
-    /* Stopped at count or room, or at the head with a CONT still to come: what waits for
-    ** its CONT is read again whole next time. Only a read that printed nothing prints it
-    ** without, so every read moves on. */
+    /* Stopped at count or room, or at the head with a CONT still to come. A record waiting for
+    ** its CONT is read again next time, or, if this read printed nothing, printed without it so
+    ** as not to stall. */
     if (reader.queued > 0 && reader.lines > 0) {
         cursor = reader.queue[0].seq - 1;
         reader.queued = 0;
@@ -554,8 +554,8 @@ int ctrlOpTraceRead(CtrlCall* call)
         ctrlTextAdd(&call->text, "none of these classes is armed now (op=arm)\n");
     }
     if (droppedTotal != 0) {
-        ctrlTextAdd(&call->text, "the ring moved past %u records before they were read: pause, "
-                    "or step frames with bmsx_run how=frame, between reads\n",
+        ctrlTextAdd(&call->text, "%u records were overwritten in the ring before they were read: "
+                    "pause, or step frames with bmsx_run how=frame, between reads\n",
                     (unsigned)droppedTotal);
     }
     ctrlTextAdd(&call->text, "%s", lineBuffer);
@@ -634,8 +634,8 @@ int ctrlOpTraceLog(CtrlCall* call)
     /* Clearing drops what every connection has not read yet, which Read Only may not. */
     if (clear && ctrlGateLevel() != CTRL_GATE_FULL) {
         return ctrlReplyError(call, "read_only", "this emulator is set to read only, which "
-                              "reads the log but does not clear it. To clear it, ask the person "
-                              "at the keyboard for Tools, Agent Control, Full.");
+                              "reads the log but does not clear it. To clear it, ask the user to "
+                              "choose Tools, Agent Control, Full.");
     }
     /* Up to the head as read above; one more than asked, to tell whether there are more. */
     n = dbgLogRead(after, head, buf + 1, count + 1, &first);

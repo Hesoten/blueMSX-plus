@@ -129,8 +129,8 @@ static int readCondition(CtrlCall* call, DbgBreakCondition* cond, int* given)
     return 0;
 }
 
-/* Says how the condition and skip decide a stop or a log record, and that another's there
-** does not care. */
+/* Says how the condition and skip decide a stop or a log record, and that others there
+** ignore them. */
 static void reportCondition(CtrlCall* call, const CtrlAddrInfo* info,
                             const DbgBreakCondition* cond, const char* when)
 {
@@ -155,18 +155,19 @@ static void reportCondition(CtrlCall* call, const CtrlAddrInfo* info,
                                                : "It stops only where %s is true (not 0)", when);
     }
     else {
-        ctrlTextAdd(&call->text, cond->logging ? " on every arrival" : "It stops on every arrival");
+        ctrlTextAdd(&call->text, cond->logging ? " every time the CPU reaches it"
+                                               : "It stops every time the CPU reaches it");
     }
     if (cond->skip > 0) {
-        ctrlTextAdd(&call->text, ", passing over the first %u time%s that is so",
+        ctrlTextAdd(&call->text, ", except the first %u time%s",
                     (unsigned)cond->skip, cond->skip == 1 ? "" : "s");
     }
     ctrlTextAdd(&call->text, ". Its hits and matches count from 0 now; list shows them.\n");
     if (cond->logging) {
         ctrlTextAdd(&call->text, "bmsx_trace op=log reads the records. The record that fills "
                     "the log to %u stops the machine there. A step records too, but never "
-                    "stops. It ends with this session, at session end or when the connection "
-                    "is gone for good.\n", (unsigned)DBG_LOG_STOP_AT);
+                    "stops. It ends with this session, at session end or when the connection is "
+                    "lost and the same server does not reconnect.\n", (unsigned)DBG_LOG_STOP_AT);
         if (dbgLogIsFull()) {
             ctrlTextAdd(&call->text, "The log is full now, so its records will be lost: read "
                         "bmsx_trace op=log with clear=true first.\n");
@@ -174,8 +175,8 @@ static void reportCondition(CtrlCall* call, const CtrlAddrInfo* info,
         jsonOutUInt(&call->out, "log_id", id);
     }
     if (ctrlBreakCondOthersStop(&at)) {
-        ctrlTextAdd(&call->text, "The debugger window's or a plugin's own breakpoint there "
-                    "still stops on every arrival.\n");
+        ctrlTextAdd(&call->text, "The debugger window's or a plugin's own breakpoint there still "
+                    "stops every time.\n");
     }
 }
 
@@ -224,12 +225,11 @@ static void reportPlainBreak(CtrlCall* call, const CtrlAddr* addr, const CtrlAdd
         ctrlTextAdd(&call->text,
                     "slot%d.%d reports no segment at 0x%04X, so this is a plain "
                     "breakpoint: it fires whenever the CPU runs 0x%04X, whatever is "
-                    "paged in there. It stays over resets, state loads and cancelled "
-                    "calls, until op=clear or clear_all removes it or this MCP server "
-                    "goes away (the conversation ends) or Agent Control is turned Off: "
-                    "it ends at once on a normal exit or Off, and about 5 s after a "
-                    "killed server or a lost connection unless the same server "
-                    "reconnects.\n",
+                    "paged in there. It stays set after resets, state loads and cancelled calls, "
+                    "until op=clear or clear_all clears it. It is also cleared when this MCP "
+                    "server ends (with the conversation) or Agent Control is turned Off: at once "
+                    "on a normal exit or Off, and about 5 s after a killed server or a lost "
+                    "connection unless the same server reconnects.\n",
                     info->canonical.slot, info->canonical.subSlot,
                     (unsigned)info->z80Address, (unsigned)info->z80Address);
     }
@@ -252,7 +252,7 @@ static int breakOp(CtrlCall* call, int setting)
     if (!setting &&
         (refused = ctrlRefuseWithoutMachine(call, "; the breakpoints set here stay and are armed "
                                             "again when the machine starts, so clear them then, "
-                                            "or use clear_all, which removes them all now")) != 0)
+                                            "or use clear_all, which clears them all now")) != 0)
     {
         return refused;
     }
@@ -265,7 +265,7 @@ static int breakOp(CtrlCall* call, int setting)
     }
     if (info.canonical.space != CTRL_SPACE_SLOT) {
         return ctrlReplyError(call, "bad_address",
-                              "a breakpoint goes on code, so the address has to be in a slot");
+                              "a breakpoint needs an address in a slot, where code can run");
     }
     if (setting && (refused = ctrlAddrArgRefusePastEnd(call, &addr)) != 0) {
         return refused;
@@ -326,8 +326,8 @@ int ctrlOpBpClearAll(CtrlCall* call)
     else {
         ctrlTextAdd(&call->text, "%d plain one%s", plainCleared, plainCleared == 1 ? "" : "s");
     }
-    ctrlTextAdd(&call->text, " set with bmsx_break. Plain breakpoints the debugger window set "
-                "stay: they are its own.\n");
+    ctrlTextAdd(&call->text, " set with bmsx_break. Plain breakpoints set in the debugger window "
+                "stay.\n");
     jsonOutInt(&call->out, "cleared", cleared);
     jsonOutInt(&call->out, "plain_cleared",
                plainCleared > CTRL_PLAIN_LIST_MAX ? CTRL_PLAIN_LIST_MAX : plainCleared);
@@ -413,7 +413,7 @@ int ctrlOpSessionEnd(CtrlCall* call)
 {
     ctrlBreakDropSession();
     ctrlTextAdd(&call->text, "session ended: the plain breakpoints set with bp.set and every "
-                "logpoint were cleared. Other segment breakpoints and watchpoints stay until "
+                "logpoint were cleared. Other segment breakpoints and watches stay until "
                 "cleared; the log's records stay until cleared.\n");
     return ctrlReplyDone(call);
 }

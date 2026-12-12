@@ -90,7 +90,7 @@ int ctrlOpScreen(CtrlCall* call)
     if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0) {
         return refused;
     }
-    /* The args column holds it to the size of as. */
+    /* The args column limits its length. */
     strcpy(as, given != NULL ? given : CTRL_SCREEN_AS_DEFAULT);
 
     /* A path is where a PNG goes, so it decides auto and contradicts text. */

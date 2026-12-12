@@ -28,7 +28,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* home is where the listed code lives; it picks between symbols sharing an address. */
+/* home is the listed code's location, to choose among symbols at one address. */
 typedef struct {
     CtrlSymHome home;
     UInt16      origin;     /* the address the row was disassembled at */
@@ -116,8 +116,7 @@ static void dasmHeader(CtrlText* text, const CtrlAddr* at, const CtrlAddrInfo* i
     if (info->canonical.space == CTRL_SPACE_SLOT && info->canonical.segment >= 0 &&
         info->z80Address < 0)
     {
-        ctrlTextAdd(text, "this segment is not paged in, so no z80 address is "
-                          "true for it right now\n");
+        ctrlTextAdd(text, "this segment is not paged in, so it has no z80 address right now\n");
     }
     ctrlTextAdd(text, "\n address          z80     bytes        instruction\n");
 }
@@ -170,11 +169,11 @@ static int dasmRow(CtrlText* text, const CtrlAddr* cursor, int segmentSize, Int3
 
     ctrlTextAdd(text, " %s", mnemonic);
 
-    /* By segment and offset: a segment's labels hold wherever it is paged in now. */
+    /* By segment and offset, as a segment's labels apply wherever it is paged in. */
     if (cursor->segment >= 0) {
         own = ctrlSymInSegment(cursor->slot, cursor->subSlot, cursor->segment,
                                cursor->offset);
-        /* Unbanked labels hold in every segment, though only where it is paged in now. */
+        /* Unbanked labels apply in all segments, though only where it is paged in now. */
         if (own == NULL && z80 >= 0) {
             own = ctrlSymFind(&context->home, (UInt16)z80, 0, &also, &alsoSegment);
         }
@@ -246,14 +245,13 @@ static int dasmReadable(const CtrlAddr* cursor, const CtrlAddrInfo* here)
     return (int)(remaining < R800_DASM_MAX_LEN ? remaining : R800_DASM_MAX_LEN);
 }
 
-/* After an instruction the segment's end cuts short: where to read on, if anywhere. */
+/* Says where to continue after an instruction that the segment's end cuts short. */
 static void dasmSegmentEndNote(CtrlText* text, const CtrlAddr* cursor, const CtrlAddrInfo* info)
 {
     ctrlTextAdd(text,
                 " -- the instruction here needs more bytes than this "
                 "segment has left.\n"
-                "    What follows is decided by the mapper, not by the "
-                "segment number.\n");
+                "    Which bytes follow depends on the mapper, not on the segment number.\n");
     if (cursor->segment >= 0 && info->segmentCount >= 0 &&
         cursor->segment + 1 >= info->segmentCount)
     {
@@ -287,7 +285,8 @@ static int dasmSegmentBoundary(CtrlText* text, const CtrlAddr* cursor, const Ctr
     }
     ctrlAddrPrintSegment(next, sizeof(next), 0, cursor->slot, cursor->subSlot,
                          (int)cursor->segment, 0);
-    ctrlTextAdd(text, " -- end of seg%d. The next segment has its own labels; ask again at %s\n",
+    ctrlTextAdd(text, " -- end of seg%d. The next segment has its own labels; to read on, "
+                      "disassemble from %s\n",
                 (int)context->home.segment, next);
     return 1;
 }

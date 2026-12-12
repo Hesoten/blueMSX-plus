@@ -224,7 +224,7 @@ static int setInBank(DbgRegisterBank* regs, const char* name, int half, UInt32 v
     }
 
     if (!dbgDeviceWriteRegister(regs, index, toWrite)) {
-        snprintf(err, (size_t)errLen, "this CPU refused to set %s", name);
+        snprintf(err, (size_t)errLen, "%s could not be set on this CPU", name);
         return 0;
     }
     return 1;

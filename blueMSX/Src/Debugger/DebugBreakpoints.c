@@ -32,7 +32,7 @@
 #include <string.h>
 
 /* No reference counts: plugins re-arm without clearing first, so arming must
-** stay idempotent. An address is disarmed once nothing (plain, segment or a step stop) wants it. */
+** stay idempotent. An address is disarmed once no plain, segment or step stop uses it. */
 #define MAX_SEGMENT_BREAKPOINTS 64
 /* Plain breakpoints that have a condition or skip; the others need no record. */
 #define MAX_PLAIN_RECORDS DBG_COND_PLAIN_MAX
@@ -78,7 +78,7 @@ static UInt8 unkeptBreakpoint[0x10000];
 static BreakRecord plainRecord[MAX_PLAIN_RECORDS];
 /* For each kept plain breakpoint, 1 + the index of its record in plainRecord, or 0 for none. */
 static volatile UInt8 plainRecordAt[0x10000];
-/* Where a step over or out stops, whatever the breakpoints there decide. */
+/* Where a step over or out stops, regardless of breakpoints there. */
 static volatile UInt8 stepStop[0x10000];
 static DbgBreakHit lastHit;
 /* Bumped by every fill, so each set of a condition has its own resetAsked. */
@@ -163,7 +163,7 @@ static void armSegment(SegmentBreakpoint* bp)
 }
 
 /* Arms bp again where its segment is now, or retires it, then clears the addresses it was
-** armed at that no breakpoint wants any more. */
+** armed at that no breakpoint uses any more. */
 static void rearmSegment(SegmentBreakpoint* bp, int keep)
 {
     UInt16 was[8];
@@ -252,7 +252,7 @@ int dbgSetKeptBreakpoint(UInt16 address, const DbgBreakCondition* cond)
     lockWriters();
     was = plainRecordAt[address];
     if (hasCondition(cond)) {
-        /* A fresh record keeps the old one whole for a hit meanwhile; with none left, in place. */
+        /* Fill a free record, so a hit meanwhile still sees the old one; if none, reuse it. */
         for (i = 0; i < MAX_PLAIN_RECORDS && index < 0; i++) {
             if (!plainRecord[i].active) {
                 index = i;
@@ -512,7 +512,7 @@ void dbgClearSegmentLogpoints(void)
         if (!bp->inUse || !bp->byAgent || !bp->record.active || !bp->record.cond.logging) {
             continue;
         }
-        /* A plugin's own there keeps the entry, which then stops every time. */
+        /* A breakpoint a plugin set there keeps the entry and always stops. */
         if (bp->byOther) {
             fillRecord(&bp->record, NULL);
             bp->byAgent = 0;
@@ -882,7 +882,7 @@ static int breakpointStops(BreakRecord* record, UInt16 address, int mode, DbgBre
     return 2;
 }
 
-/* Every breakpoint at address is asked, so each counts its hit even after another stops. */
+/* Evaluates every breakpoint at address, so each counts its hit even after one stops. */
 static int decide(UInt16 address, int mode, DbgBreakHit* hit)
 {
     int stops = stepStop[address];
@@ -923,7 +923,7 @@ static int decide(UInt16 address, int mode, DbgBreakHit* hit)
     if ((i = dbgFindSegmentBreakpoint(slot, subSlot, segment, address - bank * 0x2000)) < 0) {
         return stops;
     }
-    /* The agent's record is asked only for its own entry; a plugin's always stops. */
+    /* The agent's record applies only to its own entry; a plugin's always stops. */
     stopped = segmentBp[i].byAgent ? breakpointStops(&segmentBp[i].record, address, mode, hit)
                                    : 0;
     if (segmentBp[i].byOther) {

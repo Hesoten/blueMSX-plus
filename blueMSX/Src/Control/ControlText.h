@@ -36,7 +36,7 @@ typedef struct {
 void ctrlTextInit(CtrlText* text, char* buffer, int capacity);
 void ctrlTextAdd(CtrlText* text, const char* format, ...);
 int  ctrlTextIsFull(const CtrlText* text);
-/* Where a text stands, to go back to with ctrlTextCut. */
+/* A position in a text, for ctrlTextCut to go back to. */
 typedef struct {
     int length;
     int full;

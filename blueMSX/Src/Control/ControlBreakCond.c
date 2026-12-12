@@ -29,7 +29,7 @@
 /* Room for a when for each segment breakpoint and each plain one with a record. */
 #define WHEN_TEXTS_MAX 128
 
-/* The text each condition and log was compiled from, which only the agent's side keeps. */
+/* The source text of each condition and log, which the debugger does not keep. */
 typedef struct {
     int             used;
     CtrlBreakCondAt at;
@@ -94,7 +94,7 @@ static void keepWhen(const CtrlBreakCondAt* at, const char* when, const char* lo
             kept = &whenTexts[i];
         }
     }
-    /* Full only of ones left behind by breakpoints cleared elsewhere. */
+    /* None is free: reuse one whose breakpoint was cleared elsewhere. */
     for (i = 0; i < WHEN_TEXTS_MAX && kept == NULL; i++) {
         if (!countsOf(&whenTexts[i].at, &counts)) {
             kept = &whenTexts[i];
@@ -230,7 +230,7 @@ void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* sto
     at.subSlot = hit->subSlot;
     at.segment = hit->segment;
     at.at      = hit->segment < 0 ? hit->address : (UInt32)hit->offset;
-    /* Its when only while the condition is the one the stop counted, not a later set's. */
+    /* Show the when only if the condition was not replaced since the stop. */
     kept = countsOf(&at, &counts) && counts.stamp == hit->stamp ? findWhen(&at) : NULL;
 
     ctrlTextAdd(text, "%sbreakpoint at ", stop->reason == CTRL_STOP_STEP ? "the step ended at the "

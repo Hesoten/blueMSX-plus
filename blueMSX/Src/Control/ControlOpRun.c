@@ -39,8 +39,8 @@
 #include <stdio.h>
 #include <string.h>
 
-/* How long a frame step, and a step on to another picture (up to 300 frames), is waited for,
-** in slices that notice a request gone without its stop. */
+/* How long to wait for a frame step, and for a step to another picture (up to 300 frames),
+** in slices that detect a request cleared without a stop. */
 #define CTRL_RUN_FRAME_WAIT_MS       2000
 #define CTRL_RUN_CHANGE_WAIT_MS      10000
 #define CTRL_RUN_FRAME_WAIT_SLICE_MS 250
@@ -80,7 +80,7 @@ static int refuseResume(CtrlCall* call, int result)
     return 0;
 }
 
-/* A pause that did not pause a machine not paused already: there is none, or the window holds
+/* Refuses when a pause did not leave the machine paused: there is none, or the window keeps
 ** it suspended. Returns 0 when it is paused. */
 static int refusePause(CtrlCall* call, int paused)
 {
@@ -93,8 +93,8 @@ static int refusePause(CtrlCall* call, int paused)
         return refused;
     }
     return ctrlReplyError(call, "busy", "the emulator window is changing the machine, or has a "
-                          "menu, a dialog or a question about a folder disk open, so nothing was "
-                          "paused; call again once it is closed");
+                          "menu, a dialog or a question about a directory inserted as a disk, "
+                          "so nothing was paused; call again once it is closed");
 }
 
 /* A step refused after done steps: no machine, or the window holds it for a question or a
@@ -136,12 +136,12 @@ static int stepAndWait(CtrlCall* call, Int32 done, int* refused)
 /* Stepping needs a paused machine; stepping a running one does not stop it. */
 static int refuseUnlessPaused(CtrlCall* call)
 {
-    /* A run takes its own view, so it holds none: refused as an op without one is. */
+    /* The run op holds no view here, so refuse like an op that lacks one. */
     return emulatorGetState() == EMU_PAUSED ? 0 : ctrlRefuseUnlessViewed(call);
 }
 
-/* A step that did not come back to a stop: the machine is not assumed paused, as it was
-** resumed or changed underneath. */
+/* A step that did not end in a stop. Something resumed or changed the machine, so it is not
+** assumed paused. */
 static int replyLostStep(CtrlCall* call)
 {
     call->session->stopCursor = ctrlStopSeq();
@@ -182,8 +182,8 @@ static Int32 stepPastWatch(CtrlCall* call, int* finishedInside, int* lost, int* 
 static int refuseCutSteps(CtrlCall* call, Int32 done, Int32 count, const char* units)
 {
     if (ctrlClientAllBlocked()) {
-        return ctrlReplyErrorf(call, "revoked", "agent control was turned off at the "
-                               "emulator after %d of the %d %s", (int)done, (int)count, units);
+        return ctrlReplyErrorf(call, "revoked", "Agent Control was turned Off at the emulator "
+                               "after %d of the %d %s", (int)done, (int)count, units);
     }
     /* Read only refuses new steps, so it ends a long loop too. */
     if (ctrlGateLevel() != CTRL_GATE_FULL) {
@@ -232,9 +232,8 @@ static int runStep(CtrlCall* call, Int32 count)
                     "that is not counted as a step\n");
     }
     if (lost) {
-        ctrlTextAdd(&call->text, "stepped %d of %d; the machine did not come back to a stop "
-                    "after the next one, so it may have been resumed or changed "
-                    "underneath\n", (int)i, (int)count);
+        ctrlTextAdd(&call->text, "stepped %d of %d; the machine did not stop after the next "
+                    "step; something else may have resumed or changed it\n", (int)i, (int)count);
         return replyLostStep(call);
     }
     return 0;
@@ -253,10 +252,10 @@ static int refuseFrameStep(CtrlCall* call, int result, Int32 done)
                                CTRL_TEXT_NO_MACHINE, after);
     }
     return ctrlReplyErrorf(call, "busy", "the emulator window has a menu, a dialog or a question "
-                           "about a folder disk open or is changing the machine, or a frame step, "
-                           "a step back, reverse play or a hold begun from a pause is under way, "
-                           "so it did not run a frame%s; call again once it is over "
-                           "(bmsx_run_until waits for a step under way)", after);
+                           "open about a directory inserted as a disk, or is changing the machine, "
+                           "or a frame step, a step back, reverse play or a hold begun from a "
+                           "pause is under way, so it did not run a frame%s; call again once it "
+                           "is over (bmsx_run_until waits for a step under way)", after);
 }
 
 /* One frame step and its stop: 1 with *stop, 0 when none came (*timedOut while the step is
@@ -281,7 +280,7 @@ static int frameAndWait(CtrlCall* call, int change, Int32 done, CtrlStop* stop, 
         if (ctrlClientAllBlocked() || ctrlPeerGone()) {
             return 0;
         }
-        /* The request clears just before its stop posts: one more wait before calling it lost. */
+        /* The request clears just before its stop posts, so wait once more. */
         if (!emulatorFrameStopPending()) {
             if (ctrlStopWait(from, CTRL_RUN_FRAME_WAIT_SLICE_MS, stop)) {
                 call->session->stopCursor = stop->seq;
@@ -329,8 +328,8 @@ static int runFrames(CtrlCall* call, int change, Int32 count)
         ctrlTextAdd(&call->text, timedOut ?
                     "ran %d of %d frames; the next is still under way (the machine runs, or the "
                     "window holds it suspended): bmsx_run_until reports its stop\n" :
-                    "ran %d of %d frames; the next did not come back to a stop, so the machine "
-                    "may have been paused, resumed or changed underneath\n", (int)done, (int)count);
+                    "ran %d of %d frames; the next did not end in a stop; something else may "
+                    "have paused, resumed or changed the machine\n", (int)done, (int)count);
         if (!timedOut) {
             return replyLostStep(call);
         }
@@ -346,7 +345,7 @@ static int runFrames(CtrlCall* call, int change, Int32 count)
                     emulatorChangeStepLimit());
     }
     else if (change) {
-        /* A frame step the user pressed meanwhile ends it the same way, so no claim of a change. */
+        /* A frame step by the user ends it the same way, so the picture may not have changed. */
         ctrlTextAdd(&call->text, "stopped at a frame end before the %d frame limit, normally at "
                     "the first frame with another picture\n", emulatorChangeStepLimit());
     }
@@ -395,14 +394,13 @@ static int stepOutTarget(CtrlCall* call, UInt16* stopAt, Int32* expectSp)
     return 0;
 }
 
-/* No stop within the wait: says where the step was headed, and that it runs on. */
+/* Timed out: says where the step would stop, and that it still runs. */
 static int reportStepTimeout(CtrlCall* call, const UInt16* stopAt, int stops)
 {
     if (ctrlClientAllBlocked()) {
         return ctrlReplyError(call, "revoked",
-                              "agent control was turned off at the emulator "
-                              "while this waited, so the step ended early; the "
-                              "machine is left running");
+                              "Agent Control was turned Off at the emulator while this waited, "
+                              "so the step ended early; the machine is left running");
     }
     jsonOutString(&call->out, "reason", "timeout");
     jsonOutUInt(&call->out, "target", stopAt[0]);
@@ -415,15 +413,15 @@ static int reportStepTimeout(CtrlCall* call, const UInt16* stopAt, int stops)
         ctrlTextAdd(&call->text, "still running after 2000 ms; ");
     }
     ctrlTextAdd(&call->text, stops == 1
-                ? "the temporary breakpoint is removed and the machine is left "
+                ? "the temporary breakpoint is cleared and the machine is left "
                   "running\n"
-                : "the temporary breakpoints are removed and the machine is left "
+                : "the temporary breakpoints are cleared and the machine is left "
                   "running\n");
     return ctrlReplyDone(call);
 }
 
-/* The stop a step over or out came to: one of its stops, at the SP a return leaves, or
-** something else on the way. */
+/* Reports where a step over or out stopped: at one of its stops, at the SP a return leaves,
+** or somewhere else. */
 static int reportStepStop(CtrlCall* call, CtrlStop* stop, const UInt16* stopAt,
                           int stops, const int* hadPlain, Int32 expectSp, int over)
 {
@@ -454,8 +452,8 @@ static int reportStepStop(CtrlCall* call, CtrlStop* stop, const UInt16* stopAt,
     }
     else if (expectSp >= 0 && sp != expectSp) {
         /* Recursion, or a jump to the same address, gets there with another SP. */
-        ctrlTextAdd(&call->text, "reached 0x%04X but SP is 0x%04X, not 0x%04X: another "
-                    "path got there first, not the return\n",
+        ctrlTextAdd(&call->text, "reached 0x%04X but SP is 0x%04X, not 0x%04X: other code "
+                    "reached it before the return\n",
                     stopAt[reached], (unsigned)sp, (unsigned)expectSp);
     }
     else {
@@ -534,7 +532,7 @@ static int runStepOverOrOut(CtrlCall* call, const char* how)
         return refused;
     }
     ctrlActivityNoteOn(over ? CTRL_ACT_STEP_OVER : CTRL_ACT_STEP_OUT, NULL, NULL, CTRL_ACT_DONE);
-    /* Decided; the step runs the machine, which no view may outlast. */
+    /* The step runs the machine, so release the view first. */
     ctrlViewRelease(&view);
 
     if (!plainStep) {
@@ -544,8 +542,8 @@ static int runStepOverOrOut(CtrlCall* call, const char* how)
         return refused;
     }
     if (stepped == 0) {
-        ctrlTextAdd(&call->text, "the step did not come back to a stop, so it may have been "
-                    "resumed or changed underneath\n");
+        ctrlTextAdd(&call->text, "the machine did not stop after the step; something else may "
+                    "have resumed or changed it\n");
         return replyLostStep(call);
     }
     return 0;
@@ -576,7 +574,7 @@ static int reportRunState(CtrlCall* call, const char* how)
                         "stop here again at once; how=step runs it first\n", (unsigned)pc);
         }
     }
-    /* A resume set its own, from before it: a stop met as it went is one to report. */
+    /* A resume set it before running, so that a stop hit at once is reported. */
     if (strcmp(how, "resume") != 0) {
         call->session->stopCursor = ctrlStopSeq();
     }
@@ -628,8 +626,8 @@ int ctrlOpRun(CtrlCall* call)
     return replied != 0 ? replied : reportRunState(call, how);
 }
 
-/* Still in a stop nobody has read: reports it instead of running. Returns 0 when there
-** is none, else the reply. */
+/* If the machine is in an unread stop, reports it instead of running. Returns 0 if not,
+** else the reply. */
 static int reportUnreadStop(CtrlCall* call)
 {
     CtrlStop stop;
@@ -643,7 +641,7 @@ static int reportUnreadStop(CtrlCall* call)
     jsonOutString(&call->out, "reason", ctrlStopReasonText(stop.reason));
     jsonOutUInt(&call->out, "stop_seq", stop.seq);
     ctrlTextAdd(&call->text, "this stop happened before the call and nothing ran; "
-                "call again to run on\n");
+                "call again to continue\n");
     ctrlStatusDescribe(&call->text, stop.reason, EMU_PAUSED);
     ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
@@ -658,8 +656,8 @@ static int reportNoStop(CtrlCall* call, Int32 timeout)
 
     if (ctrlClientAllBlocked()) {
         return ctrlReplyError(call, "revoked",
-                              "agent control was turned off at the emulator while "
-                              "this waited, so the wait ended before any stop");
+                              "Agent Control was turned Off at the emulator while this waited, "
+                              "so the wait ended before any stop");
     }
     if (ctrlPeerGone()) {
         return ctrlReplyError(call, "abandoned",
@@ -698,7 +696,7 @@ int ctrlOpRunUntil(CtrlCall* call)
     }
 
     if (emulatorGetState() == EMU_PAUSED) {
-        /* Only a stop from this run answers it. */
+        /* Report only a stop from this run. */
         call->session->stopCursor = ctrlStopSeq();
         if ((replied = refuseResume(call, dbgResume())) != 0) {
             return replied;
@@ -706,7 +704,7 @@ int ctrlOpRunUntil(CtrlCall* call)
         ctrlActivityNoteOn(CTRL_ACT_RUN_UNTIL_STOP, NULL, NULL, CTRL_ACT_DONE);
     }
     else {
-        /* Unread stops from earlier runs were resumed from, so they are not this one. */
+        /* Skip unread stops from earlier runs. */
         while (ctrlStopGet(call->session->stopCursor, &stop) &&
                stop.runGeneration != emulatorGetStateSeq())
         {
@@ -731,7 +729,7 @@ int ctrlOpRunUntil(CtrlCall* call)
     }
     else if (pauseAtTimeout && dbgPause()) {
         ctrlActivityNoteOn(CTRL_ACT_PAUSE, NULL, NULL, CTRL_ACT_TIMED_OUT);
-        /* Its own pause is no stop to report later. */
+        /* Do not report this pause as a stop later. */
         call->session->stopCursor = ctrlStopSeq();
         ctrlTextAdd(&call->text, "paused it, as pause_at_timeout asked: read what you need, "
                     "then run on with bmsx_run_until\n");
@@ -743,8 +741,8 @@ int ctrlOpRunUntil(CtrlCall* call)
     return ctrlReplyDone(call);
 }
 
-/* Keys queued on a paused machine wait for it to run, and a stop drops them unanswered, so
-** each client is told of that once. */
+/* Keys queued on a paused machine wait until it runs, and a stop drops them. Reported once
+** to each client. */
 static void describeKeyQueue(CtrlCall* call)
 {
     int queued = keyMatrixInputRemainingKeys();
@@ -773,7 +771,7 @@ int ctrlOpStatus(CtrlCall* call)
     int reason = CTRL_STOP_UNKNOWN;
     int stateAsFound = (int)emulatorGetState();
 
-    /* The stop the machine is in now, not the oldest unread one; seen here, it is read. */
+    /* The current stop, not the oldest unread one. Reporting it marks it read. */
     if (ctrlStopLatest(&stop)) {
         reason = stop.reason;
         if (stop.seq > call->session->stopCursor) {
@@ -798,7 +796,7 @@ int ctrlOpStatus(CtrlCall* call)
     if (reason == CTRL_STOP_WATCH) {
         ctrlWatchDescribeStop(&call->text, &call->out, &stop);
     }
-    /* Seen here, the stop is read, so its counts are told here too. */
+    /* Reporting the stop marks it read, so report its counts too. */
     if (reason != CTRL_STOP_UNKNOWN) {
         ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     }

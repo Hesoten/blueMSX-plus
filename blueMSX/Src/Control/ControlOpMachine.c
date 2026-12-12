@@ -46,21 +46,20 @@
 /* Long enough for the switch off, saving, and the 3 s the start may wait for its thread. */
 #define RESET_TIMEOUT_MS 15000
 
-/* After a reset or a restore: the hunt and the undo journal were about the machine before. */
+/* Says that the hunt and the undo journal do not apply after a reset or a restore. */
 static void tellMachineLeftBehind(CtrlText* text, const char* event, int hadHunt, int hadUndo)
 {
     if (hadHunt) {
-        ctrlTextAdd(text, "the hunt belongs to the machine before the %s, so it no longer "
-                    "applies.\n", event);
+        ctrlTextAdd(text, "the hunt was started before the %s, so it no longer applies.\n", event);
     }
     if (hadUndo) {
-        ctrlTextAdd(text, "the writes bmsx_undo could take back were made to the machine "
-                    "before the %s, so they can no longer be taken back.\n", event);
+        ctrlTextAdd(text, "the writes made before the %s can no longer be undone with "
+                    "bmsx_undo.\n", event);
     }
 }
 
 /* Why the window's work was cut short. */
-#define CUT_OFF_TEXT "agent control was turned off at the emulator"
+#define CUT_OFF_TEXT "Agent Control was turned Off at the emulator"
 #define CLOSED_TEXT  "the connection was closed while this waited"
 
 /* These mappers save their battery-backed memory with their state; the others do not. */
@@ -80,7 +79,7 @@ static void snapshotNameHostMedia(CtrlText* text)
     for (i = 0; i < MAXDRIVES; i++) {
         if (diskIsDir(i) && diskDirPending(i)) {
             ctrlMachineDriveName(i, drive, sizeof(drive));
-            ctrlTextAdd(text, " %s holds the folder %s, which the MSX has written to.",
+            ctrlTextAdd(text, " %s has the directory %s inserted, which the MSX has written to.",
                         drive, diskDirPath(i));
         }
         else if (diskIsHostMediumOffered(i)) {
@@ -105,7 +104,7 @@ static int refuseHow(CtrlCall* call, char* how, int howLen, int* hard)
     if (strcmp(given, "hard") != 0 && strcmp(given, "soft") != 0) {
         return ctrlReplyError(call, "bad_how", "\"how\" must be hard or soft");
     }
-    /* The args column holds it to the size of how. */
+    /* The args column limits its length. */
     snprintf(how, (size_t)howLen, "%s", given);
     *hard = strcmp(how, "hard") == 0;
     if (!*hard && (refused = ctrlRefuseWithoutMachine(call, "; how=hard starts it")) != 0) {
@@ -139,28 +138,28 @@ static int refuseResetNotDone(CtrlCall* call, int result)
 
             snprintf(late, sizeof(late), "not within %d s", RESET_TIMEOUT_MS / 1000);
             return ctrlReplyErrorf(call, "not_taken",
-                                   "the emulator window did not take the reset (%s), so nothing "
+                                   "the emulator window did not start the reset (%s), so nothing "
                                    "was reset. Call again.", why != NULL ? why : late);
         }
         /* Also for CTRL_WINDOW_THREAD_BUSY: an earlier reset is unfinished, and this one was not started. */
         return ctrlReplyErrorf(call, "reset_unfinished",
                                "a reset was started and has not finished%s%s%s: the emulator "
                                "window is most likely showing a message, such as a file it could "
-                               "not find. Ask the person at the keyboard to look at it, then call "
+                               "not find. Ask the user to look at it, then call "
                                "bmsx_status.", why != NULL ? " (" : "", why != NULL ? why : "",
                                why != NULL ? ")" : "");
     }
     if (ctrlMachineResetOutcome() == CTRL_MACHINE_RESET_NOT_RUNNING) {
         return ctrlReplyError(call, "not_running",
-                              "the machine was not running when the reset came to it, so "
+                              "the machine was no longer running when the reset was due, so "
                               "nothing was reset. Resume it first, or use how=hard.");
     }
     if (ctrlMachineResetOutcome() == CTRL_MACHINE_RESET_FILE_MISSING) {
         return ctrlReplyErrorf(call, "rom_missing",
                                "the file for %s is not there (a build in progress?), so nothing "
-                               "was reset: the machine goes on as it was. Call again when the file "
-                               "is back; if it is not coming back, ask the person to eject it in "
-                               "the emulator.", ctrlMachineResetReason());
+                               "was reset and the machine stays as it was. Call again when the "
+                               "file is back; if it is not coming back, ask the user to eject it "
+                               "in the emulator.", ctrlMachineResetReason());
     }
     return 0;
 }
@@ -232,7 +231,7 @@ int ctrlOpReset(CtrlCall* call)
     if ((refused = refuseResetNotDone(call, result)) != 0) {
         return refused;
     }
-    /* The stop the reset logged is not one to wait for; a breakpoint hit at once is. */
+    /* Skip the stop the reset logged, but not a breakpoint hit at once. */
     call->session->stopCursor = stopsBefore;
     while (ctrlStopGet(call->session->stopCursor, &stop) && stop.reason == CTRL_STOP_MACHINE) {
         call->session->stopCursor = stop.seq;
@@ -261,7 +260,7 @@ int ctrlOpReset(CtrlCall* call)
         if (segmentCount > 0) {
             ctrlTextAdd(&call->text, "%d segment breakpoint%s stay%s at the same segment and "
                         "offset (bmsx_break op=list shows them). If the rebuild moved "
-                        "code, they now sit on whatever is at that offset, possibly in "
+                        "code, they are now on whatever is at that offset, possibly in "
                         "the middle of an instruction: check them against the new "
                         "symbols.\n", segmentCount, segmentCount == 1 ? "" : "s",
                         segmentCount == 1 ? "s" : "");
@@ -288,11 +287,11 @@ static int refuseInsideInstruction(CtrlCall* call, const char* what)
     /* The stop's reason is no use here, as the end of a step over counts as a breakpoint stop. */
     if (boardIsParkedInBreakpointStop() && !r800DebugStoppedBeforeInstruction()) {
         return ctrlReplyErrorf(call, "inside_instruction",
-                               "the machine stopped in the middle of an instruction (at a "
-                               "watchpoint, or at a VRAM access check of the debugger), and a "
-                               "snapshot can only be %s between two instructions. Step once "
-                               "(bmsx_run how=step) to finish the instruction, then call again. "
-                               "Nothing was %s.", what, what);
+                               "the machine stopped in the middle of an instruction (at a watch, "
+                               "or at a VRAM access check of the debugger), and a snapshot can "
+                               "only be %s between two instructions. Step once (bmsx_run "
+                               "how=step) to finish the instruction, then call again. Nothing "
+                               "was %s.", what, what);
     }
     return 0;
 }
@@ -309,7 +308,7 @@ static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, 
         return refused;
     }
     if (outcome == BOARD_SNAPSHOT_FULL) {
-        ctrlTextAdd(&call->text, "%d snapshots are kept, the most there can be (the one with "
+        ctrlTextAdd(&call->text, "%d snapshots are kept, which is the maximum (the one with "
                     "no name counts), so nothing was taken. Delete one with op=delete, or "
                     "take one again under a name it has.", BOARD_SNAPSHOT_MAX);
         ctrlSnapshotArgListNames(&call->text);
@@ -319,8 +318,8 @@ static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, 
         ctrlTextAdd(&call->text, "a disk drive holds a medium that cannot be put back with the "
                     "machine, so nothing was %s:", what);
         snapshotNameHostMedia(&call->text);
-        ctrlTextAdd(&call->text, " Eject it in the emulator (for a folder it asks whether to write "
-                    "the MSX's changes back), or use a disk image.");
+        ctrlTextAdd(&call->text, " Eject it in the emulator (for a directory it asks whether to "
+                    "write the MSX's changes back), or use a disk image.");
         return ctrlReplyTextAsError(call, "host_medium");
     }
     if (outcome == BOARD_SNAPSHOT_KEYS_FULL) {
@@ -353,12 +352,12 @@ static void describeTake(CtrlCall* call, const char* name)
                 "the emulator's memory, uncompressed (about 1 to 2 MB), "
                 "until a hard reset, a machine change, a state load or a cartridge "
                 "change drops it. Restoring puts back the CPU, RAM, VRAM and the other "
-                "chips. " SNAPSHOT_SRAM_TEXT " A disk or tape changed after now is "
-                "not noticed: a restore leaves the new one in, with the disk "
-                "controller as it was, and does not wind the tape back. Breakpoints "
-                "and watchpoints are not part of it "
-                "and stay as they are. A restore puts the keys held and queued through "
-                "agent control back as they are now, and drops keys sent after now.\n",
+                "chips. " SNAPSHOT_SRAM_TEXT " A disk or tape changed from now on is not "
+                "detected: a restore leaves the new one in, with the disk "
+                "controller as it was, and does not wind the tape back. Breakpoints and watches "
+                "are not part of it and stay as they are. A restore puts the keys held and "
+                "queued through Agent Control back as they are now, and drops keys sent after "
+                "now.\n",
                 ctrlSnapshotArgQuote(name, quoted, sizeof(quoted)), name != NULL ? " of that name" : "");
     if (boardSnapshotFind(name, &info)) {
         if (info.vdpBusy) {
@@ -377,8 +376,8 @@ static void describeTake(CtrlCall* call, const char* name)
 
         if (diskIsDir(i) && boardDriveAttached(i)) {
             ctrlMachineDriveName(i, drive, sizeof(drive));
-            ctrlTextAdd(&call->text, "%s holds the folder %s: once the MSX writes to it, a "
-                        "restore is refused until it is ejected.\n", drive, diskDirPath(i));
+            ctrlTextAdd(&call->text, "%s has the directory %s inserted: once the MSX writes to "
+                        "it, a restore is refused until it is ejected.\n", drive, diskDirPath(i));
         }
     }
     ctrlSlotsDescribeSwitched(&call->text, CTRL_SLOTS_BANKS_SNAPSHOT);
@@ -412,7 +411,7 @@ static void describeRestoredKeys(CtrlCall* call, int droppedKeys, int requeuedKe
 {
     if (droppedKeys > 0) {
         ctrlTextAdd(&call->text, "dropped %d key events still queued: keys sent after a "
-                    "snapshot do not carry over its restore.\n", droppedKeys);
+                    "snapshot are dropped when it is restored.\n", droppedKeys);
     }
     if (requeuedKeys > 0) {
         ctrlTextAdd(&call->text, "queued again the %d key events that were queued when the "
@@ -464,7 +463,7 @@ static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int hadH
     ctrlTextAdd(&call->text, "the emulator window and bmsx_screen as=png show the picture "
                 "from before the restore until the machine runs a frame; "
                 "bmsx_screen as=text reads video memory and is current.\n");
-    /* A stop logged before the restore is not one to wait for. */
+    /* Skip the stops logged before the restore. */
     call->session->stopCursor = ctrlStopSeq();
 }
 

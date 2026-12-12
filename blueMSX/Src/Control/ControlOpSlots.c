@@ -225,7 +225,7 @@ static int refuseNotSelected(CtrlCall* call, const MapperBanks* banks, int reg, 
                            why);
 }
 
-/* What shows now against what showed and what the program chose, and the way back. */
+/* The segment shown now, the one before, the program's, and how to switch back. */
 static void describeSwitch(CtrlText* text, const MapperBanks* banks, int reg, int previous)
 {
     int  segment = banks->type->get(banks->ref, reg);

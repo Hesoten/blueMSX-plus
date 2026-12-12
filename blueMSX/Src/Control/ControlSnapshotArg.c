@@ -51,9 +51,9 @@ static int refuseNone(CtrlCall* call, const char* name, const char* verb, const 
     UInt32 tick;
 
     if (boardSnapshotDroppedByCartridge(name, &tick)) {
-        ctrlTextAdd(&call->text, "no snapshot%s to %s: it was forgotten by a cartridge change "
-                    "at tick %u, as a state no longer fits the machine once a cartridge "
-                    "changes. Nothing was %s.",
+        ctrlTextAdd(&call->text, "no snapshot%s to %s: it was dropped by a cartridge change at "
+                    "tick %u, because a state cannot be restored after a cartridge change. "
+                    "Nothing was %s.",
                     ctrlSnapshotArgQuote(name, quoted, sizeof(quoted)), verb, (unsigned)tick, done);
     }
     else if (name != NULL) {

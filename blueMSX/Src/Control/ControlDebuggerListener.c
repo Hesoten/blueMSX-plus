@@ -29,7 +29,7 @@
 #include "Properties.h"
 #include <stddef.h>
 
-/* Only at a start is it the machine that runs: a state load replaces the one asked for. */
+/* Set only at a start, as a state load can run another machine than the one selected. */
 static void onStart(void* ref)
 {
     ctrlInstanceSetMachine(propGetGlobalProperties()->emulation.machineName);

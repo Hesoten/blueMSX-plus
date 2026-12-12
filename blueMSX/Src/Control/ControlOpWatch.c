@@ -119,16 +119,15 @@ static int watchAddress(CtrlCall* call, int setting, WatchTarget* target)
         target->vramMode  = call->view.held == DBG_ACCESS_VIEW ? vdpDebugGetVramLayout() : -1;
     }
     else {
-        /* Paged out of a running machine is no answer: a moment later it can be paged in. */
+        /* On a running machine, it can be paged in a moment later. */
         if (info->z80Address < 0 && setting && (refused = ctrlRefuseUnlessViewed(call)) != 0) {
             return refused;
         }
         if (info->z80Address < 0) {
             return ctrlReplyErrorf(call, "paged_out",
-                                   "a watchpoint watches an address the CPU can "
-                                   "reach, and that segment is not paged in. Set "
-                                   "a segment breakpoint on it instead, or wait "
-                                   "until it is paged in.%s", emulatorGetState() == EMU_RUNNING
+                                   "a watch needs an address the CPU can reach, and that segment "
+                                   "is not paged in. Set a segment breakpoint on it instead, or "
+                                   "wait until it is paged in.%s", emulatorGetState() == EMU_RUNNING
                                    ? " " CTRL_TEXT_RUNNING_LAYOUT : "");
         }
         /* Use the Z80 address, not a device offset: device watch blocks
@@ -258,7 +257,7 @@ static int checkWatchArgs(CtrlCall* call, const WatchTarget* target, WatchArgs* 
                               "to I/O port 0x98 (port=0x98 log=true)");
     }
 
-    /* The args column holds it to the size of conditionName. */
+    /* The args column limits its length. */
     strcpy(args->conditionName, condition != NULL ? condition : CTRL_WP_CONDITION_DEFAULT);
     if (strcmp(name, "any") == 0)      { args->condition = DBGWP_ANY; }
     else if (strcmp(name, "eq") == 0)  { args->condition = DBGWP_EQUALS; }
@@ -340,7 +339,7 @@ static void reportWatchSet(CtrlCall* call, const WatchTarget* target, const Watc
     else if (target->devType == DBGTYPE_VIDEO) {
         ctrlTextAdd(&call->text, "stops when video memory there is written; reads do not "
                     "stop it\n");
-        /* Presence alone: a set may hold the machine rather than view it. */
+        /* Check only the presence, as a set may have a hold, not a view. */
         if (v9990IsPresent()) {
             ctrlTextAdd(&call->text, "this is the VDP's video memory; writes to the V9990's "
                         "video memory do not stop it\n");
@@ -358,7 +357,7 @@ static void reportWatchSet(CtrlCall* call, const WatchTarget* target, const Watc
     if (args->condition != DBGWP_ANY && size > 1) {
         ctrlTextAdd(&call->text, "only on a write that leaves the %d byte little endian "
                     "value %s %lld (0x%X). It is checked after each byte is "
-                    "written, so it also sees a store that is half done.\n",
+                    "written, so it can also match partway through a store.\n",
                     (int)size, args->conditionName, (long long)args->value,
                     (unsigned)(UInt32)args->value);
     }
@@ -399,8 +398,9 @@ static void reportWatchLog(CtrlCall* call, UInt32 logId)
     ctrlTextAdd(&call->text, "It is logpoint #%u: instead of stopping, each such write records "
                 "the address written, the byte and the PC of the instruction, which "
                 "bmsx_trace op=log reads. The record that fills the log to %u stops the "
-                "machine there. It ends with this session, at session end or when the "
-                "connection is gone for good.\n", (unsigned)logId, (unsigned)DBG_LOG_STOP_AT);
+                "machine there. It ends with this session, at session end or when the connection "
+                "is lost and the same server does not reconnect.\n", (unsigned)logId,
+                (unsigned)DBG_LOG_STOP_AT);
     if (dbgLogIsFull()) {
         ctrlTextAdd(&call->text, "The log is full now, so its records will be lost: read "
                     "bmsx_trace op=log with clear=true first.\n");
@@ -408,7 +408,7 @@ static void reportWatchLog(CtrlCall* call, UInt32 logId)
     jsonOutUInt(&call->out, "log_id", logId);
 }
 
-/* Into this socket's list, as it is set, logging as logId or 0; 0 when the list is full. */
+/* Adds it to this socket's list, logging as logId or 0; 0 when the list is full. */
 static int rememberWatch(const WatchTarget* target, const WatchArgs* args, UInt32 logId)
 {
     return ctrlWatchRemember(target->devType, target->where, target->access, (int)args->size,
@@ -424,8 +424,8 @@ static int setWatch(CtrlCall* call, const WatchTarget* target, const WatchArgs* 
     int    owned = ctrlWatchIsListed(target->devType, target->where, target->access);
     int    n;
 
-    /* Refused rather than set unlisted, so the list stays complete; the id comes once room
-    ** is found, and the set that may still refuse it, as the window's, has to carry it. */
+    /* Refuse when the list is full, so that it stays complete. Take the id only after that, but
+    ** before the set, which needs it and may still be refused. */
     if (!rememberWatch(target, args, 0)) {
         return ctrlReplyErrorf(call, "watch_limit", "%d watches are set over this socket "
                                "already; clear one first", CTRL_WATCH_LIST_MAX);
@@ -474,7 +474,7 @@ static int clearWatch(CtrlCall* call, const WatchTarget* target)
         ** it; it never sets or clears a read one. */
         if (ctrlWatchForget(target->devType, target->where, target->access)) {
             return ctrlReplyErrorf(call, "not_set", "no watch starts at %s any more; it was "
-                                   "removed elsewhere, perhaps in the debugger window, so "
+                                   "cleared elsewhere, perhaps in the debugger window, so "
                                    "nothing was cleared", target->printed);
         }
         if (debugDeviceHasMemoryWatchpointOn(target->devType, target->where, target->byProgram,

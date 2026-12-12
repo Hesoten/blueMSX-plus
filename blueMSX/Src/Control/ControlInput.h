@@ -42,9 +42,9 @@
 /* No machine runs, or it stopped before the keys were queued. Nothing was queued. */
 #define CTRL_INPUT_NO_MACHINE  (-5)
 
-/* take_over: after a rewind the machine replays the input it was given up to where
-** the rewind began; asked, the keys go first and the recorded input from the moment
-** they go in is dropped, with what was still queued. Filled in by the call. */
+/* take_over: after a rewind the machine replays the recorded input up to where the rewind
+** began. With it, the new keys go first, and the recorded input from then on and the events
+** still queued are dropped. Filled in by the call. */
 typedef struct {
     int    asked;
     int    done;            /* a replay was ended */

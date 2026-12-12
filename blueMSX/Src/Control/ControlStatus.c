@@ -51,7 +51,7 @@ void ctrlStatusListRegisters(CtrlText* text, const DbgRegisterBank* regs, const 
         if (regs->reg[i].name[0] == 0) {
             continue;
         }
-        /* Here, not before the loop: a bank of only unnamed entries prints nothing. */
+        /* Inside the loop, so a bank of only unnamed entries prints nothing. */
         if (printed == 0) {
             ctrlTextAdd(text, "%-8s", label);
         }
@@ -59,7 +59,7 @@ void ctrlStatusListRegisters(CtrlText* text, const DbgRegisterBank* regs, const 
             ctrlTextAdd(text, "\n        ");
             onLine = 0;
         }
-        /* Not the declared width alone: the VDP's 8 bit scanline entry holds up to 312. */
+        /* By value too: the VDP's 8 bit scanline entry holds up to 312. */
         digits = regs->reg[i].width > 8 || regs->reg[i].value > 0xff ? 4 : 2;
         ctrlTextAdd(text, " %s=%0*X", regs->reg[i].name, digits,
                     (unsigned)regs->reg[i].value);

@@ -45,7 +45,7 @@ static int    lastServedPid;
 static int    previousPid;
 /* Given in each hello; picked at start, as Windows reuses a pid for a later server. */
 static unsigned int ownerNumber;
-/* Plain breakpoints that hellos since the last reply say were dropped, this server's own too. */
+/* Plain breakpoints reported dropped by hellos since the last reply, this server's included. */
 static Int32  droppedBreakpoints;
 
 static char socketLine[REPLY_MAX];
@@ -178,7 +178,7 @@ static int sayHello(const McpInstance* instance, char* problem, int problemLen)
         _snprintf(problem, (size_t)problemLen, "blueMSX+ refused: %s", safe);
         return 0;
     }
-    /* Added up: a second hello before the next reply must not hide the first one's count. */
+    /* A second hello before the next reply must not replace the first one's count. */
     jsonGetInt(socketLine, "dropped", &dropped);
     droppedBreakpoints += dropped;
     return 1;
@@ -324,9 +324,9 @@ static int ask(const char* line, char* problem, int problemLen)
         if (sendAll(line, (int)strlen(line)) && sendAll("\n", 1) && waitForReply()) {
             return 1;
         }
-        /* Closing the connection is what ends the emulator's side of an abandoned call. */
+        /* Closing the connection ends the abandoned call in the emulator. */
         detach();
-        /* At once: the emulator ends the plain breakpoints of a server that stays away 5 s. */
+        /* Reconnect now, as the emulator drops the plain breakpoints after 5 s. */
         if (cancelled) {
             attach(lastServedPid, problem, problemLen);
         }
@@ -338,8 +338,8 @@ static int ask(const char* line, char* problem, int problemLen)
     return 0;
 }
 
-/* At a normal exit, unlike a cancelled call that reconnects: the emulator then drops at
-** once the plain breakpoints set through this server, so they do not stop the person. */
+/* For a normal exit: the emulator drops the plain breakpoints set through this server at
+** once, so they do not stop the program later. A cancelled call reconnects instead. */
 static void endSession(void)
 {
     static const char line[] = "{\"op\":\"session.end\"}\n";
@@ -361,8 +361,9 @@ void mcpLinkNotes(char* note, int noteLen)
     if (previousPid != 0) {
         _snprintf(note, (size_t)noteLen,
                   "Note: this is a different blueMSX+ process (pid %d, %s) from the one "
-                  "this session used before (pid %d). Nothing set up in the earlier one "
-                  "carries over.\n", attachedPid, mcpInstanceMachineShown(attachedMachine),
+                  "this session used before (pid %d). Breakpoints and everything else set up in "
+                  "the earlier one are not in this one.\n", attachedPid,
+                  mcpInstanceMachineShown(attachedMachine),
                   previousPid);
         note[noteLen - 1] = 0;
     }

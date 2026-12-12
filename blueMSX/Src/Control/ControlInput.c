@@ -122,7 +122,7 @@ static const char internationalTable[] =
     ")!@#$%^&*(_+|{}:\"~<>?" "\x01" "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const char japaneseTable[] = "-^\\@[;:],./" "\xff" "=~|`{+*}<>?_";
 
-/* Spelled out: EC_ letter codes follow the key matrix, so EC_A + n is not the nth letter. */
+/* EC_ letter codes follow the key matrix, so EC_A + n is not the nth letter. */
 static const UInt8 letterCode[26] = {
     EC_A, EC_B, EC_C, EC_D, EC_E, EC_F, EC_G, EC_H, EC_I,
     EC_J, EC_K, EC_L, EC_M, EC_N, EC_O, EC_P, EC_Q, EC_R,
@@ -174,8 +174,8 @@ static int biosHasTable(const UInt8* bios, int size, const char* table, int leng
     return 0;
 }
 
-/* blueMSX knows no layout, so the BIOS in slot0.0 decides by its decode table;
-** the byte at 0x2C alone is wrong for C-BIOS, Brazilian and Russian machines. */
+/* The layout is found from the decode table of the BIOS in slot0.0; the byte at 0x2C
+** alone is wrong for C-BIOS, Brazilian and Russian machines. */
 static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
 {
     static UInt8 bios[0x4000];
@@ -190,7 +190,7 @@ static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
     addr.subSlot = 0;
     addr.segment = CTRL_SEGMENT_FLAT;
     addr.offset  = 0;
-    /* A hold: the BIOS banks do not change while the machine runs. */
+    /* A hold is enough: the BIOS banks do not change at run time. */
     if (ctrlViewTake(&view, DBG_ACCESS_HOLD, CTRL_VIEW_TIMEOUT_MS) != DBG_ACCESS_OK) {
         fail(err, errLen, "the emulator window was changing the machine, so the keyboard "
              "layout could not be read from the BIOS; call again");
@@ -207,7 +207,7 @@ static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
         read = ctrlMemPeek(&view, &addr, bios, sizeof(bios));
     }
     ctrlViewRelease(&view);
-    /* A hold reads no memory: the bus of a running machine is not read. */
+    /* Under a hold, the memory of a running machine is not read. */
     if (read == CTRL_MEM_NOVIEW) {
         fail(err, errLen, "the BIOS in slot0.0 of this machine has no ROM banks to read while "
              "it runs, and typing needs it running, so the keyboard layout is unknown; press "
@@ -282,12 +282,12 @@ static int wallMs(int frames)
     return (int)((double)frames * 1000.0 / refreshRate() * 3579545.0 / (hz > 0 ? hz : 3579545));
 }
 
-/* A stop joins the emulation thread for up to 3 s; past that it gave up on it. */
+/* A stop waits up to 3 s for the emulation thread to end, then gives up. */
 #define STOP_DROP_WAIT_MS 3500
 
-/* Only the trailing wait left means every key went down and up. Foreign text commands
-** are not counted, so *remaining is this request's events only; a run that ended
-** meanwhile took the queue with it, so then only what it left counts. */
+/* When only the trailing wait is left, every key went down and up. Foreign text commands are
+** not counted, so *remaining is this request's events only. If the run ended meanwhile, it
+** is the number of events dropped with the queue. */
 static int waitResult(UInt32 epoch, int* remaining, int* dropped, int code)
 {
     int left;
@@ -323,7 +323,7 @@ static int waitDrained(UInt32 epoch, int longestWaitFrames, int* remaining, int*
             break;
         }
         if (ctrlClientAllBlocked()) {
-            fail(err, errLen, "agent control was turned off at the emulator before "
+            fail(err, errLen, "Agent Control was turned Off at the emulator before "
                  "the keys were all delivered; the rest may still be typed");
             return 0;
         }
@@ -331,8 +331,8 @@ static int waitDrained(UInt32 epoch, int longestWaitFrames, int* remaining, int*
         if (ctrlPeerGone()) {
             keyMatrixInputCancel();
             fail(err, errLen, "the connection was closed before the keys were all "
-                 "delivered; the rest were dropped, and keys this call still holds "
-                 "are let go when the current hold ends");
+                 "delivered; the rest were dropped, and keys this call still holds are released "
+                 "when the current hold ends");
             return 0;
         }
         /* Once stopped, the queue is dropped by the end of the run, or by the next start
@@ -444,8 +444,8 @@ static int queueFree(const CtrlTakeOver* takeOver, int paused, char* err, int er
     return 0;
 }
 
-/* Held through agent control once what is queued has gone in: a take over drops the queue
-** and lets go of what the requests it drops would have let go. */
+/* Whether agent control holds the key once the queue is entered. A take over drops the queue
+** and releases the keys its requests would have released. */
 static int agentHolds(int code, int takingOver)
 {
     int queued;
@@ -499,7 +499,7 @@ static int noKeyHeld(const CtrlTakeOver* takeOver, char* err, int errLen)
     snprintf(err, (size_t)errLen,
              "held keys would change what is typed:%s%s%s%s%s%s",
              byAgent ? " " : "", agent,
-             byAgent ? " held through agent control (let go with how=release)" : "",
+             byAgent ? " held through Agent Control (release with how=release)" : "",
              byAgent && byEmulator ? ";" : "", byEmulator ? " " : "", emulator);
     if (byEmulator) {
         int used = (int)strlen(err);
@@ -549,8 +549,8 @@ static int joystickConnected(int code, const char* name, char* err, int errLen)
         return 1;
     }
     snprintf(message, sizeof(message),
-             "joystick port %d has %s%s in it, so %.40s reaches nothing. Ask "
-             "the person at the keyboard to connect a joystick to port %d.",
+             "joystick port %d has %s%s connected, so %.40s has no effect. Ask the user to "
+             "connect a joystick to port %d.",
              port + 1, type == JOYSTICK_PORT_NONE ? "" : "the ",
              type == JOYSTICK_PORT_NONE ? "nothing" :
              joystickPortGetDescription(type, 0), name, port + 1);
@@ -601,8 +601,8 @@ static int keyCodes(const char* keys, UInt8* codes, int* codeCount, char* err, i
     return 1;
 }
 
-/* Down in the order named, up in reverse, so a leading modifier wraps the key, then a
-** trailing wait so the program has had a scan to see the keys. Returns how many events. */
+/* Presses the keys in the order named and releases them in reverse, so a leading modifier
+** stays down. A trailing wait lets the program scan them. Returns how many events. */
 static int keyEvents(KeyMatrixEvent* events, const UInt8* codes, int codeCount, int how,
                      int holdFrames, int gapFrames)
 {
@@ -650,9 +650,8 @@ static void explainKeysStopped(const char* keys, int how, int codeCount, int rem
 
     if (dropped) {
         snprintf(message, sizeof(message),
-                 "the machine was stopped before %.40s was done; stopping drops "
-                 "the queued keys and lets go of held ones, so send it again once "
-                 "a machine runs.", keys);
+                 "the machine was stopped before %.40s was done; stopping drops the queued keys "
+                 "and releases held ones, so send it again once a machine runs.", keys);
     }
     else if (idleMs > 0) {
         snprintf(message, sizeof(message),
@@ -663,14 +662,14 @@ static void explainKeysStopped(const char* keys, int how, int codeCount, int rem
     else if (how == CTRL_INPUT_TAP && remaining <= codeCount + 2) {
         snprintf(message, sizeof(message),
                  "the machine stopped (paused or at a breakpoint) with %.40s held "
-                 "down; it is let go when the machine runs again, so do not send "
+                 "down; it is released when the machine runs again, so do not send "
                  "it again.", keys);
     }
     else {
         snprintf(message, sizeof(message),
                  "the machine stopped (paused or at a breakpoint) before %.40s %s; "
                  "that happens when it runs again, so do not send it again.",
-                 keys, how == CTRL_INPUT_RELEASE ? "was let go" : "went down");
+                 keys, how == CTRL_INPUT_RELEASE ? "was released" : "was pressed");
     }
     fail(err, errLen, message);
 }
@@ -835,7 +834,7 @@ static int typedKeys(TypedKeys* keys, const char* text, const KeyChar* layout, i
             fail(err, errLen, message);
             return 0;
         }
-        /* Measured on C-BIOS 0.23: it decodes row 1 bits 5-7 and row 2 bits 0-1 as F1-F5. */
+        /* C-BIOS 0.23 decodes row 1 bits 5-7 and row 2 bits 0-1 as F1-F5. */
         if (cbios && (code == EC_AT || code == EC_LBRACK || code == EC_SEMICOL ||
                       code == EC_COLON || code == EC_RBRACK)) {
             snprintf(message, sizeof(message),
@@ -918,12 +917,12 @@ static void explainTypeStopped(const char* text, const KeyChar* layout, int deli
                  "the machine was stopped after %d of %d characters%s; stopping "
                  "drops the queued keys, so the rest were not typed. Send them "
                  "again once a machine runs.", done, total,
-                 held ? ", the next one's key down (it may have been read)" : "");
+                 held ? ", with the next one's key held down (it may have been read)" : "");
     }
     else if (idleMs > 0) {
         snprintf(message, sizeof(message),
                  "the machine has run but took no key event for %d ms; %d of %d "
-                 "characters went in%s, and the rest stay queued and are typed "
+                 "characters were typed%s, and the rest stay queued and are typed "
                  "when it does, so do not resend them.", idleMs, done, total,
                  held ? " and the next one's key is down" : "");
     }
@@ -932,7 +931,7 @@ static void explainTypeStopped(const char* text, const KeyChar* layout, int deli
                  "the machine stopped (paused or at a breakpoint) after %d of %d "
                  "characters%s; the rest stay queued and are typed when it runs "
                  "again, so do not resend them.", done, total,
-                 held ? ", the next one's key down (it may have been read)" : "");
+                 held ? ", with the next one's key held down (it may have been read)" : "");
     }
     fail(err, errLen, message);
 }

@@ -316,8 +316,8 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuAgentFull           = "Full";
     ls->activityTitle        = "blueMSX+ agent activity";
     ls->activityListening    = "Listening on 127.0.0.1:%d     access: %s";
-    ls->activityNotListening = "Not listening. Tools, Agent Control, Read Only or Full.";
-    ls->activityStillClosing = "Not listening yet: a request from before Agent Control was turned Off is still ending. Choose Read Only or Full again in a moment.";
+    ls->activityNotListening = "Not listening. Choose Tools, Agent Control, Read Only or Full.";
+    ls->activityStillClosing = "Not listening yet: a request from before Agent Control was turned Off has not finished. Choose Read Only or Full again in a moment.";
     ls->activityNoTool       = "No tool is connected.";
     ls->activityRevokedTag   = "cut off";
     ls->activityConnected    = "Connected: %s";

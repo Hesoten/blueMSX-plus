@@ -23,7 +23,7 @@
 #ifndef CONTROL_WINDOW_THREAD_H
 #define CONTROL_WINDOW_THREAD_H
 
-/* What became of work handed to the window's thread. */
+/* The result of work handed to the window's thread. */
 #define CTRL_WINDOW_THREAD_DONE       0
 #define CTRL_WINDOW_THREAD_DIALOG     1  /* a dialog or menu is open; the work was not run       */
 #define CTRL_WINDOW_THREAD_NOT_TAKEN  2  /* the window did not take it in time; it will not run  */
@@ -33,7 +33,7 @@
 /* Why the window's thread refused work (CTRL_WINDOW_THREAD_DIALOG), as an agent is told it. */
 #define CTRL_WINDOW_THREAD_DIALOG_TEXT \
     "the emulator window is busy (a dialog or menu is open, or the window is being moved or " \
-    "resized), so nothing was done; ask the person to finish that, then call again."
+    "resized), so nothing was done; ask the user to finish that, then call again."
 
 /* Serving thread only: runs work(arg) on the window's thread, where the menu's own
 ** actions run, and waits up to timeoutMs. The wait also ends when control is cut off

@@ -25,7 +25,7 @@
 
 #include "Debugger.h"
 
-/* Why a text did not compile, and the byte of it the complaint is about. */
+/* Why a text did not compile, and the byte position of the error. */
 typedef struct {
     int  pos;
     char message[160];

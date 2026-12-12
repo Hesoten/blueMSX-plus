@@ -3,10 +3,10 @@
 [日本語版はこちら / Japanese version](README.ja.md)
 
 blueMSX+ comes with an MCP server, `bluemsx-mcp.exe`. With it, an AI agent
-such as Claude Code can look inside the MSX that blueMSX+ is emulating and
-operate it. You describe what you want in plain words; the agent starts and
+such as Claude Code can examine and operate the MSX that blueMSX+ is
+emulating. Describe what you want in your own words. The agent starts and
 operates the machine, reads memory, sets breakpoints, presses keys and
-reports back on its own.
+reports the result.
 
 The agent can connect only when you allow it (in the emulator's menu, or
 with an option when it is started), and the emulator lists the agent's
@@ -27,7 +27,7 @@ Some examples of requests, and what the agent does to answer them.
 | "The scroll routine is slow. Where does its time go?" | Measures the routine over many calls and lists the time of each function and address in it. |
 | "Show me the code of DRAW_ENEMY in bank 5." | Disassembles that bank even if it is not switched in at the moment, with your labels. |
 | "Stop when the routine at bank 3, 0x6000 runs." | Sets a breakpoint that only fires when bank 3 is the one switched in. |
-| "Run bank 7's version of this routine once." | Switches bank 7 in where the CPU sees it, steps it, and tells you which bank the program had chosen, so it can be put back. |
+| "Run bank 7's version of this routine once." | Switches bank 7 into the CPU's address space, steps through the routine, and tells you which bank the program had selected, so that bank can be switched back. |
 | "Give me 99 lives" / "skip that check" | Writes memory or a CPU register. Writes to RAM and video memory can be undone. |
 | "Type RUN and tell me what is on the screen." | Types into the machine and reads the screen back as text, or saves it as a PNG file in graphics modes. |
 | "I rebuilt the ROM. Run it again." | Hard-resets the machine, so the new ROM file is read. |
@@ -35,8 +35,8 @@ Some examples of requests, and what the agent does to answer them.
 
 On megaROMs it can read, disassemble and break on banks that are not
 switched in, and with a symbol file that records banks it uses the right
-labels for each bank (which mappers: see "Limits worth knowing"). The
-agent's replies may call a bank a segment.
+labels for each bank (see "Limits worth knowing" for the mappers this works
+on). The agent's replies may call a bank a segment.
 
 ## What you need
 
@@ -85,7 +85,8 @@ agent does these things:
 - Use a tool of this server. To allow all of its tools at once, add
   `"mcp__bluemsx"` (the name you registered the server under) to
   `permissions.allow` in your Claude Code settings.
-- Start blueMSX+. That is a shell command, asked like any other.
+- Start blueMSX+. That is a shell command, so Claude Code asks as it does
+  for any other.
 - Take or read a screenshot. Without a path, the screenshot is saved in
   `%LOCALAPPDATA%\blueMSXplus\agent`.
 
@@ -105,7 +106,7 @@ starts blueMSX+ with a command like:
 ```
 
 `--agentcontrol full` (or `read`) allows access for that run only, and does
-not touch the settings you use day to day.
+not change your saved settings.
 
 It can also be started with no window (`--hidden`). If an emulator keeps
 running because nothing closed it, end it with `taskkill`. (For details, see
@@ -113,15 +114,15 @@ running because nothing closed it, end it with `taskkill`. (For details, see
 
 #### Have the agent connect to a running emulator
 
-Use this when you hit a problem while playing or testing and want it looked
-at as it is, without restarting. Allow the agent to connect in **Tools →
-Agent Control**:
+Use this when you find a problem while playing or testing and want the agent
+to examine it without restarting the emulator. Allow the agent to connect in
+**Tools → Agent Control**:
 
 | Connection setting | What the agent may do |
 |---|---|
 | **Off** | Nothing. The emulator does not accept connections. This is the default. |
 | **Read Only** | Pausing the machine and looking at it (memory, registers, the slots, the banks, the screen), searching memory for a value, loading symbol files, and so on. After a pause, make it run again yourself (**Emulation → Run**). |
-| **Full** | Everything |
+| **Full** | Everything, including writing memory, stepping, pressing keys and resetting the machine |
 
 A setting made in the menu is remembered for the next start. In a run
 started with `--agentcontrol` it is not saved. Lowering the level takes
@@ -178,9 +179,9 @@ Time          Client  Operation       Target                                    
 The first line says whether the emulator accepts connections, and at which
 access level. It accepts them only from programs on the same PC. The second
 line names each connected tool and its number (`mcp #1` is this server's
-first connection). **(cut off)** after a name means you set Agent Control to
-Off: that tool can do nothing more, and its connection ends shortly. When
-the window has dropped old rows, a third line says how many.
+first connection). If you set Agent Control to Off, **(cut off)** appears
+after the name: that tool can do nothing more, and its connection ends
+shortly. When the window has dropped old rows, a third line says how many.
 
 Below them, each action is one row, oldest first:
 
@@ -188,12 +189,12 @@ Below them, each action is one row, oldest first:
 |---|---|
 | Time | When it happened, to the millisecond. |
 | Client | Which connection did it. |
-| Operation | The action. `x8` means 8 reads in a row of the same memory, or the same failure 8 times in a row, shown as one row. |
+| Operation | The action. `x8` means that the row stands for 8 reads in a row that repeat or continue the same memory, or for the same failure 8 times in a row. |
 | Target | What it was done to. `slot3.2:seg0+0x0010 (Z80 0xC010)` is segment 0 of the RAM in slot 3.2, seen by the Z80 at 0xC010 now. |
-| Result | What came of it: the bytes before and after a write (after it, read back from memory), a register's old and new value, how many candidates a search has left, or why it was refused. **failed (emulator stopped)** means it was asked for but did not happen, and why. |
+| Result | The outcome: the bytes before and after a write (after it, read back from memory), a register's old and new value, how many candidates a search has left, or why it was refused. **failed (emulator stopped)** means the action was requested but not carried out; the reason is in the parentheses. |
 
-Refused and failed actions, and writes the memory did not keep, are drawn in
-amber.
+Refused and failed actions, and writes that did not take effect (**not
+kept**), are drawn in amber.
 
 Reading the registers or the slots adds no row, and neither does reading the
 banks, the stack, the devices or the video chips, looking up symbols, listing
@@ -207,14 +208,15 @@ Ctrl and + / − change the text size, and Ctrl+0 resets it.
 These are the files Agent Control creates. All of them go in
 `%LOCALAPPDATA%\blueMSXplus\agent`, never in the blueMSX+ folder.
 
-| File | What it holds | Created and deleted |
+| File | Contents | Created and deleted |
 |---|---|---|
 | `instance-<pid>.json` | The port and token the agent connects with, the access level and the machine name. `<pid>` is the process ID of blueMSX+. | Created while Agent Control is Read Only or Full; deleted when it is set to Off and when blueMSX+ exits. A file left behind by a killed emulator is deleted later by blueMSX+ or the MCP server. |
 | `screen-<pid>.png` | A screenshot taken without a path. | Overwritten by each such screenshot. Never deleted automatically. |
 
-A screenshot the agent saves to a path of its own goes to that path, and so
-does memory it writes to a file (both Full only). Snapshots and the activity list are kept in memory only, never in a
-file. The MCP server, `bluemsx-mcp.exe`, creates no files.
+When the agent gives a path for a screenshot or for memory it writes to a
+file, the file is saved there (Full only). Snapshots and the activity list are
+kept in memory only, never in a file. The MCP server, `bluemsx-mcp.exe`,
+creates no files.
 
 ## Giving the agent your symbol files
 
@@ -245,9 +247,9 @@ A file with bank numbers has to be attached to the cartridge it belongs to.
 This happens automatically when the file has the same name as the ROM file
 (`game.rom` and `game.sld`). Otherwise the agent is told which slots could
 hold it and asks you which one; until then the file gives no labels. A program
-that runs from RAM (from a disk, for example) always needs this answer: the
-slot of the memory mapper. In a disk program the labels can be off when DOS
-gives out other segments.
+that runs from RAM (from a disk, for example) always needs the slot of the
+memory mapper. In a disk program the labels can be wrong when DOS allocates
+other segments.
 
 ## Limits worth knowing (mappers, flash, what it cannot do)
 
@@ -265,11 +267,12 @@ gives out other segments.
 - Of these, on ASCII 8 and ASCII 16 (also with SRAM), Konami, Konami SCC,
   Konami Generic, ASCII16-X, Yamanooto, NEO-8, NEO-16 and Super Pierrot the
   agent can also switch banks.
-- With other cartridges the agent sees only what the CPU sees at the moment.
-- To learn which mapper the emulator picked for your ROM, ask the agent: it
-  sees the mapper name of each slot. If it is the wrong one, start the
-  emulator again with `--romtype1` (`blueMSX+.exe --listromtypes` lists the
-  names).
+- With other cartridges the agent can read only the memory the CPU can
+  access at the moment.
+- To learn which mapper the emulator picked for your ROM, ask the agent,
+  which can read the mapper name of each slot. If it is the wrong one, start
+  the emulator again with `--romtype1` (`blueMSX+.exe --listromtypes` lists
+  the names).
 - Searching memory for a value covers RAM and video memory. The machine has
   to run between the steps of a search; with Read Only you start it again
   yourself.
@@ -280,13 +283,13 @@ gives out other segments.
   of a rebuilt ROM. The agent is told this only by a hard reset, not when the
   emulator is started: delete that file (or have the agent delete it) before
   starting a rebuilt ROM.
-- A snapshot puts back only the machine: not the disks, the tape, or the
-  SRAM and flash of most cartridges.
+- A snapshot restores only the machine. It does not restore the disks, the
+  tape, or the SRAM and flash of most cartridges.
 - Typing needs the machine to be ready to read the keyboard; keys sent while
-  it is paused go in once it runs. It works on machines with the Japanese or
-  the international keyboard layout; on others (German, French, Russian and
-  so on) the agent can still press keys by name. Long text is typed in
-  several requests.
+  it is paused are entered once it runs. It works on machines with the
+  Japanese or the international keyboard layout; on others (German, French,
+  Russian and so on) the agent can still press keys by name. Long text is
+  typed in several requests.
 
 What the agent cannot do, and what it does instead:
 
@@ -294,7 +297,7 @@ What the agent cannot do, and what it does instead:
 |---|---|
 | Insert or eject a cartridge, disk or tape while the emulator runs | For a file rebuilt under the same name, a hard reset reads it again. For another file or mapper type, start the emulator again (`--rom1`, `--romtype1`, `--diskA`). |
 | Change the machine while the emulator runs | Start the emulator again with `--machine`. |
-| Save a state to a file, or load one | Snapshots keep up to 8 states in memory. To start from a state file, use `--state` when starting the emulator. |
+| Save a state to a file, or load one | Up to 8 snapshots can be kept in memory, but not in a file. To start from a state file, use `--state` when starting the emulator. |
 | Change the emulation speed | `--speed` when starting the emulator. |
 | Record and replay a session | Not possible. |
 | Stop when video memory is read | A watch with `on=read` stops on reads of memory and on IN from a port; on port 0x98 it stops on the CPU's reads of video memory. |
@@ -312,11 +315,11 @@ What the agent cannot do, and what it does instead:
 |---|---|
 | The agent says no emulator accepts connections. | Start blueMSX+ and choose **Tools → Agent Control → Read Only** or **Full**, or let the agent start it. |
 | The agent says another session is connected. | Close the other session (perhaps an earlier one still open), or start another emulator. |
-| The agent says two emulators accept connections. | Close the one you do not mean, or set Agent Control to Off in it. |
-| The agent says the emulator window does not answer (a dialog or the like is open). | Close the menu, dialog or folder disk question open in the emulator window, then let the agent try again. |
-| With Read Only, the game stays paused after the agent looked. | The agent cannot resume in Read Only. Choose **Emulation → Run**. |
+| The agent says two emulators accept connections. | Close the one you do not want to use, or set Agent Control to Off in it. |
+| The agent says the emulator window does not answer (a dialog or the like is open). | Close the open menu, dialog or question about a directory inserted as a disk in the emulator window, then let the agent try again. |
+| With Read Only, the game stays paused after the agent has finished. | The agent cannot resume in Read Only. Choose **Emulation → Run**. |
 | You want the agent to stop at once. | Set Agent Control to Off. The agent is disconnected at once. Breakpoints set on a bank and watches stay. |
-| Read Only or Full cannot be turned on again after Off. | A request from before is still ending. Wait a moment and choose again. |
+| Read Only or Full cannot be turned on again after Off. | An earlier request is still ending. Wait a moment and choose again. |
 | The machine still stops after the session has ended. | Ask the agent in a new session to clear its breakpoints and watches, or restart blueMSX+. |
 | An emulator the agent started with no window is still running. | Run `taskkill /PID <pid>` (without `/F`: Task Manager or `/F` loses the SRAM save); the pid is in the name of `%LOCALAPPDATA%\blueMSXplus\agent\instance-<pid>.json`. |
 | A rebuilt flash cartridge ROM does not seem to run. | Delete `<rom>.flash` or `<rom>.sram` in the `SRAM` folder of blueMSX+ while no machine runs, then start it again. |
@@ -330,24 +333,22 @@ The sections below are reference for the AI agent. It can read any of them
 with `bmsx_reference <topic>`; you do not need to know them to use the server.
 
 Each tool's arguments, their allowed values and defaults reach the agent
-with the tool list when it connects. These sections cover what does not fit
-there.
+with the tool list when it connects. These sections give the rest.
 
 At the start of a session, `bmsx_break op=list` and `bmsx_watch op=list`
 show the breakpoints and watches earlier clients left; segment breakpoints
-and watches outlive the end of a session, Agent Control Off and a new
-session, with no note. Logpoints do not: they end with the session that set
-them.
+and watches stay set after a session ends, after Agent Control Off and in a
+new session, and no reply mentions them unless you list them. Logpoints are
+cleared when the session that set them ends.
 
 ## Paused and running: what works when
 
 The machine is inspected only while it is paused. Reading memory, registers,
-the stack, disassembly, the bank list, a hunt, the text screen, the video
-chips and the devices needs a paused machine, and so do memory and register
-writes, undo, bank switches and snapshots. On a running machine those calls are
-refused with `not_paused`.
-Nothing pauses the machine behind your back. Mistakes in the arguments are
-reported before `not_paused`.
+the stack, disassembly, the bank list, a hunt (a search of memory for a value),
+the text screen, the video chips and the devices needs a paused machine, and so
+do memory and register writes, undo, bank switches and snapshots. On a running
+machine those calls are refused with `not_paused`. The tools do not pause it
+automatically. Mistakes in the arguments are reported before `not_paused`.
 
 To get a paused machine:
 
@@ -357,29 +358,33 @@ To get a paused machine:
 - `bmsx_run how=frame`, which runs to the end of the frame and pauses there.
 - `bmsx_run_until` until a breakpoint or a watch stops it.
 - `bmsx_run_until timeout_ms=N pause_at_timeout=true`: a wait that times out
-  pauses the machine. To look at a running program now and then, read, then
-  call it again.
+  pauses the machine. To check a running program at intervals, call this,
+  read, and repeat.
 
-While the machine runs these still work: `bmsx_status` (the state, the
-segments paged in, the machine's name and the frames run; no registers, CPU
-or VDP), `bmsx_slots` (without the `*` marks of switched banks),
-`bmsx_mem_resolve` of a `vram:` address or of a segment past the end,
-breakpoints and watches (set, clear, list), `bmsx_hunt op=end`,
-`bmsx_snapshot op=list`, `bmsx_key` and `bmsx_type`,
-`bmsx_screen as=png` (`as=auto` gives the PNG),
-`bmsx_symbols`, `bmsx_trace`, `bmsx_reset`, `bmsx_run how=pause`,
-`how=resume`, `how=frame` and `how=change`, and `bmsx_run_until`.
-`how=step`, `step_over` and `step_out` are refused with `not_paused`.
+While the machine runs these still work:
 
-What the paging of a running machine would decide is not answered while it
-runs, as it can be another answer a moment later. `bmsx_mem_resolve` of a
-Z80 address, a segment or `ram:` answers `not_paused`, and so does
+- `bmsx_status`: the state, the segments paged in, the machine's name and the
+  frames run; no registers, CPU or VDP.
+- `bmsx_slots`, without the `*` marks of switched banks.
+- `bmsx_mem_resolve` of a `vram:` address, or of a segment number past the
+  slot's last one.
+- Setting, clearing and listing breakpoints and watches.
+- `bmsx_hunt op=end` and `bmsx_snapshot op=list`.
+- `bmsx_key`, `bmsx_type` and `bmsx_screen as=png` (`as=auto` gives the PNG).
+- `bmsx_symbols`, `bmsx_trace` and `bmsx_reset`.
+- `bmsx_run` with `how=pause`, `how=resume`, `how=frame` or `how=change`, and
+  `bmsx_run_until`. `how=step`, `step_over` and `step_out` are refused with
+  `not_paused`.
+
+On a running machine, requests whose answer depends on the paging are
+refused, because the paging can change a moment later. `bmsx_mem_resolve` of
+a Z80 address, a segment or `ram:` answers `not_paused`, and so does
 `bmsx_watch op=set` on a segment that is not paged in. A register in `at`
 (`pc`, `hl+2`) on a running machine is refused with the same `not_paused`,
-after the other arguments are checked. Where an answer is still given from
-the running paging, the reply says so. A video memory watch set while the
-machine runs is not checked against the screen mode, and its stop does not
-say which layout it was set in.
+after the other arguments are checked. If a reply does use the paging of the
+running machine, it says so. A video memory watch set while the machine runs
+is not checked against the screen mode, and its stop does not say which
+layout it was set in.
 
 ## Addresses
 
@@ -392,53 +397,57 @@ Every tool that takes an address accepts these forms:
 | `@DRAW_ENEMY`, `@DRAW_ENEMY+3` | A loaded symbol, in the segment it belongs to. |
 | `slot1.0:seg5+0x100` | Offset 0x100 in segment 5 of slot 1, subslot 0, whether or not it is paged in. |
 | `slot0.0+0x0100` | Z80 address 0x0100 in a slot that reports no segments; readable only while that slot is paged into that Z80 page. |
-| `ram:seg12+0x1A30` | Offset 0x1A30 in segment 12 of the memory mapper in the slot page 3 (0xC000-0xFFFF) shows. If page 3 shows another slot, the machine's built-in mapper; machines without a memory mapper (most MSX1) cannot use it. The reply says which slot it took. |
-| `vram:0x1B00` | Video memory, at the address the program uses through the VDP (R#14 and ports 0x98/0x99, or a VDP command). In SCREEN 7, 8 and 10-12 the VDP interleaves its two 64 kB banks, so vram:0x8001 is byte 0x14000 of the chips; the tools still mean the program's address. A V9968 does not interleave them in SP3, and with 256 kB interleaves each 128 kB half on its own. |
+| `ram:seg12+0x1A30` | Offset 0x1A30 in segment 12 of a memory mapper: the one in the slot that page 3 (0xC000-0xFFFF) shows or, if that slot has none, the machine's built-in one. Machines without a memory mapper (most MSX1) cannot use it. The reply says which slot was used. |
+| `vram:0x1B00` | Video memory, at the address the program uses through the VDP (R#14 and ports 0x98/0x99, or a VDP command). In SCREEN 7, 8 and 10-12 the VDP interleaves its two 64 kB banks, so vram:0x8001 is byte 0x14000 of the chips; the tools still use the program's address. A V9968 does not interleave them in SP3, and with 256 kB interleaves each 128 kB half on its own. |
 
-A segment is what the user part calls a bank. Every address the tools print
-is in one of these forms and can be passed back unchanged. A Z80 address is
-reported through the Z80 page it was given in, even when the same segment is
-also paged into another.
+A segment is what the part "For users" calls a bank. Every address the tools
+print is in one of these forms and can be passed back unchanged. A Z80
+address is reported through the Z80 page it was given in, even when the same
+segment is also paged into another.
 
-In an address a bare number is decimal: `4010` is 0x0FAA. Write `0x4010`,
-`$4010`, `#4010` or `4010h` for hexadecimal. Symbol files are the other way
-round: bare digits there are hexadecimal. When an address has a bare number of
-4 or more digits, the reply's first line says how it was read and, when the
-same digits read as hexadecimal are at most 0xFFFF (0x2FFFF for `vram:`), how
-to write them in hexadecimal. A number argument (a count, a value, a port),
-bare or in quotes, is decimal unless it starts with
-`0x` (or `-0x`); a leading zero does not make it octal, and one too large to
-be an address is refused. A name in a symbol file longer than 191 bytes is
-cut when it loads.
+In an address a bare number is decimal: `4010` is 4010 decimal, 0x0FAA. Write
+`0x4010`, `$4010`, `#4010` or `4010h` for hexadecimal. When an address has a
+bare number of 4 or more digits, the reply's first line says how it was read.
+It also shows how to write the same digits in hexadecimal, if they would then
+be at most 0xFFFF (0x2FFFF for `vram:`).
 
-An offset larger than its segment carries on into the following segments, and
-the reply prints where it landed. A segment past the slot's last one is never
-wrapped onto another but refused (`bmsx_mem_resolve` answers it as
-information). `seg<n>` on a slot that reports no segments is a `bad_address`
-error that says so; use a Z80 address while that slot is paged in.
+A number argument (a count, a value, a port), bare or in quotes, is decimal
+unless it starts with `0x` (or `-0x`). A leading zero does not make it octal,
+and one too large to be an address is refused.
 
-`ram:` follows page 3, and each reply that uses it says which slot it took
-and why. A memory mapper in a cartridge counts when the BIOS put page 3 on
-it. With neither, `ram:` is refused and the refusal names the memory mappers
-there are, by slot; on a machine with none, use `0xC000` or
-`slotX.Y+0xC000`. A `bmsx_reg_write` value given as `ram:...` gets the same
-line.
+In symbol files, bare digits are hexadecimal. A name in a symbol file longer
+than 191 bytes is cut when it loads.
+
+An offset larger than its segment continues into the following segments, and
+the reply prints the resulting address. A segment number past the slot's last
+one does not wrap around: it is refused (`bmsx_mem_resolve` reports it as
+information, not as an error). `seg<n>` on a slot that reports no segments is
+a `bad_address` error that says so; use a Z80 address while that slot is
+paged in.
+
+`ram:` uses the slot paged into page 3 as described above, and each reply
+that uses it says which slot was used and why. A memory mapper in a
+cartridge is used when the BIOS selected it for page 3. If page 3 shows no
+memory mapper and the machine has none built in, `ram:` is refused and the
+reply lists the memory mappers there are, by slot; on a machine with none,
+use `0xC000` or `slotX.Y+0xC000`. The reply to a `bmsx_reg_write` value
+given as `ram:...` also says which slot was used.
 
 `bmsx_mem_read`, `bmsx_mem_write` and `bmsx_undo` take the same `vram:` address:
-an undo puts the bytes back where the write went, even after a screen mode
+an undo puts the bytes back where they were written, even after a screen mode
 change (the V9968's SP3 included), and says so. On a 64 kB VDP in SCREEN 7 or 8
 an odd `vram:` address has no video memory behind it and is refused
 (`out_of_range`). Expansion video memory (vram:0x20000-0x2FFFF, the V9938 MXC
 expansion) is numbered as the chips are, in every screen mode. A 256 kB V9968
 instead takes `vram:` up to 0x3FFFF, and its upper 128 kB follows the same rule
-as the lower, numbered the same even while V58 in R#21 keeps the program out of
-it. Its 16 VRAM banks (R#28-R#30) are reached through `vram:` too: bank n
-starts at vram:n*0x40000 (for example bank 9 at vram:0x240000), whatever V58
-is, each laid out like bank 0.
+as the lower, numbered the same even while V58 in R#21 prevents the program
+from accessing it. Its 16 VRAM banks (R#28-R#30) are reached through `vram:`
+too: bank n starts at vram:n*0x40000 (for example bank 9 at vram:0x240000),
+whatever V58 is, each laid out like bank 0.
 
 `vram:` is always the VDP's video memory. A V9990 (GFX9000, Video9000) and a
-V9968 cartridge have their own: `bmsx_vdp show=vram` reads it, but the tools
-cannot write, watch or search it.
+V9968 cartridge have video memory of their own. `bmsx_vdp show=vram` reads
+that memory, but the tools cannot write, watch or search it.
 
 When the bytes the CPU reads at an address differ from what the segment
 stores (SCC registers, flash status and the like), a read says so and gives
@@ -448,23 +457,23 @@ the segment address of the stored bytes.
 
 | Tool | More |
 |---|---|
-| `bmsx_status` | The segment in each Z80 page shows both 8 kB halves on an 8 kB mapper, as `seg3,seg5`. While paused also whether the CPU is the Z80 or the R800 (turbo R), and the screen mode, named as BASIC does (`SCREEN 1`, `SCREEN 0 WIDTH 80`), or that the mode bits are mixed or undefined. While paused an `int:` line also gives the CPU's /INT and the devices requesting an interrupt. With a V9990 (GFX9000, Video9000), while paused, it also says whether the V9990's picture is shown, in which mode, and whether it is superimposed on the VDP's (with a V9968 cartridge, whether its picture is shown and in which mode); the vdp lines still describe the VDP (V9938, V9958 or TMS99x8), not the V9990. While running, the machine's name and the frames run instead. The registers `CLKH:CLKL` count the clock of the CPU running now: the board tick (21477270 Hz) divided by 6 on a Z80, 3 on the R800 and 4 in the Panasonic 1.5x mode. They jump when a turbo R switches CPU, and wrap with the 32-bit tick every 199.98 s. |
+| `bmsx_status` | On an 8 kB mapper each 16 kB Z80 page shows two segments, one for each half, as `seg3,seg5`. While paused also whether the CPU is the Z80 or the R800 (turbo R), and the screen mode, named as BASIC does (`SCREEN 1`, `SCREEN 0 WIDTH 80`), or that the mode bits are mixed or undefined. While paused an `int:` line also gives the CPU's /INT and the devices requesting an interrupt. With a V9990 (GFX9000, Video9000), while paused, it also says whether the V9990's picture is shown, in which mode, and whether it is superimposed on the VDP's (with a V9968 cartridge, whether its picture is shown and in which mode); the vdp lines still describe the VDP (V9938, V9958 or TMS99x8), not the V9990. While running, the machine's name and the frames run instead. The registers `CLKH:CLKL` count clock cycles of the CPU running now. Their value is the board tick (the emulator's 32-bit time counter, 21477270 Hz) divided by 6 on a Z80, 3 on the R800 and 4 in the Panasonic 1.5x mode. They jump when a turbo R switches CPU, and wrap with the 32-bit tick every 199.98 s. |
 | `bmsx_mem_compare` | Compares memory with a snapshot and lists the runs of bytes that differ (see Comparing memory with a snapshot). |
 | `bmsx_mem_dump` | Writes memory, or the memory in a snapshot, to a file as raw bytes (see Writing memory to a file). |
 | `bmsx_mem_resolve` | In SCREEN 7, 8 and 10-12 (not in the V9968's SP3), while paused, it also gives the chips' byte number for a `vram:` address, which is where the debugger window's VRAM view shows the byte. |
 | `bmsx_stack` | A frame is marked when no CALL, RST or HALT ends just before it in the segment paged in now, since its label may then be wrong. `history=N` adds the last N instructions the CPU ran (up to 256 of the last 4096 kept), oldest first. |
-| `bmsx_dasm` | From a Z80 address it reads on as the Z80 sees memory and says where another slot or segment starts, up to 0xFFFF; from a segment address it stops at the end of that segment. |
-| `bmsx_break` | `when` stops only while an expression holds (registers, `[addr]`, `@label`), and `skip` passes over the first N times it holds. The stop reply and the list give how often it was reached and how often the expression held. `log` records values instead of stopping (see Logpoints). |
+| `bmsx_dasm` | From a Z80 address it continues through memory as the Z80 sees it, up to 0xFFFF, and says where another slot or segment starts; from a segment address it stops at the end of that segment. |
+| `bmsx_break` | `when` stops only if an expression is true (registers, `[addr]`, `@label`), and `skip` ignores the first N times it is true. The stop reply and the list give how often the breakpoint was reached and how often the expression was true. `log` records values instead of stopping (see Logpoints). |
 | `bmsx_vdp` | `chip` picks the machine's VDP (the default), a V9968 cartridge's or a V9990's. `show=raster` (the machine's VDP only) only starts the log on its first call, so run or step a frame and read again. |
-| `bmsx_devices` | An index holds only until a reset, a cartridge change or a state load. Memory blocks are listed, not dumped. |
-| `bmsx_trace` | Recording is held per connection: `op=arm` starts it and the end of the connection drops it. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given, which it needs (`dir=in` records INs instead, `both` both). About 57000 recent records stay readable, so pause or step frames between reads. `vdpreg` records the R#2 page writes and per-frame tallies, not every register write: `bmsx_vdp show=raster` logs those. A read without `after` starts at this connection's first arm; records of a class another connection or the Geo3D Perf window armed earlier can show. On the socket, each arm replies `armed_at` (where this arm began, also for an arm that adds nothing) and `read_after` (where a read without `after` starts); pass `after=armed_at` to start at this arm. `op=log` reads the logpoints' records instead, which are kept apart and shared by every connection (see Logpoints). |
+| `bmsx_devices` | An index is valid only until a reset, a cartridge change or a state load. Memory blocks are listed, not dumped. |
+| `bmsx_trace` | Recording is separate for each connection: `op=arm` starts it and it ends with the connection. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given (required); `dir=in` records INs instead, and `dir=both` records both. Only the newest 57000 or so records can be read, so pause or step frames between reads to miss none. `vdpreg` records the R#2 page writes and per-frame tallies, not every register write: `bmsx_vdp show=raster` logs those. A read without `after` starts at this connection's first arm; it can include records of a class that another connection or the Geo3D Perf window armed earlier. On the socket, each arm replies `armed_at` (where this arm began, also for an arm that adds nothing) and `read_after` (where a read without `after` starts); pass `after=armed_at` to start at this arm. `op=log` reads the logpoints' records instead, which are kept apart and shared by every connection (see Logpoints). |
 
 Read Only allows the reading tools (`bmsx_status`, `bmsx_slots`, the bank
-list, `bmsx_mem_read`, `bmsx_mem_compare`, `bmsx_mem_resolve`, `bmsx_stack`, `bmsx_dasm`,
-`bmsx_symbols`, `bmsx_hunt`, `bmsx_screen` without a path, `bmsx_vdp`,
-`bmsx_devices`, `bmsx_profile`, `bmsx_trace` except `op=log clear=true`, and the
-breakpoint and watch lists) and `bmsx_run how=pause`;
-everything else needs Full.
+list, `bmsx_mem_read`, `bmsx_mem_compare`, `bmsx_mem_resolve`, `bmsx_stack`,
+`bmsx_dasm`, `bmsx_symbols`, `bmsx_hunt`, `bmsx_screen` without a path,
+`bmsx_vdp`, `bmsx_devices`, `bmsx_profile`, `bmsx_trace` except
+`op=log clear=true`, and the breakpoint and watch lists) and
+`bmsx_run how=pause`; everything else needs Full.
 
 Errors name the argument at fault. An argument the tool does not take, a
 required one left out, a value of the wrong type, or a word not in the
@@ -489,13 +498,14 @@ The other errors about the machine and the emulator:
 
 With no machine these still work: `bmsx_status`, the breakpoint and watch lists,
 symbol lookups, `clear_all`, `bmsx_trace`, and clearing a watch by the address
-`op=list` printed. A single breakpoint cannot be cleared then: the breakpoints
-set here stay and are armed again when the machine starts, so clear them then,
-or use `clear_all`.
+`op=list` printed. A single breakpoint cannot be cleared with no machine: the
+breakpoints set through MCP stay and are armed again when the machine starts.
+Clear it after that, or use `clear_all`.
 
-A request the client cancels, or whose connection closes, ends there and gets no
-reply. A connection's hunt, `bmsx_trace` arms, profile and `show=raster` log end with it;
-a cancelled call reconnects, so start them again.
+A request ends, with no reply, when the client cancels it or its connection
+closes. The connection's hunt, `bmsx_trace` arms, profile and `show=raster` log
+end with the connection. After a cancelled call the MCP server connects again,
+so start them again.
 
 ## Writing memory and undo
 
@@ -531,8 +541,9 @@ is not a power of two) is refused with `out_of_range`. While the SRAM is
 switched into a window the program writes, its writes there go to the SRAM
 file.
 
-Switches are not undone by `bmsx_undo`. A snapshot taken while a bank is
-switched keeps that segment as the program's.
+Switches are not undone by `bmsx_undo`. After a restore of a snapshot taken
+while a bank was switched, that segment stays there as if the program had
+selected it.
 
 ## Launching the emulator (--hidden, several instances)
 
@@ -549,7 +560,7 @@ start one.
 - Give full paths. A relative path is taken from the emulator's folder, not
   from the current directory (`--rootdir`, `--machinedir` and `--inifile`
   excepted).
-- Only the C-BIOS machines start out of the box (`MSX - C-BIOS`,
+- Only the C-BIOS machines can start without adding files (`MSX - C-BIOS`,
   `MSX2 - C-BIOS` and others); the release has no `MSX2.rom` or other system
   ROMs. C-BIOS has no BASIC. For a disk program use `MSX2 - C-BIOS FDD`, which
   has Nextor. BASIC or another machine needs the user's own ROM files in
@@ -560,34 +571,35 @@ start one.
   options: `--diskA`, `--state` to start from a state file, `--speed`,
   `--paused` to pause as soon as the machine starts, and
   `--exitafter <frames>` with `--screenshot <file>`. `--exitafter` closes the
-  emulator the way the window's X does, with exit code 0; a windowed run whose
-  folder disks changed asks first.
+  emulator the way the window's X does, with exit code 0; with a window, it
+  asks first if the MSX changed a directory inserted as a disk.
 
 Close an emulator you started with `taskkill /PID <pid>` without `/F`, which
 closes it the way the window's X does: SRAM is saved and the instance file is
-removed. A windowed one asks first when its folder disks changed. The pid
-comes from `Start-Process -PassThru`, or from the name of
+removed. With a window, it asks first if the MSX changed a directory inserted
+as a disk. The pid comes from `Start-Process -PassThru`, or from the name of
 `%LOCALAPPDATA%\blueMSXplus\agent\instance-<pid>.json`.
 
 `--hidden` runs it with no window, sound or dialogs; the tools work the
 same, screenshots included. Start it with `--agentcontrol full --hidden`:
 there is no menu, so Agent Control cannot be turned on later. It keeps
-running when the MCP client exits. On `taskkill` its folder disks are written
-back only when their writeback option (`--diskAwriteback` and the like) was
-given. If a hidden emulator cannot start a machine at its first start it
-exits with code 2; after that (a hard reset, for example) it reports the
-failure on stderr and keeps running with no machine.
+running when the MCP client exits. On `taskkill` the MSX's changes to a
+directory inserted as a disk are written back only when the writeback option
+for that disk (`--diskAwriteback` and the like) was given. If a hidden
+emulator cannot start a machine at its first start it exits with code 2;
+after that (a hard reset, for example) it reports the failure on stderr and
+keeps running with no machine.
 
 When several emulators accept connections, the reply lists them with their
 pid and the machine each last started, and says what to do. `--instance` in
-the MCP client's settings pins one for good. Case does not matter. A full
-machine name wins, otherwise part of a name works when only one emulator
-matches it, and a name matching several is refused with the list. A value of
-only digits is a pid (or a machine name of exactly those digits). A pid stops
-matching when the emulator restarts, but it is the only way to tell apart two
-emulators running the same machine, and a row with no machine started
-matches by pid only. An emulator with Agent Control Off is not listed at
-all.
+the MCP client's settings always selects the same one. Case does not matter.
+A full machine name is matched first; otherwise part of a name works when
+only one emulator matches it, and a name matching several is refused with the
+list. A value of only digits is a pid (or a machine name of exactly those
+digits). A pid stops matching when the emulator restarts, but it is the only
+way to tell apart two emulators running the same machine, and a row with no
+machine started matches by pid only. An emulator with Agent Control Off is
+not listed at all.
 
 ## Key names
 
@@ -640,10 +652,10 @@ extension) replaces it. Labels from a file loaded without a slot are used
 only where the slot paged in has no bound file of its own, and always at
 0xC000 and above. Identical definitions in several files count as one, and
 with several files loaded a lookup says which file each name came from. In a
-disassembly a call into a Z80 page with banks is named only when one segment
-defines that address; a relative jump in a segment is named by the label at
-that offset, or, with no label there, shown as a segment address when the
-segment is not paged in.
+disassembly, a call into a Z80 page with banks shows a label only when
+exactly one segment defines that address. A relative jump inside a segment
+shows the label at its target. If there is none, and the segment is not
+paged in, it shows the target as a segment address.
 
 ## Hunt: finding a variable
 
@@ -688,18 +700,21 @@ replaces it, and `value` is used only with a condition that compares. At most
 64 watches can be set through the socket. Watches stay until cleared, except
 a logging one (`log=true`), which ends with the session.
 
-With `on=read` a watch stops instead when the CPU reads the byte as data (stack
-reads by POP, RET and EX (SP),HL included), or on an IN from the port; fetching
-an instruction or its operands does not count, nor does an OUT or the vector
-read of an IM 2 interrupt. Reads made by the emulator's disk and tape BIOS
-patches do not count either. The stop comes during the read and names the
-instruction that read it. That instruction has not
-finished, so its registers may be partly updated; a step finishes it and the
-instruction after it. A condition compares the value read; over more than 1
-byte, the little endian value at the watch with the byte just read. A read
-watch and a write watch at the same address are two watches, and `op=clear`
-takes the same `on`. Video memory cannot be watched for reads; a read watch on
-port 0x98 stops on the CPU's reads of it.
+With `on=read` a watch stops on reads, not writes: when the CPU reads the byte
+as data (stack reads by POP, RET and EX (SP),HL included), or on an IN from the
+port. Fetching an instruction or its operands, an OUT, the vector read of an IM
+2 interrupt, and reads made by the emulator's disk and tape BIOS patches do not
+count.
+
+The machine stops during the read, and the reply names the instruction that
+read the byte. That instruction has not finished, so its registers may be
+partly updated; a step finishes it and the instruction after it.
+
+A condition compares the value read; over more than 1 byte, the little endian
+value at the watch with the byte just read. A read watch and a write watch at
+the same address are two watches, and `op=clear` takes the same `on`. Video
+memory cannot be watched for reads; a read watch on port 0x98 stops on the
+CPU's reads of it.
 
 A video memory watch watches the address as the VDP lays memory out at each
 write. If the program changes between a linear layout (SCREEN 0-6, or any screen
@@ -708,11 +723,12 @@ same `vram:` address is another byte; a stop then says the watch was set in the
 other layout. In SCREEN 7, 8 and 10-12 (not in the V9968's SP3) a stop also
 gives the chips' byte number, as the debugger window shows it. Plugin and
 debugger-window watches keep using the chips' own byte numbers. A VDP command
-that started before a screen mode change goes on with the layout it started in,
+that started before a screen mode change keeps using the layout it started in,
 and its writes are reported in the layout the VDP has now. On a VDP with 64 kB,
 a watch on an odd address in SCREEN 7 or 8 is refused: there is no video memory
-behind it. There, a VDP command can also write at vram:0x10000 and above, which
-the tools refuse as past the end: such writes can be neither read nor watched.
+behind it. On such a VDP, a VDP command can also write at vram:0x10000 and
+above. The tools refuse those addresses as past the end, so what is written
+there can be neither read nor watched.
 
 ## Breakpoints in other banks, code not paged in, and when they are dropped
 
@@ -726,15 +742,14 @@ an 8 kB mapper can show one segment in two Z80 pages, and an address given
 through either is the same breakpoint. At most 64 segment breakpoints can be
 set. A breakpoint on a HALT stops once each time the CPU reaches it.
 
-A breakpoint or watch catches only what the machine does after it is set. To
-be sure a running program has not passed the place first, pause, set it
-(`bp.set` or `wp.set` on the socket), then resume.
+A breakpoint or watch catches only what the machine does after it is set. If
+a running program might reach the place before that, pause the machine, set
+the breakpoint or watch (`bp.set` or `wp.set` on the socket), then resume.
 
-If plain breakpoints were dropped because a server was killed, was
-disconnected for more than 5 s, or Agent Control was turned Off, the next
-call that reconnects says how many: to that same server if it comes back, and
-once to the first other client that connects. A normal exit drops them
-without a note.
+Plain breakpoints are also cleared when the MCP server that set them is killed
+or disconnected for more than 5 s, and when Agent Control is turned Off. The
+number cleared is told to that server if it connects again, and once to the
+first other client that connects. After a normal exit, no number is given.
 
 `clear_all` removes every breakpoint set through MCP. Breakpoints set in the
 debugger window stay: MCP cannot clear them. Clearing one of them, or
@@ -752,16 +767,16 @@ bmsx_run_until  timeout_ms=3000
 bmsx_trace      op=log
 ```
 
-A breakpoint with `log` does not stop at a hit (only when its record fills the
-log, below): at each hit where `when` holds (after the first `skip`), it
-records the time, the PC and up to 4 values, written as
-in `when` and joined with commas. Each value is kept as 16 bits, so a wider
-result is cut. `log=""` records the time and PC only. A watch with `log=true`
-(`on=write`, on a Z80 address or a port) records the address written, the
-byte and the PC of the writing instruction instead of stopping. For a push
-by an interrupt, the PC is the instruction run before it. A breakpoint
-logpoint also records the instruction a step starts at, without stopping. The
-reply names the logpoint `#id`, which each record and the lists show.
+A breakpoint with `log` does not stop the machine, except when its record
+fills the log (see below). At each hit where `when` is true (after the first
+`skip`), it records the time, the PC and up to 4 values, written as in `when`
+and joined with commas. Each value is kept as 16 bits, so a wider result is
+cut. `log=""` records the time and PC only. A watch with `log=true`
+(`on=write`, on a Z80 address or a port) records the address written, the byte
+and the PC of the writing instruction instead of stopping. For a push by an
+interrupt, the PC is the instruction run before it. A breakpoint logpoint also
+records the instruction a step starts at, without stopping. The reply names
+the logpoint `#id`, which each record and the lists show.
 
 `bmsx_trace op=log` reads the records:
 
@@ -776,29 +791,36 @@ log: seq 1 to 3 read (newest 3, cleared up to 0)
 The values come in the order of `log`. `t` is the board tick, the low 32
 bits of a `bmsx_trace` time. The log is one store, shared by every
 connection, and keeps the oldest 16384 records. The record that brings it to
-16376 stops the machine at that hit, and the stop says so; the places left
-take the other records of that same instruction. If a step made that record
-at a breakpoint logpoint, the next logpoint hit after the step stops instead;
-a watch logpoint stops at once, step or not. `clear=true` drops the
-records up to the last one read: before resuming, read with it until `more`
-is false, and nothing is lost or recorded twice. To delete all records in one
-call without reading them, add `after=N`, where N is the newest seq a read
-shows (`head` on the socket). Read Only refuses `clear`.
-Records refused while the log is full are lost; a line before the next
-record kept says how many. Records stay over resets, state loads and rewinds
-until cleared. While a rewind replays, nothing is recorded.
+16376 stops the machine at that hit, and the stop says so; the 8 places left
+are for other records of that same instruction. If a step made that record at
+a breakpoint logpoint, the next logpoint hit after the step stops instead; a
+watch logpoint stops at once, step or not. `clear=true` deletes the records
+up to the last one read: before resuming, read with it until `more` is false,
+and nothing is lost or recorded twice. To delete all records in one call without
+reading them, add `after=N`, where N is the newest seq a read shows (`head` on
+the socket). Read Only refuses `clear`. Records
+refused while the log is full are lost; a line before the next record kept
+says how many. Resets, state loads and rewinds do not delete the records.
+While a rewind replays, nothing is recorded.
 
-Logpoints end with the session that set them, plain and segment ones and
-watches alike, as plain breakpoints do. Once the agent is gone, none of them
-can fill the log and stop the machine. A log left full by an earlier session,
-or by logpoints since cleared, stops nothing, so a set warns when it is full.
-Setting the breakpoint or watch again without `log` makes it stop again. The
-debugger window and the agent share one watch per address: one the window set
-there first cannot take `log`, but one the agent set first can, even after the
-window set the same address, and `op=clear` there removes the shared watch, as
-before. A watch the window sets over a logging one replaces it: it stops, the
-list no longer shows it, and the session's end leaves it. A breakpoint the
-window or a plugin set at the same place still stops every time.
+Logpoints, on breakpoints (plain and segment) and watches alike, are cleared
+when the session that set them ends, so after that none of them can fill the
+log and stop the machine. If the log is already full, from an earlier session
+or from logpoints since cleared, new logpoints do not stop the machine, so
+setting one gives a warning. Setting the breakpoint or watch again without
+`log` makes it stop again.
+
+The debugger window and the agent share one watch per address:
+
+- If the window set it first, `log` is refused.
+- If the agent set it first, `log` is accepted, even after the window set the
+  same address. `op=clear` there removes the shared watch.
+- If the window sets a watch over a logging one, the new watch replaces it: it
+  stops the machine, `op=list` does not show it, and it stays after the session
+  ends.
+
+A breakpoint the window or a plugin set at the same place as a logpoint still
+stops every time.
 
 ## Profiling: where the CPU's time goes (bmsx_profile)
 
@@ -955,11 +977,11 @@ emulator's own frame step does: the rest of the frame in progress, which after a
 frame stop is one whole frame; `count` repeats it, up to 100 times. `how=change`
 (with `count` 1) runs on to the first frame whose picture differs from the one
 on the screen, and gives up after 300 frames, saying so. Both report the stop as
-`frame`, with the machine frame number; a breakpoint or a watch met on the way
+`frame`, with the machine frame number; a breakpoint or a watch hit before that
 ends them and is reported instead, and one at PC stops them at once. They are
-refused with `busy` while the emulator's own frame step, a step back (a frame or
-to the previous screen update), reverse play or a hold begun from a pause is
-under way, and leave it alone.
+refused with `busy` while the emulator's own frame step, a step back (a frame
+or to the previous screen update), reverse play, or a rewind or max speed hold
+that began from a pause, is in progress, and do not affect it.
 
 ## Resetting, snapshots and flash
 
@@ -967,20 +989,21 @@ Both kinds of `bmsx_reset` keep the breakpoints and the symbols, and end the
 hunt and the undo journal. If the machine was switched off and did not start
 again (`not_started`), no machine runs until a hard reset succeeds.
 
-The reply of a hard reset names what did not start afresh:
+The reply to a hard reset lists what was not reset or is out of date:
 
-- A disk folder the MSX has written to, and any hard disk folder, are kept as
-  they were. Ejecting and inserting it again in the emulator reads it afresh.
-- Flash cartridges keep what they flashed, in the `SRAM` folder of blueMSX+.
-  Yamanooto, ASCII16-X and Flash-ROM SCC lay `<rom>.flash` over the ROM (or a
-  whole `<rom>.sram` of the flash size); the Mega Flash Rom SCC family (SCC,
-  SCC+, Manbow 2, Hamaraja Night) starts from the whole `<rom>.sram`. The
-  reply names the file. To start from the ROM alone, delete it while no
-  machine runs (**Emulation → Stop** in the emulator, or close it), then
-  start the machine again. Only a hard reset says this: an emulator started
-  fresh with a rebuilt ROM uses the file without a word, so check that folder
-  first. These cartridges also report the flash size (8192 kB for ASCII16-X),
-  not the ROM file's.
+- A directory inserted as a disk that the MSX has written to, and any
+  directory inserted as a hard disk, are kept as they were. To read the
+  directory again, eject it and insert it again in the emulator.
+- The flash contents of flash cartridges are kept in the `SRAM` folder of
+  blueMSX+. Yamanooto, ASCII16-X and Flash-ROM SCC apply `<rom>.flash` to the
+  ROM (or a whole `<rom>.sram` of the flash size); the Mega Flash Rom SCC
+  family (SCC, SCC+, Manbow 2, Hamaraja Night) starts from the whole
+  `<rom>.sram`. The reply names the file. To start from the ROM alone, delete
+  it while no machine runs (**Emulation → Stop** in the emulator, or close
+  it), then start the machine again. Only a hard reset says this: an emulator
+  started with a rebuilt ROM uses the file without any message, so check that
+  folder first. These cartridges also report the flash size (8192 kB for
+  ASCII16-X), not the ROM file's.
 - A symbol file that changed on disk since it was loaded, or a ROM written
   after the symbols were loaded: load the symbols again.
 - Segment breakpoints stay at the same segment and offset; check them against
@@ -993,22 +1016,22 @@ without it take, restore and delete use the one with no name. A take under a
 name already kept replaces it; a ninth name is refused with `snapshot_limit`
 and a bad one with `bad_name`, both listing the names kept. `op=list` gives
 each one's PC, board tick, frame and emulated time (on the socket, the array
-`snapshots`), and `op=delete` frees one. A soft reset does not drop the
+`snapshots`), and `op=delete` deletes one. A soft reset does not drop the
 snapshots. A hard reset, a machine change or a state load drops them all, and
-so does a cartridge change; a restore then answers `no_snapshot`, saying a
-cartridge change forgot it. There is no snapshot to a file; for a state file
-use `--state` at launch.
+so does a cartridge change; a restore then answers `no_snapshot`, saying it
+was dropped by a cartridge change. There is no snapshot to a file; for a state
+file use `--state` at launch.
 
 - The keys held and queued by `bmsx_key` and `bmsx_type` go back to how they
   were when the snapshot was taken: a key held then is held again, and keys
-  that were queued then and have gone in since are queued again. Keys sent
-  after the take are dropped if they are still queued, and what the program
-  did with those already delivered is undone too. The reply counts the key
-  events queued again and dropped (`requeued_keys` and `dropped_keys` on the
-  socket); keys queued since before the take just stay queued and are in
-  neither. A restore is refused with `key_queue_full`, and nothing changes,
-  when its keys do not fit beside those another program has queued in the
-  emulator: let the machine run until they are done, then call again.
+  queued then and entered since are queued again. Of the keys sent after the
+  take, those still queued are dropped, and what the program did with those
+  already entered is undone. The reply counts the key events queued again and
+  dropped (`requeued_keys` and `dropped_keys` on the socket); keys queued
+  before the take and still queued are not counted. A restore is refused with
+  `key_queue_full`, and nothing changes, when its keys do not fit beside those
+  another program has queued in the emulator: let the machine run until they
+  are done, then call again.
 - If DOS wrote to a disk image after the take, its FAT in RAM goes back but
   the image does not, so reset before it writes to that disk again.
 - Breakpoints and watches stay as they are. The emulator's own step back can
@@ -1018,17 +1041,21 @@ use `--state` at launch.
   capture never finishes; the cartridge works again from its next command.
   The emulator's own rewind has the same effect.
 - Whether a breakpoint at the restored PC stops the machine depends on where
-  the snapshot was taken, not on where it is restored. If it was taken at a
-  pause, the next `run_until` stops there at once. If it was taken at a
-  breakpoint stop (or at the end of a step over or step out), the next
-  `run_until` runs past it. If it was taken in a HALT, the machine stops when
-  the CPU reaches that address again. If you write PC after the restore, the
-  breakpoint at the new PC stops the machine. On the
-  socket the restore reply says which in `breakpoint_at_pc`: `stops`,
-  `passes` or `halt`. It is absent when nothing at PC would stop the next
-  `run_until` (a logpoint, a `when` that does not hold now, a `skip` not used
-  up), with one exception: a logpoint whose record fills the log to its stop
-  mark (see Logpoints) stops at once with no `breakpoint_at_pc`.
+  the snapshot was taken, not on where it is restored. On the socket the
+  restore reply says which case applies in `breakpoint_at_pc`:
+  - `stops`: the snapshot was taken at a pause. The next `run_until` stops
+    there at once.
+  - `passes`: it was taken at a breakpoint stop, or at the end of a step over
+    or step out. The next `run_until` runs past the breakpoint.
+  - `halt`: it was taken in a HALT. The machine stops when the CPU reaches that
+    address again.
+  - `breakpoint_at_pc` is absent when nothing at PC would stop the next
+    `run_until`: a logpoint, a `when` that is not true now, or a `skip` not
+    used up. One exception: a logpoint whose record fills the log (see
+    Logpoints) stops at once, with no `breakpoint_at_pc`.
+
+  If you write PC after the restore, a breakpoint at the new PC stops the
+  machine.
 - With rewind on, many takes in a row raise the emulator's memory until the
   rewind buffer is full. At one take per frame it rose by 72 MB on an MSX2
   (steady after 1800 takes) and by 190 MB on a turbo R after 900.
@@ -1062,9 +1089,9 @@ Two moments need two snapshots, here the one with no name and `old`.
   window that only a device's registers answer is refused with `unreadable`.
 - A Z80 address is read through the paging of each moment. If a window in the
   range showed other memory at the take, the call is refused with
-  `layout_differs`, which names both; compare the segment instead. The same
-  answer comes for `vram:` when the screen mode now orders video memory
-  differently.
+  `layout_differs`, which names both; compare the segment instead. A `vram:`
+  range is refused in the same way when the present screen mode orders video
+  memory differently.
 - A snapshot does not contain ROMs, so a range in one is refused with
   `not_in_snapshot`.
 - If one range is refused, the whole call is, and the message names the range.
@@ -1115,16 +1142,16 @@ are entered after that, and the reply says so (`waits_for_replay: true`).
 
 Text longer than one call can type is refused before anything is typed. A
 reply means the keys reached the keyboard, not that the program read them.
-When not every key went in, `bmsx_key` and `bmsx_type` answer:
+When not every key was entered, `bmsx_key` and `bmsx_type` answer:
 
 - `input_interrupted`: the machine paused, stopped at a breakpoint or took no
-  key for a while. The rest stay queued and go in when it runs again, so do
-  not send them again.
+  key for a while. The rest stay queued and are entered when it runs again,
+  so do not send them again.
 - `input_dropped`: the machine was stopped: **Emulation → Stop**, a hard
   reset, a machine change, or anything else that starts it again, such as a
   state load (quick load too) or a cartridge change. The rest were dropped;
   send them again once a machine runs.
-- `no_machine`: no machine runs, or it stopped before the keys went in;
+- `no_machine`: no machine runs, or it stopped before the keys were entered;
   nothing was queued. Just after a start, call again.
 - `input_failed`: refused, or cut short, and the message says why; for
   example keys of an earlier call are still queued on a running machine,
@@ -1141,25 +1168,25 @@ during the call can make `typed` too low, so read the screen then as well.
 After `input_interrupted` nothing is sent again, `held` or not.
 
 Keys still queued when the machine is stopped in any of these ways are
-dropped, with no reply to say so: the rest an `input_interrupted` left
-queued, and keys answered with `queued: true` while paused. `bmsx_status`
-gives the key events still queued and, once to each connection, those a stop
-dropped (`queued_key_events` and `keys_dropped_at_stop` on the socket). Every
-count of key events, `key_events` included, is of keys going down or up, not
-of the waits between them. A snapshot restore drops the keys queued after its
-take.
+dropped without a reply. These are the keys still queued after
+`input_interrupted`, and keys answered with `queued: true` while paused.
+`bmsx_status` gives the key events still queued and, once to each connection,
+those a stop dropped (`queued_key_events` and `keys_dropped_at_stop` on the
+socket). Every count of key events, `key_events` included, is of keys going
+down or up, not of the waits between them. A snapshot restore drops the keys
+queued after its take.
 
 `bmsx_screen` returns text in text modes (SCREEN 0, SCREEN 0 WIDTH 80 and
 SCREEN 1, including the 27 rows of 212-line mode); in graphics modes, or
 when a path is given, it writes a PNG and returns its path. While the
 machine runs `as=text` is `not_paused`. A path must be a full Windows path
 (`C:\...` or `\\server\...`); `/c/...` is refused. The text is the character
-codes the program wrote, not the shapes drawn, so a program's own font still
-reads as its codes; codes outside 0x20-0x7E show as `.` and are listed by
-number. The reply adds a note when a letter's pattern is cleared, the text
-and background colours are drawn the same (in SCREEN 1, for each letter by
-its colour table entry), the display is off, the screen is scrolled, or the
-mode is mixed; check the PNG then.
+codes the program wrote, not the shapes drawn, so text in a program's own
+font is also returned as its codes; codes outside 0x20-0x7E show as `.` and
+are listed by number. The reply adds a note when a letter's pattern is
+cleared, the text and background colours are drawn the same (in SCREEN 1,
+for each letter by its colour table entry), the display is off, the screen
+is scrolled, or the mode is mixed; check the PNG then.
 
 While a V9990 picture (GFX9000, Video9000) or a V9968 cartridge picture is
 shown, `as=auto` gives the PNG, since that screen has no text to read.
@@ -1173,8 +1200,9 @@ was Off, a PNG is refused with `not_drawing`, and the reply says what to do.
 
 ## Wire protocol
 
-The server only translates; the emulator does the work. Other programs can use
-the same socket: line-delimited JSON on 127.0.0.1, with the port and a token in
+The server only converts MCP calls into requests to the emulator. Other
+programs can use the same socket: line-delimited JSON on 127.0.0.1, with the
+port and a token in
 
 ```
 %LOCALAPPDATA%\blueMSXplus\agent\instance-<pid>.json
@@ -1183,12 +1211,12 @@ the same socket: line-delimited JSON on 127.0.0.1, with the port and a token in
 Send `{"op":"hello","token":"...","owner":N}` first, within 2 s of
 connecting or the emulator closes the connection, then `{"op":"help"}` for
 the list of operations. `owner` is a positive number the client keeps for its
-lifetime. A hello without one, or with another client's, drops the plain
+lifetime. A hello without one, or with another client's, clears the plain
 breakpoints and the logpoints the previous client kept, so a script that
-connects between an agent's calls silently removes them. One client is
-served at a time; a second connection waits, with no reply, until the first
-closes. A client that will not come back sends `{"op":"session.end"}` before
-closing, which ends its plain breakpoints and logpoints at once.
+connects between an agent's calls silently removes them. One client is served
+at a time; a second connection waits, with no reply, until the first closes.
+A client that will not reconnect sends `{"op":"session.end"}` before closing,
+which clears its plain breakpoints and logpoints at once.
 
 A request line is at most 65535 bytes; a value of the wrong JSON type answers
 `bad_arg`. `null` is the same as leaving the argument out. A key the op does not

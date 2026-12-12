@@ -171,7 +171,7 @@ void dbgLogClear(UInt32 upToSeq)
     /* Read before base passes it, while the slot is still kept; the writer never refills
     ** a slot at or below head, so the copy stays good while the CAS below is tried. */
     epoch = store[(upToSeq - 1) & STORE_MASK].epoch;
-    /* Only ever forward, should two clears meet. */
+    /* Never move it back if two clears overlap. */
     do {
         was = base;
         if ((Int32)(upToSeq - (UInt32)was) <= 0) {

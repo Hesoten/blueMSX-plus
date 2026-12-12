@@ -32,7 +32,7 @@
 /* The decoded strings of one request: together they are never longer than its line. */
 static char argArena[CTRL_LINE_MAX];
 
-/* A text argument into the arena; 0, or the refusal of it. */
+/* Puts a text argument in the arena; 0, or the refusal. */
 static int readText(CtrlCall* call, const CtrlArg* arg, CtrlArgValue* value, int* used)
 {
     char* text = argArena + *used;
@@ -56,7 +56,7 @@ static int readText(CtrlCall* call, const CtrlArg* arg, CtrlArgValue* value, int
     return 0;
 }
 
-/* One declared argument as its kind says; 0, or the refusal of it. */
+/* Reads one declared argument by its kind; 0, or the refusal. */
 static int readArgument(CtrlCall* call, const CtrlArg* arg, CtrlArgValue* value, int* used)
 {
     int kind;
@@ -207,7 +207,7 @@ int ctrlCallGiven(CtrlCall* call, const char* key)
     return value != NULL && value->given;
 }
 
-/* Members an op wrote are small; more than this and the error goes without them. */
+/* Members an op wrote are small; above this size the error omits them. */
 #define ERROR_MEMBERS_MAX 1024
 
 /* The error reply, with members when given; 0 when it did not fit. */
@@ -238,7 +238,7 @@ static int replyError(CtrlCall* call, const char* code, const char* message, int
     static char members[ERROR_MEMBERS_MAX];
     int membersLength = 0;
 
-    /* A view is refused on a stopped machine too; that is not a slow one. */
+    /* A view is also refused on a stopped machine, which is not busy. */
     if (strcmp(code, "busy") == 0 && emulatorGetState() == EMU_STOPPED) {
         code    = "no_machine";
         message = CTRL_TEXT_NO_MACHINE;
@@ -251,7 +251,7 @@ static int replyError(CtrlCall* call, const char* code, const char* message, int
         message = undeclared;
         pos     = -1;
     }
-    /* Past the comma after ok; all the members or none, as one cut short is no JSON. */
+    /* Skip the comma after ok. Copy all members or none, as a cut one is not JSON. */
     if (call->membersAt > 0 && !jsonOutOverflowed(&call->out) &&
         strcmp(code, "internal") != 0 && strcmp(code, "too_long") != 0 &&
         call->out.length - call->membersAt - 1 > 0 &&
@@ -262,11 +262,11 @@ static int replyError(CtrlCall* call, const char* code, const char* message, int
     }
     call->membersAt = 0;
 
-    /* Too long with the members, it goes without them, so the code is kept. */
+    /* If it is too long with the members, omit them to keep the code. */
     if (!writeError(call, code, message, pos, members, membersLength) &&
         (membersLength == 0 || !writeError(call, code, message, pos, NULL, 0)))
     {
-        /* Cannot even fit the complaint, so send the shortest true thing. */
+        /* The error does not fit either, so send the shortest valid one. */
         snprintf(call->reply, (size_t)call->replyLen, "{\"ok\":false,\"error\":\"internal\"}");
         code = "internal";
     }

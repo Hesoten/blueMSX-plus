@@ -21,7 +21,7 @@
 ******************************************************************************
 */
 
-/* Checks only the shape of a call; every judgement about the machine belongs to the emulator. */
+/* Checks a call only against its schema; the emulator checks it against the machine. */
 
 #include "McpTools.h"
 #include <stdio.h>
@@ -40,8 +40,7 @@
     "segment of a slot, whether or not it is paged in), ram:seg12+0x1A30 (the " \
     "memory mapper in page 3), vram:0x1B00 (as the program addresses video memory " \
     "through the VDP; a V9968 has bank n from vram:n*0x40000). " \
-    "Addresses printed by these tools can be " \
-    "sent straight back.\"}"
+    "Addresses printed by these tools can be used here as they are.\"}"
 
 /* bmsx_mem_compare and bmsx_mem_dump both take it. */
 #define RANGES_PROPERTY \
@@ -65,7 +64,7 @@
                   "\"idempotentHint\":false,\"openWorldHint\":false"
 #define DESTROYS  "\"readOnlyHint\":false,\"destructiveHint\":true," \
                   "\"idempotentHint\":true,\"openWorldHint\":false"
-/* A second undo reverts a different write, a second take a later moment. */
+/* A second undo reverts another write; a second take saves a later one. */
 #define DESTROYS_NOT_IDEMPOTENT "\"readOnlyHint\":false,\"destructiveHint\":true," \
                                 "\"idempotentHint\":false,\"openWorldHint\":false"
 
@@ -76,8 +75,8 @@ static void buildBank(const McpTool* tool, const char* arguments, JsonOut* reque
 const McpTool mcpTools[] = {
 {
     "bmsx_status",
-    "Where the emulated MSX is: run state, why it last stopped, which segment is "
-    "paged into each Z80 page and, while it is paused, every CPU register, the "
+    "The state of the emulated MSX: run state, why it last stopped, which segment (mapper bank) "
+    "is paged into each Z80 page and, while it is paused, every CPU register, the "
     "CPU's /INT line (and /NMI when low) and, as board requests, the devices holding "
     "an interrupt request on the board (shown apart: some machines wire them otherwise), "
     "and every VDP register with the screen mode they add up to. The VDP registers are write "
@@ -93,9 +92,8 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_slots",
-    "The slot map: what fills every slot and subslot, which segment each Z80 "
-    "page is showing, and what else is in the machine that is not paged in "
-    "right now but can still be read.",
+    "The slot map: the contents of every slot and subslot, the segment paged into each Z80 page, "
+    "and what is not paged in now but can still be read.",
     SCHEMA("\"properties\":{}"),
     READ_ONLY,
     "slots",
@@ -122,8 +120,8 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_mem_read",
-    "Read memory as a hex dump. Works on segments that are not currently "
-    "paged in, which is where most of a mapper program lives.",
+    "Read memory as a hex dump. Works on segments that are not paged in now, where most of a "
+    "mapper program is.",
     SCHEMA("\"properties\":{" AT_PROPERTY ","
            "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_MEM_READ_COUNT_DEFAULT) ","
            "\"minimum\":" CTRL_STR(CTRL_MEM_READ_COUNT_MIN) ",\"maximum\":"
@@ -172,9 +170,8 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_mem_resolve",
-    "What an address turns out to be right now: which slot and segment, "
-    "whether the Z80 can currently see it and at what address, and what the "
-    "slot holds.",
+    "What an address refers to now: its slot and segment, whether the Z80 can see it and at what "
+    "address, and what the slot contains.",
     SCHEMA("\"properties\":{" AT_PROPERTY "},\"required\":[\"at\"]"),
     READ_ONLY,
     "mem.resolve",
@@ -182,7 +179,7 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_run",
-    "Pause the machine, let it go again, or step. step runs count instructions (1 by "
+    "Pause the machine, resume it, or step. step runs count instructions (1 by "
     "default); step_over runs a call to completion instead of going into it; step_out "
     "runs until the current subroutine returns. Those two wait 2 seconds: if the call has "
     "not returned by then the reply says timeout and the machine is still running, so "
@@ -191,8 +188,8 @@ const McpTool mcpTools[] = {
     "one whole frame; count frames, up to "
     CTRL_STR(CTRL_RUN_FRAME_COUNT_MAX) "), unlike pause, which stops wherever the CPU is; "
     "change runs on to the first frame whose picture differs, giving up after 300 frames "
-    "(5 to 6 seconds at normal speed). A breakpoint or watch met on the way ends either and "
-    "is reported; one at PC stops them at once.",
+    "(5 to 6 seconds at normal speed). A breakpoint or watch hit before then ends either and is "
+    "reported; one at PC stops them at once.",
     SCHEMA("\"properties\":{"
            "\"how\":{\"type\":\"string\",\"enum\":[\"pause\",\"resume\",\"step\","
            "\"step_over\",\"step_out\",\"frame\",\"change\"]},"
@@ -209,10 +206,10 @@ const McpTool mcpTools[] = {
 {
     "bmsx_stack",
     "The return addresses on the stack: the CPU's call log, confirmed against "
-    "stack memory above SP, innermost first, each with where it sits, the slot and "
-    "segment paged in there and the nearest symbol. A return address on its own "
-    "means little on a bank switched program, where 0x4140 is in thirty-two "
-    "places at once. With history, also the last instructions the CPU ran, oldest "
+    "stack memory above SP, innermost first, each with its place on the stack, the slot and "
+    "segment paged in where it points and the nearest symbol. In a bank switched program a "
+    "return address alone is not enough: 0x4140 can be in any of thirty-two segments. With "
+    "history, also the last instructions the CPU ran, oldest "
     "first, disassembled as memory reads now, with loops folded; '?' marks a line "
     "whose memory was switched while or after it ran.",
     SCHEMA("\"properties\":{"
@@ -246,29 +243,27 @@ const McpTool mcpTools[] = {
 {
     "bmsx_break",
     "Set or clear a breakpoint. Give a segment address and the breakpoint "
-    "only fires when that segment is the one paged in, so code in a bank that "
-    "is not currently visible can still be broken on. A Z80 address in a mapper "
-    "slot, or a label with no bank, is pinned to the segment paged in there when "
-    "it is set and fires only while that segment is paged in; the reply names it. "
-    "Where no segment is known, as in the BIOS or under a mapper that does not "
-    "report its segments, it is a plain breakpoint. "
-    "Breakpoints set here stay over resets, state loads and cancelled calls. "
-    "clear_all removes them all, leaving only plain ones the debugger window set. "
-    "Plain ones set here end when this MCP server goes away (the conversation "
-    "ends) or Agent Control is turned Off: at once on a normal exit or Off, about "
-    "5 s after a killed server or a lost connection unless the same server "
+    "only fires when that segment is the one paged in, so it also works for code in a bank that "
+    "is not paged in now. A Z80 address in a mapper slot, or a label with no bank, is pinned to "
+    "the segment paged in there when it is set and fires only while that segment is paged in; "
+    "the reply names it. Where no segment is known, as in the BIOS or under a mapper that does "
+    "not report its segments, it is a plain breakpoint. Breakpoints set here stay set after "
+    "resets, state loads and cancelled calls. clear_all clears them all, leaving only plain "
+    "ones the debugger window set. Plain ones set here are cleared when this MCP server ends "
+    "(with the conversation) or Agent Control is turned Off: at once on a normal exit or Off, "
+    "about 5 s after a killed server or a lost connection unless the same server "
     "reconnects; a cancelled call reconnects at once and keeps them. "
     "Segment ones stay until cleared. list shows both "
     "kinds that are set, the debugger window's plain ones too. "
-    "With when or skip, every arrival is a hit (not a HALT running again, nor the "
+    "With when or skip, each time the CPU reaches it is a hit (not a HALT running again, nor the "
     "instruction a step starts at), and it stops only after the condition has been "
     "true more than skip times; setting it again replaces both and zeroes the "
-    "counts, which list and the stop reply give (hits, matched); rewinds and snapshot "
-    "restores do not wind them back. A breakpoint the debugger window or a plugin set "
+    "counts, which list and the stop reply give (hits, matched); rewinds and snapshot restores "
+    "do not change them. A breakpoint the debugger window or a plugin set "
     "at the same place still stops every time. "
     "With log it is a logpoint: it does not stop at a hit, but records the time, the PC and the log "
-    "values at each hit where when holds past skip, for bmsx_trace op=log; a step's start "
-    "is a hit too, recorded without stopping. The record that fills the log to "
+    "values at each hit where when is true, after the first skip ones, for bmsx_trace op=log; a "
+    "step's start is a hit too, recorded without stopping. The record that fills the log to "
     CTRL_STR(CTRL_LOG_STOP_AT) " stops the machine there, before the instruction. A "
     "logpoint, plain or segment, ends with the session that set it, as plain ones do.",
     SCHEMA("\"properties\":{"
@@ -284,8 +279,8 @@ const McpTool mcpTools[] = {
            "Example: [0xC010]==1 && b<3\"},"
            "\"skip\":{\"type\":\"integer\",\"default\":0,\"minimum\":"
            CTRL_STR(CTRL_BREAK_SKIP_MIN) ",\"maximum\":" CTRL_STR(CTRL_BREAK_SKIP_MAX) ","
-           "\"description\":\"for set: how many times when holds before one stops (with log, "
-           "before one is recorded)\"},"
+           "\"description\":\"for set: how many times when is true before a stop (with log, "
+           "before a record)\"},"
            "\"log\":{\"type\":\"string\","
            "\"description\":\"for set: up to 4 values in the grammar of when, joined with "
            "commas, recorded at each hit in that order as 16-bit values (wider results are "
@@ -327,10 +322,9 @@ const McpTool mcpTools[] = {
     "bmsx_watch",
     "Stop the machine when a byte is written (an unchanged value still counts), "
     "or when an I/O port gets an OUT. Works on a Z80 address whatever segment is "
-    "paged in, on video memory -- which is how to find out what drew over your "
-    "sprite -- and on ports. on=read stops instead when the CPU reads a Z80 address "
-    "as data, or a port with IN -- which is how to find out which code reads a "
-    "variable; it stops inside that instruction. A condition compares the value "
+    "paged in, on video memory (to find what drew over your sprite) and on ports. on=read stops "
+    "instead when the CPU reads a Z80 address as data, or a port with IN (to find which code "
+    "reads a variable); it stops inside that instruction. A condition compares the value "
     "after each byte is written (on=read: the value including the byte just read); "
     "a value of more than 1 byte is little endian. "
     "Then bmsx_run_until reports the stop and bmsx_status says "
@@ -364,9 +358,9 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_dasm",
-    "Disassemble Z80 code, with the labels of the segment it is in. Works on a "
-    "segment that is not paged in, which is where most of a mapper program is at "
-    "any moment. Every address it prints can be sent straight back to these tools.",
+    "Disassemble Z80 code, with the labels of the segment it is in. Works on a segment that is "
+    "not paged in, where most of a mapper program is. Every address it prints can be passed to "
+    "these tools as it is.",
     SCHEMA("\"properties\":{" AT_PROPERTY ","
            "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_DASM_COUNT_DEFAULT) ","
            "\"minimum\":" CTRL_STR(CTRL_DASM_COUNT_MIN) ",\"maximum\":"
@@ -379,7 +373,7 @@ const McpTool mcpTools[] = {
     "bmsx_symbols",
     "Load a symbol file, or look one up. Symbols are bound to the segment they "
     "were assembled for, so a megaROM whose thirty-two banks all run at 0x4000 "
-    "gets the right labels for each one instead of whichever file was read last. "
+    "gets the right labels for each bank. "
     "Reads bank numbers from sjasmplus .sld, asMSX .sym, WLA-DX .sym and SDCC "
     ".noi or .map, and plain NAME equ VALUE files without them.",
     SCHEMA("\"properties\":{"
@@ -388,7 +382,7 @@ const McpTool mcpTools[] = {
            "\"path\":{\"type\":\"string\",\"description\":\"for load: the full path of "
            "the file\"},"
            "\"slot\":{\"type\":\"string\",\"description\":\"for load, as in \\\"1.0\\\", "
-           "when the file's banks belong to a slot it could not work out\"},"
+           "when the load could not tell which slot the file's banks are in\"},"
            "\"replace_all\":{\"type\":\"boolean\",\"default\":false,\"description\":"
            "\"for load: unload every other symbol file first. Without it the other "
            "files stay, and a file of the same name replaces its earlier load\"},"
@@ -406,11 +400,11 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_screen",
-    "What is on the screen. In a text mode it comes back as text, which is far "
+    "What is on the screen. In a text mode it is returned as text, which is far "
     "cheaper to read than an image: the character codes the program wrote, not the "
     "shapes drawn, with a note for cleared patterns, invisible text colour and a "
-    "display that is off. In a graphics mode it is written as a PNG and the path "
-    "comes back. The text is read only from a paused machine; while it runs, auto "
+    "display that is off. In a graphics mode it is written as a PNG and the path is returned. "
+    "The text is read only from a paused machine; while it runs, auto "
     "gives the PNG. While a V9990 picture (GFX9000, Video9000) or a V9968 cartridge "
     "picture is shown, auto gives the PNG and text is labelled as the VDP's.",
     SCHEMA("\"properties\":{"
@@ -473,8 +467,8 @@ const McpTool mcpTools[] = {
     "register banks, I/O port views and memory blocks; with device it gives that one's "
     "registers and I/O ports with their values (a write-only port has none) and its "
     "memory blocks' names and sizes. Two devices of one kind, such as two sound chips, "
-    "are told apart by index. An index holds only while the generation in the reply "
-    "stays the same: a reset, a cartridge change or a state load changes it. A sound "
+    "are told apart by index. An index is valid only while the generation in the reply stays the "
+    "same: a reset, a cartridge change or a state load changes it. A sound "
     "chip's status bits are as of its last update, not of this moment.",
     SCHEMA("\"properties\":{"
            "\"device\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"the index from "
@@ -501,16 +495,16 @@ const McpTool mcpTools[] = {
     "value is known only once read). A port watch (bmsx_watch) sees the same OUTs and INs. "
     "Ports added by a later arm are recorded only from then on, unless another "
     "connection already held them. 0x98 takes an OUT or IN for every "
-    "VRAM byte and can flood the ring (vdpreg's per-frame tallies count CPU VRAM traffic for "
-    "far less); 0x99 takes two OUTs per VRAM address or register set, and a status poll loop "
-    "can flood it with INs (vdpcmd's wait lines count CE polling). "
-    "Times are board ticks (VDP cycles, 1368 per line, 21477270 Hz); op=log t is the low 32 "
-    "bits and wraps every ~200 s. Core lines, where the "
+    "VRAM byte and can quickly fill the ring (the record buffer; vdpreg's per-frame tallies "
+    "count CPU VRAM traffic with far fewer records); 0x99 takes two OUTs per VRAM address or "
+    "register set, and a status poll loop can fill it with INs (vdpcmd's wait lines count CE "
+    "polling). Times are board ticks (VDP cycles, 1368 per line, 21477270 Hz); op=log t is the "
+    "low 32 bits and wraps every ~200 s. Core lines, where the "
     "record breaks (start, stop, load, reset, arm, rewind), are always shown. The ring, shared "
     "with the Geo3D Perf window, keeps about 57000 recent records readable, so pause or "
     "step frames (bmsx_run how=frame) between reads, else older records are dropped (the "
     "reply says how many). "
-    "Pass next back as after to go on. The arm belongs to the connection, like a hunt: a "
+    "To continue, pass next as after. Recording ends with the connection, like a hunt: a "
     "cancelled call reconnects without it, so arm again. "
     "op=log reads instead the records of the logpoints (bmsx_break log, bmsx_watch log), "
     "a log apart from the ring, shared by every connection: one line per record with its seq, "
@@ -518,8 +512,8 @@ const McpTool mcpTools[] = {
     "break the PC and v= its values in the order of its log, for a watch the address or port "
     "written, the byte and the PC. The log keeps the oldest " CTRL_STR(CTRL_LOG_RECORDS)
     " records; the record that fills it to " CTRL_STR(CTRL_LOG_STOP_AT) " stops the machine "
-    "(the rest take that instruction's other records), so before resuming read with "
-    "clear=true, which drops what was read, until more is false (Read Only refuses clear). A "
+    "(the room left is for that instruction's other records), so before resuming read with "
+    "clear=true, which deletes what was read, until more is false (Read Only refuses clear). A "
     "line marks where the timeline broke (reset, load, rewind, machine start, or a trace arm "
     "of a new class), and one where records were lost while it was full. No record is made "
     "while a rewind replays.",
@@ -535,7 +529,7 @@ const McpTool mcpTools[] = {
            "(disarm refuses it): for arm, needed by "
            "class io and only by it (arming again adds ports); for read, only with class io, "
            "the io ports to show, else the ones this connection holds, so a read of io after a "
-           "disarm, which gives them back, needs ports\"},"
+           "disarm, which releases them, needs ports\"},"
            "\"dir\":{\"type\":\"string\",\"enum\":[\"out\",\"in\",\"both\"],"
            "\"description\":\"for arm with class io only: whether its ports record OUTs (the "
            "default), INs or both; arming again adds its ports in its dir. A read given ports "
@@ -549,7 +543,7 @@ const McpTool mcpTools[] = {
            ",\"minimum\":" CTRL_STR(CTRL_TRACE_COUNT_MIN) ",\"maximum\":"
            CTRL_STR(CTRL_TRACE_COUNT_MAX) ",\"description\":\"for read: most lines; for log: most "
            "records (fewer when the reply would grow too long)\"},"
-           "\"clear\":{\"type\":\"boolean\",\"default\":false,\"description\":\"for log: drop "
+           "\"clear\":{\"type\":\"boolean\",\"default\":false,\"description\":\"for log: delete "
            "the records up to the last one read, for every connection\"}},"
            "\"required\":[\"op\"]"),
     CHANGES,
@@ -626,7 +620,7 @@ const McpTool mcpTools[] = {
     "layout the same position gives a different character, so type text with "
     "bmsx_type. A joystick name needs a joystick connected to that port. While "
     "paused the keys are queued behind any queued already and the call returns at "
-    "once; they go in after the machine runs (bmsx_run how=frame runs a known amount).",
+    "once; they are entered once the machine runs (bmsx_run how=frame runs a known amount).",
     SCHEMA("\"properties\":{"
            "\"keys\":{\"type\":\"string\"},"
            "\"how\":{\"type\":\"string\",\"enum\":[\"tap\",\"press\",\"release\"],"
@@ -652,11 +646,11 @@ const McpTool mcpTools[] = {
     "international layout as read from the machine's BIOS; other layouts are "
     "refused. Returns once the keys have been delivered; one call types about 25 s "
     "worth (150 to 185 characters at the defaults). While paused the keys are queued "
-    "behind any queued already and the call returns at once; they go in after the "
-    "machine runs. The machine has to be ready to read them: after a reset, wait for "
+    "behind any queued already and the call returns at once; they are entered once the machine "
+    "runs. The machine has to be ready to read them: after a reset, wait for "
     "the prompt, and read the screen back to check. The BIOS holds about 40 keys while "
     "a program is busy; more are lost. Refused while a key is held down, or queued to "
-    "be (let go of a how=press first).",
+    "be (release a how=press first).",
     SCHEMA("\"properties\":{"
            "\"text\":{\"type\":\"string\",\"description\":"
            "\"\\\\n becomes return, \\\\t tab\"},"
@@ -674,9 +668,9 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_mem_write",
-    "Write bytes into the machine. This changes the program that is running; "
-    "it is how a candidate found by bmsx_hunt is confirmed. Says whether the "
-    "write can be taken back with bmsx_undo, and if not, why not.",
+    "Write bytes into the machine. This changes the running program; use it to confirm a "
+    "candidate found by bmsx_hunt. The reply says whether bmsx_undo can undo the write, and if "
+    "not, why.",
     SCHEMA("\"properties\":{" AT_PROPERTY ","
            "\"data\":{\"type\":\"string\",\"description\":"
            "\"hex bytes, for example \\\"3E 01 C9\\\"\"}},"
@@ -687,10 +681,10 @@ const McpTool mcpTools[] = {
 },
 {
     "bmsx_reg_write",
-    "Set a CPU register. This is how to carry on from a mistake instead of "
-    "starting the program again: move the PC past the call that faults, put "
-    "back a value a routine clobbered, take the other branch. The reply says "
-    "what the register held before, so the change can be put back by hand.",
+    "Set a CPU register. Use it to continue after a fault without starting the program again: "
+    "move the PC past the call that faults, restore a value a routine overwrote, or take the "
+    "other branch. The reply says what the register held before, so the change can be put back "
+    "by hand.",
     SCHEMA("\"properties\":{"
            "\"reg\":{\"type\":\"string\",\"description\":"
            "\"AF BC DE HL, the alternates AF1 BC1 DE1 HL1, IX IY SP PC I R IM "
@@ -713,7 +707,7 @@ const McpTool mcpTools[] = {
            "\"count\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_UNDO_COUNT_DEFAULT) ","
            "\"minimum\":" CTRL_STR(CTRL_UNDO_COUNT_MIN) ",\"maximum\":"
            CTRL_STR(CTRL_UNDO_COUNT_MAX) ",\"description\":"
-           "\"how many writes to walk back\"}}"),
+           "\"how many writes to undo\"}}"),
     DESTROYS_NOT_IDEMPOTENT,
     "undo",
     NULL
@@ -722,14 +716,14 @@ const McpTool mcpTools[] = {
     "bmsx_reset",
     "Reset the machine. hard switches it off and on: cartridge and disk image files are "
     "read again, so this is how to run a ROM rebuilt under the same name, "
-    "and RAM starts afresh. soft is the reset button: same ROM, RAM kept, and only on a "
+    "and RAM is not kept. soft is the reset button: same ROM, RAM kept, and only on a "
     "running machine. Breakpoints set with bmsx_break stay, and a plain one at 0x0000 "
     "stops at the very first instruction. A hard reset is refused while a cartridge, "
-    "disk or tape file is missing (a build in progress), and the machine goes on as it "
-    "was. The reply names what did not start afresh: symbol files older than the ROM, "
-    "segment breakpoints left at their old offsets, flash cartridges that started from "
-    "flash saved in an earlier run, and folder disks the drive kept: one the MSX had "
-    "written to, and any hard disk folder.",
+    "disk or tape file is missing (a build in progress), and the machine stays as it was. The "
+    "reply lists what was carried over: symbol files older than the ROM, segment breakpoints at "
+    "their old offsets, flash cartridges that started from flash saved in an earlier run, and "
+    "directories inserted as disks that were not read again: one the MSX had written to, and any "
+    "hard disk directory.",
     SCHEMA("\"properties\":{"
            "\"how\":{\"type\":\"string\",\"enum\":[\"hard\",\"soft\"]}},"
            "\"required\":[\"how\"]"),
@@ -742,7 +736,7 @@ const McpTool mcpTools[] = {
     "Keep the whole machine state in the emulator's memory (take) and go back to it "
     "(restore), as often as needed, to retry a scene that takes minutes to reach. Up to "
     "8 snapshots by name, the one with no name included: take replaces one of the same "
-    "name, list names them, delete frees one. Restore puts back the CPU, RAM, VRAM and "
+    "name, list names them, delete deletes one. Restore puts back the CPU, RAM, VRAM and "
     "chips, the "
     "SRAM of FM-PAC, PAC, MEGA-SCSI, WAVE-SCSI, ESE-RAM, ESE-SCC and the ColecoVision Opcode "
     "SaveRAM, and the firmware SRAM of the FS-A1WX/WSX and turbo R (their 2 kB Matsushita "
@@ -751,7 +745,7 @@ const McpTool mcpTools[] = {
     "and the undo journal are dropped. Keys held and queued by bmsx_key and bmsx_type go "
     "back to how they were at the take: keys sent after it are dropped. "
     "A hard reset, a machine change, a state load or a cartridge change drops the snapshots; "
-    "a disk or tape swapped after it is not noticed. Refused while a folder the MSX has "
+    "a disk or tape swapped after it is not detected. Refused while a directory the MSX has "
     "written to, or a physical drive, is in a disk drive.",
     SCHEMA("\"properties\":{"
            "\"op\":{\"type\":\"string\",\"enum\":[\"take\",\"restore\",\"list\",\"delete\"]},"
@@ -855,8 +849,8 @@ static void refuseUnknownArgument(const McpTool* tool, const char* properties, c
     out[outLen - 1] = 0;
 }
 
-/* A value of the type the schema gives, and for a string one of its enum, if it has one; with
-** no type (a bank segment), a number or a string the copier can decode. */
+/* Checks a value against the schema's type and, for a string, its enum if any. With no type
+** (a bank segment), accepts a number or a string the copier can decode. */
 static int checkArgumentValue(const McpTool* tool, const char* arguments, const char* key,
                               const char* property, char* out, int outLen)
 {
@@ -882,7 +876,7 @@ static int checkArgumentValue(const McpTool* tool, const char* arguments, const 
         out[outLen - 1] = 0;
         return 0;
     }
-    /* An enum value nobody handles would otherwise fall through to a default. */
+    /* An unhandled enum value would otherwise fall through to a default. */
     if (strcmp(type, "string") == 0 &&
         jsonGetObject(property, "enum", choices, sizeof(choices)) &&
         !listHas(choices, value))
@@ -952,8 +946,8 @@ int mcpToolCheck(const McpTool* tool, const char* arguments, char* out, int outL
 /* Set when an argument the check passed could not be read again for the request. */
 static int copyFailed;
 
-/* One argument as its type says: an integer unclamped, so the emulator judges its range; with
-** no type (a bank segment), a string as a string and else a number. 0 when unreadable. */
+/* Copies one argument by its type: an integer is not clamped, as the emulator checks its
+** range. With no type (a bank segment), a string or else a number. 0 when unreadable. */
 static int copyValue(const char* arguments, const char* key, const char* type, JsonOut* request)
 {
     static char text[MCP_LINE_MAX];
@@ -1004,8 +998,8 @@ void mcpToolCopy(const McpTool* tool, const char* arguments, JsonOut* request, c
     }
 }
 
-/* "op" as tool->op and then the "op" argument, or the schema's default for it, the one place
-** that default is written. 0 when there is neither. */
+/* Writes "op": tool->op, then the "op" argument or its default, which only the schema
+** defines. 0 when there is neither. */
 static int writeOp(const McpTool* tool, const char* arguments, JsonOut* request)
 {
     char property[2048];
@@ -1046,7 +1040,7 @@ static void buildSymbols(const McpTool* tool, const char* arguments, JsonOut* re
     }
 }
 
-/* A segment given switches a bank; else the banks are listed. */
+/* Switches a bank if segment is given, else lists the banks. */
 static void buildBank(const McpTool* tool, const char* arguments, JsonOut* request)
 {
     int switching = jsonHasKey(arguments, "segment") && !jsonIsNull(arguments, "segment");

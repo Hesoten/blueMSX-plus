@@ -46,8 +46,8 @@ int mcpLinkAsk(const char* line, const char* id, char* problem, int problemLen);
 /* The reply line mcpLinkAsk read. */
 const char* mcpLinkReply(void);
 
-/* What a reply also has to say: another emulator process than before, and plain
-** breakpoints a hello said were dropped. Shown, they are cleared with mcpLinkNotesShown. */
+/* Notes to add to the next reply: a different emulator process, or plain breakpoints that a
+** hello reported dropped. Call mcpLinkNotesShown once they are shown. */
 void mcpLinkNotes(char* note, int noteLen);
 void mcpLinkNotesShown(void);
 

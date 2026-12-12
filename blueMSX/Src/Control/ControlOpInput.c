@@ -63,17 +63,18 @@ static void noteTakeOver(CtrlCall* call, const CtrlTakeOver* takeOver, int queue
     }
 }
 
-/* Keys sent without take_over after a step back go in only once the replay is past it: they
-** still wait for that, or went in after it. */
+/* Says whether keys sent without take_over after a step back still wait for the replay to
+** end, or were sent after it. */
 static void noteReplayFirst(CtrlCall* call, const CtrlTakeOver* takeOver, int queued)
 {
     if (takeOver->waitsForReplay) {
         ctrlTextAdd(&call->text, queued
                     ? "the machine replays the input recorded before a step back until it is "
-                      "past where the rewind began, and these keys go in after that; send "
-                      "them with take_over=true to go first\n"
+                      "past where the rewind began, and these keys are entered after that; use "
+                      "take_over=true to send them first\n"
                     : "the machine was replaying the input recorded before a step back, and "
-                      "these keys went in after that; with take_over=true they go first\n");
+                      "these keys were entered after that; with take_over=true they are "
+                      "entered first\n");
         jsonOutBool(&call->out, "waits_for_replay", 1);
     }
 }
@@ -86,12 +87,12 @@ static int replyQueued(CtrlCall* call, const CtrlTakeOver* takeOver, int events)
     }
     else {
         if (takeOver->queuedAhead > 0) {
-            ctrlTextAdd(&call->text, "queued %d key events behind %d already queued; they go "
-                        "in after those, at a key poll after the machine runs\n", events,
+            ctrlTextAdd(&call->text, "queued %d key events behind %d already queued; they are "
+                        "entered after those, at a key poll after the machine runs\n", events,
                         takeOver->queuedAhead);
         }
         else {
-            ctrlTextAdd(&call->text, "queued %d key events; they go in at a key poll after "
+            ctrlTextAdd(&call->text, "queued %d key events; they are entered at a key poll after "
                         "the machine runs\n", events);
         }
         jsonOutInt(&call->out, "key_events", events);

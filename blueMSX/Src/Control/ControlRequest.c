@@ -203,7 +203,7 @@ static const CtrlOp opTable[] = {
       "  bank.list                  (switchable mapper banks, their segment and the program's own)\n" },
     { "bank.set",          CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpBankSet, OP_ARGS(bankSetArgs),
       CTRL_ACT_BANK_SWITCH,
-      "  bank.set     at, segment   (switch as the program would; its next bank write wins)\n" },
+      "  bank.set     at, segment   (switch as the program would, until its next bank write)\n" },
     { "mem.read",          CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpMemRead, OP_ARGS(memReadArgs),
       CTRL_ACT_READ,
       "  mem.read     at, count\n" },
@@ -263,7 +263,7 @@ static const CtrlOp opTable[] = {
       "                             (fires only in the segment named, or for a Z80\n"
       "                             address in a mapper slot the one paged in now;\n"
       "                             when is a condition such as [0xC010]==1 && a<3,\n"
-      "                             skip how many times it holds before one stops;\n"
+      "                             skip how many times it is true before a stop;\n"
       "                             log, up to 4 such values joined with commas,\n"
       "                             makes it record them for trace.log, not stop)\n" },
     { "bp.clear",          CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpBpClear, OP_ARGS(bpClearArgs),
@@ -339,7 +339,7 @@ static const CtrlOp opTable[] = {
       "               call arms the log\n" },
     { "devices",           CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpDevices, OP_ARGS(devicesArgs),
       CTRL_ACT_DENIED,
-      "  devices      device       (without it, the list; an index holds for one generation)\n" },
+      "  devices      device       (without it, the list; an index is valid for one generation)\n" },
     { "trace.arm",         CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpTraceArm, OP_ARGS(traceArmArgs),
       CTRL_ACT_DENIED,
       "  trace.arm    class = geo3d|vdpcmd|vdpreg|cpu|io (joined with commas; default\n"
@@ -349,8 +349,8 @@ static const CtrlOp opTable[] = {
       "               write: vdp show=raster logs those\n" },
     { "trace.disarm",      CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpTraceDisarm, OP_ARGS(traceArmArgs),
       CTRL_ACT_DENIED,
-      "  trace.disarm class         (default: every class this connection holds; io gives back\n"
-      "               all its ports both ways; ports and dir refused)\n" },
+      "  trace.disarm class         (default: every class this connection holds; io releases\n"
+      "               all its ports, in and out; ports and dir refused)\n" },
     { "trace.read",        CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpTraceRead, OP_ARGS(traceReadArgs),
       CTRL_ACT_DENIED,
       "  trace.read   class (default: what this connection holds, else " CTRL_TRACE_CLASS_DEFAULT
@@ -359,7 +359,7 @@ static const CtrlOp opTable[] = {
     { "trace.log",         CTRL_OP_LOOKS,   CTRL_OP_SELF, ctrlOpTraceLog, OP_ARGS(traceLogArgs),
       CTRL_ACT_DENIED,
       "  trace.log    after, count, clear  (the logpoints' records, shared by every\n"
-      "               connection; clear drops the ones read, refused in Read Only)\n" },
+      "               connection; clear deletes the ones read, refused in Read Only)\n" },
     { "profile.arm",       CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpProfileArm, OP_ARGS(profileArmArgs),
       CTRL_ACT_DENIED,
       "  profile.arm  from, to (addresses; from alone: until that routine returns;\n"
@@ -415,7 +415,7 @@ static int ctrlOpHelp(CtrlCall* call)
     return ctrlReplyDone(call);
 }
 
-/* The op runs with what the machine allows held; with no machine, it says so itself. */
+/* Runs the op with a view or a hold. With no machine, the op itself reports that. */
 static int runHolding(CtrlCall* call, const CtrlOp* row)
 {
     int result = ctrlViewTakeBest(&call->view, CTRL_VIEW_TIMEOUT_MS);
@@ -429,8 +429,8 @@ static int runHolding(CtrlCall* call, const CtrlOp* row)
     return length;
 }
 
-/* What read only refuses: an op that changes the machine, but not a pause, which changes
-** nothing in it and is what lets read only read it. */
+/* What read only refuses: an op that changes the machine, except a pause, which changes
+** nothing in it and is needed to read it. */
 static int refusedReadOnly(const CtrlOp* row, const char* request)
 {
     char how[16];
@@ -588,7 +588,7 @@ int ctrlRequestHandle(CtrlClient client, const char* request,
     call.replyLen = replyLen;
     jsonGetInt(request, "id", &call.id);
 
-    /* An op name too long for any op is left empty, which none is called: unknown. */
+    /* An op name too long for any op is left empty, which matches no op. */
     opRead = jsonGetText(request, "op", op, sizeof(op));
     if (opRead != JSON_TEXT_OK && opRead != JSON_TOO_LONG) {
         return ctrlReplyError(&call, "missing_op",
@@ -599,14 +599,13 @@ int ctrlRequestHandle(CtrlClient client, const char* request,
     call.session = ctrlSessionFor(client);
     if (call.session == NULL) {
         return ctrlReplyError(&call, "too_many_clients",
-                              "this emulator is already serving as many clients as it will");
+                              "this emulator already has the most clients it accepts");
     }
 
     if (!ctrlClientAllowed(client)) {
         return ctrlReplyError(&call, "revoked",
-                              "access to this emulator was cut off at the emulator. "
-                              "Ask the person at the keyboard to turn it back on: "
-                              "Tools, Agent Control, Read Only or Full.");
+                              "Agent Control was turned Off at the emulator. Ask the user to "
+                              "choose Tools, Agent Control, Read Only or Full.");
     }
 
     /* Read only denies anything that changes the machine, its keys or its breakpoints, but
@@ -615,8 +614,8 @@ int ctrlRequestHandle(CtrlClient client, const char* request,
         ctrlClientSetCurrent(client);
         noteRefused(op, request);
         return ctrlReplyError(&call, "read_only",
-                              "this emulator is set to read only. To change it, ask the "
-                              "person at the keyboard for Tools, Agent Control, Full.");
+                              "this emulator is set to read only. To change it, ask the user to "
+                              "choose Tools, Agent Control, Full.");
     }
 
     ctrlClientSetCurrent(client);

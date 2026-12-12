@@ -95,8 +95,8 @@ static void listTools(const char* id)
     emit(outLine);
 }
 
-/* params.arguments as an object, {} when absent or null; 0 when it is something else,
-** which is answered here. */
+/* Reads params.arguments into arguments, {} when absent or null. If not an object, sends
+** an error; returns 0. */
 static int readArguments(const char* id, const char* params, char* arguments, int argumentsLen)
 {
     /* jsonGetObject also copies an array, which has no named arguments. */
@@ -169,12 +169,12 @@ static void renderReply(const char* id, const char* note, char* text, int textLe
         return;
     }
     replyToolText(id, escaped, 0);
-    /* Cleared only once shown, so a reply that could not carry it leaves it for the next. */
+    /* Clear the notes only once a reply showed them; otherwise the next reply shows them. */
     mcpLinkNotesShown();
 }
 
-/* The request for a checked call in controlLine; 0 when it could not be built, which is
-** answered here. */
+/* Builds the request for a checked call in controlLine. On failure, sends the error and
+** returns 0. */
 static int prepareRequest(const char* id, const McpTool* tool, const char* arguments,
                           char* controlLine, int controlLineLen, char* text, int textLen,
                           char* escaped, int escapedLen)
@@ -274,16 +274,15 @@ static void handle(const char* request)
                   "Memory, registers and the text screen are read only while the machine "
                   "is paused: pause it (bmsx_run how=pause) or let it run to a stop "
                   "with bmsx_run_until (Full access) first. "
-                  "Addresses these tools print can be sent straight back to them; do "
-                  "not work out slot or segment arithmetic yourself. To wait for a "
-                  "breakpoint use bmsx_run_until rather than polling bmsx_status. To "
-                  "find a variable you have no symbol for, use bmsx_hunt: start, let "
-                  "the machine change the value, refine by how it changed, repeat. "
-                  "Address forms, symbols per segment and more recipes: bmsx_reference. "
-                  "Read a section when its case comes up: after not_paused, bmsx_reference "
-                  "paused; after input_interrupted or input_dropped, bmsx_reference typing; "
-                  "after a snapshot restore, bmsx_reference snapshots; before a loop of "
-                  "stops and steps, bmsx_reference run_until.\"}}",
+                  "Addresses these tools print can be passed to them as they are; do not "
+                  "calculate slots or segments yourself. To wait for a breakpoint use "
+                  "bmsx_run_until rather than polling bmsx_status. To find a variable you have "
+                  "no symbol for, use bmsx_hunt: start, let the machine change the value, refine "
+                  "by how it changed, repeat. Address forms, symbols per segment and more "
+                  "recipes: bmsx_reference. Read a section when it applies: after not_paused, "
+                  "bmsx_reference paused; after input_interrupted or input_dropped, "
+                  "bmsx_reference typing; after a snapshot restore, bmsx_reference snapshots; "
+                  "before a loop of stops and steps, bmsx_reference run_until.\"}}",
                   id);
         emit(outLine);
         return;
@@ -321,7 +320,7 @@ static int readCommandLine(int argc, char** argv)
             const char* pin = argv[++i];
             size_t length;
 
-            /* Spaces around it are a typing slip; nothing left would mean unpinned, so it is refused. */
+            /* Spaces around it are ignored. An empty name is refused, as it would mean no pin. */
             while (*pin == ' ' || *pin == '\t') {
                 pin++;
             }
@@ -340,7 +339,7 @@ static int readCommandLine(int argc, char** argv)
         else if (strcmp(argv[i], "--help") == 0) {
             fprintf(stderr,
                     "blueMSX+ MCP server. Speaks MCP on stdin and stdout, and\n"
-                    "connects to a running blueMSX+ that has agent control turned on.\n"
+                    "connects to a running blueMSX+ that has Agent Control turned on.\n"
                     "\n"
                     "  --instance <pid or machine name>   pick one of several emulators\n"
                     "\n"

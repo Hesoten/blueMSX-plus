@@ -88,8 +88,8 @@ static int parseHexBytes(const char* text, UInt8* out, UInt32 max, UInt32* count
     return written > 0;
 }
 
-/* Where an address shows, and which slot a Z80 address names, follow the paging; video
-** memory and a segment past the end do not. */
+/* Whether the answer depends on what is paged in. It does not for video memory or for a
+** segment past the end. */
 static int answerFollowsPaging(const CtrlAddr* addr)
 {
     CtrlAddrInfo info;
@@ -130,7 +130,7 @@ int ctrlOpMemResolve(CtrlCall* call)
     if ((refused = ctrlAddrArgRead(call, CTRL_ADDR_ARG_NEEDS_MACHINE, &addr)) != 0) {
         return refused;
     }
-    /* Read from the layout of a running machine, it could be another answer a moment later. */
+    /* On a running machine, paging may change the answer a moment later. */
     if (call->atUnread || (call->view.held != DBG_ACCESS_VIEW && answerFollowsPaging(&addr))) {
         return ctrlRefuseUnlessViewed(call);
     }
@@ -144,9 +144,9 @@ int ctrlOpMemResolve(CtrlCall* call)
     return ctrlReplyDone(call);
 }
 
-/* A CPU read goes through the device, which may answer for itself; compares with storage
-** up to the end of the first window only, as the next may be another segment. Returns
-** how many of the compared bytes differ; stored gets the storage address. */
+/* A CPU read goes through the device, which may return other data. Compares with storage up
+** to the end of the first window only, as the next may be another segment. Returns how many
+** of the compared bytes differ; stored gets the storage address. */
 static UInt32 countStorageDiffer(const CtrlAddr* addr, UInt32 count, CtrlAddrInfo* stored,
                                  UInt32* compared)
 {
@@ -179,8 +179,8 @@ static UInt32 countStorageDiffer(const CtrlAddr* addr, UInt32 count, CtrlAddrInf
     return differ;
 }
 
-/* Paged out, nothing there, or any answer that follows the paging is none from a layout that
-** runs on: without a view of the stopped machine the request is refused as not paused. */
+/* A result that depends on the paging is not reliable while the machine runs: without a view
+** of the stopped machine, the request is refused as not paused. */
 static int refuseLayoutUnsettled(CtrlCall* call, int result, int byPaging)
 {
     if (!byPaging && result != CTRL_MEM_PAGEDOUT && result != CTRL_MEM_NOTPRESENT) {
@@ -290,11 +290,10 @@ static void reportBusWrite(CtrlCall* call, const char* echo, const CtrlAddr* add
     ctrlTextAdd(&call->text, "put %s on the bus at ", echo);
     ctrlAddrDescribe(&call->text, addr);
     ctrlTextAdd(&call->text,
-                "That is not RAM this emulator writes itself, so the device in "
-                "that slot decides what the bytes do: often nothing on plain ROM; "
-                "on a mapper or flash cartridge, a bank selector, a register, or "
-                "flash programming (a flash cartridge may keep that in its save "
-                "file). Read the address back, and the slot map, to see what "
+                "That is not RAM the emulator can write directly, so the effect depends on the "
+                "device in that slot: often none on plain ROM; on a mapper or flash cartridge, a "
+                "bank switch, a register write or flash programming (a flash cartridge may keep "
+                "that in its save file). Read the address back, and the slot map, to see what "
                 "changed. A write that goes to the bus cannot be undone. A bank it "
                 "selects shows as switched by the debugger: see bmsx_bank.\n");
 }
@@ -424,7 +423,7 @@ int ctrlOpUndo(CtrlCall* call)
     if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0) {
         return refused;
     }
-    /* An empty journal is told without a view, as an argument would be. */
+    /* An empty journal needs no view to report, like a bad argument. */
     if (ctrlMemUndoDepth() == 0) {
         return refuseNothingUndone(call, CTRL_MEM_NOUNDO, &undone);
     }
@@ -447,8 +446,7 @@ int ctrlOpUndo(CtrlCall* call)
         return refuseNothingUndone(call, result, &undone);
     }
     ctrlTextAdd(&call->text,
-                "The bytes are back. Anything the program did after reading "
-                "them is not.\n");
+                "The bytes are restored. What the program did after reading them is not undone.\n");
     if (result != CTRL_MEM_OK && result != CTRL_MEM_NOUNDO) {
         ctrlTextAdd(&call->text, "stopped after %d: %s\n", (int)done,
                     ctrlMemErrorText(result));

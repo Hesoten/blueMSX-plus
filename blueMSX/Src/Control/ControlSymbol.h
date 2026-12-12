@@ -45,7 +45,7 @@ typedef struct {
     UInt8       fileId;
 } CtrlSymbolInfo;
 
-/* Where the code being read lives; picks among several symbols at one address. */
+/* The location of the code being read, to choose among symbols at one address. */
 typedef struct {
     UInt8 slot;
     UInt8 subSlot;
@@ -78,9 +78,9 @@ typedef struct {
 
 /* ---- loading ----------------------------------------------------------- */
 
-/* wantSlot/wantSubSlot of -1 means "work it out"; replace of 0 adds to what is
-** loaded, a file of the same name replacing its earlier load. On failure the
-** loaded table is left intact. report is human-readable. */
+/* wantSlot/wantSubSlot of -1 finds the slot; replace of 0 adds to what is loaded, a file
+** of the same name replacing its earlier load. On failure the loaded table is left intact.
+** report is human-readable. */
 int ctrlSymLoad(const char* path, int wantSlot, int wantSubSlot, int replace,
                 char* report, int reportLen);
 
@@ -95,7 +95,7 @@ int  ctrlSymFileHasPages(const CtrlSymFile* file);
 /* ---- looking up -------------------------------------------------------- */
 
 /* The name for `at` seen from `home`, or NULL. Prefers home's segment, then the
-** paged-in one, then unqualified symbols. alsoOut, if given, gets the best loser. */
+** paged-in one, then unqualified symbols. alsoOut, if given, gets the next best. */
 const char* ctrlSymFind(const CtrlSymHome* home, UInt16 at, int isAddress,
                         const char** alsoOut, Int32* alsoSegment);
 

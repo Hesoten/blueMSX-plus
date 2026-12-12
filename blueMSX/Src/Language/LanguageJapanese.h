@@ -322,7 +322,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->activityTitle        = "blueMSX+ エージェントの操作履歴";
     ls->activityListening    = "127.0.0.1:%d で待ち受け中     権限: %s";
     ls->activityNotListening = "待ち受けていません。ツール → エージェント制御 で「読み取りのみ」か「書き込みも許可」を選んでください。";
-    ls->activityStillClosing = "まだ待ち受けていません。エージェント制御をオフにする前のリクエストがまだ終わっていません。少し待ってから「読み取りのみ」か「書き込みも許可」を選び直してください。";
+    ls->activityStillClosing = "「許可しない」を選ぶ前のリクエストが処理中のため、まだ待ち受けていません。少し待ってから「読み取りのみ」か「書き込みも許可」を選び直してください。";
     ls->activityNoTool       = "接続しているツールはありません。";
     ls->activityRevokedTag   = "遮断中";
     ls->activityConnected    = "接続中: %s";
@@ -333,9 +333,9 @@ void langInitJapanese(LanguageStrings* ls)
     ls->activityColResult    = "結果";
     ls->activityFailed       = "失敗";
     ls->activityFailedWhy    = "失敗 (%s)";
-    ls->activityWhyNoMachine = "エミュレーター停止中";
+    ls->activityWhyNoMachine = "エミュレータ停止中";
     ls->activityWhyNotPaused = "一時停止していない";
-    ls->activityWhyBusy      = "エミュレーター側で操作中";
+    ls->activityWhyBusy      = "エミュレータ側で操作中";
     ls->activityWhyBadAddress = "アドレスが不正";
     ls->activityWhyOutOfRange = "値が範囲外";
     ls->activityNotKeptSame  = "反映されず (%s のまま)";

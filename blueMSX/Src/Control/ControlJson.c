@@ -303,7 +303,7 @@ static unsigned int unicodeEscape(const char** s)
     return 0x10000 + (((unsigned int)value - 0xD800) << 10) + ((unsigned int)low - 0xDC00);
 }
 
-/* value as UTF-8 into bytes; returns how many. */
+/* Encodes value as UTF-8; returns the length. */
 static int utf8Encode(unsigned int value, unsigned char* bytes)
 {
     if (value < 0x80) {
@@ -328,8 +328,8 @@ static int utf8Encode(unsigned int value, unsigned char* bytes)
     return 4;
 }
 
-/* The escape at s (just past the backslash) into bytes, moving s to its last character;
-** returns how many bytes, 0 when it is no valid escape. */
+/* Decodes the escape at s (just past the backslash) into bytes and moves s to its last
+** character. Returns how many bytes, 0 if invalid. */
 static int decodeEscape(const char** s, unsigned char* bytes)
 {
     static const char from[] = "ntrbf\"\\/";

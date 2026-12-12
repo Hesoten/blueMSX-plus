@@ -84,7 +84,7 @@ static void tellBareDecimal(CtrlText* out, const char* typed)
     }
 }
 
-/* Which mapper ram: took, and why, as the parse saw page 3: reading it again could disagree. */
+/* Says which mapper ram: chose and why, from page 3 as parsed; it may have changed since. */
 static void tellRamChoice(CtrlText* out, const CtrlAddr* addr)
 {
     if (addr->ramWhy == CTRL_RAM_PAGE3) {
@@ -100,8 +100,8 @@ static void tellRamChoice(CtrlText* out, const CtrlAddr* addr)
         return;
     }
     if (emulatorGetState() == EMU_RUNNING) {
-        ctrlTextAdd(out, "; page 3 was read while the machine runs; BIOS slot routines switch "
-                    "it for a moment, so pause for a fixed answer");
+        ctrlTextAdd(out, "; page 3 was read while the machine runs, and BIOS slot routines "
+                    "switch that page for a moment; pause and ask again to be sure");
     }
     ctrlTextAdd(out, "\n");
 }
@@ -152,8 +152,8 @@ int ctrlAddrArgReadText(CtrlCall* call, const char* typed, int flags, CtrlAddr* 
         ctrlSlotsDescribeNoSegments(&why, addr->slot, addr->subSlot);
         /* Segment breakpoints stay across a restart, even one under a mapper with no segments. */
         if (flags & CTRL_ADDR_ARG_TELLS_KEPT) {
-            ctrlTextAdd(&why, "; a segment breakpoint kept from an earlier start is removed "
-                        "with clear_all, which removes every segment breakpoint");
+            ctrlTextAdd(&why, "; a segment breakpoint kept from an earlier start is cleared with "
+                        "clear_all, which clears every segment breakpoint");
         }
         return 0;
     }

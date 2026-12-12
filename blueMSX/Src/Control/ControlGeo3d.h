@@ -26,7 +26,7 @@
 #include "ControlText.h"
 #include "MsxTypes.h"
 
-/* What a geo3d call came to: the text was written, or why not (err says more). */
+/* Result of a geo3d call: the text was written, or why not (err says more). */
 #define CTRL_GEO3D_OK        0
 #define CTRL_GEO3D_NONE      1   /* that chip has no geo3d */
 #define CTRL_GEO3D_NO_RUN    2   /* no such RUN, or no such face or edge in it */

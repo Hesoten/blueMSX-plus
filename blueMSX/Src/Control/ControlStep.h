@@ -26,11 +26,11 @@
 #include "ControlView.h"
 #include "MsxTypes.h"
 
-/* For a call or rst: 0, with in stopAt where it may return (two after an rst whose BIOS
-** routine skips inline bytes). Else 1: a plain step does it, once the view is let go. */
+/* Returns 0 for a call or rst, with in stopAt where it may return (two after an rst whose
+** BIOS routine skips inline bytes). Else 1: do a plain step with the view released. */
 int  ctrlStepOverStops(CtrlView* view, UInt16* stopAt, int* stops);
 
-/* A step's own stop at each, which a condition on a breakpoint there does not hold back. */
+/* Sets the step's own stop at each, regardless of breakpoints there. */
 void ctrlStepSetStops(const UInt16* stopAt, int stops);
 void ctrlStepClearStops(const UInt16* stopAt, int stops);
 

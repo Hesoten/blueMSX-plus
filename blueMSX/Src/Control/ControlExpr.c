@@ -33,7 +33,7 @@ typedef struct {
     const char*        at;      /* the next character to read */
     DbgCondOp*         ops;     /* DBG_COND_MAX_OPS of them */
     int*               opCount;
-    const char*        noun;    /* what the text is, for a complaint: "the condition" */
+    const char*        noun;    /* the name of the text in an error: "the condition" */
     int                depth;   /* values the code so far leaves on the stack */
     int                logValues; /* how many of these are finished values of a log */
     CtrlExprError*     error;
@@ -71,7 +71,7 @@ static const struct {
 
 static int parseExpression(Parser* p, int minPrecedence);
 
-/* Notes the first complaint, at where in the text; returns 0 for the caller to pass up. */
+/* Records the first error, at where in the text; returns 0 for the caller to return. */
 static int fail(Parser* p, const char* where, const char* format, ...)
 {
     va_list args;
@@ -204,8 +204,8 @@ static int parseLabel(Parser* p)
         }
     }
     if (total > matches) {
-        return fail(p, where, "%.60s has more definitions than are looked through; write the "
-                    "address instead", name);
+        return fail(p, where, "%.60s has more definitions than are checked; write the address "
+                    "instead", name);
     }
     p->at += length;
     return emit(p, where, DBG_COND_CONST, found[0].z80Address);

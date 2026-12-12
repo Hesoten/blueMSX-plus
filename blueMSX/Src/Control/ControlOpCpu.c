@@ -115,7 +115,7 @@ int ctrlOpRegWrite(CtrlCall* call)
     }
     if (valueText[0] == '-') {
         return ctrlReplyError(call, "bad_value",
-                              "a register holds no sign; for -1 give 0xFF for an 8 bit "
+                              "a register value has no sign; for -1 give 0xFF for an 8 bit "
                               "register or 0xFFFF for a 16 bit one");
     }
     if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0 ||
@@ -244,8 +244,8 @@ static UInt16 historyPc(const R800DebugHistory* history, UInt32 index)
     return history->pc[index & (PC_TRACE_SIZE - 1)];
 }
 
-/* Whether the memory an entry's length bytes ran from was switched while or after it ran:
-** one that switches its own page was fetched before. */
+/* Whether the memory an entry's bytes ran from was switched while or after it ran: one that
+** switches its own page was fetched before. */
 static int historySwitchedSince(const R800DebugHistory* history, UInt32 index, int length)
 {
     UInt16 pc    = historyPc(history, index);

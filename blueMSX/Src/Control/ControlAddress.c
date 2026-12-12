@@ -93,7 +93,7 @@ static const char* readNumber(const char* s, UInt32* value)
     if (radix == 16) {
         while (start < scan) {
             int digit = ctrlTextHexDigit((unsigned char)*start);
-            /* Refused rather than wrapped; nothing addressable is near 2^31. */
+            /* Refuse instead of wrapping; nothing addressable is near 2^31. */
             if (result > 0x07FFFFFF) {
                 *value = TOO_LARGE;
                 return NULL;
@@ -198,9 +198,9 @@ static int appendMemoryMappers(char* message, int size)
     return count;
 }
 
-/* The slot "ram:" names, and why: the memory mapper in page 3 (0xC000-0xFFFF), else the
-** memory mapper the machine was built with as its main RAM. page3Slot and page3SubSlot get
-** the slot page 3 showed, which the answer rests on. */
+/* Finds the slot "ram:" names and why: the memory mapper in page 3 (0xC000-0xFFFF), else
+** the memory mapper the machine was built with as its main RAM. page3Slot and page3SubSlot
+** get the slot page 3 showed when this was decided. */
 static int ctrlAddrRamSlot(int* slot, int* subSlot, int* page3Slot, int* page3SubSlot)
 {
     int s;
@@ -319,7 +319,7 @@ static int chooseDefinition(const CtrlSymbolInfo* found, int matches, int* skip,
             }
             continue;
         }
-        /* Paged in or not does not hang on the offset, unknown with no segment size. */
+        /* The offset is unknown without a segment size, but paging does not need it. */
         ctrlSymAddress(&found[i], &candidate);
         if (ctrlAddrResolve(&candidate, &info) && info.z80Address >= 0) {
             chosen = i;
@@ -332,7 +332,7 @@ static int chooseDefinition(const CtrlSymbolInfo* found, int matches, int* skip,
     return chosen;
 }
 
-/* The ones not looked through may be paged in too, so none can be chosen. */
+/* Unchecked definitions may be paged in too, so none can be chosen. */
 static void refuseTooMany(const char* name, int total, const CtrlSymbolInfo* found,
                           const int* skip, int matches, char* err, int errLen)
 {
@@ -340,8 +340,8 @@ static void refuseTooMany(const char* name, int total, const CtrlSymbolInfo* fou
     size_t at;
 
     snprintf(message, sizeof(message),
-             "%d symbols are called %.40s, more than the %d an address looks "
-             "through. Use one of these as the address: ", total, name,
+             "%d symbols are called %.40s, more than the %d that are checked for an address. Use "
+             "one of these as the address: ", total, name,
              CTRL_SYM_BY_NAME_MAX);
     appendDefinitions(message, (int)sizeof(message), found, skip, matches,
                       NAME_CHOICES_MAX);
@@ -362,8 +362,8 @@ static void refuseUnbound(const char* name, const CtrlSymbolInfo* unbound, char*
     }
     snprintf(message, sizeof(message),
              "%.60s is in %s %d of %.60s, which is not bound to a slot, so "
-             "its address is not known. The load said why; if it listed slots "
-             "that could hold the file, load it again with one of them, as in "
+             "its address is not known. The reply to the load gave the reason; if it listed "
+             "slots that could hold the file, load it again with one of them, as in "
              "slot=\"1.0\"", name,
              ctrlSymFileHasPages(&file) ? "page" : "bank",
              (int)unbound->segment, file.name);
@@ -390,8 +390,8 @@ static void refuseAmbiguous(const char* name, int known, const CtrlSymbolInfo* f
     fail(err, errLen, message);
 }
 
-/* @NAME. Of several segments defining the name, the one uniquely paged in wins; otherwise,
-** or with more definitions than are looked through, it is refused. */
+/* @NAME. If several segments define it, the only one paged in is used. With none or several
+** paged in, or too many definitions to check, it is refused. */
 static const char* parseSymbolForm(const char* s, CtrlAddr* addr, char* err, int errLen)
 {
     CtrlSymbolInfo found[CTRL_SYM_BY_NAME_MAX];
@@ -485,12 +485,12 @@ static const char* parseRamForm(const char* s, CtrlAddr* addr, char* err, int er
         char message[CTRL_ADDR_ERR_MAX];
 
         snprintf(message, sizeof(message),
-                 "ram: names nothing here: page 3 shows slot%d.%d, which is not a memory "
+                 "ram: cannot be used here: page 3 shows slot%d.%d, which is not a memory "
                  "mapper, nor is the main RAM the machine was built with. Address a memory "
                  "mapper by its slot, as in slotX.Y:seg12+0x1A30; this machine has ",
                  page3Slot, page3SubSlot);
         if (appendMemoryMappers(message, (int)sizeof(message)) == 0) {
-            fail(err, errLen, "this machine has no memory mapper, so ram: names nothing; its "
+            fail(err, errLen, "this machine has no memory mapper, so ram: cannot be used; its "
                  "RAM is not banked, so use a Z80 address (0xC000) or slotX.Y+0xC000");
             return NULL;
         }
@@ -586,7 +586,7 @@ static int parseOffsetAndEnd(const char* s, CtrlAddr* addr, char* err, int errLe
         return 0;
     }
     if (delta < 0 && (UInt32)(-delta) > addr->offset) {
-        fail(err, errLen, "that offset is before the start of the space");
+        fail(err, errLen, "that offset is before the start of the address space");
         return 0;
     }
     addr->offset = (UInt32)((Int32)addr->offset + delta);

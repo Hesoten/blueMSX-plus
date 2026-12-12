@@ -41,9 +41,9 @@ typedef struct {
 ** log, the texts cond came from or NULL, are kept for listing and stops. 0 when no room. */
 int  ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when,
                       const char* log);
-/* The id its records take while it logs, which each set renews; 0 when it has no record. */
+/* The id of its log records, new at each set; 0 when it has no record. */
 int  ctrlBreakCondId(const CtrlBreakCondAt* at, UInt32* id);
-/* Non-zero when one set here was there. */
+/* Non-zero when one was set here. */
 int  ctrlBreakCondClear(const CtrlBreakCondAt* at);
 /* Segment ones, and plain ones set here. */
 void ctrlBreakCondClearAll(void);
