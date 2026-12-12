@@ -934,7 +934,9 @@ void Sp3Panel::drawPats(const VdpDebugState* s, Focus& f, ImVec2 at, int N, floa
     ui::PopFont();
     char sub[256];
     textf(sub, sizeof(sub), ts(TS_SP3_TAB_PATS_SUB), sheetPs);
-    ui::TextFit(dl, ImVec2(at.x, at.y + lh + ui::Px(2)), at.x + partW, sub, t.textSecondary, false);
+    ImVec2 subAt(at.x, at.y + lh + ui::Px(2));
+    bool overSub = ImGui::ItemAdd(ImRect(subAt, ImVec2(at.x + partW, subAt.y + lh)), 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    ui::TextFit(dl, subAt, at.x + partW, sub, t.textSecondary, overSub);
     float y = floorf(at.y + lh * 2 + ui::Px(6));
     /* Each page under its own label, the sheet N px a dot. */
     for (int i = 0; i < pageCount; i++) {
