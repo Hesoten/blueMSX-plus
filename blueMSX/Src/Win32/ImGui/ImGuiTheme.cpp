@@ -98,7 +98,7 @@ ImU32 imguiThemeReadAccent(bool dark)
 void imguiThemeBuildTokens(UiTokens* t, bool dark, ImU32 accent)
 {
     static const unsigned int darkSeries[6]  = { 0x5ec4b6, 0x8ab4f8, 0xf7b955, 0xf28fad, 0xc3a6ff, 0xff9e7a };
-    static const unsigned int lightSeries[6] = { 0x00796b, 0x1a5fb4, 0x9d5d00, 0xb4235a, 0x6b3fb8, 0xb5451b };
+    static const unsigned int lightSeries[6] = { 0x00796b, 0x1a5fb4, 0x0094b8, 0xb4235a, 0x6b3fb8, 0xb5451b };
     t->dark   = dark;
     t->accent = accent;
     if (dark) {
