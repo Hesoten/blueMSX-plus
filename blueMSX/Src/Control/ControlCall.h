@@ -86,7 +86,8 @@ typedef struct {
     int            membersAt;   /* where out's members begin, after ok; 0 before begun */
 } CtrlCall;
 
-/* Reads every argument the op declares, in order, and refuses the first one that is bad. */
+/* Reads every argument the op declares, in order, and refuses the first one that is bad.
+** Before that it refuses broken JSON, a repeated key and an undeclared argument. */
 int ctrlCallReadArgs(CtrlCall* call);
 
 /* The arguments of the call, as the op's args read them; null counts as absent. Reading a

@@ -173,63 +173,88 @@ int jsonGetObject(const char* json, const char* key, char* out, int outLen)
     return 1;
 }
 
+/* Whether the value up to end is a string, an object, an array, or only characters of a
+** number or a word. Finds a missing comma, as in 5"x":1. */
+static int isWhole(const char* value, const char* end)
+{
+    if (*value == '"' || *value == '{' || *value == '[') {
+        return 1;
+    }
+    while (value < end && (isalnum((unsigned char)*value) || *value == '-' || *value == '+' ||
+                           *value == '.')) {
+        value++;
+    }
+    return value == end;
+}
+
+int jsonNextMember(const char** at, char* key, int keyLen, const char** value)
+{
+    const char* s = skipWs(*at);
+    const char* name;
+    size_t nameLen;
+
+    /* '{' before the first member, ',' before another, '}' after the last. */
+    if (*s == '{') {
+        s = skipWs(s + 1);
+        if (*s == '}') {
+            return *skipWs(s + 1) == 0 ? JSON_END : JSON_BROKEN;
+        }
+    }
+    else if (*s == ',') {
+        s = skipWs(s + 1);
+    }
+    else {
+        return *s == '}' && *skipWs(s + 1) == 0 ? JSON_END : JSON_BROKEN;
+    }
+    name = s + 1;
+    s = skipString(s);
+    if (s == NULL) {
+        return JSON_BROKEN;
+    }
+    nameLen = (size_t)((s - 1) - name);
+    s = skipWs(s);
+    if (*s != ':') {
+        return JSON_BROKEN;
+    }
+    *value = skipWs(s + 1);
+    s = skipValue(*value);
+    if (s == NULL || s == *value || !isWhole(*value, s)) {
+        return JSON_BROKEN;
+    }
+    if (nameLen > (size_t)keyLen - 1) {
+        nameLen = (size_t)keyLen - 1;
+    }
+    memcpy(key, name, nameLen);
+    key[nameLen] = 0;
+    *at = s;
+    return JSON_ITEM;
+}
+
 int jsonKeyAt(const char* json, int index, char* key, int keyLen)
 {
-    const char* s;
-    int at = 0;
+    const char* value;
 
     if (json == NULL || keyLen <= 0) {
         return 0;
     }
-    s = skipWs(json);
-    if (*s != '{') {
-        return 0;
-    }
-    s++;
-
-    for (;;) {
-        const char* name;
-
-        s = skipWs(s);
-        if (*s != '"') {
-            return 0;
-        }
-        name = s + 1;
-        s = skipString(s);
-        if (s == NULL) {
-            return 0;
-        }
-        if (at == index) {
-            size_t nameLen = (size_t)((s - 1) - name);
-            if (nameLen > (size_t)keyLen - 1) {
-                nameLen = (size_t)keyLen - 1;
-            }
-            memcpy(key, name, nameLen);
-            key[nameLen] = 0;
+    while (jsonNextMember(&json, key, keyLen, &value) == JSON_ITEM) {
+        if (index-- == 0) {
             return 1;
         }
-        s = skipWs(s);
-        if (*s != ':') {
-            return 0;
-        }
-        s = skipValue(s + 1);
-        if (s == NULL) {
-            return 0;
-        }
-        s = skipWs(s);
-        if (*s != ',') {
-            return 0;
-        }
-        s++;
-        at++;
     }
+    return 0;
+}
+
+int jsonValueIsNull(const char* value)
+{
+    return strncmp(value, "null", 4) == 0;
 }
 
 int jsonIsNull(const char* json, const char* key)
 {
     const char* s = findValue(json, key);
 
-    return s != NULL && strncmp(s, "null", 4) == 0;
+    return s != NULL && jsonValueIsNull(s);
 }
 
 /* Its own, so the MCP server needs no other Control file. */

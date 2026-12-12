@@ -61,6 +61,16 @@ int jsonGetObject(const char* json, const char* key, char* out, int outLen);
 /* The name of the index-th top-level key, as written; zero past the last one. */
 int jsonKeyAt(const char* json, int index, char* key, int keyLen);
 
+/* Reads the next top-level member at *at, which starts as the whole object: its name, cut to
+** keyLen, and the start of its value. Returns JSON_ITEM, JSON_END after the last member, or
+** JSON_BROKEN when the object is malformed or text follows it. */
+#define JSON_END    0
+#define JSON_ITEM   1
+#define JSON_BROKEN (-1)
+int jsonNextMember(const char** at, char* key, int keyLen, const char** value);
+/* Whether the value there is null. */
+int jsonValueIsNull(const char* value);
+
 /* Non-zero when key is present and holds null. */
 int jsonIsNull(const char* json, const char* key);
 

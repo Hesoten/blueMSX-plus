@@ -86,12 +86,65 @@ static int readArgument(CtrlCall* call, const CtrlArg* arg, CtrlArgValue* value,
                            arg->type == CTRL_ARG_INT ? CTRL_TEXT_WANT_INT : CTRL_TEXT_WANT_BOOL);
 }
 
+/* The index of key in the op's arguments, or -1. */
+static int argIndex(const CtrlCall* call, const char* key)
+{
+    int i;
+
+    for (i = 0; call->args != NULL && i < CTRL_OP_ARGS_MAX && call->args[i].name != NULL; i++) {
+        if (strcmp(call->args[i].name, key) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Refuses a request that is not one whole object, repeats a key, or has a member the op does
+** not declare, as these would otherwise be ignored silently. A null member counts as left
+** out. 0 when there is none. */
+static int refuseMembers(CtrlCall* call)
+{
+    const char* at = call->request;
+    const char* value;
+    char   key[64];
+    UInt32 seen = 0;
+    int    found;
+
+    while ((found = jsonNextMember(&at, key, sizeof(key), &value)) == JSON_ITEM) {
+        int    i   = argIndex(call, key);
+        UInt32 bit = i >= 0 ? 1u << i : strcmp(key, "op") == 0 ? 1u << 30 :
+                     strcmp(key, "id") == 0 ? 1u << 31 : 0;
+
+        if (seen & bit) {
+            return ctrlReplyErrorf(call, "bad_arg", "\"%s\" is given twice", key);
+        }
+        seen |= bit;
+        if (bit != 0 || jsonValueIsNull(value)) {
+            continue;
+        }
+        ctrlTextAdd(&call->text, "\"%s\" is not an argument of this op; it takes ", key);
+        for (i = 0; call->args != NULL && call->args[i].name != NULL; i++) {
+            ctrlTextAdd(&call->text, "%s%s", i > 0 ? ", " : "", call->args[i].name);
+        }
+        ctrlTextAdd(&call->text, i == 0 ? "none" : "");
+        return ctrlReplyTextAsError(call, "unknown_arg");
+    }
+    if (found == JSON_BROKEN) {
+        return ctrlReplyErrorf(call, "bad_arg", "the request is not valid JSON from byte %d on",
+                               (int)(at - call->request));
+    }
+    return 0;
+}
+
 int ctrlCallReadArgs(CtrlCall* call)
 {
     int used = 0;
     int refused;
     int i;
 
+    if ((refused = refuseMembers(call)) != 0) {
+        return refused;
+    }
     for (i = 0; call->args != NULL && i < CTRL_OP_ARGS_MAX && call->args[i].name != NULL; i++) {
         if ((refused = readArgument(call, &call->args[i], &call->values[i], &used)) != 0) {
             return refused;
@@ -103,12 +156,10 @@ int ctrlCallReadArgs(CtrlCall* call)
 /* The value of a declared argument; NULL, with the call marked, when key is not one. */
 static const CtrlArgValue* argValue(CtrlCall* call, const char* key)
 {
-    int i;
+    int i = argIndex(call, key);
 
-    for (i = 0; call->args != NULL && i < CTRL_OP_ARGS_MAX && call->args[i].name != NULL; i++) {
-        if (strcmp(call->args[i].name, key) == 0) {
-            return &call->values[i];
-        }
+    if (i >= 0) {
+        return &call->values[i];
     }
     if (call->undeclared == NULL) {
         call->undeclared = key;

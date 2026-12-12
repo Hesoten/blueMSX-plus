@@ -463,10 +463,11 @@ everything else needs Full.
 
 Errors name the argument at fault. An argument the tool does not take, a
 required one left out, a value of the wrong type, or a word not in the
-argument's list of values is refused by the server, with no error code;
-nothing is sent. Ranges of numbers are checked by the emulator
-(`out_of_range`). Nothing was done for `arg_too_long`, or for
-`line_too_long` (the whole call is over 64 kB).
+argument's list of values is refused by the server, with no error code, and
+nothing is sent to the emulator. Ranges of numbers are checked by the emulator
+(`out_of_range`). Nothing was done for `arg_too_long`, for `line_too_long`
+(the whole call is over 64 kB), or for `unknown_arg`: the tool has the
+argument, but the `op` given does not take it.
 
 The other errors about the machine and the emulator:
 
@@ -977,8 +978,10 @@ closes. A client that will not come back sends `{"op":"session.end"}` before
 closing, which ends its plain breakpoints and logpoints at once.
 
 A request line is at most 65535 bytes; a value of the wrong JSON type answers
-`bad_arg`. `null` is the same as leaving the argument out, and keys an op does
-not read are ignored.
+`bad_arg`. `null` is the same as leaving the argument out. A key the op does not
+take answers `unknown_arg`, naming it and the ones the op takes; `op` and `id`
+go with every request. A key given twice, or a line that is not one whole JSON
+object, answers `bad_arg`.
 
 Reply texts name the MCP tools, as in "pause it first (bmsx_run how=pause)".
 On the socket each tool is an op: `bmsx_run` is `run`, `bmsx_break op=set` is
