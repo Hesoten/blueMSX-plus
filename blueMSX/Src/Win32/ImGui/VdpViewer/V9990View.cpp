@@ -669,6 +669,13 @@ private:
         return true;
     }
 
+    /* Paused with part of the frame drawn, or with no previous frame to show below it.
+    ** Otherwise the picture is one complete frame. */
+    static bool midFrame(const V9990FrameShot* o)
+    {
+        return !o->ended && (o->drawnRow > 0 || o->restMissing);
+    }
+
     static void outputOverlay(ImDrawList* dl, const ui::CanvasXf& xf, void* ref)
     {
         V9990View* self = (V9990View*)ref;
@@ -689,7 +696,7 @@ private:
             if (self->outSprites) self->outputSpriteBoxes(dl, xf, o);
             if (self->outCursors && self->curBoxes) self->outputCursorBoxes(dl, xf, o);
             /* Paused within a frame: from the row the V9990 has drawn to on, the frame before. */
-            if (!o->ended && o->drawnRow < self->outPic.h) {
+            if (midFrame(o) && o->drawnRow < self->outPic.h) {
                 ImVec2 a = xf.toScreen(0, (float)o->drawnRow);
                 hatch(dl, a, end, ui::WithAlpha(t.text, o->restMissing ? 90 : 50));
                 dl->AddLine(a, ImVec2(end.x, a.y), t.caution, ImGui::GetFrameCount() - self->beamHoverAt <= 1 ? th * 4 : th * 2);
@@ -830,7 +837,7 @@ private:
             ui::StatusText("%s", ts(TS_OUT_NONE));
         }
         else {
-            const char* paused = o->ended ? "" : ts(o->restMissing ? TS_OUT_PAUSED_UNKNOWN : TS_OUT_PAUSED);
+            const char* paused = !midFrame(o) ? "" : ts(o->restMissing ? TS_OUT_PAUSED_UNKNOWN : TS_OUT_PAUSED);
             if (paused[0] || o->stale) ui::StatusText("%s%s", paused, o->stale ? ts(TS_V9_OUT_STALE) : "");
             /* Without this the picture of sprites only is simply empty. */
             if (layer == SL_ONLY && (s->regs[8] & 0x40)) ui::StatusText("%s", ts(cursors ? TS_V9_CUR_NOTE_SPD : TS_V9_SPR_NOTE_SPD));
