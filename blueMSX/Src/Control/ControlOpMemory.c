@@ -24,9 +24,11 @@
 #include "ControlAddress.h"
 #include "ControlVram.h"
 #include "ControlAddressArg.h"
+#include "ControlClient.h"
 #include "ControlCpu.h"
 #include "ControlDasm.h"
 #include "ControlMemory.h"
+#include "ControlPath.h"
 #include "ControlProtocol.h"
 #include "ControlSnapshotArg.h"
 #include "ControlMemorySource.h"
@@ -849,6 +851,138 @@ int ctrlOpMemCompare(CtrlCall* call)
                     "was running when the snapshot was taken, and one is running now");
     }
     if (hasSubslotRegister(&liveSource, ranges, count)) {
+        ctrlTextAdd(&call->text, SUBSLOT_REGISTER_NOTE);
+    }
+    return ctrlReplyDone(call);
+}
+
+static int writeDump(CtrlCall* call, const char* path, int replace, const UInt8* bytes,
+                     UInt32 size)
+{
+    char err[CTRL_FILE_ERROR_MAX];
+    int  result = ctrlFileWrite(path, replace, bytes, size, err, sizeof(err));
+
+    if (result == CTRL_FILE_EXISTS) {
+        return ctrlReplyErrorf(call, "file_exists",
+                               "%s already exists. Give a new file name, or replace=true to "
+                               "overwrite it. Nothing was written", path);
+    }
+    if (result != CTRL_FILE_WRITTEN) {
+        return ctrlReplyErrorf(call, "write_failed", "could not write %s (%s)%s", path, err,
+                               result == CTRL_FILE_FAILED ? ". No file was created or changed"
+                                                          : "");
+    }
+    return 0;
+}
+
+static int refuseDumpPath(CtrlCall* call, const char* path)
+{
+    if (path == NULL || path[0] == 0) {
+        return ctrlReplyError(call, "missing_path",
+                              "\"path\" is needed: the full path of the file to write");
+    }
+    if (!ctrlPathIsFull(path)) {
+        return ctrlReplyErrorf(call, "bad_path",
+                               "%s is not a full Windows path (C:\\... or \\\\server\\...; "
+                               "\\\\?\\ and \\\\.\\ paths are not accepted). Give the full path.",
+                               path);
+    }
+    return 0;
+}
+
+int ctrlOpMemDump(CtrlCall* call)
+{
+    static RangeArg  ranges[CTRL_RANGES_MAX];
+    CtrlMemSource source;
+    const char* path = ctrlCallText(call, "path");
+    const char* code = NULL;
+    char     message[CTRL_ADDR_ERR_MAX];
+    CtrlText why;
+    UInt8*   bytes;
+    UInt32   size = 0;
+    UInt32   at = 0;
+    int      fromSnapshot = ctrlCallGiven(call, "snapshot");
+    int      subslot;
+    int      count;
+    int      refused;
+    int      i;
+
+    if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0 ||
+        (refused = refuseDumpPath(call, path)) != 0 ||
+        (refused = readRanges(call, ranges, &count)) != 0 ||
+        (refused = ctrlRefuseUnlessViewed(call)) != 0 ||
+        (fromSnapshot && (refused = readSnapshotArg(call, "read", "written", &source)) != 0))
+    {
+        return refused;
+    }
+    if (!fromSnapshot) {
+        ctrlMemSourceFromMachine(&source);
+    }
+    for (i = 0; i < count; i++) {
+        size += ranges[i].count;
+    }
+
+    /* All ranges are read first, so a refusal creates no file. */
+    if ((bytes = (UInt8*)malloc(size)) == NULL) {
+        return ctrlReplyError(call, "no_memory", "the emulator is out of memory");
+    }
+    ctrlTextInit(&why, message, sizeof(message));
+    for (i = 0; i < count; i++) {
+        code = ctrlMemSourceRead(&source, &ranges[i].addr, ranges[i].count, bytes + at, &why);
+        if (code != NULL) {
+            free(bytes);
+            return refuseRange(call, code, i, ranges[i].text, message);
+        }
+        at += ranges[i].count;
+    }
+    noteRanges(ranges, count);
+    subslot = hasSubslotRegister(&source, ranges, count);
+    /* A slow drive or server must not keep the machine held. */
+    ctrlCallReleaseView(call);
+    refused = writeDump(call, path, ctrlCallBool(call, "replace", 0), bytes, size);
+    ctrlActivityNoteFile(CTRL_ACT_MEMORY_SAVE, path,
+                         refused == 0 ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
+    if (refused != 0) {
+        free(bytes);
+        return refused;
+    }
+
+    ctrlTextAdd(&call->text, "wrote %u bytes to %s", (unsigned)size, path);
+    if (fromSnapshot) {
+        ctrlTextAdd(&call->text, ", from the snapshot%s%s taken at tick %u",
+                    source.snapshot.name[0] != 0 ? " " : "", source.snapshot.name,
+                    (unsigned)source.snapshot.tick);
+        jsonOutString(&call->out, "snapshot", source.snapshot.name);
+        jsonOutUInt(&call->out, "saved_tick", source.snapshot.tick);
+        jsonOutInt(&call->out, "saved_pc", source.snapshot.pc);
+    }
+    ctrlTextAdd(&call->text, "\n");
+    jsonOutString(&call->out, "path", path);
+    jsonOutUInt(&call->out, "bytes", size);
+    jsonOutBeginArray(&call->out, "ranges");
+    for (at = 0, i = 0; i < count; at += ranges[i].count, i++) {
+        UInt32 crc = calcCrc32(bytes + at, (int)ranges[i].count);
+
+        ctrlTextAdd(&call->text, "  file offset 0x%05X  %s  crc32 %08X\n", (unsigned)at,
+                    ranges[i].text, (unsigned)crc);
+        jsonOutBeginObject(&call->out);
+        jsonOutString(&call->out, "at", ranges[i].text);
+        jsonOutUInt(&call->out, "file_offset", at);
+        jsonOutUInt(&call->out, "count", ranges[i].count);
+        jsonOutUInt(&call->out, "crc32", crc);
+        if (ranges[i].addr.space == CTRL_SPACE_VRAM) {
+            jsonOutBool(&call->out, "vdp_busy", source.vdpBusy);
+        }
+        jsonOutEndObject(&call->out);
+    }
+    jsonOutEndArray(&call->out);
+    free(bytes);
+    if (source.vdpBusy && hasVram(ranges, count)) {
+        ctrlTextAdd(&call->text, "a VDP command %s, so the picture written is unfinished. "
+                    "The steps to let it finish are in bmsx_reference topic=mem_compare.\n",
+                    fromSnapshot ? "was running when the snapshot was taken" : "is running now");
+    }
+    if (subslot) {
         ctrlTextAdd(&call->text, SUBSLOT_REGISTER_NOTE);
     }
     return ctrlReplyDone(call);

@@ -387,6 +387,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->activityVerbBreakClearAll = "ブレークをすべて解除";
     ls->activityVerbScreenText = "画面の文字を読む";
     ls->activityVerbSnapshotDelete = "スナップショットを削除";
+    ls->activityVerbMemorySave = "メモリを保存";
 
     ls->menuFile                = "ファイル";
     ls->menuRun                 = "実行";

@@ -49,7 +49,7 @@
 /* The longest "at", in bytes: a long @name with an offset fits. */
 #define CTRL_AT_MAX 255
 
-/* "ranges" of mem.compare: how many, and how many bytes each. */
+/* "ranges" of mem.compare and mem.dump: how many, and how many bytes each. */
 #define CTRL_RANGES_MAX      8
 #define CTRL_RANGE_BYTES_MAX 262144
 

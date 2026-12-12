@@ -210,8 +210,8 @@ These are the files Agent Control creates. All of them go in
 | `instance-<pid>.json` | The port and token the agent connects with, the access level and the machine name. `<pid>` is the process ID of blueMSX+. | Created while Agent Control is Read Only or Full; deleted when it is set to Off and when blueMSX+ exits. A file left behind by a killed emulator is deleted later by blueMSX+ or the MCP server. |
 | `screen-<pid>.png` | A screenshot taken without a path. | Overwritten by each such screenshot. Never deleted automatically. |
 
-A screenshot the agent saves to a path of its own goes to that path (Full
-only). Snapshots and the activity list are kept in memory only, never in a
+A screenshot the agent saves to a path of its own goes to that path, and so
+does memory it writes to a file (both Full only). Snapshots and the activity list are kept in memory only, never in a
 file. The MCP server, `bluemsx-mcp.exe`, creates no files.
 
 ## Giving the agent your symbol files
@@ -448,6 +448,7 @@ the segment address of the stored bytes.
 |---|---|
 | `bmsx_status` | The segment in each Z80 page shows both 8 kB halves on an 8 kB mapper, as `seg3,seg5`. While paused also whether the CPU is the Z80 or the R800 (turbo R), and the screen mode, named as BASIC does (`SCREEN 1`, `SCREEN 0 WIDTH 80`), or that the mode bits are mixed or undefined. While paused an `int:` line also gives the CPU's /INT and the devices requesting an interrupt. With a V9990 (GFX9000, Video9000), while paused, it also says whether the V9990's picture is shown, in which mode, and whether it is superimposed on the VDP's (with a V9968 cartridge, whether its picture is shown and in which mode); the vdp lines still describe the VDP (V9938, V9958 or TMS99x8), not the V9990. While running, the machine's name and the frames run instead. The registers `CLKH:CLKL` count the clock of the CPU running now: the board tick (21477270 Hz) divided by 6 on a Z80, 3 on the R800 and 4 in the Panasonic 1.5x mode. They jump when a turbo R switches CPU, and wrap with the 32-bit tick every 199.98 s. |
 | `bmsx_mem_compare` | Compares memory with a snapshot and lists the runs of bytes that differ (see Comparing memory with a snapshot). |
+| `bmsx_mem_dump` | Writes memory, or the memory in a snapshot, to a file as raw bytes (see Writing memory to a file). |
 | `bmsx_mem_resolve` | In SCREEN 7, 8 and 10-12 (not in the V9968's SP3), while paused, it also gives the chips' byte number for a `vram:` address, which is where the debugger window's VRAM view shows the byte. |
 | `bmsx_stack` | A frame is marked when no CALL, RST or HALT ends just before it in the segment paged in now, since its label may then be wrong. `history=N` adds the last N instructions the CPU ran (up to 256 of the last 4096 kept), oldest first. |
 | `bmsx_dasm` | From a Z80 address it reads on as the Z80 sees memory and says where another slot or segment starts, up to 0xFFFF; from a segment address it stops at the end of that segment. |
@@ -1055,6 +1056,28 @@ On the socket the reply has `equal`, `snapshot`, `saved_tick`, `saved_pc` and
 `crc32` and `saved_crc32`, `first_diff` and `last_diff` (offsets in the range)
 when it differs, and `diffs`: the runs listed, each with `offset`, `at`,
 `count` and the first 16 bytes `live` and `saved` in hex.
+
+## Writing memory to a file (bmsx_mem_dump)
+
+`bmsx_mem_dump` writes the bytes of its `ranges` to one file, one range after
+another in the order given, with no header. Use it when there is too much to
+read as hex: a bank of tiles, a whole mapper, or two moments to compare with
+another program. It needs Full access.
+
+- `ranges` is the same as for `bmsx_mem_compare`, and the bytes are also the
+  ones stored in memory.
+- `snapshot` writes the bytes a snapshot contains instead of the present ones.
+  A Z80 address then means what was paged in at the take, and `vram:` uses the
+  screen mode of the take. ROMs can be written only without `snapshot`.
+- `path` is a full Windows path. If the file exists the call is refused with
+  `file_exists`, unless `replace=true` is given.
+- All ranges are read before the file is created. If one is refused, or if
+  writing fails (`write_failed`), no file is created and an existing file is
+  not changed.
+
+On the socket the reply has `path`, `bytes` and `ranges`, each with `at`,
+`file_offset`, `count` and `crc32` (the CRC-32 of zip files, as a number). With
+`snapshot` it also has `snapshot`, `saved_tick` and `saved_pc`.
 
 ## Typing (bmsx_type), keys and the screen (PNG, screenshots)
 

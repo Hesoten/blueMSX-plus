@@ -43,6 +43,7 @@
     "Addresses printed by these tools can be " \
     "sent straight back.\"}"
 
+/* bmsx_mem_compare and bmsx_mem_dump both take it. */
 #define RANGES_PROPERTY \
     "\"ranges\":{\"type\":\"string\",\"description\":" \
     "\"up to " CTRL_STR(CTRL_RANGES_MAX) " of address/count joined with commas, each up to " \
@@ -150,6 +151,24 @@ const McpTool mcpTools[] = {
            "the whole reply lists\"}},\"required\":[\"ranges\",\"snapshot\"]"),
     READ_ONLY,
     "mem.compare",
+    NULL
+},
+{
+    "bmsx_mem_dump",
+    "Write memory, or the memory in a snapshot, to a file on this PC as raw bytes, one range "
+    "after another in the order given. Use it when there is too much to read as hex, such as "
+    "a tile bank or a whole mapper, or to compare two moments with another program. The bytes "
+    "are the ones stored in memory; a read by the Z80 can differ, as at 0xFFFF or SCC "
+    "registers. Needs Full access and a paused machine.",
+    SCHEMA("\"properties\":{" RANGES_PROPERTY ","
+           "\"path\":{\"type\":\"string\",\"description\":\"full Windows path of the file, "
+           "C:\\\\... ; an existing file is refused unless replace is true\"},"
+           "\"snapshot\":{\"type\":\"string\",\"description\":\"read the bytes this snapshot "
+           "contains instead of the present ones; an empty string is the one with no name\"},"
+           "\"replace\":{\"type\":\"boolean\",\"default\":false}},"
+           "\"required\":[\"ranges\",\"path\"]"),
+    DESTROYS,
+    "mem.dump",
     NULL
 },
 {

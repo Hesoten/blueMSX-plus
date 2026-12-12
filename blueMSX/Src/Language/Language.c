@@ -598,6 +598,7 @@ char* langActivityVerbRunUntilStop() { return ls->activityVerbRunUntilStop; }
 char* langActivityVerbBreakClearAll() { return ls->activityVerbBreakClearAll; }
 char* langActivityVerbScreenText() { return ls->activityVerbScreenText; }
 char* langActivityVerbSnapshotDelete() { return ls->activityVerbSnapshotDelete; }
+char* langActivityVerbMemorySave() { return ls->activityVerbMemorySave; }
 char* langMenuToolsDebugger() { return ls->menuToolsDebugger; }
 char* langMenuToolsTrainer() { return ls->menuToolsTrainer; }
 char* langMenuToolsTraceLogger() { return ls->menuToolsTraceLogger; }

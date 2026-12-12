@@ -390,6 +390,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->activityVerbBreakClearAll = "중단점 모두 해제";
     ls->activityVerbScreenText = "화면 문자 읽기";
     ls->activityVerbSnapshotDelete = "스냅샷 삭제";
+    ls->activityVerbMemorySave = "메모리 저장";
     ls->menuOptions             = "옵션";
     ls->menuHelp                = "도움말";
 

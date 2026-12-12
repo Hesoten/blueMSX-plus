@@ -381,6 +381,7 @@ typedef struct {
     char* activityVerbBreakClearAll;
     char* activityVerbScreenText;
     char* activityVerbSnapshotDelete;
+    char* activityVerbMemorySave;
     char* menuToolsDebugger;
     char* menuToolsTrainer;
     char* menuToolsTraceLogger;

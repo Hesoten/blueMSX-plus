@@ -383,6 +383,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->activityVerbBreakClearAll = "poista kaikki keskeytyskohdat";
     ls->activityVerbScreenText = "lue näytön teksti";
     ls->activityVerbSnapshotDelete = "poista tilannekuva";
+    ls->activityVerbMemorySave = "tallenna muisti";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Seurantalogi";         

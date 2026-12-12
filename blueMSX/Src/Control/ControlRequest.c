@@ -72,6 +72,11 @@ static const CtrlArg memCompareArgs[] = {
     { "ranges", CTRL_ARG_TEXT, CTRL_RANGES_MAX * (CTRL_AT_MAX + 1) - 1 },
     { "snapshot", CTRL_ARG_TEXT, 63 }, { "list", CTRL_ARG_INT, 0 }, { NULL }
 };
+static const CtrlArg memDumpArgs[] = {
+    { "ranges", CTRL_ARG_TEXT, CTRL_RANGES_MAX * (CTRL_AT_MAX + 1) - 1 },
+    { "path", CTRL_ARG_TEXT, CTRL_PATH_MAX - 1 }, { "snapshot", CTRL_ARG_TEXT, 63 },
+    { "replace", CTRL_ARG_BOOL, 0 }, { NULL }
+};
 static const CtrlArg regWriteArgs[] = {
     { "reg", CTRL_ARG_TEXT, 15 }, { "value", CTRL_ARG_TEXT, 95 }, { NULL }
 };
@@ -215,6 +220,12 @@ static const CtrlOp opTable[] = {
       "                             0xC000/0x1000,vram:0/0x8000; snapshot \"\" is the\n"
       "                             one with no name; list is how many runs of\n"
       "                             differing bytes the reply lists)\n" },
+    { "mem.dump",          CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpMemDump, OP_ARGS(memDumpArgs),
+      CTRL_ACT_MEMORY_SAVE,
+      "  mem.dump     ranges, path, snapshot, replace  (writes the bytes of the ranges to\n"
+      "                             a new file, one range after another; with\n"
+      "                             snapshot, the bytes that snapshot contains;\n"
+      "                             replace=true overwrites an existing file)\n" },
     { "reg.write",         CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpRegWrite, OP_ARGS(regWriteArgs),
       CTRL_ACT_REG_WRITE,
       "  reg.write    reg, value\n" },
@@ -494,10 +505,10 @@ static int namedTarget(const char* request, char target[CTRL_PATH_MAX])
 static void noteRefused(const char* op, const char* request)
 {
     char target[CTRL_PATH_MAX];
-    int  isPath = namedTarget(request, target);
 
-    ctrlActivityNoteDenied(opVerb(op, request), op, NULL,
-                           target[0] != 0 && !isPath ? target : NULL, CTRL_ACT_READ_ONLY);
+    namedTarget(request, target);
+    ctrlActivityNoteDenied(opVerb(op, request), op, NULL, target[0] != 0 ? target : NULL,
+                           CTRL_ACT_READ_ONLY);
 }
 
 /* Error codes left out of the log: a cut-off client shows once as cut off, a client gone
