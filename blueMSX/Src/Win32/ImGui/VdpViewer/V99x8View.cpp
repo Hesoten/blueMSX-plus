@@ -786,7 +786,7 @@ public:
             }
             const char* off = sprOffWhy(fr);
             if (fr.mode == 0) textf(out, size, "%s", ts(TS_SPR_CARD_NONE));
-            else if (off != NULL) textf(out, size, ts(TS_SUM_SPRITES_OFF), fr.mode, fr.size == 16 ? "16\xC3\x97" "16" : "8\xC3\x97" "8", off);
+            else if (off != NULL) textf(out, size, ts(TS_SUM_SPRITES_OFF), fr.mode, off);
             else textf(out, size, ts(TS_SUM_SPRITES), fr.mode, fr.size == 16 ? "16\xC3\x97" "16" : "8\xC3\x97" "8", shownCount);
         }
         return out;
