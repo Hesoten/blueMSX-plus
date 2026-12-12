@@ -155,6 +155,16 @@ static const CtrlArg traceReadArgs[] = {
     { "class", CTRL_ARG_TEXT, 63 }, { "ports", CTRL_ARG_TEXT, 255 }, { "after", CTRL_ARG_INT, 0 },
     { "count", CTRL_ARG_INT, 0 }, { "dir", CTRL_ARG_TEXT, 7 }, { NULL }
 };
+static const CtrlArg profileArmArgs[] = {
+    { "from", CTRL_ARG_INT_OR_TEXT, 15 }, { "to", CTRL_ARG_INT_OR_TEXT, 15 },
+    { "per", CTRL_ARG_TEXT, 15 }, { "pc", CTRL_ARG_TEXT, 15 },
+    { "irq_in_inclusive", CTRL_ARG_BOOL, 0 }, { "until", CTRL_ARG_INT, 0 }, { NULL }
+};
+static const CtrlArg profileReadArgs[] = {
+    { "top", CTRL_ARG_INT, 0 }, { "sort", CTRL_ARG_TEXT, 15 }, { "rows", CTRL_ARG_TEXT, 31 },
+    { "occ_min_ticks", CTRL_ARG_INT, 0 }, { "occ_max_ticks", CTRL_ARG_INT, 0 },
+    { "occ_by", CTRL_ARG_TEXT, 15 }, { "irq", CTRL_ARG_TEXT, 15 }, { NULL }
+};
 /* class, ports and dir are declared only so that the op can say why it refuses them. */
 static const CtrlArg traceLogArgs[] = {
     { "after", CTRL_ARG_INT, 0 }, { "count", CTRL_ARG_INT, 0 }, { "clear", CTRL_ARG_BOOL, 0 },
@@ -328,6 +338,25 @@ static const CtrlOp opTable[] = {
       CTRL_ACT_DENIED,
       "  trace.log    after, count, clear  (the logpoints' records, shared by every\n"
       "               connection; clear drops the ones read, refused in Read Only)\n" },
+    { "profile.arm",       CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpProfileArm, OP_ARGS(profileArmArgs),
+      CTRL_ACT_DENIED,
+      "  profile.arm  from, to (addresses; from alone: until that routine returns;\n"
+      "               neither: up to the disarm), until (pause the machine after this\n"
+      "               many occurrences), per = occurrence|total,\n"
+      "               pc = pc|block16|off, irq_in_inclusive (exact board ticks per\n"
+      "               function, address and occurrence; held by this connection; paused\n"
+      "               machine only)\n" },
+    { "profile.disarm",    CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpProfileDisarm, NULL,
+      CTRL_ACT_DENIED,
+      "  profile.disarm             (an occurrence in progress is kept as partial; the\n"
+      "                             tables show it only when none is complete)\n" },
+    { "profile.read",      CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpProfileRead, OP_ARGS(profileReadArgs),
+      CTRL_ACT_DENIED,
+      "  profile.read top, sort = excl|incl|calls, rows = func,pc,occ,lost (joined\n"
+      "               with commas), irq = separate|merged|hide (hide: omit only\n"
+      "               the handlers' own rows), occ_min_ticks, occ_max_ticks (tables of\n"
+      "               only the complete occurrences of those lengths), occ_by =\n"
+      "               ticks|no_irq (no_irq: their length without interrupt handlers)\n" },
 };
 
 static const CtrlOp* findOp(const char* name)

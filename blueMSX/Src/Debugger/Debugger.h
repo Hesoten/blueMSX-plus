@@ -397,6 +397,7 @@ void debuggerNotifyEmulatorStop();
 #define DBG_STOP_VRAM_TIMING 5  /* the VDP was accessed faster than it takes */
 #define DBG_STOP_STEP_BACK   6  /* the debugger's step back to the previous instruction ended */
 #define DBG_STOP_FRAME       7  /* paused itself on a shown frame: a frame step or step back ended, or a hold from a pause was let go */
+#define DBG_STOP_PROFILE     8  /* the profiler's until was reached */
 
 void debuggerNotifyEmulatorPause();
 void debuggerNotifyEmulatorPauseFor(int cause);

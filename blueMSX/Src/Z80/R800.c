@@ -4739,16 +4739,19 @@ static void jp(R800* r800) {
 static void jp_hl(R800* r800) {
     delayJp(r800);
     r800->regs.PC.W = r800->regs.HL.W;
+    r800->registerJumps++;
 }
 
 static void jp_ix(R800* r800) {
     delayJp(r800);
     r800->regs.PC.W = r800->regs.IX.W;
+    r800->registerJumps++;
 }
 
 static void jp_iy(R800* r800) {
     delayJp(r800);
     r800->regs.PC.W = r800->regs.IY.W;
+    r800->registerJumps++;
 }
 
 static void jp_z(R800* r800) {
@@ -5964,18 +5967,12 @@ static void r800SwitchCpu(R800* r800) {
     r800UpdateDelays(r800);
 }
 
-void r800UpdateDelays(R800* r800) {
-    int freqAdjust;
+int r800TicksPerCycle(const R800* r800, CpuMode mode) {
+    return R800_MASTER_FREQUENCY / ((mode == CPU_R800 ? r800->frequencyR800 : r800->frequencyZ80) - 1);
+}
 
-    switch (r800->cpuMode) {
-    default:
-    case CPU_Z80:
-        freqAdjust = R800_MASTER_FREQUENCY / (r800->frequencyZ80 - 1);
-        break;
-    case CPU_R800:
-        freqAdjust = R800_MASTER_FREQUENCY / (r800->frequencyR800 - 1);
-        break;
-    }
+void r800UpdateDelays(R800* r800) {
+    int freqAdjust = r800TicksPerCycle(r800, r800->cpuMode);
 
     switch (r800->cpuMode) {
     default:
@@ -6118,6 +6115,7 @@ R800* r800Create(UInt32 cpuFlags,
     r800->terminate       = 0;
 #ifdef ENABLE_BREAKPOINTS
     r800->breakpointCount = 0;
+    r800->profileOn       = 0;
 #endif
     r800->systemTime      = 0;
     r800->lastRefreshTime = 0;
@@ -6342,6 +6340,16 @@ void r800ClearBreakpoint(R800* r800, UInt16 address)
 #endif
 }
 
+void r800SetProfiler(R800* r800, R800ProfileCb cb)
+{
+#ifdef ENABLE_BREAKPOINTS
+    if (cb != NULL) {
+        r800->profileCb = cb;
+    }
+    r800->profileOn = cb != NULL;
+#endif
+}
+
 SystemTime r800GetTimeTrace(R800* r800, int offset) {
 #if TIME_TRACE_SIZE > 0
     return r800->timeTraceBuffer[(TIME_TRACE_SIZE + r800->timeTraceIndex - offset) % TIME_TRACE_SIZE];
@@ -6372,9 +6380,19 @@ void r800Execute(R800* r800) {
             r800->pcTraceFresh  = (UInt8)fresh;
             r800->pcTraceParked = 1;
 #endif
+#ifdef ENABLE_BREAKPOINTS
+            if (r800->profileOn) {
+                r800->profileCb(r800, R800_PROFILE_TIMER_PARK);
+            }
+#endif
             if (r800->timerCb != NULL) {
                 r800->timerCb(r800->ref);
             }
+#ifdef ENABLE_BREAKPOINTS
+            if (r800->profileOn) {
+                r800->profileCb(r800, R800_PROFILE_TIMER_RESUME);
+            }
+#endif
 #if TIME_TRACE_SIZE > 0
             r800->pcTraceParked = 0;
             /* A reset, PC write or state load while parked here may have moved PC. */
@@ -6401,8 +6419,11 @@ void r800Execute(R800* r800) {
         }
 
 #ifdef ENABLE_BREAKPOINTS
-        if (r800->breakpointCount > 0) {
-            if (r800->breakpoints[r800->regs.PC.W]) {
+        if ((r800->breakpointCount | r800->profileOn) != 0) {
+            /* After the refresh above, which is counted in the previous instruction. */
+            int stops = r800->profileOn && r800->profileCb(r800, R800_PROFILE_STEP);
+
+            if (stops || r800->breakpoints[r800->regs.PC.W]) {
                 if (r800->breakpointCb != NULL) {
 #if TIME_TRACE_SIZE > 0
                     r800->pcTraceFresh  = (UInt8)fresh;
@@ -6416,6 +6437,9 @@ void r800Execute(R800* r800) {
                     }
                     fresh = r800->pcTraceFresh;
 #endif
+                    if (r800->profileOn) {
+                        r800->profileCb(r800, R800_PROFILE_BREAK_RESUME);
+                    }
                     if (r800->terminate) {
                         break;
                     }
@@ -6442,6 +6466,11 @@ void r800Execute(R800* r800) {
         /* If it is NMI... */
 
         if (r800->nmiEdge) {
+#ifdef ENABLE_BREAKPOINTS
+            if (r800->profileOn) {
+                r800->profileCb(r800, R800_PROFILE_NMI);
+            }
+#endif
             r800->nmiEdge = 0;
 #ifdef ENABLE_CALLSTACK
             r800->callstack[r800->callstackSize++ & 0xff] = r800->regs.PC.W;
@@ -6459,6 +6488,12 @@ void r800Execute(R800* r800) {
         if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
             traceIrq(r800, 1, r800->regs.PC.W);
         }
+#ifdef ENABLE_BREAKPOINTS
+        /* Before IM1's RST clears retTaken and IM2's push moves SP. */
+        if (r800->profileOn) {
+            r800->profileCb(r800, R800_PROFILE_INT);
+        }
+#endif
         r800->regs.iff1 = 0;
         r800->regs.iff2 = 0;
 

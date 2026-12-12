@@ -35,6 +35,7 @@
 #include "R800Debug.h"
 #include "SlotManager.h"
 #include "DebugDeviceManager.h"
+#include "DebugProfile.h"
 #include "DebugTrace.h"
 #include "Language.h"
 #include <stdlib.h>
@@ -113,15 +114,7 @@ static void getDebugInfo(R800Debug* dbg, DbgDevice* dbgDevice)
     dbgRegisterBankAddRegister(regBank, 15, "IFF1",8,  dbg->r800->regs.iff1);
     dbgRegisterBankAddRegister(regBank, 16, "IFF2",8,  dbg->r800->regs.iff2);
     
-    switch (dbg->r800->cpuMode) {
-    default:
-    case CPU_Z80:
-        freqAdjust = R800_MASTER_FREQUENCY / (dbg->r800->frequencyZ80 - 1);
-        break;
-    case CPU_R800:
-        freqAdjust = R800_MASTER_FREQUENCY / (dbg->r800->frequencyR800 - 1);
-        break;
-    }
+    freqAdjust = r800TicksPerCycle(dbg->r800, dbg->r800->cpuMode);
 
     dbgRegisterBankAddRegister(regBank, 17, "CLKH",16,  (UInt16)(dbg->r800->systemTime / freqAdjust / 0x10000));
     dbgRegisterBankAddRegister(regBank, 18, "CLKL",16,  (UInt16)(dbg->r800->systemTime / freqAdjust));
@@ -190,26 +183,36 @@ static int cpuWaitsInHalt(void)
     return dbg != NULL && dbg->r800->regs.halt;
 }
 
-static void breakpointCb(R800Debug* dbg, UInt16 pc)
+/* Whether a breakpoint at pc stops the CPU. */
+static int breakpointStops(UInt16 pc)
 {
     /* A HALT runs again every cycle until an interrupt; break only on arriving at it. */
-    if (cpuWaitsInHalt()) {
-        return;
+    if (!dbg->r800->breakpoints[pc] || cpuWaitsInHalt()) {
+        return 0;
     }
     /* A step checks only the address it starts from, and stepping from a breakpoint runs it;
     ** a logpoint there still records that arrival, which no stop has counted. */
     if (emulatorIsSingleStepping()) {
         dbgBreakpointLogStep(pc);
-        return;
+        return 0;
     }
 
     /* Segment breakpoints arm every address the segment could land at; a condition may hold off. */
-    if (!dbgBreakpointDecide(pc, 1)) {
+    return dbgBreakpointDecide(pc, 1);
+}
+
+/* Stops for a breakpoint at pc or for the profiler. During a single step the profiler's stop
+** is not needed, as the step stops the machine itself. */
+static void breakpointCb(void* ref, UInt16 pc)
+{
+    int profiled = dbgProfileTakeStop() && !emulatorIsSingleStepping();
+    int broke    = breakpointStops(pc);
+
+    if (!broke && !profiled) {
         return;
     }
-
     stoppedBeforeInstruction = 1;
-    boardOnBreakpoint(DBG_STOP_BREAKPOINT);
+    boardOnBreakpoint(broke ? DBG_STOP_BREAKPOINT : DBG_STOP_PROFILE);
     stoppedBeforeInstruction = 0;
 }
   
@@ -341,6 +344,11 @@ static void armIoTrace(UInt32 armed)
     hookIoRead(HOOK_TRACE, io);
 }
 
+static void armProfile(int on)
+{
+    r800SetProfiler(dbg->r800, on ? dbgProfileHook : NULL);
+}
+
 static void debugCb(R800Debug* dbg, int command, const char* data) 
 {
     int slot, page, addr, rv;
@@ -386,6 +394,7 @@ void r800DebugCreate(R800* r800)
     r800SetTraceSource(r800, debugTraceSourceRegister(DEBUG_TRACE_CPU, r800TraceClass(), "CPU"));
     dbg->ioSource = debugTraceSourceRegister(DEBUG_TRACE_IO, &ioTraceClass, "CPU");
     debugTraceSetArmCb(armIoTrace);
+    dbgProfileSetArmCb(armProfile);
 }
 
 void r800DebugDestroy()
@@ -393,6 +402,7 @@ void r800DebugDestroy()
     slotSetPageMappedCb(NULL);
     debugDeviceSetReadWatchCb(NULL);
     debugTraceSetArmCb(NULL);
+    dbgProfileSetArmCb(NULL);
     pagesTracked = 0;
     debugDeviceUnregister(dbg->debugHandle);
     /* The wrappers read through dbg, which goes now. */

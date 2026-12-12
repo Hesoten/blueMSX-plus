@@ -23,6 +23,7 @@
 #include "ControlSession.h"
 #include "ControlBreak.h"
 #include "ControlStopLog.h"
+#include "DebugProfile.h"
 #include "DebugTrace.h"
 #include "Emulator.h"
 #include "VdpDebug.h"
@@ -77,6 +78,7 @@ void ctrlSessionClose(CtrlClient client)
                 ctrlHuntAbandon(sessions[i].hunt);
             }
             ctrlSessionTraceDrop(&sessions[i], sessions[i].traceMask);
+            dbgProfileDisarmIfOwner(&sessions[i]);
             if (sessions[i].rasterHeld) {
                 vdpRasterArm(0);
             }

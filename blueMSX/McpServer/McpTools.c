@@ -513,6 +513,67 @@ const McpTool mcpTools[] = {
     buildByOp
 },
 {
+    "bmsx_profile",
+    "Measure the CPU time of a program in exact board ticks, per function, per address and per "
+    "occurrence (one pass through the measured code). Use op=arm on a paused machine, let it run "
+    "(bmsx_run_until), and use op=read when it is paused again. With from and until=N the "
+    "machine pauses after N complete occurrences, with the stop reason profile. An occurrence "
+    "starts at the instruction at from (counted) and ends at the one at to (not counted). With "
+    "from alone it is one call of the routine there, up to its return; recursive calls belong to "
+    "the outermost one. With neither, everything from the arm to the disarm is one measurement. "
+    "excl is the time in a function's own instructions; incl adds the functions it called, "
+    "without interrupts. The excl of all rows plus the interrupt acceptance is the total. The "
+    "function table shows averages per occurrence. When the lengths of the occurrences form two "
+    "groups, the lengths line of a read gives the limits (otherwise rows=occ lists each length); "
+    "read again with occ_min_ticks or occ_max_ticks for the tables of one group. The lost track "
+    "line counts the places where the profiler could not follow the program's stack (a RET used "
+    "as a jump, SP loaded): some ticks may then be in the wrong function, but the total is "
+    "exact. "
+    "Profiling uses more host CPU and does not change emulated time. It ends when the connection "
+    "closes; the data is kept until the next arm or a hard reset. Limits: bmsx_reference "
+    "topic=profile.",
+    SCHEMA("\"properties\":{"
+           "\"op\":{\"type\":\"string\",\"enum\":[\"arm\",\"read\",\"disarm\"]},"
+           "\"from\":{\"type\":\"string\",\"description\":\"for arm: the address where an "
+           "occurrence starts, such as 0x6732, in any segment paged in "
+           "there\"},"
+           "\"to\":{\"type\":\"string\",\"description\":\"for arm, with from: where it ends. "
+           "Without it, it ends when the routine at from returns\"},"
+           "\"until\":{\"type\":\"integer\",\"minimum\":" CTRL_STR(CTRL_PROFILE_UNTIL_MIN)
+           ",\"maximum\":" CTRL_STR(CTRL_PROFILE_UNTIL_MAX) ",\"description\":\"for arm, with "
+           "from: pause the machine after this many complete occurrences\"},"
+           "\"per\":{\"type\":\"string\",\"enum\":[\"occurrence\",\"total\"],\"description\":"
+           "\"for arm: log each occurrence (the default), or only totals\"},"
+           "\"pc\":{\"type\":\"string\",\"enum\":[\"pc\",\"block16\",\"off\"],\"description\":"
+           "\"for arm: count ticks per address (the default), per block of 16 bytes, or "
+           "not at all\"},"
+           "\"irq_in_inclusive\":{\"type\":\"boolean\",\"description\":\"for arm: incl "
+           "includes the interrupts that came during the function\"},"
+           "\"rows\":{\"type\":\"string\",\"description\":\"for read: the tables, joined with "
+           "commas, of func, pc, occ (the length of each occurrence, with and without "
+           "interrupts) and lost. Default func,pc\"},"
+           "\"top\":{\"type\":\"integer\",\"minimum\":" CTRL_STR(CTRL_PROFILE_TOP_MIN)
+           ",\"maximum\":" CTRL_STR(CTRL_PROFILE_TOP_MAX) ",\"description\":\"for read: rows "
+           "in each table. Default " CTRL_STR(CTRL_PROFILE_TOP_DEFAULT) "\"},"
+           "\"sort\":{\"type\":\"string\",\"enum\":[\"excl\",\"incl\",\"calls\"],"
+           "\"description\":\"for read: the order of the functions. Default excl\"},"
+           "\"irq\":{\"type\":\"string\",\"enum\":[\"separate\",\"merged\",\"hide\"],"
+           "\"description\":\"for read: show interrupt handlers in a separate table (the "
+           "default), among the functions, or not at all. hide omits only the handlers' own "
+           "rows; the functions they call are still shown, marked in_irq\"},"
+           "\"occ_min_ticks\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"for read: "
+           "only complete occurrences of this many ticks or more\"},"
+           "\"occ_max_ticks\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"for read: "
+           "only complete occurrences of this many ticks or less\"},"
+           "\"occ_by\":{\"type\":\"string\",\"enum\":[\"ticks\",\"no_irq\"],\"description\":"
+           "\"for read: the length those two compare: the whole one (the default) or the one "
+           "without interrupt handlers\"}},"
+           "\"required\":[\"op\"]"),
+    READ_ONLY,
+    "profile.",
+    buildByOp
+},
+{
     "bmsx_key",
     "Press, release or tap a key or a joystick button. Names are the ones the "
     "emulator's shortcut editor uses: return, space, ctrl, stop, f1, "

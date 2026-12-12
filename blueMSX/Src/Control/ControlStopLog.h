@@ -35,6 +35,7 @@
 #define CTRL_STOP_VRAM_TIMING 7 /* the VDP was accessed faster than it can be */
 #define CTRL_STOP_STEP_BACK  8  /* the debugger's step back to the previous instruction ended */
 #define CTRL_STOP_FRAME      9  /* paused itself on a shown frame: a frame step or step back ended, or a hold from a pause was let go */
+#define CTRL_STOP_PROFILE    10 /* the profiler's until was reached */
 
 typedef struct {
     UInt32 seq;

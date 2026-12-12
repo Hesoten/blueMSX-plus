@@ -27,8 +27,8 @@
 #include "ControlHunt.h"
 #include "DebugTrace.h"
 
-/* One per connection; its hunt is freed and its trace classes and raster log disarmed when
-** the connection ends. */
+/* One per connection; its hunt is freed and its trace classes, profile and raster log
+** disarmed when the connection ends. */
 typedef struct {
     CtrlClient client;
     CtrlHunt*  hunt;

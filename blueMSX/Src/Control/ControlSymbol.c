@@ -1317,6 +1317,18 @@ int ctrlSymNearest(const CtrlSymHome* home, UInt16 at, CtrlSymNear* out)
     return 1;
 }
 
+int ctrlSymNearestPagedIn(UInt16 at, CtrlSymNear* out)
+{
+    CtrlSymHome home;
+    int slot;
+    int subSlot;
+
+    home.segment = ctrlSlotsPagedIn(at, &slot, &subSlot);
+    home.slot    = (UInt8)slot;
+    home.subSlot = (UInt8)subSlot;
+    return ctrlSymNearest(&home, at, out);
+}
+
 static void fill(CtrlSymbolInfo* out, int index)
 {
     out->name       = nameOf(index);

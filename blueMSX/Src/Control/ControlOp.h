@@ -93,6 +93,11 @@ int ctrlOpTraceDisarm(CtrlCall* call);
 int ctrlOpTraceRead(CtrlCall* call);
 int ctrlOpTraceLog(CtrlCall* call);
 
+/* ControlOpProfile.c */
+int ctrlOpProfileArm(CtrlCall* call);
+int ctrlOpProfileDisarm(CtrlCall* call);
+int ctrlOpProfileRead(CtrlCall* call);
+
 /* ControlOpMachine.c */
 int ctrlOpReset(CtrlCall* call);
 int ctrlOpSnapshotTake(CtrlCall* call);

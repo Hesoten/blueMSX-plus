@@ -51,6 +51,7 @@ static SRWLOCK lock = SRWLOCK_INIT;
 static Slot* ring;
 static volatile UInt32 head;
 static volatile UInt32 epoch;
+static volatile UInt32 timeline;
 static volatile LONG linkCount;
 static volatile DWORD writer;
 static volatile int rearm;
@@ -283,6 +284,7 @@ void debugTraceBreak(int reason)
 {
     AcquireSRWLockExclusive(&lock);
     epoch++;
+    timeline++;
     if (debugTraceArmed != 0) {
         put(anchor, 0, DEBUG_TRACE_KIND_DISCONTINUITY, 0, (UInt32)reason, epoch);
     }
@@ -296,6 +298,7 @@ void debugTraceResume(int reason, UInt32 now, int ownThread)
 {
     AcquireSRWLockExclusive(&lock);
     epoch++;
+    timeline++;
     reanchor(now);
     rearm = 0;
     if (ownThread) {
@@ -315,6 +318,11 @@ UInt32 debugTraceSeq(void)
 UInt32 debugTraceEpoch(void)
 {
     return epoch;
+}
+
+UInt32 debugTraceTimeline(void)
+{
+    return timeline;
 }
 
 /* Copies the record of seq want, 0 when the writer has moved past it or is on it. */

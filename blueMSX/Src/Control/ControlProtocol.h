@@ -136,6 +136,12 @@
 #define CTRL_TEXT_WANT_STRING         "a string in quotes, with valid escapes"
 #define CTRL_TEXT_WANT_BOOL           "true or false"
 #define CTRL_TEXT_WANT_INT_OR_STRING  "a whole number or a string"
+#define CTRL_PROFILE_TOP_DEFAULT        20
+#define CTRL_PROFILE_TOP_MIN            1
+#define CTRL_PROFILE_TOP_MAX            500
+#define CTRL_PROFILE_UNTIL_MIN          1
+#define CTRL_PROFILE_UNTIL_MAX          1000000
+
 /* Printed with CTRL_LINE_MAX - 1, the most bytes a line holds before its newline. */
 #define CTRL_TEXT_LINE_TOO_LONG       "a request line is at most %d bytes; this one was longer, " \
                                       "so none of it was read"

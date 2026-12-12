@@ -81,7 +81,9 @@ static void statusState(CtrlText* text, int stopReason, EmuState state)
     if (stopReason != CTRL_STOP_UNKNOWN) {
         /* The JSON reason keeps the short word; this line says what it covers. */
         ctrlTextAdd(text, "   stopped by: %s",
-                    stopReason == CTRL_STOP_MACHINE ? "machine stopped, reset or replaced"
+                    stopReason == CTRL_STOP_MACHINE ? "machine stopped, reset or replaced" :
+                    stopReason == CTRL_STOP_PROFILE ? "profile, as until was reached; read the "
+                                                      "result with bmsx_profile op=read"
                                                     : ctrlStopReasonText(stopReason));
     }
     ctrlTextAdd(text, "\n");
@@ -90,16 +92,9 @@ static void statusState(CtrlText* text, int stopReason, EmuState state)
 /* The nearest symbol before pc, seen from the segment paged in there. */
 static void statusPcSymbol(CtrlText* text, Int32 pc)
 {
-    CtrlSymHome home;
     CtrlSymNear near;
-    int slot;
-    int subSlot;
 
-    home.segment = ctrlSlotsPagedIn((UInt16)pc, &slot, &subSlot);
-    home.slot    = (UInt8)slot;
-    home.subSlot = (UInt8)subSlot;
-
-    if (ctrlSymNearest(&home, (UInt16)pc, &near)) {
+    if (ctrlSymNearestPagedIn((UInt16)pc, &near)) {
         ctrlTextAdd(text, "pc:     0x%04X  ", (unsigned)pc);
         if (near.segment >= 0) {
             ctrlTextAdd(text, "seg%d:", (int)near.segment);

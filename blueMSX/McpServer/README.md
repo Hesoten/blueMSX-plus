@@ -24,6 +24,7 @@ Some examples of requests, and what the agent does to answer them.
 | "Find the variable that holds the number of lives." | Searches all of memory for a value, then narrows it down each time you lose a life. |
 | "Something overwrites my sprite table. What is it?" | Sets a watch on that part of video memory, stops when it is written, and reports where the program was and what called it. |
 | "The sound effect does not play. What is in the sound chip?" | Pauses the machine, finds that chip in the device list and reads its registers and I/O ports. |
+| "The scroll routine is slow. Where does its time go?" | Measures the routine over many calls and lists the time of each function and address in it. |
 | "Show me the code of DRAW_ENEMY in bank 5." | Disassembles that bank even if it is not switched in at the moment, with your labels. |
 | "Stop when the routine at bank 3, 0x6000 runs." | Sets a breakpoint that only fires when bank 3 is the one switched in. |
 | "Run bank 7's version of this routine once." | Switches bank 7 in where the CPU sees it, steps it, and tells you which bank the program had chosen, so it can be put back. |
@@ -301,7 +302,7 @@ What the agent cannot do, and what it does instead:
 | Decode the sprites or what else was written to the VDP | It reads each video chip's registers, palette and video memory, the machine VDP's raster log, and a screenshot. |
 | List a BASIC program, break on a BASIC line, read BASIC variables | It types `LIST` and reads the screen, and reads memory (on a machine with BASIC). |
 | Use an assembler listing (`.lst`) for labels | Give it the symbol file (`.sld`, `.sym`, `.noi`, `.map`). |
-| Trace every instruction the CPU runs, profile, measure code coverage, assemble into memory, act as a DAP debugger, or show graphical viewers | Not possible. The trace records only the CPU's HALTs, its interrupts and its OUTs and INs at the ports you choose; `bmsx_stack` with `history=N` lists the last instructions run. |
+| Trace every instruction the CPU runs, measure code coverage, assemble into memory, act as a DAP debugger, or show graphical viewers | Not possible. The trace records only the CPU's HALTs, its interrupts and its OUTs and INs at the ports you choose; `bmsx_stack` with `history=N` lists the last instructions run. |
 
 ## If something goes wrong
 
@@ -457,8 +458,8 @@ the segment address of the stored bytes.
 Read Only allows the reading tools (`bmsx_status`, `bmsx_slots`, the bank
 list, `bmsx_mem_read`, `bmsx_mem_resolve`, `bmsx_stack`, `bmsx_dasm`,
 `bmsx_symbols`, `bmsx_hunt`, `bmsx_screen` without a path, `bmsx_vdp`,
-`bmsx_devices`, `bmsx_trace` except `op=log clear=true`, and the breakpoint
-and watch lists) and `bmsx_run how=pause`;
+`bmsx_devices`, `bmsx_profile`, `bmsx_trace` except `op=log clear=true`, and the
+breakpoint and watch lists) and `bmsx_run how=pause`;
 everything else needs Full.
 
 Errors name the argument at fault. An argument the tool does not take, a
@@ -489,7 +490,7 @@ set here stay and are armed again when the machine starts, so clear them then,
 or use `clear_all`.
 
 A request the client cancels, or whose connection closes, ends there and gets no
-reply. A connection's hunt, `bmsx_trace` arms and `show=raster` log end with it;
+reply. A connection's hunt, `bmsx_trace` arms, profile and `show=raster` log end with it;
 a cancelled call reconnects, so start them again.
 
 ## Writing memory and undo
@@ -783,6 +784,130 @@ before. A watch the window sets over a logging one replaces it: it stops, the
 list no longer shows it, and the session's end leaves it. A breakpoint the
 window or a plugin set at the same place still stops every time.
 
+## Profiling: where the CPU's time goes (bmsx_profile)
+
+```
+bmsx_profile    op=arm from=0x6732 until=160
+bmsx_run_until  timeout_ms=30000
+bmsx_profile    op=read
+bmsx_profile    op=read occ_min_ticks=2234181
+```
+
+The example measures 160 calls of the routine at 0x6732. The first read says
+`lengths: 135 up to 576171 ticks, 25 from 2234181`, and the second one shows the
+functions and addresses of only those 25 long calls.
+
+`op=arm` needs a paused machine. Profiling ends when the connection closes. An
+occurrence is one pass through the measured code. It starts at the instruction
+at `from`, which is counted, and ends at the one at `to`, which is not. `from`
+alone measures the routine there: each occurrence ends when the routine returns,
+and includes its RET. If the routine calls itself, the outermost call is the
+occurrence. With neither, everything from `op=arm` to `op=disarm` is one
+measurement. `until=N` pauses the machine after N complete occurrences, with the
+stop reason `profile`. It does so once; when the machine is resumed, profiling
+continues.
+
+When the lengths of the occurrences form two clear groups, the `lengths` line of
+a read gives the limits. Read again with `occ_min_ticks` or `occ_max_ticks`: the
+functions, the addresses and the totals then cover only the selected
+occurrences. If there is no such line, choose a limit from `rows=occ`. It lists
+the length of each occurrence, with and without the interrupt handlers, and the
+routines it called that took the most time. `occ_by=no_irq` selects by the
+length without the interrupt handlers, which vary from run to run.
+
+These are the main tables of a read, here for 200 calls of the BIOS routine that
+prints a character (some rows left out):
+
+```
+functions, top 8 of 50 by excl:
+  averages for each of the 200 occurrences
+  address calls/occ      incl/occ      excl/occ  excl%
+  0x0F2B      3.19         20078         13570  17.7%  func
+  0x0F35      6.38         10412         10412  13.6%  func
+  0x0ED7      3.19         28289          3005   3.9%  func
+per address, top 8 of 777 by ticks (totals: ticks, instructions run):
+  0x0F32       2534136     18502  16.5%
+```
+
+- `calls/occ` is how many times the function was called in one occurrence, on
+  average.
+- `excl/occ` (exclusive) is the average ticks per occurrence, not per call,
+  spent in the function's own instructions. `excl%` is its share of the total.
+- `incl/occ` (inclusive) is `excl/occ` plus the ticks of the functions it
+  called. A caller and the functions it calls count the same ticks, so this
+  column does not add up to the total.
+- The last column is the kind of row: `func` is a function, and `root` is the
+  measured code itself; its `excl` does not include the functions it calls. With
+  neither `from` nor `to`, the address of `root` is PC at `op=arm`. Interrupt
+  handlers (`irq`, `nmi`) have their own table.
+- The address table shows, for each instruction, its ticks in all the
+  occurrences together, how many times it ran, and its share of the total.
+- Without `from`, or while no occurrence is complete, the function table shows
+  totals instead of averages, in the columns `calls`, `incl` and `excl`.
+
+To find what to make faster, first select the slow occurrences if the reply has
+a `lengths` line, as above. Then look at the functions with the highest `excl`:
+the time is in their own instructions. The address table shows which ones. It
+lists the instructions of all functions together, so if a function's time is
+spread over many instructions, give a larger `top` to see them. A function with
+a high `incl` and a low `excl`, such as 0x0ED7, spends its time in the functions
+it calls: look at those, or call it less often.
+
+`excl` also includes the time spent waiting, which faster code around it does not
+reduce:
+
+- HALT: `halted` in the reply shows how much of the total it is.
+- A loop that polls a device, such as one that reads S#2 until a VDP command
+  ends. `halted` does not include it. In the address table, its instructions run
+  far more often than the function is called.
+- An IN or OUT that waits for the device: it has many ticks per run (its ticks
+  divided by how many times it ran). Using fewer of them can reduce this wait.
+
+What the numbers are:
+
+- Ticks are board ticks (21477270 Hz): 6 per Z80 cycle, 4 in the Panasonic
+  1.5x mode, and 3 per R800 cycle. Waits and the R800's refresh are included.
+  A refresh is counted in the instruction before it, and the extra cycle of an
+  R800 CALL in the callee's first instruction.
+  The length of an occurrence is the same as the difference of `tick` between
+  two breakpoints at its ends.
+- `incl` does not include the interrupts that came during the function
+  (`irq_in_inclusive=true` includes them). Each interrupt handler has its own
+  row. The rows' `excl` and the interrupt acceptance (the ticks the CPU takes to
+  enter a handler) add up to the total. The members of a socket reply contain
+  the totals and, only when `covers` is `complete`, the number of occurrences
+  (`covers_occurrences`).
+- The halted ticks do not include the last run of each HALT, after which the
+  interrupt is accepted.
+- `in_irq` marks a function that was called at least once while an interrupt
+  handler ran; the main program may call it as well. `irq=hide` omits only the
+  handlers' own rows. The functions they call are still shown, marked `in_irq`.
+- A function is the target of a CALL, RST or JP (HL), identified by its CPU
+  address. Code of two segments at the same address shares a row. With symbols
+  loaded, rows show the name at that address in the segment paged in when you
+  read.
+
+Limits:
+
+- The profiler follows the program's stack from the changes of SP. After a RET
+  used as a jump, a dropped return address or a load of SP, it can assign ticks
+  to the wrong function. `lost track` counts each kind and `rows=lost` shows the
+  instruction. The total stays exact.
+- If `to` is in the caller of the routine at `from`, the caller's code is
+  counted as well. The reply then says that the routine returned before `to`.
+- `from` and `to` are ignored inside an interrupt handler (`from_to_in_irq`
+  counts them).
+- With `from` alone, the routine ends at a RET, or at a JP (HL) after it has
+  popped its return address. A routine left in another way is counted as
+  `restarted` when it is called again. In that case, give `to` as well.
+- A reset, a state load, a rewind or a step back discards the occurrence in
+  progress; with neither `from` nor `to`, the whole measurement starts again. A
+  hard reset deletes the profile.
+- Up to 4096 occurrences are logged, with up to 16 MB of function data and 16 MB
+  of address data. A read with a length limit says how many are missing.
+- While armed, the emulator uses about 1.2 to 1.5 times as much host CPU.
+  Emulated time does not change.
+
 ## Running and stepping (run_until, step)
 
 `run_until` waits for a new stop; a stop that happened before the call and was
@@ -795,7 +920,8 @@ check, MSX1 VDP only), `frame` (the emulator paused itself on a frame of the
 picture on screen: a frame step ended, a step back a frame or to a screen
 update arrived or could go back no further, a rewind or max speed hold begun
 from a pause was let go, or that rewind reached the oldest moment it keeps)
-and `machine` (stopped, reset or replaced).
+`profile` (the `until` of `bmsx_profile` was reached) and
+`machine` (stopped, reset or replaced).
 
 Each step waits for the emulator's next frame when it syncs to the display,
 so a long step count is slower than a breakpoint with `run_until`. After a
