@@ -477,6 +477,9 @@ private:
     int                  sprLine = -1, sprLineNext = -1;      /* the placement's line under the mouse */
     int                  sprLineFixed = -1;                    /* a line clicked on the placement */
     SteadyTip            sprTip, sprNotesTip;
+    SteadyTip            beamTip;
+    int                  beamHoverAt = -9;       /* the ImGui frame the beam line was last hovered in */
+    float                ovBeamY = -FLT_MAX;     /* the screen y of the beam line */
     char                 lineText[256] = "";
 
     static void pin(Focus& f, const Focus& hit, bool clicked)
@@ -689,7 +692,8 @@ private:
             if (!o->ended && o->drawnRow < self->outPic.h) {
                 ImVec2 a = xf.toScreen(0, (float)o->drawnRow);
                 hatch(dl, a, end, ui::WithAlpha(t.text, o->restMissing ? 90 : 50));
-                dl->AddLine(a, ImVec2(end.x, a.y), t.caution, th * 2);
+                dl->AddLine(a, ImVec2(end.x, a.y), t.caution, ImGui::GetFrameCount() - self->beamHoverAt <= 1 ? th * 4 : th * 2);
+                self->ovBeamY = a.y;
             }
         }
         dl->PopClipRect();
@@ -818,6 +822,7 @@ private:
         }
         if (!outSprites) outHot = -1;
 
+        ovBeamY = -FLT_MAX;
         ui::CanvasHit hit = ui::Canvas("output", outPic.tex.id(), outPic.w, outPic.h, outCv, ImVec2(0, 0), outputOverlay, this);
         if (hit.clickedEmpty) shell::releaseSelection();
         /* The status line says when the copy is missing, paused or stale. */
@@ -830,7 +835,18 @@ private:
             /* Without this the picture of sprites only is simply empty. */
             if (layer == SL_ONLY && (s->regs[8] & 0x40)) ui::StatusText("%s", ts(cursors ? TS_V9_CUR_NOTE_SPD : TS_V9_SPR_NOTE_SPD));
         }
-        if (hit.valid && o != NULL && hit.y < o->rows) outputHover(s, f, o, hit);
+        bool beam = hit.valid && fabsf(ImGui::GetIO().MousePos.y - ovBeamY) <= ui::Px(3);
+        if (beam) {
+            /* drawnRow is also 0 while the beam is above the picture: show no line number then. */
+            char line[64] = "", tip[512];
+            int l = o->windowTopLine + o->drawnRow;
+            if (o->drawnRow > 0) textf(line, sizeof(line), ts(TS_LINE_NAME), l, l - o->displayStartLine);
+            textf(tip, sizeof(tip), "%s%s%s", line, line[0] ? "\n" : "", pausedText(o->restMissing != 0));
+            steadyTooltip(beamTip, ImGui::GetID("##beam"), tip);
+            beamHoverAt = ImGui::GetFrameCount();
+        }
+        /* Hovering the beam line shows only its tooltip; a click still pins what is under it. */
+        if (hit.valid && o != NULL && hit.y < o->rows && (!beam || hit.clicked)) outputHover(s, f, o, hit);
     }
 
     /* A sprite under the mouse is pointed at as on the Sprites tab; elsewhere, the sample as shown. */
