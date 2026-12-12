@@ -27,6 +27,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* The activity log's word for keys a paused machine has not taken yet. */
+#define QUEUED_DETAIL "queued"
+
 /* The error reply for a key or type outcome: delivered in part, dropped, or refused. */
 static int replyInputError(CtrlCall* call, int result, const char* err)
 {
@@ -60,6 +63,45 @@ static void noteTakeOver(CtrlCall* call, const CtrlTakeOver* takeOver, int queue
     }
 }
 
+/* Keys sent without take_over after a step back go in only once the replay is past it: they
+** still wait for that, or went in after it. */
+static void noteReplayFirst(CtrlCall* call, const CtrlTakeOver* takeOver, int queued)
+{
+    if (takeOver->waitsForReplay) {
+        ctrlTextAdd(&call->text, queued
+                    ? "the machine replays the input recorded before a step back until it is "
+                      "past where the rewind began, and these keys go in after that; send "
+                      "them with take_over=true to go first\n"
+                    : "the machine was replaying the input recorded before a step back, and "
+                      "these keys went in after that; with take_over=true they go first\n");
+        jsonOutBool(&call->out, "waits_for_replay", 1);
+    }
+}
+
+/* The reply of keys queued on a paused machine, which the call did not wait for. */
+static int replyQueued(CtrlCall* call, const CtrlTakeOver* takeOver, int events)
+{
+    if (takeOver->asked) {
+        noteTakeOver(call, takeOver, 1);
+    }
+    else {
+        if (takeOver->queuedAhead > 0) {
+            ctrlTextAdd(&call->text, "queued %d key events behind %d already queued; they go "
+                        "in after those, at a key poll after the machine runs\n", events,
+                        takeOver->queuedAhead);
+        }
+        else {
+            ctrlTextAdd(&call->text, "queued %d key events; they go in at a key poll after "
+                        "the machine runs\n", events);
+        }
+        jsonOutInt(&call->out, "key_events", events);
+        jsonOutInt(&call->out, "queued_events", takeOver->queuedEvents);
+        noteReplayFirst(call, takeOver, 1);
+    }
+    jsonOutBool(&call->out, "queued", 1);
+    return ctrlReplyDone(call);
+}
+
 int ctrlOpKey(CtrlCall* call)
 {
     const char* keys = ctrlCallText(call, "keys");
@@ -69,6 +111,7 @@ int ctrlOpKey(CtrlCall* call)
     Int32 gap = ctrlCallInt(call, "gap", CTRL_KEY_GAP_DEFAULT);
     CtrlTakeOver takeOver = { 0 };
     int   kind;
+    int   events = 0;
     int   result;
 
     if (keys == NULL) {
@@ -95,15 +138,14 @@ int ctrlOpKey(CtrlCall* call)
     }
 
     takeOver.asked = ctrlCallBool(call, "take_over", 0);
-    result = ctrlInputKey(keys, kind, (int)hold, (int)gap, &takeOver, err, sizeof(err));
+    result = ctrlInputKey(keys, kind, (int)hold, (int)gap, &takeOver, &events, err, sizeof(err));
     /* An interrupted press may have reached the machine in part, so it is logged as failed too. */
     ctrlActivityNoteOn(kind == CTRL_INPUT_PRESS ? CTRL_ACT_KEY_PRESS :
                        kind == CTRL_INPUT_RELEASE ? CTRL_ACT_KEY_RELEASE : CTRL_ACT_KEY_TAP,
-                       keys, NULL, result > 0 || result == CTRL_INPUT_QUEUED ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
+                       keys, result == CTRL_INPUT_QUEUED ? QUEUED_DETAIL : NULL,
+                       result > 0 || result == CTRL_INPUT_QUEUED ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
     if (result == CTRL_INPUT_QUEUED) {
-        noteTakeOver(call, &takeOver, 1);
-        jsonOutBool(&call->out, "queued", 1);
-        return ctrlReplyDone(call);
+        return replyQueued(call, &takeOver, events);
     }
     if (result == CTRL_INPUT_UNKNOWN_KEY) {
         char names[3000];
@@ -126,16 +168,18 @@ int ctrlOpKey(CtrlCall* call)
         ctrlTextAdd(&call->text, "released %s\n", keys);
     }
     noteTakeOver(call, &takeOver, 0);
+    noteReplayFirst(call, &takeOver, 0);
     return ctrlReplyDone(call);
 }
 
 /* The typed text, quoted, as the Target. */
-static void noteTyped(const char* typed, int outcome)
+static void noteTyped(const char* typed, int result)
 {
     char quoted[CTRL_ACT_TARGET];
 
     snprintf(quoted, sizeof(quoted), "\"%.*s\"", (int)sizeof(quoted) - 3, typed);
-    ctrlActivityNoteOn(CTRL_ACT_TYPE, quoted, NULL, outcome);
+    ctrlActivityNoteOn(CTRL_ACT_TYPE, quoted, result == CTRL_INPUT_QUEUED ? QUEUED_DETAIL : NULL,
+                       result > 0 || result == CTRL_INPUT_QUEUED ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
 }
 
 int ctrlOpType(CtrlCall* call)
@@ -169,12 +213,12 @@ int ctrlOpType(CtrlCall* call)
     result = ctrlInputType(typed, (int)hold, (int)gap, &takeOver, &events, &frames,
                            &typedChars, &nextHeld, note, sizeof(note), err, sizeof(err));
     /* One activity line for the whole string, not one per key. */
-    noteTyped(typed, result > 0 || result == CTRL_INPUT_QUEUED ? CTRL_ACT_DONE : CTRL_ACT_FAILED);
+    noteTyped(typed, result);
     if (result == CTRL_INPUT_QUEUED) {
-        noteTakeOver(call, &takeOver, 1);
-        jsonOutInt(&call->out, "key_events", events);
-        jsonOutBool(&call->out, "queued", 1);
-        return ctrlReplyDone(call);
+        if (takeOver.asked) {
+            jsonOutInt(&call->out, "key_events", events);
+        }
+        return replyQueued(call, &takeOver, events);
     }
     /* What went in, for a script to resend the rest of the text after a drop. */
     if (result == CTRL_INPUT_STOPPED || result == CTRL_INPUT_DROPPED) {
@@ -193,6 +237,7 @@ int ctrlOpType(CtrlCall* call)
                 (int)strlen(typed), strlen(typed) == 1 ? "" : "s", events, frames,
                 typed, note);
     noteTakeOver(call, &takeOver, 0);
+    noteReplayFirst(call, &takeOver, 0);
     jsonOutInt(&call->out, "key_events", events);
     return ctrlReplyDone(call);
 }

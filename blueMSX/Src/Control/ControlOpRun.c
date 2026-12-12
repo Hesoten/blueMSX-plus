@@ -33,6 +33,7 @@
 #include "Board.h"
 #include "Debugger.h"
 #include "Emulator.h"
+#include "KeyMatrixInput.h"
 #include "Properties.h"
 #include "R800Debug.h"
 #include <stdio.h>
@@ -742,6 +743,30 @@ int ctrlOpRunUntil(CtrlCall* call)
     return ctrlReplyDone(call);
 }
 
+/* Keys queued on a paused machine wait for it to run, and a stop drops them unanswered, so
+** each client is told of that once. */
+static void describeKeyQueue(CtrlCall* call)
+{
+    int queued = keyMatrixInputRemainingKeys();
+    UInt32 epoch;
+    int dropped = keyMatrixInputDroppedAtStop(&epoch);
+
+    if (epoch == call->session->reportedDropEpoch) {
+        dropped = 0;
+    }
+    call->session->reportedDropEpoch = epoch;
+    if (queued > 0) {
+        ctrlTextAdd(&call->text, "keys:    %d key events queued by bmsx_key or bmsx_type, "
+                    "sent as the machine runs\n", queued);
+    }
+    if (dropped > 0) {
+        ctrlTextAdd(&call->text, "keys:    a stop of the machine dropped %d queued key "
+                    "events\n", dropped);
+    }
+    jsonOutInt(&call->out, "queued_key_events", queued);
+    jsonOutInt(&call->out, "keys_dropped_at_stop", dropped);
+}
+
 int ctrlOpStatus(CtrlCall* call)
 {
     CtrlStop stop;
@@ -777,6 +802,7 @@ int ctrlOpStatus(CtrlCall* call)
     if (reason != CTRL_STOP_UNKNOWN) {
         ctrlBreakCondDescribeStop(&call->text, &call->out, &stop);
     }
+    describeKeyQueue(call);
     jsonOutUInt(&call->out, "stop_seq", ctrlStopSeq());
     jsonOutUInt(&call->out, "machine_generation", dbgMachineGeneration());
     return ctrlReplyDone(call);

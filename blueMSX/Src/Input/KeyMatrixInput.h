@@ -48,6 +48,11 @@ int keyMatrixInputSubmit(const char* text);
 int keyMatrixInputRemaining(void);
 /* Of those, the event-code commands only (keyMatrixInputSubmitEvents and TakeOver). */
 int keyMatrixInputRemainingEvents(void);
+/* Of those, the key events only: a key going down or up, not the waits. */
+int keyMatrixInputRemainingKeys(void);
+/* The state of the event code once everything queued is done, a take over included: 1 down,
+** 0 up, -1 if nothing queued changes it. */
+int keyMatrixInputQueuedDown(int code);
 
 /* The run of the board now: it changes when a run ends. Read it before checking that
 ** the machine runs, and pass it to a submit, which then queues into that run only. */
@@ -55,6 +60,9 @@ UInt32 keyMatrixInputEpoch(void);
 /* Non-zero once the run of epoch has ended, with *dropped the event-code commands that were
 ** dropped when the last run ended. */
 int keyMatrixInputRunEnded(UInt32 epoch, int* dropped);
+/* Key events dropped by the most recent run that ended with any queued, with *epoch that run's;
+** both 0 if none did. */
+int keyMatrixInputDroppedAtStop(UInt32* epoch);
 
 /* The same queue by event code, which also reaches joystick directions and
 ** buttons, with waits in frames. Queues all the events or none: returns 0 when

@@ -25,9 +25,9 @@
 
 #include "MsxTypes.h"
 
-/* Both refuse a paused machine or a busy queue (unless taking over), take hold and gap
-** in frames, and return once the keys are delivered, CTRL_INPUT_STOPPED when the machine
-** paused first, the rest staying queued, or CTRL_INPUT_DROPPED when it stopped. */
+/* Both take hold and gap in frames. Running, they refuse a busy queue (unless taking over)
+** and return once the keys are delivered, CTRL_INPUT_STOPPED when the machine paused first,
+** the rest staying queued, or CTRL_INPUT_DROPPED when it stopped. Paused, CTRL_INPUT_QUEUED. */
 
 #define CTRL_INPUT_PRESS   0
 #define CTRL_INPUT_RELEASE 1
@@ -35,7 +35,8 @@
 
 #define CTRL_INPUT_UNKNOWN_KEY (-1)
 #define CTRL_INPUT_STOPPED     (-2)
-/* A take over asked for while paused: queued, and done once the machine runs. */
+/* Paused: queued after any keys already in the queue, and sent once the machine runs. A take
+** over goes first instead and is done then. */
 #define CTRL_INPUT_QUEUED      (-3)
 #define CTRL_INPUT_DROPPED     (-4)
 /* No machine runs, or it stopped before the keys were queued. Nothing was queued. */
@@ -49,13 +50,17 @@ typedef struct {
     int    done;            /* a replay was ended */
     UInt32 droppedMs;       /* recorded input dropped */
     int    droppedEvents;   /* queued key events of earlier requests dropped */
+    /* Set with or without take_over, once the keys are queued; waits are not key events. */
+    int    waitsForReplay;  /* not asked, and a replay goes first */
+    int    queuedAhead;     /* key events of earlier requests queued before these */
+    int    queuedEvents;    /* key events queued with these */
 } CtrlTakeOver;
 
 /* keys: inputEventCodeToString names joined by '+', e.g. "ctrl+stop". how is CTRL_INPUT_*.
 ** Returns CTRL_INPUT_UNKNOWN_KEY for a name that is not a key, 0 when the machine cannot
-** take the keys. */
+** take the keys. Here and below *keyEventsOut counts keys going down or up, not waits. */
 int ctrlInputKey(const char* keys, int how, int holdFrames, int gapFrames,
-                 CtrlTakeOver* takeOver, char* err, int errLen);
+                 CtrlTakeOver* takeOver, int* keyEventsOut, char* err, int errLen);
 
 /* Every name ctrlInputKey accepts, separated by spaces. */
 void ctrlInputKeyNames(char* out, int outLen);

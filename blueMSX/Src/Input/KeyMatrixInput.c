@@ -76,8 +76,12 @@ static BoardTimer* timer;
 ** so its keys cannot reach a later run. droppedEvents: event-code commands still queued when
 ** the last run ended. */
 static int         boardOn;
-static UInt32      runEpoch;
+static UInt32      runEpoch = 1;
 static int         droppedEvents;
+/* Key events dropped by the most recent run that ended with any queued, and its epoch; both 0
+** if none did. */
+static int         droppedKeys;
+static UInt32      droppedKeysEpoch;
 
 /* The commands done over the rewind window, by the 64-bit board time each left
 ** the queue (a wait when it ended), so a take over can queue again those done
@@ -258,16 +262,26 @@ int keyMatrixInputRemaining(void)
     return n;
 }
 
-/* Under the lock: the event-code commands queued, which only the control requests submit,
-** so text commands another sender queued are not counted. */
-static int queuedEvents(void)
+/* Commands that only control requests queue, unlike text commands. */
+static int isEventCommand(UInt8 type)
+{
+    return type == CMD_CODE_DOWN || type == CMD_CODE_UP || type == CMD_WAIT_FRAMES;
+}
+
+/* Of those the key events: a key going down or up, not a wait. */
+static int isKeyCommand(UInt8 type)
+{
+    return type == CMD_CODE_DOWN || type == CMD_CODE_UP;
+}
+
+/* Under the lock: how many queued commands are of the kind asked about. */
+static int queuedOf(int (*isKind)(UInt8 type))
 {
     int n = 0;
     int i;
 
     for (i = 0; i < count; i++) {
-        UInt8 type = queue[(head + i) % QUEUE_SIZE].type;
-        n += type == CMD_CODE_DOWN || type == CMD_CODE_UP || type == CMD_WAIT_FRAMES;
+        n += isKind(queue[(head + i) % QUEUE_SIZE].type);
     }
     return n;
 }
@@ -277,10 +291,38 @@ int keyMatrixInputRemainingEvents(void)
     int n;
 
     takeLock();
-    n = queuedEvents();
+    n = queuedOf(isEventCommand);
     dropLock();
 
     return n;
+}
+
+int keyMatrixInputRemainingKeys(void)
+{
+    int n;
+
+    takeLock();
+    n = queuedOf(isKeyCommand);
+    dropLock();
+
+    return n;
+}
+
+int keyMatrixInputQueuedDown(int code)
+{
+    int down;
+    int i;
+
+    takeLock();
+    down = takeOverRelease[code] ? 0 : -1;
+    for (i = 0; i < count; i++) {
+        const Command* c = &queue[(head + i) % QUEUE_SIZE];
+        if (isKeyCommand(c->type) && c->value == code) {
+            down = c->type == CMD_CODE_DOWN;
+        }
+    }
+    dropLock();
+    return down;
 }
 
 int keyMatrixInputHeldBack(void)
@@ -339,6 +381,17 @@ int keyMatrixInputRunEnded(UInt32 epoch, int* dropped)
     return ended;
 }
 
+int keyMatrixInputDroppedAtStop(UInt32* epoch)
+{
+    int left;
+
+    takeLock();
+    left = droppedKeys;
+    *epoch = droppedKeysEpoch;
+    dropLock();
+    return left;
+}
+
 /* Under the lock. */
 static int runIsOver(UInt32 epoch)
 {
@@ -386,7 +439,7 @@ static int queuedText(Command* text, int* textCount, UInt8* release)
         if (c->type == CMD_CODE_UP) {
             release[c->value] = 1;
         }
-        if (c->type == CMD_CODE_DOWN || c->type == CMD_CODE_UP) {
+        if (isKeyCommand(c->type)) {
             events++;
         }
         else if ((c->type == CMD_DOWN || c->type == CMD_UP || c->type == CMD_WAIT) &&
@@ -805,7 +858,12 @@ static void endRun(void)
 {
     int row;
 
-    droppedEvents = queuedEvents();
+    droppedEvents = queuedOf(isEventCommand);
+    /* If this run drops none, keep the numbers of the last one that did, for status to report. */
+    if (queuedOf(isKeyCommand) > 0) {
+        droppedKeys = queuedOf(isKeyCommand);
+        droppedKeysEpoch = runEpoch;
+    }
     runEpoch++;
     boardOn = 0;
     for (row = 0; row < MATRIX_ROWS; row++) {

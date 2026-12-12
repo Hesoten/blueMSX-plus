@@ -279,10 +279,11 @@ gives out other segments.
   ROM.
 - A snapshot puts back only the machine: not the disks, the tape, or the
   SRAM and flash of most cartridges.
-- Typing needs the machine to be running and ready to read the keyboard. It
-  works on machines with the Japanese or the international keyboard layout;
-  on others (German, French, Russian and so on) the agent can still press
-  keys by name. Long text is typed in several requests.
+- Typing needs the machine to be ready to read the keyboard; keys sent while
+  it is paused go in once it runs. It works on machines with the Japanese or
+  the international keyboard layout; on others (German, French, Russian and
+  so on) the agent can still press keys by name. Long text is typed in
+  several requests.
 
 What the agent cannot do, and what it does instead:
 
@@ -865,6 +866,16 @@ file; for a state file use `--state` at launch.
 `bmsx_key` accepts taps shorter than the 4 frames `bmsx_type` needs, for games
 that read the keyboard themselves.
 
+While the machine is paused (or stopped at a breakpoint), `bmsx_key` and
+`bmsx_type` queue the keys behind any already queued and answer at once
+(`queued: true`, with `key_events` and `queued_events` on the socket). They go
+in, in the order sent, at a key poll after the machine runs;
+`bmsx_run how=frame` runs a known amount. `bmsx_type` is refused while a key
+is held, or queued to be held, by `bmsx_key how=press`. After a step back the
+machine first replays the input it was given before, up to where the rewind
+began; keys sent without `take_over` go in after that, and the reply says so
+(`waits_for_replay: true`). `take_over=true` sends them first instead.
+
 Text longer than one call can type is refused before anything is typed. A
 reply means the keys reached the keyboard, not that the program read them.
 When not every key went in, `bmsx_key` and `bmsx_type` answer:
@@ -879,7 +890,7 @@ When not every key went in, `bmsx_key` and `bmsx_type` answer:
 - `no_machine`: no machine runs, or it stopped before the keys went in;
   nothing was queued. Just after a start, call again.
 - `input_failed`: refused, or cut short, and the message says why; for
-  example the machine is paused, keys of an earlier call are still queued,
+  example keys of an earlier call are still queued on a running machine,
   the key queue is full, the machine has no keyboard, a joystick key names a
   port with no joystick, Agent Control was turned off, or the connection
   closed.
@@ -893,9 +904,12 @@ during the call can make `typed` too low, so read the screen then as well.
 After `input_interrupted` nothing is sent again, `held` or not.
 
 Keys still queued when the machine is stopped in any of these ways are
-dropped without a word to anyone: the rest an `input_interrupted` left
-queued, and a `take_over` answered while paused (`queued: true` on the
-socket).
+dropped, with no reply to say so: the rest an `input_interrupted` left
+queued, and keys answered with `queued: true` while paused. `bmsx_status`
+gives the key events still queued and, once to each connection, those a stop
+dropped (`queued_key_events` and `keys_dropped_at_stop` on the socket). Every
+count of key events, `key_events` included, is of keys going down or up, not
+of the waits between them.
 
 `bmsx_screen` returns text in text modes (SCREEN 0, SCREEN 0 WIDTH 80 and
 SCREEN 1, including the 27 rows of 212-line mode); in graphics modes, or
@@ -952,7 +966,9 @@ Scripts: read the sections above first. Replies carry members (`next`,
 the members its op wrote before it failed (`typed` on `type`). Two outcomes of
 `key` and `type` changed codes: on a stopped emulator they answer
 `no_machine` (was `input_failed`), and keys dropped by a stop answer
-`input_dropped` (was `input_interrupted`).
+`input_dropped` (was `input_interrupted`). On a paused machine they answer ok
+with `queued: true` (was `input_failed`). `key_events` of `type` no longer
+counts the waits.
 
 `status` on a paused machine adds `tick`, the board tick (21477270 Hz, 32
 bits, wrapping every 199.98 s). Compare tick differences (mod 2^32), not

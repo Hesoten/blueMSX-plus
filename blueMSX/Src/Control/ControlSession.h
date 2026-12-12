@@ -35,6 +35,7 @@ typedef struct {
     /* The last stop this client was told of: status and the run ops (ControlOpRun.c) move it
     ** on; reset, restore and a new session set it. */
     UInt32     stopCursor;
+    UInt32     reportedDropEpoch; /* epoch of the dropped keys that status last reported, or 0 */
     UInt32     traceMask;      /* DEBUG_TRACE_BIT of each class this client holds armed */
     UInt32     traceArmSeq;    /* the trace seq when it went from holding none to some */
     int        traceEverArmed;
