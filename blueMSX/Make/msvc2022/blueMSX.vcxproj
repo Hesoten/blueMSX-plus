@@ -1164,7 +1164,9 @@
     <ClCompile Include="..\..\Src\Control\ControlAddress.c" />
     <ClCompile Include="..\..\Src\Control\ControlCpu.c" />
     <ClCompile Include="..\..\Src\Control\ControlStopLog.c" />
+    <ClCompile Include="..\..\Src\Control\ControlMemorySource.c" />
     <ClCompile Include="..\..\Src\Control\ControlSlots.c" />
+    <ClCompile Include="..\..\Src\Control\ControlSnapshotArg.c" />
     <ClCompile Include="..\..\Src\Control\ControlStatus.c" />
     <ClCompile Include="..\..\Src\Control\ControlHunt.c" />
     <ClCompile Include="..\..\Src\Control\ControlWatch.c" />
@@ -1666,7 +1668,9 @@
     <ClInclude Include="..\..\Src\Control\ControlAddress.h" />
     <ClInclude Include="..\..\Src\Control\ControlCpu.h" />
     <ClInclude Include="..\..\Src\Control\ControlStopLog.h" />
+    <ClInclude Include="..\..\Src\Control\ControlMemorySource.h" />
     <ClInclude Include="..\..\Src\Control\ControlSlots.h" />
+    <ClInclude Include="..\..\Src\Control\ControlSnapshotArg.h" />
     <ClInclude Include="..\..\Src\Control\ControlStatus.h" />
     <ClInclude Include="..\..\Src\Control\ControlWindowThread.h" />
     <ClInclude Include="..\..\Src\Control\ControlHunt.h" />

@@ -68,6 +68,10 @@ static const CtrlArg memWriteArgs[] = {
 static const CtrlArg memResolveArgs[] = {
     { "at", CTRL_ARG_TEXT, CTRL_AT_MAX }, { NULL }
 };
+static const CtrlArg memCompareArgs[] = {
+    { "ranges", CTRL_ARG_TEXT, CTRL_RANGES_MAX * (CTRL_AT_MAX + 1) - 1 },
+    { "snapshot", CTRL_ARG_TEXT, 63 }, { "list", CTRL_ARG_INT, 0 }, { NULL }
+};
 static const CtrlArg regWriteArgs[] = {
     { "reg", CTRL_ARG_TEXT, 15 }, { "value", CTRL_ARG_TEXT, 95 }, { NULL }
 };
@@ -204,6 +208,13 @@ static const CtrlOp opTable[] = {
     { "mem.resolve",       CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpMemResolve, OP_ARGS(memResolveArgs),
       CTRL_ACT_DENIED,
       "  mem.resolve  at\n" },
+    { "mem.compare",       CTRL_OP_LOOKS,   CTRL_OP_HELD, ctrlOpMemCompare, OP_ARGS(memCompareArgs),
+      CTRL_ACT_READ,
+      "  mem.compare  ranges, snapshot, list  (compares memory with a snapshot; ranges is\n"
+      "                             up to 8 of at/count joined with commas, as in\n"
+      "                             0xC000/0x1000,vram:0/0x8000; snapshot \"\" is the\n"
+      "                             one with no name; list is how many runs of\n"
+      "                             differing bytes the reply lists)\n" },
     { "reg.write",         CTRL_OP_CHANGES, CTRL_OP_HELD, ctrlOpRegWrite, OP_ARGS(regWriteArgs),
       CTRL_ACT_REG_WRITE,
       "  reg.write    reg, value\n" },
@@ -459,7 +470,7 @@ static int opVerb(const char* op, const char* request)
 }
 
 /* The place, keys or register a request names, as given (the log shortens it), else its
-** path; empty for none. Returns 1 when it is the path. */
+** path, else its ranges; empty for none. Returns 1 when it is the path. */
 static int namedTarget(const char* request, char target[CTRL_PATH_MAX])
 {
     static const char* const keys[] = { "at", "keys", "reg", NULL };
@@ -473,7 +484,9 @@ static int namedTarget(const char* request, char target[CTRL_PATH_MAX])
     if (jsonGetString(request, "path", target, CTRL_PATH_MAX) && target[0] != 0) {
         return 1;
     }
-    target[0] = 0;
+    if (!jsonGetString(request, "ranges", target, CTRL_PATH_MAX)) {
+        target[0] = 0;
+    }
     return 0;
 }
 

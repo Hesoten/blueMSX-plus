@@ -23,6 +23,7 @@
 #include "ControlOp.h"
 #include "ControlMachine.h"
 #include "ControlStopLog.h"
+#include "ControlSnapshotArg.h"
 #include "ControlClient.h"
 #include "ControlCpu.h"
 #include "ControlMemory.h"
@@ -296,78 +297,22 @@ static int refuseInsideInstruction(CtrlCall* call, const char* what)
     return 0;
 }
 
-#define SNAPSHOT_QUOTED_MAX (BOARD_SNAPSHOT_NAME_MAX + 4)
-
-/* " \"name\"" to follow the word snapshot, or nothing for the one with no name. */
-static const char* namedAs(const char* name, char* out, int outLen)
-{
-    if (name == NULL) {
-        return "";
-    }
-    snprintf(out, (size_t)outLen, " \"%s\"", name);
-    return out;
-}
-
-/* The names a refusal lists, so the next call can pick one. */
-static void nameSnapshots(CtrlText* text)
-{
-    BoardSnapshotInfo infos[BOARD_SNAPSHOT_MAX];
-    int count = boardSnapshotList(infos, BOARD_SNAPSHOT_MAX);
-    int i;
-
-    ctrlTextAdd(text, count == 0 ? " There are no snapshots." : " Existing snapshots:");
-    for (i = 0; i < count; i++) {
-        ctrlTextAdd(text, " %s%s", infos[i].name[0] != 0 ? infos[i].name : "(no name)",
-                    i + 1 < count ? "," : ".");
-    }
-}
-
-/* There is no snapshot of that name to restore or delete. */
-static int refuseNoSnapshot(CtrlCall* call, const char* name, const char* what)
-{
-    const char* verb = strcmp(what, "deleted") == 0 ? "delete" : "restore";
-    char   quoted[SNAPSHOT_QUOTED_MAX];
-    UInt32 tick;
-
-    if (boardSnapshotDroppedByCartridge(name, &tick)) {
-        ctrlTextAdd(&call->text, "no snapshot%s to %s: it was forgotten by a cartridge change "
-                    "at tick %u, as a state no longer fits the machine once a cartridge "
-                    "changes. Nothing was %s.", namedAs(name, quoted, sizeof(quoted)), verb,
-                    (unsigned)tick, what);
-    }
-    else if (name != NULL) {
-        ctrlTextAdd(&call->text, "no snapshot%s to %s: none was taken by that name, or a "
-                    "hard reset, a machine change or a state load has dropped it since. "
-                    "Nothing was %s.", namedAs(name, quoted, sizeof(quoted)), verb, what);
-    }
-    else {
-        ctrlTextAdd(&call->text, "no snapshot to %s: none was taken, or a hard reset, a "
-                    "machine change, a state load or a cartridge change has dropped it "
-                    "since. Take one with op=take.", verb);
-    }
-    nameSnapshots(&call->text);
-    return ctrlReplyTextAsError(call, "no_snapshot");
-}
-
 /* The snapshot could not be taken, put back or deleted; returns 0 when it was. */
 static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, const char* what)
 {
-    char quoted[SNAPSHOT_QUOTED_MAX];
+    char quoted[CTRL_SNAPSHOT_QUOTED_MAX];
+    const char* verb = strcmp(what, "taken") == 0 ? "take" :
+                       strcmp(what, "deleted") == 0 ? "delete" : "restore";
+    int refused = ctrlSnapshotArgRefuse(call, outcome, name, verb, what);
 
-    if (outcome == BOARD_SNAPSHOT_NONE) {
-        return refuseNoSnapshot(call, name, what);
-    }
-    if (outcome == BOARD_SNAPSHOT_BAD_NAME) {
-        ctrlTextAdd(&call->text, "a snapshot name is 1 to %d letters, digits, _ . or -, so "
-                    "nothing was %s.", BOARD_SNAPSHOT_NAME_MAX, what);
-        nameSnapshots(&call->text);
-        return ctrlReplyTextAsError(call, "bad_name");
+    if (refused != 0) {
+        return refused;
     }
     if (outcome == BOARD_SNAPSHOT_FULL) {
         ctrlTextAdd(&call->text, "%d snapshots are kept, the most there can be (the one with "
                     "no name counts), so nothing was taken. Delete one with op=delete, or "
                     "take one again under a name it has.", BOARD_SNAPSHOT_MAX);
-        nameSnapshots(&call->text);
+        ctrlSnapshotArgListNames(&call->text);
         return ctrlReplyTextAsError(call, "snapshot_limit");
     }
     if (outcome == BOARD_SNAPSHOT_HOST_MEDIUM) {
@@ -390,7 +335,7 @@ static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, 
                                "the snapshot could not be stored whole (a state holds at most 64 "
                                "device parts, and this machine with its cartridges may need "
                                "more). There is no snapshot%s now: an earlier one%s was "
-                               "dropped as well.", namedAs(name, quoted, sizeof(quoted)),
+                               "dropped as well.", ctrlSnapshotArgQuote(name, quoted, sizeof(quoted)),
                                name != NULL ? " of that name" : "");
     }
     return 0;
@@ -399,7 +344,8 @@ static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, 
 static void describeTake(CtrlCall* call, const char* name)
 {
     BoardSnapshotInfo infos[BOARD_SNAPSHOT_MAX];
-    char quoted[SNAPSHOT_QUOTED_MAX];
+    BoardSnapshotInfo info;
+    char quoted[CTRL_SNAPSHOT_QUOTED_MAX];
     int  kept = boardSnapshotList(infos, BOARD_SNAPSHOT_MAX);
     int  i;
 
@@ -413,7 +359,15 @@ static void describeTake(CtrlCall* call, const char* name)
                 "and watchpoints are not part of it "
                 "and stay as they are. A restore puts the keys held and queued through "
                 "agent control back as they are now, and drops keys sent after now.\n",
-                namedAs(name, quoted, sizeof(quoted)), name != NULL ? " of that name" : "");
+                ctrlSnapshotArgQuote(name, quoted, sizeof(quoted)), name != NULL ? " of that name" : "");
+    if (boardSnapshotFind(name, &info)) {
+        if (info.vdpBusy) {
+            ctrlTextAdd(&call->text, "a VDP command was running, so the picture in this snapshot is "
+                        "unfinished. The steps to let it finish before a comparison are in "
+                        "bmsx_reference topic=mem_compare.\n");
+        }
+        jsonOutBool(&call->out, "vdp_busy", info.vdpBusy);
+    }
     if (kept > 1) {
         ctrlTextAdd(&call->text, "%d of at most %d snapshots are kept (op=list names them).\n",
                     kept, BOARD_SNAPSHOT_MAX);
@@ -472,7 +426,7 @@ static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int hadH
                             int hadUndo)
 {
     BoardSnapshotInfo info;
-    char quoted[SNAPSHOT_QUOTED_MAX];
+    char quoted[CTRL_SNAPSHOT_QUOTED_MAX];
     int i;
     int atBreakpoint = ctrlCpuBreakpointAt(pc);
     int writableDisk = 0;
@@ -482,7 +436,7 @@ static void describeRestore(CtrlCall* call, const char* name, Int32 pc, int hadH
     }
     ctrlTextAdd(&call->text, "put the machine back to the snapshot%s taken %u s ago at "
                 "PC=0x%04X; it is paused, as it was before this call. " SNAPSHOT_SRAM_TEXT "\n",
-                namedAs(name, quoted, sizeof(quoted)),
+                ctrlSnapshotArgQuote(name, quoted, sizeof(quoted)),
                 (unsigned)((archGetSystemUpTime(1000) - info.takenMs) / 1000),
                 (unsigned)(info.pc & 0xffff));
     for (i = 0; i < MAXDRIVES; i++) {
@@ -575,7 +529,7 @@ int ctrlOpSnapshotRestore(CtrlCall* call)
 int ctrlOpSnapshotDelete(CtrlCall* call)
 {
     const char* name = ctrlCallText(call, "name");
-    char quoted[SNAPSHOT_QUOTED_MAX];
+    char quoted[CTRL_SNAPSHOT_QUOTED_MAX];
     int  refused;
 
     /* The emulation thread saves its rewind states to the same memory store. */
@@ -587,8 +541,8 @@ int ctrlOpSnapshotDelete(CtrlCall* call)
     }
     ctrlActivityNoteOn(CTRL_ACT_SNAPSHOT_DELETE, name, NULL, CTRL_ACT_DONE);
     ctrlTextAdd(&call->text, "deleted the snapshot%s and freed its memory.",
-                namedAs(name, quoted, sizeof(quoted)));
-    nameSnapshots(&call->text);
+                ctrlSnapshotArgQuote(name, quoted, sizeof(quoted)));
+    ctrlSnapshotArgListNames(&call->text);
     ctrlTextAdd(&call->text, "\n");
     return ctrlReplyDone(call);
 }

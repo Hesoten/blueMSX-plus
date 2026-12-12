@@ -43,6 +43,12 @@
     "Addresses printed by these tools can be " \
     "sent straight back.\"}"
 
+#define RANGES_PROPERTY \
+    "\"ranges\":{\"type\":\"string\",\"description\":" \
+    "\"up to " CTRL_STR(CTRL_RANGES_MAX) " of address/count joined with commas, each up to " \
+    CTRL_STR(CTRL_RANGE_BYTES_MAX) " bytes: 0xC000/0x1000,vram:0/0x8000,ram:seg2/16384. " \
+    "Addresses as in bmsx_mem_read; a segment range can continue into the next segments\"}"
+
 /* bmsx_key and bmsx_type both take it. */
 #define TAKE_OVER_PROPERTY \
     "\"take_over\":{\"type\":\"boolean\",\"default\":false,\"description\":" \
@@ -124,6 +130,26 @@ const McpTool mcpTools[] = {
            CTRL_STR(CTRL_MEM_READ_COUNT_MAX) "}},\"required\":[\"at\"]"),
     READ_ONLY,
     "mem.read",
+    NULL
+},
+{
+    "bmsx_mem_compare",
+    "Compare memory as it is now with the same memory in a snapshot, and list the runs of "
+    "bytes that differ. Use it to check that two versions of a routine give the same result, "
+    "or to see what one frame changed: take a snapshot, run, then compare. The bytes are the "
+    "ones stored in RAM and video memory; a read by the Z80 can differ, as at 0xFFFF or SCC "
+    "registers. A range is refused if its paging or VRAM layout has changed since the take, "
+    "or if the snapshot does not contain it (a ROM). Needs a paused machine and does not "
+    "change it.",
+    SCHEMA("\"properties\":{" RANGES_PROPERTY ","
+           "\"snapshot\":{\"type\":\"string\",\"description\":\"the name given to bmsx_snapshot "
+           "op=take; an empty string is the one with no name\"},"
+           "\"list\":{\"type\":\"integer\",\"default\":" CTRL_STR(CTRL_COMPARE_LIST_DEFAULT) ","
+           "\"minimum\":" CTRL_STR(CTRL_COMPARE_LIST_MIN) ",\"maximum\":"
+           CTRL_STR(CTRL_COMPARE_LIST_MAX) ",\"description\":\"how many runs of differing bytes "
+           "the whole reply lists\"}},\"required\":[\"ranges\",\"snapshot\"]"),
+    READ_ONLY,
+    "mem.compare",
     NULL
 },
 {

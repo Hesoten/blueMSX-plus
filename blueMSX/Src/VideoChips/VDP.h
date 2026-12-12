@@ -58,6 +58,9 @@ int  vdpGetDisplayEnable();
 
 void vdpForceSync();
 
+/* Whether a VDP command was still running at the last vdpForceSync(). */
+int vdpDebugCommandRunning(void);
+
 /* Live VRAM, current only up to the last vdpForceSync(). NULL when there is no VDP. */
 UInt8* vdpDebugGetVram(UInt32* size);
 /* 16 on a V9968, whose VRAM holds bank b at b << 18 (size is one bank), whatever V58 is; else 1. */

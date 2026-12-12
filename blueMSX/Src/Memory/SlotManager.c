@@ -437,6 +437,20 @@ const UInt8* slotDebugGetBankData(int primarySlot, int subSlot, int bank)
     return slotInfo->pageData;
 }
 
+void slotDebugGetWindows(SlotWindow windows[8])
+{
+    int bank;
+
+    for (bank = 0; bank < 8; bank++) {
+        SlotWindow* window = &windows[bank];
+
+        window->slot    = slotDebugGetPagePrimarySlot(bank / 2);
+        window->subSlot = slotDebugGetPageSubSlot(bank / 2);
+        window->segment = slotDebugGetBankSegment(window->slot, window->subSlot, bank);
+        window->data    = slotDebugGetBankData(window->slot, window->subSlot, bank);
+    }
+}
+
 void slotMapPage(int slot, int sslot, int page, UInt8* pageData,
                  int readEnable, int writeEnable)
 {

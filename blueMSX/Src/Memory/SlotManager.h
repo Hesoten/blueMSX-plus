@@ -101,6 +101,16 @@ int slotDebugGetBankState(int primarySlot, int subSlot, int bank);
 /* The 8kB a bank maps, paged in or not; NULL when it is read through callbacks. */
 const UInt8* slotDebugGetBankData(int primarySlot, int subSlot, int bank);
 
+/* The slot, segment and stored memory shown in an 8kB window of the Z80 now. */
+typedef struct {
+    const UInt8* data;      /* as slotDebugGetBankData */
+    int          slot;
+    int          subSlot;
+    int          segment;   /* as slotDebugGetBankSegment */
+} SlotWindow;
+
+void slotDebugGetWindows(SlotWindow windows[8]);
+
 /* What a slot holds: a ROM file name, a mapper name, a RAM size. Names accumulate
 ** until the slot is cleared. slotDebugGetContents never returns NULL. */
 void slotAddContents(int slot, int sslot, const char* description);

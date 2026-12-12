@@ -447,6 +447,7 @@ the segment address of the stored bytes.
 | Tool | More |
 |---|---|
 | `bmsx_status` | The segment in each Z80 page shows both 8 kB halves on an 8 kB mapper, as `seg3,seg5`. While paused also whether the CPU is the Z80 or the R800 (turbo R), and the screen mode, named as BASIC does (`SCREEN 1`, `SCREEN 0 WIDTH 80`), or that the mode bits are mixed or undefined. While paused an `int:` line also gives the CPU's /INT and the devices requesting an interrupt. With a V9990 (GFX9000, Video9000), while paused, it also says whether the V9990's picture is shown, in which mode, and whether it is superimposed on the VDP's (with a V9968 cartridge, whether its picture is shown and in which mode); the vdp lines still describe the VDP (V9938, V9958 or TMS99x8), not the V9990. While running, the machine's name and the frames run instead. The registers `CLKH:CLKL` count the clock of the CPU running now: the board tick (21477270 Hz) divided by 6 on a Z80, 3 on the R800 and 4 in the Panasonic 1.5x mode. They jump when a turbo R switches CPU, and wrap with the 32-bit tick every 199.98 s. |
+| `bmsx_mem_compare` | Compares memory with a snapshot and lists the runs of bytes that differ (see Comparing memory with a snapshot). |
 | `bmsx_mem_resolve` | In SCREEN 7, 8 and 10-12 (not in the V9968's SP3), while paused, it also gives the chips' byte number for a `vram:` address, which is where the debugger window's VRAM view shows the byte. |
 | `bmsx_stack` | A frame is marked when no CALL, RST or HALT ends just before it in the segment paged in now, since its label may then be wrong. `history=N` adds the last N instructions the CPU ran (up to 256 of the last 4096 kept), oldest first. |
 | `bmsx_dasm` | From a Z80 address it reads on as the Z80 sees memory and says where another slot or segment starts, up to 0xFFFF; from a segment address it stops at the end of that segment. |
@@ -456,7 +457,7 @@ the segment address of the stored bytes.
 | `bmsx_trace` | Recording is held per connection: `op=arm` starts it and the end of the connection drops it. `cpu` records HALTs and interrupts up to the handler's first EI; `io` records OUTs to the `ports` given, which it needs (`dir=in` records INs instead, `both` both). About 57000 recent records stay readable, so pause or step frames between reads. `vdpreg` records the R#2 page writes and per-frame tallies, not every register write: `bmsx_vdp show=raster` logs those. A read without `after` starts at this connection's first arm; records of a class another connection or the Geo3D Perf window armed earlier can show. On the socket, each arm replies `armed_at` (where this arm began, also for an arm that adds nothing) and `read_after` (where a read without `after` starts); pass `after=armed_at` to start at this arm. `op=log` reads the logpoints' records instead, which are kept apart and shared by every connection (see Logpoints). |
 
 Read Only allows the reading tools (`bmsx_status`, `bmsx_slots`, the bank
-list, `bmsx_mem_read`, `bmsx_mem_resolve`, `bmsx_stack`, `bmsx_dasm`,
+list, `bmsx_mem_read`, `bmsx_mem_compare`, `bmsx_mem_resolve`, `bmsx_stack`, `bmsx_dasm`,
 `bmsx_symbols`, `bmsx_hunt`, `bmsx_screen` without a path, `bmsx_vdp`,
 `bmsx_devices`, `bmsx_profile`, `bmsx_trace` except `op=log clear=true`, and the
 breakpoint and watch lists) and `bmsx_run how=pause`;
@@ -1013,6 +1014,47 @@ use `--state` at launch.
   rewind buffer is full. At one take per frame it rose by 72 MB on an MSX2
   (steady after 1800 takes) and by 190 MB on a turbo R after 900.
 - Take and restore are refused with `busy` while a dialog or menu is open.
+
+## Comparing memory with a snapshot (bmsx_mem_compare)
+
+`bmsx_mem_compare` compares memory as it is now with the same memory in a
+snapshot and lists the bytes that differ. To check that a new version of a
+routine gives the same result as the old one:
+
+1. Pause where the routine is called and take the start: `bmsx_snapshot
+   op=take`.
+2. Run the old version to its end (a breakpoint and `bmsx_run_until`) and take
+   the result: `op=take name=old`.
+3. Go back with `op=restore`, switch to the new version (write its address to
+   PC, or write its bytes) and run it to its end.
+4. `bmsx_mem_compare ranges=0xC000/0x2000,vram:0/0x8000 snapshot=old`.
+
+Two moments need two snapshots, here the one with no name and `old`.
+`snapshot` is therefore required: `""` is the one with no name.
+
+- `ranges` is up to 8 of `address/count` joined with commas, each up to 262144
+  bytes, with the addresses of `bmsx_mem_read`. A segment range can continue
+  into the next segments, so `ram:seg0/0x20000` is the first 128 kB of the
+  mapper. `ram:` is the mapper page 3 shows now, not at the take.
+- `list` is how many runs of differing bytes the whole reply lists (16 by
+  default, at most 64). All of them are counted.
+- The bytes compared are those stored in RAM and video memory. A read through
+  the Z80 can differ: 0xFFFF is the RAM under the subslot register here. A
+  window that only a device's registers answer is refused with `unreadable`.
+- A Z80 address is read through the paging of each moment. If a window in the
+  range showed other memory at the take, the call is refused with
+  `layout_differs`, which names both; compare the segment instead. The same
+  answer comes for `vram:` when the screen mode now orders video memory
+  differently.
+- A snapshot does not contain ROMs, so a range in one is refused with
+  `not_in_snapshot`.
+- If one range is refused, the whole call is, and the message names the range.
+
+On the socket the reply has `equal`, `snapshot`, `saved_tick`, `saved_pc` and
+`ranges`. Each range has `at`, `count`, `equal`, `diff_bytes`, `diff_runs`,
+`crc32` and `saved_crc32`, `first_diff` and `last_diff` (offsets in the range)
+when it differs, and `diffs`: the runs listed, each with `offset`, `at`,
+`count` and the first 16 bytes `live` and `saved` in hex.
 
 ## Typing (bmsx_type), keys and the screen (PNG, screenshots)
 

@@ -390,6 +390,39 @@ void* memFileLoad(const char* zipName, const char* filename, int* size)
     return NULL;
 }
 
+int memZipFileRead(const char* zipName, const char* fileName, int offset, void* buffer, int size)
+{
+    MemFile* memFile = memFileFindInZip(memZipFileFind(zipName), fileName);
+    unsigned char* dst = (unsigned char*)buffer;
+    int done = 0;
+
+    if (memFile == NULL || offset < 0 || offset >= memFile->size)
+    {
+        return 0;
+    }
+    if (size > memFile->size - offset)
+    {
+        size = memFile->size - offset;
+    }
+    while (done < size)
+    {
+        const MemChunk* chunk = memFile->chunks[(offset + done) / MEM_CHUNK_SIZE];
+        int at  = (offset + done) % MEM_CHUNK_SIZE;
+        int len = MEM_CHUNK_SIZE - at < size - done ? MEM_CHUNK_SIZE - at : size - done;
+
+        if (chunk != NULL)
+        {
+            memcpy(dst + done, chunk->data + at, len);
+        }
+        else
+        {
+            memset(dst + done, 0, len);
+        }
+        done += len;
+    }
+    return done;
+}
+
 int memFileSave(const char* zipName, const char* filename, int append, void* buffer, int size)
 {
     MemZipFile* memZipFile;

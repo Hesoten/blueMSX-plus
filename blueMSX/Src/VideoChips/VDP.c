@@ -2490,6 +2490,11 @@ void vdpForceSync()
     }
 }
 
+int vdpDebugCommandRunning(void)
+{
+    return theVdp != NULL && (vdpGetStatus(theVdp->cmdEngine) & 0x01) != 0;
+}
+
 UInt8* vdpDebugGetVram(UInt32* size)
 {
     if (theVdp == NULL) {
@@ -3075,6 +3080,9 @@ static void saveState(VDP* vdp)
         if (((vdp->vramBanksUsed | vdp->vramBanksDbg) >> i & 1) && vramBankUsed(vdp, i)) {
             sprintf(tag, "vramBank%d", i);
             saveStateSetBuffer(state, tag, vdp->vram + ((size_t)i << VRAM_BANK_SHIFT), VRAM_SIZE);
+        }
+        else {
+            saveStateReportZeros(vdp->vram + ((size_t)i << VRAM_BANK_SHIFT), VRAM_SIZE);
         }
     }
 

@@ -31,6 +31,10 @@
 #define CTRL_ADDR_ARG_NEEDS_MACHINE 1   /* refused with no machine */
 #define CTRL_ADDR_ARG_TELLS_KEPT    2   /* the no-segments refusal says how a kept breakpoint goes */
 int  ctrlAddrArgRead(CtrlCall* call, int flags, CtrlAddr* addr);
+/* The same for an address from another argument: non-zero when read, else err says why not
+** (bad_address; CTRL_ADDR_ERR_MAX long). typed holds at most CTRL_AT_MAX bytes. */
+int  ctrlAddrArgReadText(CtrlCall* call, const char* typed, int flags, CtrlAddr* addr,
+                         char* err, int errLen);
 /* The address is not on this machine, or atUnread; info is filled otherwise. */
 int  ctrlAddrArgResolve(CtrlCall* call, const CtrlAddr* addr, CtrlAddrInfo* info);
 /* A segment past the slot's last one, where there is nothing to read, write, watch, break

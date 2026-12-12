@@ -50,6 +50,9 @@ int ctrlMemRead(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size);
 ** an agent asked for. */
 int ctrlMemPeek(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size);
 
+/* Logs a read of size bytes at addr, for one made outside ctrlMemRead. */
+void ctrlMemNoteRead(const CtrlAddr* addr, UInt32 size);
+
 /* A segment address may run into the next segment; a CPU address goes to the
 ** bus unclamped. Journals the old bytes when it can (see ctrlMemUndo). */
 int ctrlMemWrite(CtrlView* view, const CtrlAddr* addr, const UInt8* src, UInt32 size);

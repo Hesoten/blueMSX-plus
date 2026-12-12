@@ -288,9 +288,16 @@ static void placeForLog(const CtrlAddr* addr, CtrlAddrInfo* where)
     }
 }
 
-static int readMemory(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size, int logged)
+void ctrlMemNoteRead(const CtrlAddr* addr, UInt32 size)
 {
     CtrlAddrInfo where;
+
+    placeForLog(addr, &where);
+    ctrlActivityNoteAt(CTRL_ACT_READ, &where, size, NULL, CTRL_ACT_DONE);
+}
+
+static int readMemory(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size, int logged)
+{
     int result;
 
     if (!ctrlClientAllowed(ctrlClientCurrent())) {
@@ -302,8 +309,7 @@ static int readMemory(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 s
 
     result = transfer(view, addr, dst, size, 0, vdpDebugGetVramLayout());
     if (result == CTRL_MEM_OK && logged) {
-        placeForLog(addr, &where);
-        ctrlActivityNoteAt(CTRL_ACT_READ, &where, size, NULL, CTRL_ACT_DONE);
+        ctrlMemNoteRead(addr, size);
     }
     return result;
 }

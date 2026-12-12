@@ -49,6 +49,10 @@
 /* The longest "at", in bytes: a long @name with an offset fits. */
 #define CTRL_AT_MAX 255
 
+/* "ranges" of mem.compare: how many, and how many bytes each. */
+#define CTRL_RANGES_MAX      8
+#define CTRL_RANGE_BYTES_MAX 262144
+
 /* The longest "when" of bp.set, in bytes. */
 #define CTRL_BREAK_WHEN_MAX 255
 
@@ -63,6 +67,9 @@
 #define CTRL_MEM_READ_COUNT_DEFAULT       256
 #define CTRL_MEM_READ_COUNT_MIN           1
 #define CTRL_MEM_READ_COUNT_MAX           65536
+#define CTRL_COMPARE_LIST_DEFAULT         16
+#define CTRL_COMPARE_LIST_MIN             0
+#define CTRL_COMPARE_LIST_MAX             64
 #define CTRL_DASM_COUNT_DEFAULT           16
 #define CTRL_DASM_COUNT_MIN               1
 #define CTRL_DASM_COUNT_MAX               256

@@ -138,10 +138,20 @@ static int     stateFrequency;
 /* Dropped when the machine is built again or a cartridge changes, as they no longer fit;
 ** the names a cartridge change dropped are kept until the machine is built again. */
 typedef struct {
+    const UInt8* live;
+    UInt32       length;
+    UInt32       offset;
+    char         part[64];      /* "" for zeros */
+} SnapshotSpan;
+
+typedef struct {
     int                inUse;
     int                breakpointTested; /* r800DebugBreakpointTested() */
     BoardSnapshotInfo  info;
     KeyMatrixSnapshot* keys;
+    SnapshotSpan*      spans;            /* the memory it contains, and where in its state */
+    int                spanCount;
+    int                spanMax;
 } Snapshot;
 static Snapshot snapshots[BOARD_SNAPSHOT_MAX];
 /* Oldest first. */
@@ -1664,6 +1674,38 @@ static Snapshot* snapshotFind(const char* name)
     return NULL;
 }
 
+/* A span that cannot be allocated is left out, so a read of it returns NOT_INCLUDED. */
+static void snapshotAddSpan(void* ref, const void* buffer, UInt32 length, const char* part,
+                            UInt32 offset)
+{
+    Snapshot*     snapshot = (Snapshot*)ref;
+    SnapshotSpan* span;
+
+    if (snapshot->spanCount == snapshot->spanMax) {
+        int           max = snapshot->spanMax > 0 ? snapshot->spanMax * 2 : 64;
+        SnapshotSpan* spans = (SnapshotSpan*)realloc(snapshot->spans, max * sizeof(SnapshotSpan));
+
+        if (spans == NULL) {
+            return;
+        }
+        snapshot->spans   = spans;
+        snapshot->spanMax = max;
+    }
+    span = &snapshot->spans[snapshot->spanCount++];
+    span->live   = (const UInt8*)buffer;
+    span->length = length;
+    span->offset = offset;
+    snprintf(span->part, sizeof(span->part), "%s", part != NULL ? part : "");
+}
+
+static void snapshotFreeSpans(Snapshot* snapshot)
+{
+    free(snapshot->spans);
+    snapshot->spans     = NULL;
+    snapshot->spanCount = 0;
+    snapshot->spanMax   = 0;
+}
+
 static void snapshotDrop(Snapshot* snapshot)
 {
     char zip[32];
@@ -1672,6 +1714,7 @@ static void snapshotDrop(Snapshot* snapshot)
     memZipFileDelete(zip);
     keyMatrixInputFreeSnapshot(snapshot->keys);
     snapshot->keys = NULL;
+    snapshotFreeSpans(snapshot);
     snapshot->inUse = 0;
 }
 
@@ -1704,6 +1747,7 @@ static void snapshotsClear(void)
 
     for (i = 0; i < BOARD_SNAPSHOT_MAX; i++) {
         keyMatrixInputFreeSnapshot(snapshots[i].keys);
+        snapshotFreeSpans(&snapshots[i]);
     }
     memset(snapshots, 0, sizeof(snapshots));
     droppedSnapshotCount = 0;
@@ -1733,6 +1777,7 @@ int boardSnapshotTake(const char* name, Int32 pc)
     Snapshot* snapshot;
     UInt64 time64;
     char zip[32];
+    int  saved;
     int  i;
 
     if (!boardRunning) {
@@ -1758,10 +1803,19 @@ int boardSnapshotTake(const char* name, Int32 pc)
     snapshot->inUse = 1;
     keyMatrixInputFreeSnapshot(snapshot->keys);
     snapshot->keys = keyMatrixInputSave(boardSystemTime64());
-    if (snapshot->keys == NULL || !boardSaveState(zip, 0)) {
+    /* Runs the VDP's command engine up to now, so the video memory saved includes its writes. */
+    vdpForceSync();
+    snapshot->spanCount = 0;
+    saveStateSetBufferCb(snapshotAddSpan, snapshot);
+    saved = snapshot->keys != NULL && boardSaveState(zip, 0);
+    saveStateSetBufferCb(NULL, NULL);
+    if (!saved) {
         snapshotDrop(snapshot);
         return BOARD_SNAPSHOT_FAILED;
     }
+    slotDebugGetWindows(snapshot->info.windows);
+    snapshot->info.vramLayout = vdpDebugGetVramLayout();
+    snapshot->info.vdpBusy    = vdpDebugCommandRunning();
     time64 = boardSystemTime64();
     snapshot->breakpointTested = r800DebugBreakpointTested();
     snapshot->info.pc         = pc;
@@ -1822,6 +1876,47 @@ int boardSnapshotDelete(const char* name)
         return BOARD_SNAPSHOT_NONE;
     }
     snapshotDrop(snapshot);
+    return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotRead(const char* name, const UInt8* live, UInt8* dst, UInt32 size)
+{
+    Snapshot* snapshot;
+    char zip[32];
+
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    snapshotZipName(name, zip);
+    if ((snapshot = snapshotFind(name)) == NULL || !memZipFileExists(zip)) {
+        return BOARD_SNAPSHOT_NONE;
+    }
+    while (size > 0) {
+        const SnapshotSpan* span = snapshot->spans;
+        const SnapshotSpan* end  = span + snapshot->spanCount;
+        UInt32 at;
+        UInt32 length;
+
+        while (span < end && (live < span->live || live >= span->live + span->length)) {
+            span++;
+        }
+        if (span == end) {
+            return BOARD_SNAPSHOT_NOT_INCLUDED;
+        }
+        at     = (UInt32)(live - span->live);
+        length = span->length - at < size ? span->length - at : size;
+        if (span->part[0] == 0) {
+            memset(dst, 0, length);
+        }
+        else if (memZipFileRead(zip, span->part, (int)(span->offset + at), dst, (int)length) !=
+                 (int)length)
+        {
+            return BOARD_SNAPSHOT_NOT_INCLUDED;
+        }
+        live += length;
+        dst  += length;
+        size -= length;
+    }
     return BOARD_SNAPSHOT_OK;
 }
 
