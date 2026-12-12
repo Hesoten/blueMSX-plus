@@ -1902,17 +1902,35 @@ static UInt8 read(VDP* vdp, UInt16 ioPort)
     return readNoTimingCheck(vdp, ioPort);
 }
 
-static UInt8 peekStatus(VDP* vdp, UInt16 ioPort)
+/* A status register of a V99x8 with the command engine's part, from fields only: a CPU read
+** of S#7 clears TR. */
+static UInt8 statusWithCommand(VDP* vdp, int index)
+{
+    switch (index) {
+    case 2:
+        return vdp->vdpStatus[2] | vdpGetStatus(vdp->cmdEngine);
+    case 7:
+        return vdpCmdPeek(vdp->cmdEngine, 0x0c, 0);
+    case 8:
+        return (UInt8)vdpGetBorderX(vdp->cmdEngine);
+    case 9:
+        return (UInt8)(vdpGetBorderX(vdp->cmdEngine) >> 8) | 0xfe;
+    default:
+        return vdp->vdpStatus[index];
+    }
+}
+
+/* The value a CPU read would give now, with nothing cleared; call after a sync. */
+static UInt8 statusAsRead(VDP* vdp, int index)
 {
     UInt8 vdpStatus;
 
-    sync(vdp, boardSystemTime());
-    if (vdp->vdpVersion == VDP_TMS9929A || vdp->vdpVersion == VDP_TMS99x8A || vdp->vdpVersion == VDP_TMS9918A) {
-        return vdp->vdpStatus[0];
+    if (vdpIsMsx1Vdp(vdp)) {
+        return vdp->vdpStatus[index];
     }
-    vdpStatus = vdp->vdpStatus[vdp->vdpRegs[15]];
+    vdpStatus = statusWithCommand(vdp, index);
 
-    switch(vdp->vdpRegs[15]) {
+    switch (index) {
     case 1: 
         if (vdp->vdpRegs[0] & 0x10) {
             if (boardGetInt(vdp->intIE1)) {
@@ -1929,7 +1947,7 @@ static UInt8 peekStatus(VDP* vdp, UInt16 ioPort)
     case 2:
         {
             UInt32 frameTime = boardSystemTime() - vdp->frameStartTime;
-            vdpStatus |= 0x40 | 0x20 | vdpGetStatus(vdp->cmdEngine);
+            vdpStatus |= 0x40 | 0x20;
             if (vdp->drawArea || (frameTime - ((vdp->firstLine - 1) * HPERIOD + vdp->leftBorder - 10) < 4 * HPERIOD)) {
                 vdpStatus &= ~0x40;
             }
@@ -1946,22 +1964,15 @@ static UInt8 peekStatus(VDP* vdp, UInt16 ioPort)
     case 6:
         vdpStatus |= 0xfc;
         break;
-
-    case 7: 
-        /* Only a CPU read clears TR. */
-        vdpStatus = vdpCmdPeek(vdp->cmdEngine, 0x0c, 0);
-        break;
-
-    case 8: 
-        vdpStatus = (UInt8)vdpGetBorderX(vdp->cmdEngine);
-        break;
-
-    case 9: 
-        vdpStatus = (UInt8)(vdpGetBorderX(vdp->cmdEngine) >> 8) | 0xfe;
-        break;
     }
 
     return vdpStatus;
+}
+
+static UInt8 peekStatus(VDP* vdp, UInt16 ioPort)
+{
+    sync(vdp, boardSystemTime());
+    return statusAsRead(vdp, vdpIsMsx1Vdp(vdp) ? 0 : vdp->vdpRegs[15]);
 }
 
 static const DebugTraceField tracePageFields[] = {
@@ -3331,7 +3342,7 @@ static void dbgRegisterLayout(VDP* vdp, int* regCount, int* cmdRegCount,
         *regCount       = vdp->vdpVersion == VDP_V9938 ? 24 : 32;
         *cmdRegCount    = 15;
         *paletteCount   = 16;
-        *statusRegCount = 9;
+        *statusRegCount = 10;
     }
     else {
         *regCount       = 8;
@@ -3767,19 +3778,16 @@ static int captureBanks(int index, VdpDebugState* out, int bank, int aux, int an
     out->screenOn    = vdp->screenOn;
     out->blinkFlag   = vdp->blinkFlag;
     out->regCount    = regCount;
-    out->statusCount = statusRegCount > 1 ? 10 : 1;
+    out->statusCount = statusRegCount;
     out->cmdRegCount = cmdRegCount;
 
     memcpy(out->regs, vdp->vdpRegs, sizeof(out->regs));
     memcpy(out->status, vdp->vdpStatus, sizeof(out->status));
     memset(out->cmdRegs, 0, sizeof(out->cmdRegs));
     if (statusRegCount > 1 && vdp->cmdEngine != NULL) {
-        /* Stored flags plus the command engine's, from fields only:
-        ** peekStatus syncs and vdpGetColor clears TR. */
-        out->status[2] |= vdpGetStatus(vdp->cmdEngine);
-        out->status[7]  = vdpCmdPeek(vdp->cmdEngine, 0x0c, 0);
-        out->status[8]  = (UInt8)vdpGetBorderX(vdp->cmdEngine);
-        out->status[9]  = (UInt8)(vdpGetBorderX(vdp->cmdEngine) >> 8) | 0xfe;
+        for (i = 0; i < out->statusCount; i++) {
+            out->status[i] = statusWithCommand(vdp, i);
+        }
         for (i = 0; i < cmdRegCount && i < (int)sizeof(out->cmdRegs); i++) {
             out->cmdRegs[i] = vdpCmdPeek(vdp->cmdEngine, (UInt8)i, 0);
         }
@@ -4609,7 +4617,7 @@ static void getDebugInfo(VDP* vdp, DbgDevice* dbgDevice)
     for (i = 0; i < statusRegCount; i++) {
         char reg[4];
         sprintf(reg, "S%d", i);
-        dbgRegisterBankAddRegister(regBank, regOffset++, reg, 8, vdp->vdpStatus[i]);
+        dbgRegisterBankAddRegister(regBank, regOffset++, reg, 8, statusAsRead(vdp, i));
     }
 
     frameTime = boardSystemTime() - vdp->frameStartTime;
