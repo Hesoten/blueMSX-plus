@@ -25,6 +25,8 @@
 
 #include "MsxTypes.h"
 
+/* How a noise's shift register moves on: as in the AY-3-8910 or the YM2608. */
+enum { SOUND_NOISE_AY, SOUND_NOISE_OPN };
 #define SOUND_MSX_TONE_CLOCK 111861     /* 3.58 MHz / 32 */
 
 /* The PSG's noise: a shift register that moves on each time phase passes 1 << 28. */
@@ -33,6 +35,7 @@ typedef struct {
     UInt32 step;        /* added for each frame */
     UInt32 shift;
     UInt32 bit;         /* what it puts out, 0 or 1 */
+    UInt8  rule;        /* SOUND_NOISE_* */
 } SoundPsgNoise;
 
 /* The generators as they were before the first frame of the last update. */
@@ -131,11 +134,12 @@ typedef struct {
 
 typedef struct SoundFmState {
     SoundFmChannel ch[18];
-    SoundDrum drum[5];  /* in the order of the chip's voices */
+    SoundDrum drum[6];  /* in the order of the chip's voices */
     UInt8  channels, drums;
     UInt8  rhythm;      /* the drums are in use */
     UInt8  panned;      /* pan is used */
-    UInt8  opm;         /* 4 operators in the order and connections of the OPM */
+    UInt8  opm;         /* 4 operators in the order and connections of the OPM and OPN */
+    UInt8  sampledDrums;    /* the drums are samples without an envelope: stage, envelope and total say nothing */
 } SoundFmState;
 
 /* A delta-T ADPCM channel; addresses in bytes. */
@@ -193,12 +197,24 @@ static __inline void soundPsgNoiseNext(SoundPsgNoise* noise)
     noise->shift = (noise->shift ^ (0x24000 * (noise->shift & 1))) >> 1;
 }
 
+/* For pictures: by the chip's own rule. */
+static __inline void soundPsgNoiseMove(SoundPsgNoise* noise)
+{
+    if (noise->rule == SOUND_NOISE_OPN) {
+        noise->shift = (noise->shift ^ (((noise->shift ^ (noise->shift >> 3)) & 1) << 17)) >> 1;
+        noise->bit   = noise->shift & 1;
+    }
+    else {
+        soundPsgNoiseNext(noise);
+    }
+}
+
 static __inline void soundPsgNoiseAdvance(SoundPsgNoise* noise, UInt32 frames)
 {
     UInt64 phase = noise->phase + (UInt64)noise->step * frames;
 
     for (; phase >> 28; phase -= 0x10000000) {
-        soundPsgNoiseNext(noise);
+        soundPsgNoiseMove(noise);
     }
     noise->phase = (UInt32)phase;
 }

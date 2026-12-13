@@ -88,7 +88,7 @@ static void drawNoise(const PanelContext& k, float x0, float x1, float top, floa
         if (i < cells) {
             if (start < half) seen |= noise.bit ? 2 : 1;
             for (; next < end; next += 0x10000000 / (double)noise.step) {
-                soundPsgNoiseNext(&noise);
+                soundPsgNoiseMove(&noise);
                 if (next < half) seen |= noise.bit ? 2 : 1;
             }
             if (end > half) seen |= 1;

@@ -521,10 +521,12 @@ struct FmKind {
 
 static const char* const opNames[2]  = { "M", "C" };
 static const char* const opmNames[4] = { "M1", "C1", "M2", "C2" };
+static const char* const opnNames[4] = { "S1", "S2", "S3", "S4" };
 static const FmKind kinds[] = {
     { MIXER_CHANNEL_MSXMUSIC,   TILE_TWO,   9,  3, 5, true,  false, false, opNames },
     { MIXER_CHANNEL_MSXAUDIO,   TILE_TWO,   9,  3, 5, true,  true,  false, opNames },
     { MIXER_CHANNEL_YAMAHA_SFG, TILE_FOUR,  8,  4, 0, false, false, false, opmNames },
+    { MIXER_CHANNEL_OPNA_FM,    TILE_FOUR,  6,  3, 6, true,  true,  false, opnNames },
     { MIXER_CHANNEL_MOONSOUND,  TILE_SMALL, 18, 6, 5, true,  false, true,  opNames }
 };
 
@@ -735,11 +737,17 @@ static float drumLevel(const SoundOpllState& s, int i, FmMemory& m, Tip& tip)
     return fmaxf(scopeHeight(outputOf(op)), flash(m, i, s.keyOns[9 + i], scopeHeight(amplitudeOf(op.totalDb))));
 }
 
-static float drumLevel(const SoundFmState& s, int i, FmMemory& m, Tip& tip)
+/* line: its voice's samples, the only thing to go by for a drum without an envelope; full: their full volume. */
+static float drumLevel(const PanelContext& k, const SoundFmState& s, int i, int line, float full, FmMemory& m, Tip& tip)
 {
     const SoundDrum& d = s.drum[i];
     float at = scopeHeight(amplitudeOf(d.total / 32.0f));
 
+    if (s.sampledDrums) {
+        const int LATELY = 512;
+        static float samples[LATELY];
+        return full > 0 && feedSamples(k.handle, line, LATELY, 0, samples) ? scopeHeight(centreSamples(samples, LATELY) / full) : 0;
+    }
     char text[16];
     snprintf(text, sizeof(text), "%.1f", -d.total / 32.0f);
     tip.add(TS_AV_VOLUME_DB_PART, (const char*)text);
@@ -834,7 +842,7 @@ void drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipS
         keepPast(k, m.trail[i], waves[i], tick);
     }
     for (int i = 0; i < f.drums; i++) {
-        drums[i] = opll ? drumLevel(s.opll, i, m, drumTips[i]) : drumLevel(s.fm, i, m, drumTips[i]);
+        drums[i] = opll ? drumLevel(s.opll, i, m, drumTips[i]) : drumLevel(k, s.fm, i, f.channels + i, s.adpcm.full, m, drumTips[i]);
     }
     m.frame = ImGui::GetFrameCount();
     countKeys(k, views, f.channels);

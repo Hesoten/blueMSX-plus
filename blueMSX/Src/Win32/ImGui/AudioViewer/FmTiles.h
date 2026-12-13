@@ -34,7 +34,7 @@ extern "C" {
 
 namespace sound {
 
-const int FM_CHANNELS = 18, FM_DRUMS = 5;
+const int FM_CHANNELS = 18, FM_DRUMS = 6;
 
 /* An envelope's curve, worked out anew only when its rates or its sustain level change. */
 struct EnvelopeShape {
