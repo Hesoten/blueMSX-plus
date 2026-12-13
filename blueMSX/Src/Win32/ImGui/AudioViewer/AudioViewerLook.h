@@ -102,11 +102,13 @@ constexpr float FM_DOT_RADIUS = 2.8f, FM_SILENT = 0.004f;   /* the last is an am
 /* Box fill: a heard operator's at silence, what full level adds to it, and a modulator's at full strength. */
 constexpr float FM_HEARD_FILL = 0.12f, FM_HEARD_LEVEL = 0.5f, FM_MODULATOR_FILL = 0.3f;
 constexpr float FOUR_DIAGRAM_HEIGHT = 52, FOUR_WAVE_HEIGHT = 34;    /* tiles of four operators */
+constexpr float SMALL_DIAGRAM_HEIGHT = 24, SMALL_ENVELOPE_HEIGHT = 26, SMALL_WAVE_HEIGHT = 36;
+constexpr float PAIR_WIDE = 140, PAIR_DIAGRAM_WIDTH = 106;   /* a tile this wide puts a pair's envelopes beside its diagram */
 constexpr float GROUP_LABEL = 16, PAD_HEIGHT = 26, PAD_STRENGTH = 0.85f;
 
 /* ---- samples ---- */
 constexpr float MEMORY_ROW = 17, MEMORY_BAR = 10, MEMORY_GAP = 3, MEMORY_NAME = 32;
-constexpr float SAMPLE_HEIGHT = 34;
+constexpr float SAMPLE_HEIGHT = 34, WAVE_SAMPLE_HEIGHT = 40, CELL_HEIGHT = 42;
 constexpr float SAMPLE_AGAIN = 0.25f;   /* a sample struck again is read again after this, as its memory may have changed */
 constexpr unsigned SAMPLE_LONG = 32768; /* bytes; a longer one waits that long after the last one read too */
 

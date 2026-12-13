@@ -46,6 +46,9 @@
  */
 
 #include "OpenMsxYMF262.h"
+extern "C" {
+#include "SoundOpl.h"
+}
 #include <cmath>
 #include <cstring>
 
@@ -2442,4 +2445,52 @@ void YMF262::saveState()
     }
 
     saveStateClose(state);
+}
+
+void YMF262::outputBits(int ch, bool& left, bool& right) const
+{
+	left  = pan[4 * ch] != 0;
+	right = pan[4 * ch + 1] != 0;
+	if (ch % 9 < 3 && channels[ch].extended) {
+		bool first = channels[ch].slots[SLOT1].CON || channels[ch + 3].slots[SLOT1].CON;	// all but 1-2-3-4
+		left  = (first && left) || pan[4 * (ch + 3)] != 0;
+		right = (first && right) || pan[4 * (ch + 3) + 1] != 0;
+	}
+}
+
+float YMF262::readState(SoundFmState& fm, const UInt8* drumOns) const
+{
+	static const UInt8 stages[5] = { SOUND_OFF, SOUND_RELEASE, SOUND_SUSTAIN, SOUND_DECAY, SOUND_ATTACK };
+
+	fm.channels = 18;
+	fm.panned   = 1;
+	for (int i = 0; i < 18; i++) {
+		SoundFmChannel& c = fm.ch[i];
+		bool left, right;
+		outputBits(i, left, right);
+		soundOplChannel(&c, reg + 256 * (i / 9), i % 9, 8);
+		c.pan = left && right ? 0 : left ? -100 : right ? 100 : SOUND_PAN_NONE;
+		for (int n = 0; n < 2; n++) {
+			const YMF262Slot& slot = channels[i].slots[n];
+			SoundFmOperator& op = c.op[n];
+			// 0.1875 dB a step
+			op.stage    = stages[slot.state];
+			op.envelope = (UInt16)(slot.volume * 6);
+			op.total    = (UInt16)(slot.TLL * 6);
+			op.wave     = slot.waveform_number;
+		}
+	}
+	for (int i = 0; i < 18; i++) {
+		if (i % 9 < 3 && channels[i].extended) {
+			SoundFmChannel& c = fm.ch[i];
+			SoundFmChannel& second = fm.ch[i + 3];
+			c.operators  = 4;
+			c.connection = c.connection * 2 + second.connection;
+			c.op[2] = second.op[0];
+			c.op[3] = second.op[1];
+			second.operators = 0;
+		}
+	}
+	soundOplDrums(&fm, reg, drumOns);
+	return 4084 * 21 * (mixL + mixR) / 2 / 256.0f;
 }

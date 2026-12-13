@@ -586,6 +586,14 @@ static void advanceLevels(SoundChipState& s, const SoundChipState& before, float
                          s.fm.ch[i].keyOns != before.fm.ch[i].keyOns, part);
         }
     }
+    for (int i = 0; i < 24 && (s.parts & before.parts & SOUND_PART_WAVE); i++) {
+        SoundWaveChannel& c = s.wave.ch[i];
+        const SoundWaveChannel& b = before.wave.ch[i];
+        advanceLevel(c.envelope, b.envelope, c.stage, c.keyOns != b.keyOns, part);
+        if (c.keyOns == b.keyOns && c.position > b.position) {
+            c.position = (UInt16)(b.position + (c.position - b.position) * part);
+        }
+    }
     if ((s.parts & before.parts & SOUND_PART_ADPCM) && s.adpcm.keyOns == before.adpcm.keyOns && s.adpcm.position > before.adpcm.position) {
         s.adpcm.position = before.adpcm.position + (UInt32)((s.adpcm.position - before.adpcm.position) * part);
     }

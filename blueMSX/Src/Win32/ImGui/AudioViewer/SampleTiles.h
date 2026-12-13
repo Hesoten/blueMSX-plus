@@ -1,6 +1,6 @@
 /*****************************************************************************
 **
-** Samples in the Audio Viewer: ADPCM channels.
+** Samples in the Audio Viewer: ADPCM channels and the WAVE part of the OPL4.
 ** Copyright (C) 2026 Hesoten
 ** See https://github.com/Hesoten/blueMSX-plus for change history.
 **
@@ -32,7 +32,7 @@ extern "C" {
 
 namespace sound {
 
-/* The ADPCM channel as an item of a panel. */
+/* Items of a panel: a WAVE channel, counted on from this one; or the ADPCM channel. */
 const int SAMPLE_ITEM = 300;
 const int SAMPLE_COLUMNS = 512;
 
@@ -47,14 +47,21 @@ struct SampleOverview {
 
 /* What the pictures of one chip's samples remember between frames. */
 struct SampleMemory {
-    SampleOverview adpcm;
+    SampleOverview adpcm, wave;
+    int    selected = 0;            /* the WAVE channel whose sample is shown */
+    std::vector<UInt32> starts;     /* of the samples in the ROM's table */
 };
 
 /* Heights in px of the look. */
 float adpcmHeight();
+float waveHeight(float scale, float w);
 
 /* voice: the mixer's, or NULL. line: its samples in the feed. */
 void  drawAdpcm(PanelContext& k, ImVec2 at, float w, const SoundAdpcmState& s, const MixerVoiceInfo* voice, int line,
+                SampleMemory& m);
+/* The 24 channels, the memory, and the sample of the channel under the mouse or the last one clicked.
+** voices: the mixer's from the first channel on; line: the first channel's samples in the feed. */
+void  drawWaves(PanelContext& k, ImVec2 at, float w, const SoundWaveState& s, const MixerVoiceInfo* voices, int count, int line,
                 SampleMemory& m);
 
 }

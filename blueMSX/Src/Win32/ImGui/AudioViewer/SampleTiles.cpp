@@ -1,6 +1,6 @@
 /*****************************************************************************
 **
-** Samples in the Audio Viewer: ADPCM channels.
+** Samples in the Audio Viewer: ADPCM channels and the WAVE part of the OPL4.
 ** Copyright (C) 2026 Hesoten
 ** See https://github.com/Hesoten/blueMSX-plus for change history.
 **
@@ -20,6 +20,7 @@
 **
 ******************************************************************************
 */
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +35,8 @@ namespace sound {
 
 static const float ADPCM_TILE = look::TILE_PAD_TOP + look::TILE_HEAD + look::MEMORY_ROW + look::MEMORY_GAP +
                                 look::SAMPLE_HEIGHT + look::TILE_PAD;
+static const float CELL_GAP = 4;
+static const UInt32 HEADER = 12;        /* bytes of a WAVE sample's entry in the table at the start of the ROM */
 
 /* ---- sample memory ----------------------------------------------------- */
 
@@ -111,14 +114,24 @@ static void readAdpcm(SampleOverview& o, const std::vector<UInt8>& data)
     }
 }
 
+static void readPcm(SampleOverview& o, const std::vector<UInt8>& data, int bits, UInt32 count)
+{
+    OverviewWriter out(o, count);
+    for (UInt32 i = 0; i < count; i++) {
+        const UInt8* d = data.data() + (bits == 8 ? i : bits == 12 ? i / 2 * 3 + (i & 1 ? 2 : 0) : 2 * i);
+        out.add((Int8)d[0] / 128.0f);
+    }
+}
+
 static bool readMemory(const PanelContext& k, UInt32 address, UInt32 count, std::vector<UInt8>& out)
 {
     out.assign(count, 0);
     return mixerReadMemory(mixerGetGlobalMixer(), k.handle, address, out.data(), count) > 0;
 }
 
-/* From its start to its end; o NULL: not known. head: 0 to 1, or less for none. */
-static void drawSample(const PanelContext& k, const Box& well, const SampleOverview* o, float head, ImU32 colour)
+/* From its start to its end; o NULL: not known. head: 0 to 1, or less for none; loop: the same of where it goes on after the end. */
+static void drawSample(const PanelContext& k, const Box& well, const SampleOverview* o, float head, float loop, ImU32 colour,
+                       ImU32 headColour)
 {
     float middle = (well.a.y + well.b.y) / 2, half = well.h() / 2 - k.px(3), t = k.thin();
 
@@ -148,9 +161,14 @@ static void drawSample(const PanelContext& k, const Box& well, const SampleOverv
         k.dl->AddRectFilled(ImVec2(x, y0), ImVec2(x + t, y1 > y0 + t ? y1 : y0 + t), colour);
     }
     k.dl->PopDrawFlag();
+    if (loop >= 0 && loop < 1) {
+        float x = k.snap(well.a.x + well.w() * loop), y = well.a.y + k.px(2), flag = k.px(6);
+        k.dl->AddRectFilled(ImVec2(x, y), ImVec2(x + t, well.b.y - k.px(2)), k.c.dim);
+        k.dl->AddTriangleFilled(ImVec2(x, y), ImVec2(x + flag, y), ImVec2(x, y + flag), k.c.dim);
+    }
     if (head >= 0) {
         float x = k.snap(well.a.x + (well.w() - 2 * t) * (head < 1 ? head : 1));
-        k.dl->AddRectFilled(ImVec2(x, well.a.y + k.px(1)), ImVec2(x + 2 * t, well.b.y - k.px(1)), k.c.text);
+        k.dl->AddRectFilled(ImVec2(x, well.a.y + k.px(1)), ImVec2(x + 2 * t, well.b.y - k.px(1)), headColour);
     }
 }
 
@@ -247,8 +265,200 @@ void drawAdpcm(PanelContext& k, ImVec2 at, float w, const SoundAdpcmState& s, co
                   ui::WithAlpha(k.c.dim, 128), t);
     }
     else {
-        drawSample(k, well, placed && isOf(m.adpcm, s.start, length) ? &m.adpcm : NULL, head, colour);
+        drawSample(k, well, placed && isOf(m.adpcm, s.start, length) ? &m.adpcm : NULL, head, -1, colour, k.c.text);
     }
+}
+
+/* ---- WAVE -------------------------------------------------------------- */
+
+static int cellColumns(float scale, float w)
+{
+    return narrow(scale, w) ? 6 : 12;
+}
+
+float waveHeight(float scale, float w)
+{
+    return 24 / cellColumns(scale, w) * (look::CELL_HEIGHT + CELL_GAP) + 2 + 2 * look::MEMORY_ROW + look::MEMORY_GAP + look::WAVE_SAMPLE_HEIGHT;
+}
+
+static float amplitudeOf(const SoundWaveChannel& c)
+{
+    float db = (c.envelope + c.total) / 32.0f;
+    return c.stage == SOUND_OFF || !c.heard || db >= 60 ? 0 : powf(10, -db / 20);     /* the chip is silent below -60 dB */
+}
+
+/* HELD: on by its registers, but its samples in the feed do not change, as for a key held on a sample whose
+** loop repeats one value. In a rewind or a pause the feed repeats its last window, so each slot keeps its state. */
+enum WaveState { WAVE_OFF, WAVE_HELD, WAVE_SOUNDING };
+
+static WaveState stateOf(const PanelContext& k, const SoundWaveChannel& c, const MixerVoiceInfo* voice, int line)
+{
+    static float s[2 * SCOPE_HALF];     /* UI thread only */
+    if (amplitudeOf(c) <= 0) {
+        return WAVE_OFF;
+    }
+    if (voice == NULL || voice->silenced) {
+        return WAVE_SOUNDING;   /* no line in the feed, or a muted one that stays at zero: go by the registers */
+    }
+    bool moves = feedSamples(k.handle, line, SCOPE_HALF, SCOPE_HALF, s) && centreSamples(s, 2 * SCOPE_HALF) > 0;
+    return moves ? WAVE_SOUNDING : WAVE_HELD;
+}
+
+static UInt32 bytesOf(const SoundWaveChannel& c)
+{
+    return (UInt32)c.end * c.bits / 8;
+}
+
+static const int ROM_TONES = 384;       /* those before this number are the ROM's own, the others where the program has put their table */
+
+static void waveTooltip(const SoundWaveState& s, int i)
+{
+    const SoundWaveChannel& c = s.ch[i];
+    char tip[96], pan[24];
+
+    panText(c.pan, pan, sizeof(pan));
+    textf(tip, sizeof(tip), ts(TS_AV_TONE_NUMBER), (int)c.wave, c.wave >= ROM_TONES && s.table >= s.ramStart ? "RAM" : "ROM");
+    snprintf(tip + strlen(tip), sizeof(tip) - strlen(tip), "\n%d bit\n%s", (int)c.bits, pan);
+    itemTip(tip);
+}
+
+static void drawCell(PanelContext& k, const Box& cell, int i, const SoundWaveState& s, const MixerVoiceInfo* voice, WaveState state,
+                     SampleMemory& m)
+{
+    const SoundWaveChannel& c = s.ch[i];
+    char  text[8];
+    int   item = SAMPLE_ITEM + i;
+    float level = state == WAVE_SOUNDING ? scopeHeight(amplitudeOf(c)) : 0, round = k.snap(k.px(look::TILE_ROUND));
+    ImU32 colour = voice && voice->silenced ? k.c.dim : k.c.wave;
+    const char* name = voice ? voice->name : "";
+
+    ImGui::SetCursorScreenPos(cell.a);
+    ImGui::PushID(item);
+    if (ImGui::InvisibleButton("cell", ImVec2(cell.w(), cell.h()))) m.selected = i;
+    if (ImGui::IsItemHovered()) k.hoverNext = item;
+    waveTooltip(s, i);
+    ImGui::PopID();
+
+    k.dl->AddRectFilled(cell.a, cell.b, k.c.tile, round);
+    if (level > 0) {
+        k.dl->PushClipRect(ImVec2(cell.a.x, k.snap(cell.b.y - cell.h() * level)), cell.b, true);
+        k.dl->AddRectFilled(cell.a, cell.b, ui::WithAlpha(colour, 140), round);
+        k.dl->PopClipRect();
+    }
+    bool chosen = m.selected == i;
+    k.dl->AddRect(cell.a, cell.b, chosen ? k.c.text : k.hovered == item ? ui::Over(ui::WithAlpha(k.c.text, 128), k.c.card) : k.c.tileEdge,
+                  round, k.thin());
+    float middle = (cell.a.x + cell.b.x) / 2;
+    snprintf(text, sizeof(text), "#%03d", (int)c.wave);
+    drawText(k, ImVec2(middle - textWidth(TEXT_NAME, name) / 2, cell.a.y + k.px(9)), TEXT_NAME, k.c.text, name);
+    drawText(k, ImVec2(middle - textWidth(TEXT_MARK, text) / 2, cell.a.y + k.px(22)), TEXT_MARK,
+             state != WAVE_OFF ? k.c.text : k.c.dim, text);
+    if (c.pan != SOUND_PAN_NONE) {
+        float half = k.px(10), y = k.snap(cell.a.y + k.px(34)), t = k.thin();
+        k.dl->AddRectFilled(ImVec2(k.snap(middle - half), y), ImVec2(k.snap(middle + half), y + t), k.c.dim);
+        k.dl->AddRectFilled(ImVec2(k.snap(middle), y - k.px(2)), ImVec2(k.snap(middle) + t, y + k.px(2) + t), k.c.dim);
+        k.dl->AddCircleFilled(ImVec2(middle + half * c.pan / 100, y + t / 2), k.px(look::PAN_DOT_RADIUS), k.c.text);
+    }
+}
+
+/* Where the samples of the ROM's own table begin, as places of the bar. */
+static void drawTable(const PanelContext& k, const Box& bar, UInt32 size, SampleMemory& m)
+{
+    if (m.starts.empty()) {
+        std::vector<UInt8> table;
+        readMemory(k, 0, ROM_TONES * HEADER, table);
+        for (int i = 0; i < ROM_TONES; i++) {
+            const UInt8* d = table.data() + i * HEADER;
+            m.starts.push_back((d[0] & 0x3f) << 16 | d[1] << 8 | d[2]);
+        }
+        std::sort(m.starts.begin(), m.starts.end());
+    }
+    float last = -10;
+    for (UInt32 start : m.starts) {
+        float x = k.snap(placeIn(bar, start, size));
+        if (start < size && x >= last + k.px(2)) {
+            k.dl->AddRectFilled(ImVec2(x, bar.a.y), ImVec2(x + k.thin(), bar.b.y), ui::WithAlpha(k.c.faint, 128));
+            last = x;
+        }
+    }
+}
+
+/* The ROM above, the RAM below, each channel's sample with its loop point and where it is played. */
+static void drawMap(PanelContext& k, ImVec2 at, float right, const SoundWaveState& s, const MixerVoiceInfo* voices, int count,
+                    const WaveState* state, SampleMemory& m)
+{
+    Box    bars[2];
+    UInt32 from[2] = { 0, s.ramStart }, size[2] = { s.romSize, s.ramSize };
+    float  t = k.thin();
+
+    for (int r = 0; r < 2; r++) {
+        bars[r] = memoryRow(k, ImVec2(at.x, at.y + r * k.px(look::MEMORY_ROW)), right, r == 0 ? "ROM" : "RAM");
+        if (r == 0) drawTable(k, bars[0], size[0], m);
+    }
+    for (int i = 0; i < 24; i++) {
+        const SoundWaveChannel& c = s.ch[i];
+        bool  chosen = k.hovered == SAMPLE_ITEM + i || m.selected == i;
+        int   r = c.start >= s.ramStart;
+        if ((state[i] == WAVE_OFF && !chosen) || c.start - from[r] >= size[r] || c.end == 0) continue;
+        ImU32 colour = state[i] != WAVE_SOUNDING || (i < count && voices[i].silenced) ? k.c.dim : k.c.wave;
+        float x0 = k.snap(placeIn(bars[r], c.start - from[r], size[r]));
+        float x1 = k.snap(placeIn(bars[r], c.start - from[r] + bytesOf(c), size[r]));
+        x1 = x1 < x0 + k.px(3) ? x0 + k.px(3) : x1;
+        Box   b = { ImVec2(x0, bars[r].a.y), ImVec2(x1, bars[r].b.y) };
+        k.dl->AddRectFilled(b.a, b.b, ui::WithAlpha(colour, state[i] != WAVE_OFF ? 115 : 64));
+        if (chosen) k.dl->AddRect(ImVec2(b.a.x - t, b.a.y - t), ImVec2(b.b.x + t, b.b.y + t), k.c.text, 0, t);
+        if (state[i] != WAVE_OFF) {
+            float x = k.snap(x0 + (x1 - x0 - 2 * t) * (c.position < c.end ? (float)c.position / c.end : 1));
+            k.dl->AddRectFilled(ImVec2(x, b.a.y - k.px(2)), ImVec2(x + 2 * t, b.b.y + k.px(2)),
+                                chosen && state[i] == WAVE_SOUNDING ? k.c.text : colour);
+        }
+        ImGui::SetCursorScreenPos(b.a);
+        ImGui::PushID(1000 + i);
+        if (ImGui::InvisibleButton("part", ImVec2(b.w(), b.h()))) m.selected = i;
+        if (ImGui::IsItemHovered()) k.hoverNext = SAMPLE_ITEM + i;
+        waveTooltip(s, i);
+        ImGui::PopID();
+    }
+}
+
+void drawWaves(PanelContext& k, ImVec2 at, float w, const SoundWaveState& s, const MixerVoiceInfo* voices, int count, int line,
+               SampleMemory& m)
+{
+    WaveState state[24];
+    int   columns = cellColumns(k.scale, w), shown = m.selected;
+    float gap = k.px(CELL_GAP), each = (w - gap * (columns - 1)) / columns, height = k.snap(k.px(look::CELL_HEIGHT));
+
+    if (k.hovered >= SAMPLE_ITEM && k.hovered < SAMPLE_ITEM + 24) {
+        shown = k.hovered - SAMPLE_ITEM;
+    }
+    for (int i = 0; i < 24; i++) {
+        state[i] = stateOf(k, s.ch[i], i < count ? &voices[i] : NULL, line + i);
+    }
+    for (int i = 0; i < 24; i++) {
+        Box cell;
+        cell.a = ImVec2(k.snap(at.x + i % columns * (each + gap)), k.snap(at.y + i / columns * k.px(look::CELL_HEIGHT + CELL_GAP)));
+        cell.b = ImVec2(k.snap(cell.a.x + each), cell.a.y + height);
+        drawCell(k, cell, i, s, i < count ? &voices[i] : NULL, state[i], m);
+    }
+    float y = at.y + 24 / columns * k.px(look::CELL_HEIGHT + CELL_GAP) + k.px(2);
+    drawMap(k, ImVec2(at.x, y), at.x + w, s, voices, count, state, m);
+
+    const SoundWaveChannel& c = s.ch[shown];
+    y += k.px(2 * look::MEMORY_ROW + look::MEMORY_GAP);
+    Box   well = { ImVec2(k.snap(at.x + k.px(look::MEMORY_NAME)), k.snap(y)), ImVec2(k.snap(at.x + w), k.snap(y) + k.snap(k.px(look::WAVE_SAMPLE_HEIGHT))) };
+    bool  on = state[shown] == WAVE_SOUNDING, held = state[shown] != WAVE_OFF && c.end > 0, silenced = shown < count && voices[shown].silenced;
+    if (c.end > 0 && outdated(k, m.wave, c.start, bytesOf(c), c.bits, c.keyOns + 256 * shown)) {
+        std::vector<UInt8> data;
+        if (readMemory(k, c.start, bytesOf(c) + 3, data)) readPcm(m.wave, data, c.bits, c.end);
+    }
+    ImGui::SetCursorScreenPos(well.a);
+    ImGui::InvisibleButton("sample", ImVec2(well.w(), well.h()));
+    if (ImGui::IsItemHovered()) k.hoverNext = SAMPLE_ITEM + shown;     /* keeps it shown while the mouse is on it */
+    waveTooltip(s, shown);
+    drawText(k, ImVec2(at.x, (well.a.y + well.b.y) / 2), TEXT_NAME, k.c.text, shown < count ? voices[shown].name : "");
+    drawSample(k, well, c.end > 0 && isOf(m.wave, c.start, bytesOf(c)) ? &m.wave : NULL,
+               held ? (float)c.position / c.end : -1, c.end > 0 ? (float)c.loop / c.end : -1,
+               ui::WithAlpha(silenced || !on ? k.c.dim : k.c.wave, held ? 255 : 140), on ? k.c.text : k.c.dim);
 }
 
 }

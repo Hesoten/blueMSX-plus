@@ -35,6 +35,7 @@
 extern "C" {
 #include "Board.h"
 #include "SaveState.h"
+#include "SoundOpl.h"
 #include "Language.h"
 }
 
@@ -53,6 +54,8 @@ struct Moonsound {
     Moonsound() : voices(NULL), opl3latch(0), opl4latch(0),
         timerValue1(0), timerValue2(0), timerRef1(0xff), timerRef2(0xff) {
         memset(defaultBuffer, 0, sizeof(defaultBuffer));
+        memset(keyOns, 0, sizeof(keyOns));
+        memset(drumOns, 0, sizeof(drumOns));
     }
 
     Mixer* mixer;
@@ -75,6 +78,7 @@ struct Moonsound {
     UInt8  timerRef2;
     int opl3latch;
     UInt8 opl4latch;
+    UInt8 keyOns[18], drumOns[5];   /* for the tool windows */
 };
 
 
@@ -308,6 +312,32 @@ void moonsoundReset(Moonsound* moonsound)
     moonsoundTimerStart(moonsound, 4, 0, moonsound->timerRef2);
 }
 
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    const Moonsound* moonsound = (const Moonsound*)ref;
+
+    dst->voiceFull = moonsound->ymf262->readState(dst->fm, moonsound->drumOns);
+    for (int i = 0; i < 18; i++) {
+        dst->fm.ch[i].keyOns = moonsound->keyOns[i];
+    }
+    moonsound->ymf278->readState(dst->wave);
+    return SOUND_PART_FM | SOUND_PART_WAVE;
+}
+
+static UInt32 readMemory(void* ref, UInt32 address, UInt8* dst, UInt32 count)
+{
+    return ((Moonsound*)ref)->ymf278->copyMemory(address, dst, count);
+}
+
+/* Before the write: without NEW the FM part has one bank, whichever was selected. */
+static void countKeys(Moonsound* moonsound, UInt8 value)
+{
+    int   bank = moonsound->opl3latch >> 8 & moonsound->ymf262->peekReg(0x105) & 1;
+    UInt8 reg  = (UInt8)moonsound->opl3latch;
+
+    soundOplKeyOns(moonsound->keyOns + 9 * bank, bank ? NULL : moonsound->drumOns, reg, moonsound->ymf262->peekReg(bank << 8 | reg), value);
+}
+
 static Int32* moonsoundSync(void* ref, UInt32 count) 
 {
     Moonsound* moonsound = (Moonsound*)ref;
@@ -436,6 +466,7 @@ void moonsoundWrite(Moonsound* moonsound, UInt16 ioPort, UInt8 value)
 		case 1:
 		case 3: // write fm register
             mixerSync(moonsound->mixer);
+			countKeys(moonsound, value);
 			moonsound->ymf262->writeReg(moonsound->opl3latch, value, systemTime);
 			moonsound->ymf278->setBusyUntil(systemTime + 36);
 			break;
@@ -474,6 +505,8 @@ Moonsound* moonsoundCreate(Mixer* mixer, void* romData, int romSize, int sramSiz
 
     // Both chips meter in output units; the voice levels add up to the mix.
     moonsound->voices = mixerAttachVoices(mixer, moonsound->handle, 47, moonsoundVoiceNames, 1.0f);
+    mixerSetStateCallback(mixer, moonsound->handle, readState);
+    mixerSetMemoryCallback(mixer, moonsound->handle, readMemory);
     moonsound->ymf262->setVoices(moonsound->voices);
     moonsound->ymf278->setVoices(moonsound->voices, 23);
 

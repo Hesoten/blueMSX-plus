@@ -79,6 +79,7 @@ static const char* partName(const MixerInstanceInfo& i, const SoundChipState& s)
     if (i.type == MIXER_CHANNEL_Y8960) return "";
     switch (i.type) {
     case MIXER_CHANNEL_MSXAUDIO:   return "Y8950";
+    case MIXER_CHANNEL_MOONSOUND:  return "YMF278B";
     }
     if (s.parts & SOUND_PART_OPLL) return "YM2413";
     if (s.parts & SOUND_PART_SCC) return s.scc.sccPlus ? "K052539" : "K051649";

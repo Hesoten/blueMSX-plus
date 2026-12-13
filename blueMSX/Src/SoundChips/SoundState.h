@@ -63,7 +63,7 @@ typedef struct {
 } SoundSccState;
 
 enum {
-    SOUND_PART_PSG = 1, SOUND_PART_SCC = 2, SOUND_PART_OPLL = 4, SOUND_PART_FM = 8, SOUND_PART_ADPCM = 16,
+    SOUND_PART_PSG = 1, SOUND_PART_SCC = 2, SOUND_PART_OPLL = 4, SOUND_PART_FM = 8, SOUND_PART_ADPCM = 16, SOUND_PART_WAVE = 32,
     SOUND_PART_PSG2 = 64
 };
 
@@ -153,6 +153,26 @@ typedef struct SoundAdpcmState {
     UInt8  panned;
 } SoundAdpcmState;
 
+typedef struct {
+    UInt32 start;       /* byte address */
+    UInt16 loop, end;   /* samples */
+    UInt16 position;
+    UInt16 wave;        /* the tone's number, 0 to 511 */
+    UInt16 envelope, total;     /* attenuations in 1/32 dB */
+    UInt8  stage;
+    UInt8  bits;        /* 8, 12 or 16 a sample */
+    UInt8  keyOns;
+    Int8   pan;
+    UInt8  heard;       /* reaches at least one side after its pan and the PCM mix level */
+} SoundWaveChannel;
+
+typedef struct SoundWaveState {
+    SoundWaveChannel ch[24];
+    UInt32 romSize, ramSize;    /* the RAM comes after the ROM's address space */
+    UInt32 ramStart;
+    UInt32 table;               /* where the headers of the tones from 384 on are; 0: after the others in the ROM */
+} SoundWaveState;
+
 typedef struct SoundChipState {
     UInt32 parts;       /* SOUND_PART_*: which of the following are filled */
     float  voiceFull;   /* half the swing of a voice at full volume, in the samples it gives the mixer */
@@ -162,6 +182,7 @@ typedef struct SoundChipState {
     SoundPsgState psg2;     /* the second of two PSGs in one chip */
     SoundAdpcmState adpcm;
     SoundFmState fm;
+    SoundWaveState wave;
 } SoundChipState;
 
 static __inline void soundPsgNoiseNext(SoundPsgNoise* noise)

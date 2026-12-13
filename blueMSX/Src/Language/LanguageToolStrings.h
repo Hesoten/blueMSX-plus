@@ -823,6 +823,7 @@ TS(AV_KEY_CODE,               "Key code: $%02X", "キーコード: $%02X")
 TS(AV_SAMPLE_RATE,            "Sampling rate: %s", "サンプリング周波数: %s")
 TS(AV_START_ADDRESS,          "Start address: %s", "開始アドレス: %s")
 TS(AV_STOP_ADDRESS,           "Stop address: %s", "終了アドレス: %s")
+TS(AV_TONE_NUMBER,            "Tone number: %d (%s)", "音色番号: %d（%s）")
 TS(AV_VOLUME_ENVELOPE,        "Volume: envelope", "音量: エンベロープ")
 
 /* The Detailed Mixer */

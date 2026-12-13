@@ -64,6 +64,7 @@ struct FmChannel {
     float       hz;         /* what is heard as its note; 0: no such channel now */
     int         feedback;   /* 0 to 7 */
     bool        idle;       /* not used in the chip's current mode */
+    bool        hidden;     /* its operators belong to another channel */
     int         keyOns;     /* changes with each key-on */
     int         patch;      /* a built-in sound's number, 0 for the program's own; -1: the chip has none */
     const char* patchName;
@@ -102,6 +103,12 @@ static float outputOf(const FmChannel& c)
 static const Connection twoOperators[2] = {
     { 2, { { 0, 0 }, { 1, 0 } }, { { 0, 1 } }, 1, 2 },
     { 2, { { 0, -0.5f }, { 0, 0.5f } }, {}, 0, 3 }
+};
+static const Connection oplFour[4] = {
+    { 4, { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 } }, { { 0, 1 }, { 1, 2 }, { 2, 3 } }, 3, 8 },
+    { 4, { { 0, -0.5f }, { 1, -0.5f }, { 0, 0.5f }, { 1, 0.5f } }, { { 0, 1 }, { 2, 3 } }, 2, 10 },
+    { 4, { { 2, -0.5f }, { 0, 0.5f }, { 1, 0.5f }, { 2, 0.5f } }, { { 1, 2 }, { 2, 3 } }, 2, 9 },
+    { 4, { { 1, -1 }, { 0, 0 }, { 1, 0 }, { 1, 1 } }, { { 1, 2 } }, 1, 13 }
 };
 static const Connection opmFour[8] = {
     { 4, { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 } }, { { 0, 1 }, { 1, 2 }, { 2, 3 } }, 3, 8 },
@@ -197,11 +204,12 @@ static FmChannel channelOf(const SoundFmState& s, int i)
     FmChannel c = {};
     int  twice[4];
 
-    c.connection = s.opm ? &opmFour[from.connection & 7] : &twoOperators[from.connection & 1];
+    c.connection = from.operators == 4 ? (s.opm ? &opmFour[from.connection & 7] : &oplFour[from.connection & 3]) : &twoOperators[from.connection & 1];
     for (int n = 0; n < 4; n++) {
         c.op[n]  = operatorOf(from.op[n]);
         twice[n] = from.op[n].twice;
     }
+    c.hidden    = from.operators == 0;
     c.feedback  = from.feedback;
     c.idle      = from.idle != 0;
     c.keyOns    = from.keyOns;
@@ -253,7 +261,8 @@ static void drawOperatorWave(const PanelContext& k, ImVec2 at, float w, float ha
 /* How a chip's tiles are laid out. */
 enum TileKind {
     TILE_TWO,       /* diagram and envelopes to the left, the wave to the right */
-    TILE_FOUR       /* below each other, for four operators */
+    TILE_FOUR,      /* below each other, for four operators */
+    TILE_SMALL      /* the same without names, for many channels of two operators or a pair of them */
 };
 
 /* Modulators drive what stands to their right; the feedback is a loop that is wider the stronger it is. What is
@@ -506,16 +515,17 @@ struct FmKind {
     TileKind tile;
     int      channels, columns, drums;
     bool     headed;        /* FM stands above its channels */
-    bool     adpcm;
-    const char* const* names;   /* of its operators */
+    bool     adpcm, waves;
+    const char* const* names;   /* of its operators; a pair of two-operator channels has none */
 };
 
 static const char* const opNames[2]  = { "M", "C" };
 static const char* const opmNames[4] = { "M1", "C1", "M2", "C2" };
 static const FmKind kinds[] = {
-    { MIXER_CHANNEL_MSXMUSIC,   TILE_TWO,   9,  3, 5, true,  false, opNames },
-    { MIXER_CHANNEL_MSXAUDIO,   TILE_TWO,   9,  3, 5, true,  true,  opNames },
-    { MIXER_CHANNEL_YAMAHA_SFG, TILE_FOUR,  8,  4, 0, false, false, opmNames }
+    { MIXER_CHANNEL_MSXMUSIC,   TILE_TWO,   9,  3, 5, true,  false, false, opNames },
+    { MIXER_CHANNEL_MSXAUDIO,   TILE_TWO,   9,  3, 5, true,  true,  false, opNames },
+    { MIXER_CHANNEL_YAMAHA_SFG, TILE_FOUR,  8,  4, 0, false, false, false, opmNames },
+    { MIXER_CHANNEL_MOONSOUND,  TILE_SMALL, 18, 6, 5, true,  false, true,  opNames }
 };
 
 static const FmKind* kindOf(int type)
@@ -531,6 +541,7 @@ static float tileHeight(TileKind kind)
     const float frame = look::TILE_PAD_TOP + look::TILE_HEAD + look::TILE_PAD;
     switch (kind) {
     case TILE_FOUR:  return frame + look::FOUR_DIAGRAM_HEIGHT + 2 + look::FM_ENVELOPE_HEIGHT + 3 + look::FOUR_WAVE_HEIGHT;
+    case TILE_SMALL: return frame + look::SMALL_DIAGRAM_HEIGHT + 2 + look::SMALL_ENVELOPE_HEIGHT + 2 + look::SMALL_WAVE_HEIGHT;
     }
     return frame + look::FM_DIAGRAM_HEIGHT + 2 + look::FM_ENVELOPE_HEIGHT;
 }
@@ -540,6 +551,7 @@ static int columnsOf(const FmKind& f, float scale, float w)
 {
     const float least = look::FM_DIAGRAM_WIDTH + 2 * look::TILE_PAD;
     if (!narrow(scale, w)) return f.columns;
+    if (f.tile == TILE_SMALL) return 3;
     return w >= (2 * least + look::TILE_GAP) * scale ? 2 : 1;
 }
 
@@ -552,7 +564,8 @@ static int rowsOf(const FmKind& f, float scale, float w)
 static ChannelView viewOf(const PanelContext& k, const FmChannel& c, const MixerVoiceInfo* voices, int count, int i)
 {
     ChannelView v = {};
-    float amplitude = c.idle ? 0 : outputOf(c);
+    /* A channel sent to neither side is not heard, though its voice still gives samples. */
+    float amplitude = c.idle || c.hidden || (c.panned && c.pan == SOUND_PAN_NONE) ? 0 : outputOf(c);
 
     v.name     = i < count ? voices[i].name : "";
     v.silenced = i < count && voices[i].silenced;
@@ -625,6 +638,7 @@ static void drawChannel(PanelContext& k, const Box& tile, const FmKind& f, int i
     ImU32 colour = ui::WithAlpha(v.silenced ? k.c.dim : k.colour, v.sounding ? 255 : (int)(255 * look::FM_RESTING));
     Box   room   = drawTileFrame(k, tile, i, v.name, &v, NULL, false, c.idle, tip.text);
     Box   diagram = room, envelopes = room, well = room;
+    bool  pair = f.tile == TILE_SMALL && c.connection->operators == 4 && tile.w() > k.px(look::PAIR_WIDE);
 
     if (!c.idle && c.patch >= 0) {
         drawPatch(k, tile, c, tile.a.x + k.px(64));
@@ -636,17 +650,48 @@ static void drawChannel(PanelContext& k, const Box& tile, const FmKind& f, int i
         well        = { ImVec2(diagram.b.x + k.px(6), room.a.y), ImVec2(room.b.x, envelopes.b.y) };
     }
     else {
-        diagram.b.y   = room.a.y + k.snap(k.px(look::FOUR_DIAGRAM_HEIGHT));
+        bool four = f.tile == TILE_FOUR;
+        diagram.b.y   = room.a.y + k.snap(k.px(four ? look::FOUR_DIAGRAM_HEIGHT : look::SMALL_DIAGRAM_HEIGHT));
         envelopes.a.y = diagram.b.y + k.px(2);
-        envelopes.b.y = k.snap(envelopes.a.y + k.px(look::FM_ENVELOPE_HEIGHT));
-        well.a.y      = k.snap(envelopes.b.y + k.px(3));
-        well.b.y      = k.snap(well.a.y + k.px(look::FOUR_WAVE_HEIGHT));
+        envelopes.b.y = k.snap(envelopes.a.y + k.px(four ? look::FM_ENVELOPE_HEIGHT : look::SMALL_ENVELOPE_HEIGHT));
+        well.a.y      = k.snap(envelopes.b.y + k.px(four ? 3.0f : 2.0f));
+        well.b.y      = k.snap(well.a.y + k.px(four ? look::FOUR_WAVE_HEIGHT : look::SMALL_WAVE_HEIGHT));
+        if (pair) {
+            diagram.b     = ImVec2(k.snap(room.a.x + k.px(look::PAIR_DIAGRAM_WIDTH)), envelopes.b.y);
+            envelopes.a   = ImVec2(diagram.b.x + k.px(6), room.a.y);
+        }
     }
-    drawDiagram(k, diagram, c, f.names, f.tile != TILE_FOUR, v.level, colour);
+    drawDiagram(k, diagram, c, f.tile == TILE_SMALL && c.connection->operators == 4 ? NULL : f.names, f.tile != TILE_FOUR, v.level, colour);
     drawEnvelopes(k, envelopes, c, shapes, colour, v.sounding);
     if (well.w() >= k.px(look::FM_WAVE_MIN)) {
         drawFmWave(k, well, wave, trail, v.silenced);
     }
+}
+
+/* Where a channel's tile goes. Rows of six hold channels that can be paired beside each other, so that a pair takes
+** two places and nothing else moves but the rest of its row. */
+static Box placeOf(const PanelContext& k, ImVec2 at, float w, const FmKind& f, const FmChannel* c, int i)
+{
+    static const UInt8 order[18] = { 0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 6, 7, 8, 15, 16, 17 };
+    int   columns = columnsOf(f, k.scale, w), row = i / columns, place = i % columns;
+    bool  wide = f.tile == TILE_SMALL && columns == 6;
+    float height = tileHeight(f.tile);
+
+    if (f.tile == TILE_SMALL) {
+        int n = 0;
+        while (order[n] != i) n++;
+        row   = n / columns;
+        place = n % columns;
+        for (int b = n - place, p = 0; wide && b <= n; b++) {
+            place = p;
+            p += c[order[b]].hidden ? 0 : c[order[b]].connection->operators == 4 ? 2 : 1;
+        }
+    }
+    Box tile = gridTile(k, at, w, height, columns, place, row);
+    if (wide && c[i].connection->operators == 4) {
+        tile.b.x = gridTile(k, at, w, height, columns, place + 1, row).b.x;
+    }
+    return tile;
 }
 
 /* ---- rhythm ------------------------------------------------------------ */
@@ -715,6 +760,7 @@ float fmPanelHeight(int type, float scale, float w)
 
     if (f.drums) h += look::GROUP_LABEL + look::PAD_HEIGHT;
     if (f.adpcm) h += look::TILE_GAP + adpcmHeight();
+    if (f.waves) h += look::GROUP_LABEL + waveHeight(scale, w);
     return h * scale;
 }
 
@@ -774,7 +820,6 @@ void drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipS
     int   t = (int)(k.now * look::TRAIL_RATE);
     bool  tick = t != m.tick;
     float label = k.px(look::GROUP_LABEL);
-    int   columns = columnsOf(f, k.scale, w);
 
     m.tick = t;
     if (m.frame != ImGui::GetFrameCount() - 1) {
@@ -803,8 +848,9 @@ void drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipS
         y += label;
     }
     for (int i = 0; i < f.channels; i++) {
+        if (channels[i].hidden) continue;
         tips[i] = opll ? opllTip(s.opll, channels[i], views[i], i) : fmTip(s.fm, f, views[i], i);
-        drawChannel(k, gridTile(k, ImVec2(at.x, y), w, tileHeight(f.tile), columns, i % columns, i / columns), f, i, channels[i], views[i], waves[i], m.trail[i], m.envelopes[i], tips[i]);
+        drawChannel(k, placeOf(k, ImVec2(at.x, y), w, f, channels, i), f, i, channels[i], views[i], waves[i], m.trail[i], m.envelopes[i], tips[i]);
     }
     y += rowsOf(f, k.scale, w) * k.px(tileHeight(f.tile) + look::TILE_GAP);
     drawPianoKeys(k, keysBox(k, ImVec2(at.x, y), w, k.px(look::KEYS_HEIGHT)), views, f.channels, m.keys);
@@ -821,6 +867,11 @@ void drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipS
     if (f.adpcm && (s.parts & SOUND_PART_ADPCM)) {
         int line = f.channels + f.drums;
         drawAdpcm(k, ImVec2(at.x, y + k.px(look::TILE_GAP)), w, s.adpcm, line < count ? &voices[line] : NULL, line, m.samples);
+    }
+    if (f.waves && (s.parts & SOUND_PART_WAVE)) {
+        int line = f.channels + f.drums;
+        drawText(k, ImVec2(at.x + k.px(2), y + label / 2), TEXT_NAME, k.c.wave, className(type, CLASS_WAVE));
+        drawWaves(k, ImVec2(at.x, y + label), w, s.wave, voices + line, count - line, line, m.samples);
     }
 }
 
