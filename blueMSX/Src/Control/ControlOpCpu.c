@@ -34,6 +34,7 @@
 #include "R800Debug.h"
 #include <ctype.h>
 #include <stdio.h>
+#include <string.h>
 
 /* The value a register is set to, as an address: a number, a label, or a segment address.
 ** Returns 0 with where set, else the refusal. */
@@ -43,7 +44,13 @@ static int regValueAddress(CtrlCall* call, const char* valueText, CtrlAddr* wher
 
     /* Parsed as an address so a label is accepted; a bare number is decimal. */
     if (!ctrlAddrParse(valueText, where, err, sizeof(err))) {
-        return ctrlReplyError(call, "bad_value", err);
+        /* What is wrong with a label or a slot address, else what a value may be. */
+        if (strpbrk(valueText, "@:") != NULL) {
+            return ctrlReplyError(call, "bad_value", err);
+        }
+        return ctrlReplyErrorf(call, "bad_value", "a register value is a number from 0 to 0xFFFF "
+                               "(0xFF for an 8 bit register), as in 0x4000, 4000h or 16384, or a "
+                               "label, as in @DRAW_SPRITES; \"%s\" is neither", valueText);
     }
     ctrlAddrArgTellHowRead(call, valueText, where);
     if (where->space == CTRL_SPACE_VRAM) {
@@ -115,7 +122,7 @@ int ctrlOpRegWrite(CtrlCall* call)
     }
     if (valueText[0] == '-') {
         return ctrlReplyError(call, "bad_value",
-                              "a register holds no sign; for -1 give 0xFF for an 8 bit "
+                              "a register value has no sign; for -1 give 0xFF for an 8 bit "
                               "register or 0xFFFF for a 16 bit one");
     }
     if ((refused = ctrlRefuseWithoutMachine(call, NULL)) != 0 ||
@@ -140,7 +147,7 @@ int ctrlOpRegWrite(CtrlCall* call)
     ctrlTextAdd(&call->text, "%s was 0x%X, is now 0x%X\n", name,
                 (unsigned)previous, (unsigned)value);
     /* No run state: this request saw no stop, so any state could be stale. */
-    ctrlStatusDescribe(&call->text, CTRL_STOP_UNKNOWN, CTRL_STATUS_STATE_UNSAID);
+    ctrlStatusDescribe(&call->text, &call->out, CTRL_STOP_UNKNOWN, CTRL_STATUS_STATE_UNSAID);
     jsonOutInt(&call->out, "previous", previous);
     return ctrlReplyDone(call);
 }
@@ -244,8 +251,8 @@ static UInt16 historyPc(const R800DebugHistory* history, UInt32 index)
     return history->pc[index & (PC_TRACE_SIZE - 1)];
 }
 
-/* Whether the memory an entry's length bytes ran from was switched while or after it ran:
-** one that switches its own page was fetched before. */
+/* Whether the memory an entry's bytes ran from was switched while or after it ran: one that
+** switches its own page was fetched before. */
 static int historySwitchedSince(const R800DebugHistory* history, UInt32 index, int length)
 {
     UInt16 pc    = historyPc(history, index);

@@ -72,7 +72,7 @@ static const LangText verbNames[CTRL_ACT_VERB_COUNT] = {
     langActivityVerbType, langActivityVerbResetSoft, langActivityVerbKeyPress,
     langActivityVerbKeyRelease, langActivityVerbSnapshotRestore, langActivityVerbStepOver,
     langActivityVerbStepOut, langActivityVerbRunUntilStop, langActivityVerbBreakClearAll,
-    langActivityVerbScreenText
+    langActivityVerbScreenText, langActivityVerbSnapshotDelete, langActivityVerbMemorySave
 };
 
 static const LangText columnTitles[COLUMN_COUNT] = {
@@ -100,7 +100,7 @@ static int    rowCount;
 static CtrlActivityEntry cachedEntry;
 static UInt32 cachedSeq;
 
-/* Result as wide as it was dragged, when that is past the right edge; 0 to just fill to it. */
+/* The width Result was dragged to past the right edge; 0 to fill up to the edge. */
 static int resultWanted;
 static int fittingResult;
 
@@ -586,7 +586,7 @@ static void refreshRows(int following)
         moveSelection(shift);
     }
     ListView_SetItemCountEx(logList, count, LVSICF_NOSCROLL);
-    /* The vertical scroll bar may have come, so Result is fitted again. */
+    /* The vertical scroll bar may have appeared, so fit Result again. */
     fitResult();
     if (following && count > 0) {
         ListView_EnsureVisible(logList, count - 1, FALSE);
@@ -1008,7 +1008,7 @@ static LRESULT CALLBACK panelProc(HWND window, UINT message, WPARAM wParam, LPAR
         return 1;
 
     case WM_CLOSE:
-        /* Hidden, not destroyed: the columns, the scroll position and the listener stay. */
+        /* Only hide it, to keep the columns, the scroll position and the listener. */
         ShowWindow(window, SW_HIDE);
         return 0;
 
@@ -1096,7 +1096,7 @@ void activityPanelSettingsChanged(void)
     if (panelWindow == NULL) {
         return;
     }
-    /* The panel's size is its own; a Properties Cancel must not take it back. */
+    /* A Properties Cancel must not undo the panel's font size. */
     propGetGlobalProperties()->emulation.activityFontSize = fontPoints;
     SetWindowTextU(panelWindow, langActivityTitle());
     setColumnTitles();

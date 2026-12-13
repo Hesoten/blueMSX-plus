@@ -23,16 +23,18 @@
 #ifndef CONTROL_STATUS_H
 #define CONTROL_STATUS_H
 
+#include "ControlJson.h"
 #include "ControlText.h"
 #include "Debugger.h"
 #include "MsxTypes.h"
 
 /* The status lines: run state and stop reason, registers, PC symbol, pages, switched banks.
 ** stateAsFound is the run state seen before the caller stopped the machine, or
-** CTRL_STATUS_STATE_UNSAID to omit the state line (emulatorGetState lags a stop). */
+** CTRL_STATUS_STATE_UNSAID to omit the state line (emulatorGetState lags a stop).
+** With the registers, out gets tick, frame, scan, pc, pc_segment and regs. */
 #define CTRL_STATUS_STATE_UNSAID (-1)
 
-void ctrlStatusDescribe(CtrlText* text, int stopReason, int stateAsFound);
+void ctrlStatusDescribe(CtrlText* text, JsonOut* out, int stopReason, int stateAsFound);
 
 /* The named entries of a register bank as NAME=value, 10 to a line, after label padded to 8. */
 void ctrlStatusListRegisters(CtrlText* text, const DbgRegisterBank* regs, const char* label);

@@ -38,12 +38,12 @@ typedef struct {
 void mcpInstancePin(const char* pin, size_t length);
 const char* mcpInstancePinned(void);
 
-/* The live instances into list, and the ones this server may attach to into picked (both
-** MCP_INSTANCE_MAX long), only onlyPid's when it is not 0; returns how many were picked. */
+/* Fills list with the live instances and picked with those this server may attach to, only
+** onlyPid if not 0 (both MCP_INSTANCE_MAX long). Returns how many were picked. */
 int mcpInstancePick(int onlyPid, McpInstance* list, int* picked, int* live, int* stored);
 
-/* Why no instance was picked, or several, and what to do: into problem, JSON-escaped.
-** pinText is the pin, JSON-escaped; ExplainNone reuses picked as scratch. */
+/* Writes to problem, JSON-escaped, why none or several were picked and what to do. pinText
+** is the pin, JSON-escaped; ExplainNone uses picked as scratch. */
 void mcpInstanceExplainNone(const McpInstance* list, int* picked, int live, int stored,
                             const char* pinText, char* problem, int problemLen);
 void mcpInstanceExplainMany(const McpInstance* list, const int* picked, int count, int live,

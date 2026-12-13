@@ -40,7 +40,7 @@
 #pragma comment(lib, "ws2_32.lib")
 
 #define LISTEN_BACKLOG 4
-/* A client that sends no hello in this time is closed, so it cannot hold off the grace for long. */
+/* A client that sends no hello in this time is closed, so it cannot delay the grace for long. */
 #define HELLO_TIMEOUT_MS 2000
 
 /* How long a stop waits for a request in progress, pumping only sent messages: a plugin
@@ -118,7 +118,7 @@ static void serveClient(SOCKET socketHandle)
             line[length] = 0;
             length = 0;
 
-            /* Never the start of a request run as if it were all of it; before hello, it ends. */
+            /* Do not run part of a request as if it were all of it; before hello, disconnect. */
             if (overlong) {
                 overlong = 0;
                 ctrlRequestRefuseLine(line, reply, sizeof(reply));
@@ -137,7 +137,7 @@ static void serveClient(SOCKET socketHandle)
                     sendLine(socketHandle, hello);
                     return;
                 }
-                /* A greeted client may wait as long as it likes between requests. */
+                /* A greeted client may wait any length of time between requests. */
                 setsockopt(socketHandle, SOL_SOCKET, SO_RCVTIMEO, (const char*)&noTimeout,
                            sizeof(noTimeout));
                 if (!sendLine(socketHandle, hello)) {

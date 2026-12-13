@@ -49,6 +49,10 @@
 /* The longest "at", in bytes: a long @name with an offset fits. */
 #define CTRL_AT_MAX 255
 
+/* "ranges" of mem.compare and mem.dump: how many, and how many bytes each. */
+#define CTRL_RANGES_MAX      8
+#define CTRL_RANGE_BYTES_MAX 262144
+
 /* The longest "when" of bp.set, in bytes. */
 #define CTRL_BREAK_WHEN_MAX 255
 
@@ -63,6 +67,9 @@
 #define CTRL_MEM_READ_COUNT_DEFAULT       256
 #define CTRL_MEM_READ_COUNT_MIN           1
 #define CTRL_MEM_READ_COUNT_MAX           65536
+#define CTRL_COMPARE_LIST_DEFAULT         16
+#define CTRL_COMPARE_LIST_MIN             0
+#define CTRL_COMPARE_LIST_MAX             64
 #define CTRL_DASM_COUNT_DEFAULT           16
 #define CTRL_DASM_COUNT_MIN               1
 #define CTRL_DASM_COUNT_MAX               256
@@ -83,6 +90,8 @@
 #define CTRL_RUN_UNTIL_TIMEOUT_MS_DEFAULT 5000
 #define CTRL_RUN_UNTIL_TIMEOUT_MS_MIN     1
 #define CTRL_RUN_UNTIL_TIMEOUT_MS_MAX     600000
+#define CTRL_RUN_UNTIL_COUNT_MIN          1
+#define CTRL_RUN_UNTIL_COUNT_MAX          CTRL_BREAK_SKIP_MAX
 #define CTRL_BREAK_SKIP_MIN               0
 #define CTRL_BREAK_SKIP_MAX               2147483647
 #define CTRL_WP_PORT_MIN                  0
@@ -116,6 +125,10 @@
 #define CTRL_TRACE_COUNT_DEFAULT          200
 #define CTRL_TRACE_COUNT_MIN              1
 #define CTRL_TRACE_COUNT_MAX              2000
+/* The size of the logpoint log in records, and the number of records at which the machine
+** stops. Same as DBG_LOG_STORE and DBG_LOG_STOP_AT. */
+#define CTRL_LOG_RECORDS                  16384
+#define CTRL_LOG_STOP_AT                  16376
 
 /* The defaults of the text arguments that have one. */
 #define CTRL_WP_CONDITION_DEFAULT         "any"
@@ -131,7 +144,13 @@
 #define CTRL_TEXT_WANT_INT            "a whole number, as in 16 or \"0x10\""
 #define CTRL_TEXT_WANT_STRING         "a string in quotes, with valid escapes"
 #define CTRL_TEXT_WANT_BOOL           "true or false"
-#define CTRL_TEXT_WANT_INT_OR_STRING  "a whole number or a string"
+#define CTRL_TEXT_WANT_INT_OR_STRING  "a whole number or a string, as in 16 or \"0x10\""
+#define CTRL_PROFILE_TOP_DEFAULT        20
+#define CTRL_PROFILE_TOP_MIN            1
+#define CTRL_PROFILE_TOP_MAX            500
+#define CTRL_PROFILE_UNTIL_MIN          1
+#define CTRL_PROFILE_UNTIL_MAX          1000000
+
 /* Printed with CTRL_LINE_MAX - 1, the most bytes a line holds before its newline. */
 #define CTRL_TEXT_LINE_TOO_LONG       "a request line is at most %d bytes; this one was longer, " \
                                       "so none of it was read"

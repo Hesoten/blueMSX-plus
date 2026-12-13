@@ -33,11 +33,8 @@
 #include "ControlInstance.h"
 #include "ControlProtocol.h"
 #include <process.h>
-#include <io.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Mode 13 is TEXT2. SCREEN 2 is left out: its patterns are rarely an ASCII font. */
@@ -96,8 +93,8 @@ static int screenTables(TextScreen* screen, char* err, int errLen)
 
     if (screen->columns == 0) {
         snprintf(err, (size_t)errLen,
-                 "%s does not hold characters in a grid, so there is "
-                 "no text to read. Ask for \"png\" instead.", ctrlVramModeName(screen->mode));
+                 "%s has no character grid, so there is no text to read. Ask for \"png\" "
+                 "instead.", ctrlVramModeName(screen->mode));
         return 0;
     }
     if (vdpDebugGetRegisters(registers, 64) < 3) {
@@ -317,7 +314,7 @@ int ctrlScreenText(CtrlView* view, CtrlText* out, char* err, int errLen)
     char       seen[256];
     int        superimposed;
 
-    /* The VDP of a running machine is not read, its mode no more than its tables. */
+    /* Neither the mode nor the tables are read from the VDP of a running machine. */
     if (view == NULL || view->held != DBG_ACCESS_VIEW) {
         copyError(err, errLen, "the emulation thread could not be stopped in time");
         return 0;
@@ -350,35 +347,18 @@ int ctrlScreenText(CtrlView* view, CtrlText* out, char* err, int errLen)
     return 1;
 }
 
-/* Made before the capture, so a file already there is refused, never replaced. */
-static int createNewFile(const char* path, char* err, int errLen)
-{
-    int handle = _open(path, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
-
-    if (handle >= 0) {
-        _close(handle);
-        return CTRL_SCREEN_OK;
-    }
-    if (errno == EEXIST) {
-        snprintf(err, (size_t)errLen,
-                 "%s already exists, and a screenshot never overwrites a file given as "
-                 "path. Give a new file name, or leave out path to write the emulator's "
-                 "own file, which the next screenshot overwrites", path);
-        return CTRL_SCREEN_FILE_EXISTS;
-    }
-    snprintf(err, (size_t)errLen, "could not write %s", path);
-    return CTRL_SCREEN_FAILED;
-}
-
-int ctrlScreenPng(const char* wantedPath, char* pathOut, int pathOutLen,
+int ctrlScreenPng(CtrlView* view, const char* wantedPath, char* pathOut, int pathOutLen,
                   char* err, int errLen)
 {
-    char path[CTRL_PATH_MAX];
-    int  created = 0;
-    int  result;
+    char  path[CTRL_PATH_MAX];
+    char  reason[CTRL_FILE_ERROR_MAX] = "no picture";
+    int   named = wantedPath != NULL && wantedPath[0] != 0;
+    int   size = 0;
+    int   result = CTRL_FILE_FAILED;
+    void* png;
 
-    /* Minimized while Agent Control was Off draws nothing; the frame after it can be half old
-    ** lines, and Blend frames mixes that into the next one. */
+    /* Nothing is drawn while minimized with Agent Control Off. The next frame can be half old
+    ** lines, and Blend frames mixes it into the one after. */
     if (emulatorGetFramesDrawnSinceMinimized() < 3) {
         int fullAccess = ctrlGateLevel() == CTRL_GATE_FULL;
         int superimposed;
@@ -395,7 +375,7 @@ int ctrlScreenPng(const char* wantedPath, char* pathOut, int pathOutLen,
                  "an old picture. %s ask again%s.%s%s",
                  fullAccess ? "Let the machine run at least three frames (bmsx_run how=resume, "
                         "then how=pause) and"
-                      : "Ask the person to let the machine run for a moment, then",
+                      : "Ask the user to let the machine run for a moment, then",
                  textMode ? ", or use as=text" : "",
                  fullAccess ? " This lets the program go on past where it stopped, so first read "
                         "what you need at this stop (registers" : "",
@@ -403,22 +383,17 @@ int ctrlScreenPng(const char* wantedPath, char* pathOut, int pathOutLen,
         return CTRL_SCREEN_NOT_DRAWING;
     }
 
-    if (wantedPath != NULL && wantedPath[0] != 0) {
+    if (named) {
         /* Git Bash's /c/... is not a full path, and would land elsewhere. */
         if (!ctrlPathIsFull(wantedPath)) {
             snprintf(err, (size_t)errLen,
-                     "%s is not a full Windows path (C:\\... or \\\\server\\...); "
-                     "it would be written to the emulator's folder. Give the full path.",
+                     "%s is not a full Windows path (C:\\... or \\\\server\\...; "
+                     "\\\\?\\ and \\\\.\\ paths are not accepted). Give the full path.",
                      wantedPath);
             return CTRL_SCREEN_FAILED;
         }
         strncpy(path, wantedPath, sizeof(path) - 1);
         path[sizeof(path) - 1] = 0;
-        result = createNewFile(path, err, errLen);
-        if (result != CTRL_SCREEN_OK) {
-            return result;
-        }
-        created = 1;
     }
     else {
         char directory[260];
@@ -433,11 +408,22 @@ int ctrlScreenPng(const char* wantedPath, char* pathOut, int pathOutLen,
     /* The capture reads the view frame, which only the window's drawing moves on; take the
     ** latest finished frame, the one the check above counts, as the /hidden loop does. */
     frameBufferFlipViewFrame(0);
-    if (!archScreenCaptureToFile(SC_LARGE, path)) {
-        if (created) {
-            remove(path);
-        }
-        snprintf(err, (size_t)errLen, "could not write %s", path);
+    png = archScreenCapturePng(SC_LARGE, &size);
+    /* A slow drive or server must not keep the machine held. */
+    ctrlViewRelease(view);
+    if (png != NULL && size > 0) {
+        result = ctrlFileWrite(path, !named, png, (UInt32)size, reason, sizeof(reason));
+    }
+    free(png);
+    if (result == CTRL_FILE_EXISTS) {
+        snprintf(err, (size_t)errLen,
+                 "%s already exists, and a screenshot never overwrites a file given as "
+                 "path. Give a new file name, or leave out path to write the emulator's "
+                 "own file, which the next screenshot overwrites", path);
+        return CTRL_SCREEN_FILE_EXISTS;
+    }
+    if (result != CTRL_FILE_WRITTEN) {
+        snprintf(err, (size_t)errLen, "could not write %s (%s)", path, reason);
         return CTRL_SCREEN_FAILED;
     }
 

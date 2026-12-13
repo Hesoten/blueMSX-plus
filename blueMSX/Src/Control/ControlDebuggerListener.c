@@ -29,7 +29,7 @@
 #include "Properties.h"
 #include <stddef.h>
 
-/* Only at a start is it the machine that runs: a state load replaces the one asked for. */
+/* Set only at a start, as a state load can run another machine than the one selected. */
 static void onStart(void* ref)
 {
     ctrlInstanceSetMachine(propGetGlobalProperties()->emulation.machineName);
@@ -39,7 +39,7 @@ static void onStart(void* ref)
 static void onStop(void* ref)
 {
     ctrlStopPost(CTRL_STOP_MACHINE, emulatorOwnStateSeq(), 0, 0, -1, DBG_WATCH_NONE,
-                 DBG_WATCH_ON_WRITE, -1, NULL);
+                 DBG_WATCH_ON_WRITE, -1, 0, NULL);
 }
 
 static void onPause(void* ref, int cause, UInt32 runGeneration)
@@ -50,17 +50,23 @@ static void onPause(void* ref, int cause, UInt32 runGeneration)
     int    watchKind = DBG_WATCH_NONE;
     int    watchAccess = DBG_WATCH_ON_WRITE;
     int    watchPc = -1;
+    UInt32 watchLogFullId = 0;
+    int    reason = ctrlStopReasonOf(cause);
     DbgBreakHit breakHit;
 
     if (cause == DBG_STOP_WATCH) {
         debugDeviceLastWatchHit(&watchType, &watchAddress, &watchMode, &watchKind, &watchAccess,
-                                &watchPc);
+                                &watchPc, &watchLogFullId);
     }
     if (cause == DBG_STOP_BREAKPOINT) {
         dbgBreakpointLastHit(&breakHit);
+        if (breakHit.runStop && !breakHit.byUser) {
+            reason = CTRL_STOP_RUN_TARGET;
+        }
     }
-    ctrlStopPost(ctrlStopReasonOf(cause), runGeneration, watchType, watchAddress, watchMode,
-                 watchKind, watchAccess, watchPc, cause == DBG_STOP_BREAKPOINT ? &breakHit : NULL);
+    ctrlStopPost(reason, runGeneration, watchType, watchAddress, watchMode,
+                 watchKind, watchAccess, watchPc, watchLogFullId,
+                 cause == DBG_STOP_BREAKPOINT ? &breakHit : NULL);
 }
 
 void ctrlDebuggerListenerCreate(void)

@@ -66,5 +66,14 @@ int saveStateFileFormatIsOld(const char* fileName);
 ** Anything else is cold booted from, which reads as having been ignored. */
 int saveStateFileIsState(const char* fileName);
 
+/* A function called for every buffer written to a state: where the buffer is in memory, and
+** the part of the state and the offset in it where its bytes are. part is NULL for a buffer
+** that was not written because it contains only zeros. */
+typedef void (*SaveStateBufferCb)(void* ref, const void* buffer, UInt32 length,
+                                  const char* part, UInt32 offset);
+void saveStateSetBufferCb(SaveStateBufferCb cb, void* ref);
+/* Call for a buffer that is not written because it contains only zeros. */
+void saveStateReportZeros(const void* buffer, UInt32 length);
+
 #endif /* SAVE_STATE_H */
 

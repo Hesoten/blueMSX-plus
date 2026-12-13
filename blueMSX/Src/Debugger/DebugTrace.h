@@ -169,6 +169,8 @@ void   debugTraceResume(int reason, UInt32 now, int ownThread);
 ** so the next call takes firstSeq + n - 1; dropped counts those lost before. */
 UInt32 debugTraceSeq(void);
 UInt32 debugTraceEpoch(void);
+/* Changes with each break and resume. An arm starts a new epoch but does not change it. */
+UInt32 debugTraceTimeline(void);
 int    debugTraceRead(UInt32 afterSeq, DebugTraceRecord* out, int max, UInt32* firstSeq, UInt32* dropped);
 
 /* "<class> <kind>[ begin|end|cont] name=value ..." from the source's tables; cont is the

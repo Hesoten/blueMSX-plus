@@ -223,6 +223,26 @@ typedef void  (*R800BreakptCb)(void*, UInt16);
 typedef void  (*R800DebugCb)(void*, int, const char*);
 typedef void  (*R800TrapCb)(void*, UInt8);
 typedef void  (*R800TimerCb)(void*);
+/* The profiler's hook, with the R800 and an R800_PROFILE_ event. If it returns non-zero for
+** a STEP, breakpointCb is called at this boundary even without a breakpoint. */
+typedef int   (*R800ProfileCb)(void*, int);
+
+/* STEP: at each instruction boundary, before the breakpoint test. INT, NMI: an interrupt is
+** accepted, before its push. TIMER_PARK, TIMER_RESUME: before and after timerCb. BREAK_RESUME:
+** after a breakpoint stop, where an agent may have written PC or SP. */
+#define R800_PROFILE_STEP         0
+#define R800_PROFILE_INT          1
+#define R800_PROFILE_NMI          2
+#define R800_PROFILE_TIMER_PARK   3
+#define R800_PROFILE_TIMER_RESUME 4
+#define R800_PROFILE_BREAK_RESUME 5
+
+/* Where the CPU resumes after a snapshot is restored. BEFORE_BREAK_TEST: before the timers, the
+** refresh and the breakpoint test that precede an instruction. AFTER_BREAK_TEST, for a snapshot
+** taken at a breakpoint stop: at the instruction itself. */
+#define R800_RESUME_NONE              0
+#define R800_RESUME_BEFORE_BREAK_TEST 1
+#define R800_RESUME_AFTER_BREAK_TEST  2
 
 
 /*****************************************************
@@ -302,6 +322,8 @@ typedef struct
 
 #ifdef ENABLE_BREAKPOINTS
     int           breakpointCount;  /* Number of breakpoints set       */
+    int           profileOn;        /* profileCb is called             */
+    R800ProfileCb profileCb;
     char          breakpoints[0x10000];
 #endif
 
@@ -317,11 +339,15 @@ typedef struct
     UInt8         pcTraceParked;    /* in timerCb or breakpointCb: between two instructions */
 #endif
 
+    UInt8         resumePoint;      /* R800_RESUME_, cleared when the CPU resumes */
+
     /* Trace only, never saved: the source, and the HALT and interrupt open. */
     UInt16        traceSource;
     UInt8         traceHalted;
     UInt8         traceInIrq;
     UInt32        traceEpoch;
+
+    UInt32        registerJumps;    /* JP (HL), (IX) and (IY) run, for the profiler */
 
     R800PatchCb   patch;            /* rarely called, so kept out of the way */
 } R800;
@@ -532,6 +558,13 @@ void r800SetTimeoutAt(R800* r800, SystemTime time);
 
 void r800SetBreakpoint(R800* r800, UInt16 address);
 void r800ClearBreakpoint(R800* r800, UInt16 address);
+
+/* Turns the profiler hook on with cb, or off with NULL. Off keeps the last cb in place, as
+** the CPU may still be calling it when this runs on another thread. */
+void r800SetProfiler(R800* r800, R800ProfileCb cb);
+
+/* System time ticks per cycle of a CPU at its current frequency. */
+int r800TicksPerCycle(const R800* r800, CpuMode mode);
 
 SystemTime r800GetTimeTrace(R800* r800, int offset);
 

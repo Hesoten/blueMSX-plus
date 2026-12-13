@@ -382,6 +382,8 @@ void langInitSwedish(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "kör till stopp";
     ls->activityVerbBreakClearAll = "ta bort alla brytpunkter";
     ls->activityVerbScreenText = "läs skärmtext";
+    ls->activityVerbSnapshotDelete = "ta bort ögonblicksbild";
+    ls->activityVerbMemorySave = "spara minne";
     ls->menuToolsDebugger       = "Avlusare";               
     ls->menuToolsTrainer        = "Spelfusk";                
     ls->menuToolsTraceLogger    = "Spårutskrift";           

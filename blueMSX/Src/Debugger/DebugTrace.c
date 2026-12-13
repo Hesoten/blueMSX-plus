@@ -51,6 +51,7 @@ static SRWLOCK lock = SRWLOCK_INIT;
 static Slot* ring;
 static volatile UInt32 head;
 static volatile UInt32 epoch;
+static volatile UInt32 timeline;
 static volatile LONG linkCount;
 static volatile DWORD writer;
 static volatile int rearm;
@@ -85,7 +86,7 @@ static UInt64 widen(UInt32 time)
     return t;
 }
 
-/* The low word becomes now, and the whole only ever moves forward. */
+/* Sets the low word to now; the 64-bit time never goes back. */
 static void reanchor(UInt32 now)
 {
     UInt64 next = (anchor & ~(UInt64)0xFFFFFFFF) | now;
@@ -283,6 +284,7 @@ void debugTraceBreak(int reason)
 {
     AcquireSRWLockExclusive(&lock);
     epoch++;
+    timeline++;
     if (debugTraceArmed != 0) {
         put(anchor, 0, DEBUG_TRACE_KIND_DISCONTINUITY, 0, (UInt32)reason, epoch);
     }
@@ -296,6 +298,7 @@ void debugTraceResume(int reason, UInt32 now, int ownThread)
 {
     AcquireSRWLockExclusive(&lock);
     epoch++;
+    timeline++;
     reanchor(now);
     rearm = 0;
     if (ownThread) {
@@ -315,6 +318,11 @@ UInt32 debugTraceSeq(void)
 UInt32 debugTraceEpoch(void)
 {
     return epoch;
+}
+
+UInt32 debugTraceTimeline(void)
+{
+    return timeline;
 }
 
 /* Copies the record of seq want, 0 when the writer has moved past it or is on it. */
@@ -348,7 +356,7 @@ int debugTraceRead(UInt32 afterSeq, DebugTraceRecord* out, int max, UInt32* firs
         return 0;
     }
     /* Too far behind, or lapped while reading: skip to an eighth of the ring
-    ** past the oldest, so the writer does not take it at once. */
+    ** past the oldest, so it is not overwritten at once. */
     for (tries = 0; tries < 4; tries++) {
         UInt32 oldest = h - (DEBUG_TRACE_RING - DEBUG_TRACE_RING / 8);
         if ((Int32)(oldest - start) > 0) {

@@ -467,8 +467,8 @@ static void bindFile(CtrlSymFile* info, const CtrlSymParseResult* result, int fi
     info->subSlot = 0;
     /* Left unbound so its symbols answer in every slot. */
     if (result->banked == 0) {
-        ctrlTextAdd(report, "  no bank numbers in the file, so these answer for "
-                    "any segment\n");
+        ctrlTextAdd(report, "  no bank numbers in the file, so its labels are used for any "
+                    "segment\n");
         return;
     }
     /* Bound by its name, or named after a ROM that cannot take it: another slot would mislabel it. */
@@ -687,7 +687,7 @@ static int checkWantedSlot(const CtrlSymParseResult* result, int wantSlot, int w
     int sub = wantSubSlot < 0 ? 0 : wantSubSlot;
     int segments = slotSegmentCount(wantSlot, sub);
 
-    /* Not "load it without slot": that would offer some other slot for this ROM's file. */
+    /* Do not suggest omitting slot, as that would offer another slot for this file. */
     if (result->banked > 0 && slotDebugGetSegmentSize(wantSlot, sub) <= 0 &&
         slotDebugGetContents(wantSlot, sub)[0] != 0)
     {
@@ -897,7 +897,7 @@ static void reportSkipped(const Load* load, int page3Unbound, CtrlText* out)
     if (result->format == CTRL_SYM_FORMAT_SLD && result->outOfOrder && !result->multiPage) {
         ctrlTextAdd(out, "  pages do not follow the windows in order (page %d at 0x%04X, "
                     "page %d at 0x%04X), but no window holds two pages, so it is read "
-                    "as a flat program: its labels answer for whatever is paged in. If "
+                    "as a flat program: its labels are used for whatever is paged in. If "
                     "this is a mapper ROM, the file does not say which segment is which\n",
                     (int)result->firstPage, (unsigned)result->firstAddress,
                     (int)result->otherPage, (unsigned)result->otherAddress);
@@ -1099,7 +1099,7 @@ static int rungOf(const Symbol* symbol, const CtrlSymHome* home, UInt16 at)
         return 2;
     }
 
-    /* An unbanked label of a bound file holds only in its own slot. */
+    /* An unbanked label of a bound file applies only in its slot. */
     if (symbol->segment == CTRL_SYM_SEG_ANY) {
         if ((symbol->slot == (UInt8)liveSlot &&
              symbol->subSlot == (UInt8)liveSubSlot) ||
@@ -1205,7 +1205,7 @@ const char* ctrlSymFind(const CtrlSymHome* home, UInt16 at, int isAddress,
     if (best < 0) {
         return NULL;
     }
-    /* What is paged in now does not say where a listed call lands if another segment has it. */
+    /* If another segment has the label too, the call may go there, not to the paged-in one. */
     if (rungOf(&table.symbol[best], home, at) == 2 && rivalSegment(best, at)) {
         return NULL;
     }
@@ -1315,6 +1315,18 @@ int ctrlSymNearest(const CtrlSymHome* home, UInt16 at, CtrlSymNear* out)
     out->slot    = table.symbol[best].slot;
     out->subSlot = table.symbol[best].subSlot;
     return 1;
+}
+
+int ctrlSymNearestPagedIn(UInt16 at, CtrlSymNear* out)
+{
+    CtrlSymHome home;
+    int slot;
+    int subSlot;
+
+    home.segment = ctrlSlotsPagedIn(at, &slot, &subSlot);
+    home.slot    = (UInt8)slot;
+    home.subSlot = (UInt8)subSlot;
+    return ctrlSymNearest(&home, at, out);
 }
 
 static void fill(CtrlSymbolInfo* out, int index)

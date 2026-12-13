@@ -46,6 +46,8 @@ int ctrlOpSlots(CtrlCall* call);
 int ctrlOpMemRead(CtrlCall* call);
 int ctrlOpMemResolve(CtrlCall* call);
 int ctrlOpMemWrite(CtrlCall* call);
+int ctrlOpMemCompare(CtrlCall* call);
+int ctrlOpMemDump(CtrlCall* call);
 int ctrlOpUndo(CtrlCall* call);
 int ctrlOpDasm(CtrlCall* call);
 
@@ -91,10 +93,18 @@ int ctrlOpDevices(CtrlCall* call);
 int ctrlOpTraceArm(CtrlCall* call);
 int ctrlOpTraceDisarm(CtrlCall* call);
 int ctrlOpTraceRead(CtrlCall* call);
+int ctrlOpTraceLog(CtrlCall* call);
+
+/* ControlOpProfile.c */
+int ctrlOpProfileArm(CtrlCall* call);
+int ctrlOpProfileDisarm(CtrlCall* call);
+int ctrlOpProfileRead(CtrlCall* call);
 
 /* ControlOpMachine.c */
 int ctrlOpReset(CtrlCall* call);
 int ctrlOpSnapshotTake(CtrlCall* call);
 int ctrlOpSnapshotRestore(CtrlCall* call);
+int ctrlOpSnapshotDelete(CtrlCall* call);
+int ctrlOpSnapshotList(CtrlCall* call);
 
 #endif

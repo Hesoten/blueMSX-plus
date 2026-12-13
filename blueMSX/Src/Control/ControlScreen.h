@@ -42,9 +42,10 @@ int ctrlScreenText(CtrlView* view, CtrlText* out, char* err, int errLen);
 #define CTRL_SCREEN_NOT_DRAWING -1  /* minimized under Off, and no frame drawn since */
 #define CTRL_SCREEN_FILE_EXISTS -2  /* a path given names a file that is there */
 
-/* Writes the last finished frame as a PNG; pathOut gets where it went. No view needed.
-** A path given must name a new file; without one, the emulator's own file is replaced. */
-int ctrlScreenPng(const char* wantedPath, char* pathOut, int pathOutLen,
+/* Writes the last finished frame as a PNG; pathOut gets where it went. Needs a view or a hold,
+** released before the file is written. A path given must name a new file; without one, the
+** emulator's own file is replaced. */
+int ctrlScreenPng(CtrlView* view, const char* wantedPath, char* pathOut, int pathOutLen,
                   char* err, int errLen);
 
 #endif

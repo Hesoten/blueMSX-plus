@@ -680,6 +680,12 @@ void dbgSetWatchpointEx(DbgDeviceType devType, int address, DbgWatchpointConditi
     debugDeviceSetMemoryWatchpointOn(devType, address, condition, referenceValue, size, byProgram, access);
 }
 
+int dbgSetWatchpointLog(DbgDeviceType devType, int address, DbgWatchpointCondition condition, UInt32 referenceValue, int size, UInt32 logId, int replaceExisting)
+{
+    return debugDeviceSetMemoryWatchpointLog(devType, address, condition, referenceValue, size,
+                                             logId, replaceExisting);
+}
+
 void dbgClearWatchpoint(DbgDeviceType devType, int address)
 {
     dbgClearWatchpointEx(devType, address, 0, DBG_WATCH_ON_WRITE);
@@ -688,7 +694,7 @@ void dbgClearWatchpoint(DbgDeviceType devType, int address)
 /* Frees a node the emulation thread walks on every access it checks, so park it
 ** first. Only from EMU_RUNNING: every other state has that thread stopped or
 ** about to stop, and leaving one of those is someone else's call to make. */
-void dbgClearWatchpointEx(DbgDeviceType devType, int address, int byProgram, int access)
+static void clearWatchpointParked(DbgDeviceType devType, int address, int byProgram, int access, UInt32 logId)
 {
     int wasRunning = emulatorGetState() == EMU_RUNNING;
     if (wasRunning) {
@@ -698,8 +704,23 @@ void dbgClearWatchpointEx(DbgDeviceType devType, int address, int byProgram, int
         /* A paused machine is parked, but an agent may be reading through that node. */
         dbgChangeBegin();
     }
-    debugDeviceClearMemoryWatchpointOn(devType, address, byProgram, access);
+    if (logId != 0) {
+        debugDeviceClearMemoryWatchpointLog(devType, address, logId);
+    }
+    else {
+        debugDeviceClearMemoryWatchpointOn(devType, address, byProgram, access);
+    }
     if (wasRunning) {
         emulatorResume();
     }
+}
+
+void dbgClearWatchpointEx(DbgDeviceType devType, int address, int byProgram, int access)
+{
+    clearWatchpointParked(devType, address, byProgram, access, 0);
+}
+
+void dbgClearWatchpointLog(DbgDeviceType devType, int address, UInt32 logId)
+{
+    clearWatchpointParked(devType, address, 0, DBG_WATCH_ON_WRITE, logId);
 }

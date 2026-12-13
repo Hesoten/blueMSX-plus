@@ -38,8 +38,8 @@ struct McpTool {
     const char*  description;
     const char*  schema;
     const char*  annotations;
-    /* The op sent, whole; for buildByOp and buildSymbols its start, which the "op" argument
-    ** ends. NULL when the builder names it, and with no builder for a tool answered here. */
+    /* The op sent; for buildByOp and buildSymbols its prefix, completed by the "op" argument.
+    ** NULL when the builder names it, or for a tool this server answers (no builder). */
     const char*  op;
     McpToolBuild build;          /* NULL: "op" is op, and every argument is copied */
 };
@@ -57,8 +57,8 @@ int  mcpToolCheck(const McpTool* tool, const char* arguments, char* out, int out
 ** nulls. */
 void mcpToolCopy(const McpTool* tool, const char* arguments, JsonOut* request, const char* except);
 
-/* The request line for a checked call: 1; 0 when it is longer than a request line may be;
-** -1 when an argument could not be read again after mcpToolCheck passed it. */
+/* Writes the request line for a checked call. Returns 1, 0 when it is longer than a request
+** line may be, or -1 when a checked argument could not be read again. */
 int  mcpToolRequest(const McpTool* tool, const char* arguments, char* line, int lineLen);
 
 #endif

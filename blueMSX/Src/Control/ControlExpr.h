@@ -25,7 +25,7 @@
 
 #include "Debugger.h"
 
-/* Why a text did not compile, and the byte of it the complaint is about. */
+/* Why a text did not compile, and the byte position of the error. */
 typedef struct {
     int  pos;
     char message[160];
@@ -35,5 +35,8 @@ typedef struct {
 ** and {addr} a word as the CPU sees them, numbers as in an address, and @label as the
 ** symbol's assembled Z80 address, fixed here. Non-zero when it did; else error says why. */
 int ctrlExprCompile(const char* text, DbgBreakCondition* out, CtrlExprError* error);
+/* The same for a log: up to DBG_LOG_VALUES_MAX of them joined with commas, into out's log
+** ops and logValues; empty text logs no values. */
+int ctrlExprCompileList(const char* text, DbgBreakCondition* out, CtrlExprError* error);
 
 #endif

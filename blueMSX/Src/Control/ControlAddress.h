@@ -68,7 +68,7 @@ int ctrlAddrAdvance(CtrlAddr* addr, UInt32 count);
 void ctrlAddrDescribe(CtrlText* text, const CtrlAddr* addr);
 
 /* "slot3.2:seg40+0x0000 is past the end: slot3.2 has segments 0-31", for a resolved
-** address that ctrlAddrPastEnd holds past the end; no newline. */
+** address past the end (see ctrlAddrPastEnd); no newline. */
 void ctrlAddrDescribePastEnd(CtrlText* text, const CtrlAddrInfo* info);
 
 #endif

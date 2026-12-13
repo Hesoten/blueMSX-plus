@@ -13,6 +13,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -57,6 +60,19 @@ int r800DebugNmiLow(void);
 /* Whether the CPU is parked in a breakpoint stop (a step over or out ends in one too),
 ** between two instructions with the breakpoint at PC already tested. */
 int r800DebugStoppedBeforeInstruction(void);
+
+/* Non-zero when the machine will resume without testing the breakpoint at PC: at such a stop,
+** or after restoring a snapshot taken at one. */
+int r800DebugBreakpointTested(void);
+/* Call after restoring a snapshot, with what r800DebugBreakpointTested returned when it was
+** taken. It is cleared when the CPU resumes, by a reset and by another load. */
+void r800DebugSetResumePoint(int tested);
+
+/* How many instructions the CPU has run; a repeat of LDIR and the like adds none. */
+UInt32 r800DebugInstructionCount(void);
+
+/* On the emulation thread: the start of the instruction running, or -1 when not known. */
+int r800DebugInstructionPc(void);
 
 /* The PCs the CPU ran, for a reader while the CPU is stopped. Entry i is
 ** pc[i & (PC_TRACE_SIZE - 1)], from oldest to newest; newest is the one running or next.

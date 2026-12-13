@@ -381,6 +381,8 @@ void langInitFrench(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "exécution jusqu'à l'arrêt";
     ls->activityVerbBreakClearAll = "retrait de tous les points d'arrêt";
     ls->activityVerbScreenText = "lecture du texte à l'écran";
+    ls->activityVerbSnapshotDelete = "suppression d'instantané";
+    ls->activityVerbMemorySave = "enregistrement mémoire";
     ls->menuToolsDebugger       = "Débogueur";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Trace Logger";           

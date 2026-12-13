@@ -51,7 +51,7 @@ void ctrlStatusListRegisters(CtrlText* text, const DbgRegisterBank* regs, const 
         if (regs->reg[i].name[0] == 0) {
             continue;
         }
-        /* Here, not before the loop: a bank of only unnamed entries prints nothing. */
+        /* Inside the loop, so a bank of only unnamed entries prints nothing. */
         if (printed == 0) {
             ctrlTextAdd(text, "%-8s", label);
         }
@@ -59,7 +59,7 @@ void ctrlStatusListRegisters(CtrlText* text, const DbgRegisterBank* regs, const 
             ctrlTextAdd(text, "\n        ");
             onLine = 0;
         }
-        /* Not the declared width alone: the VDP's 8 bit scanline entry holds up to 312. */
+        /* By value too: the VDP's 8 bit scanline entry holds up to 312. */
         digits = regs->reg[i].width > 8 || regs->reg[i].value > 0xff ? 4 : 2;
         ctrlTextAdd(text, " %s=%0*X", regs->reg[i].name, digits,
                     (unsigned)regs->reg[i].value);
@@ -81,7 +81,11 @@ static void statusState(CtrlText* text, int stopReason, EmuState state)
     if (stopReason != CTRL_STOP_UNKNOWN) {
         /* The JSON reason keeps the short word; this line says what it covers. */
         ctrlTextAdd(text, "   stopped by: %s",
-                    stopReason == CTRL_STOP_MACHINE ? "machine stopped, reset or replaced"
+                    stopReason == CTRL_STOP_MACHINE ? "machine stopped, reset or replaced" :
+                    stopReason == CTRL_STOP_RUN_TARGET ? "arrived at the address given to "
+                                                         "bmsx_run_until" :
+                    stopReason == CTRL_STOP_PROFILE ? "profile, as until was reached; read the "
+                                                      "result with bmsx_profile op=read"
                                                     : ctrlStopReasonText(stopReason));
     }
     ctrlTextAdd(text, "\n");
@@ -90,16 +94,9 @@ static void statusState(CtrlText* text, int stopReason, EmuState state)
 /* The nearest symbol before pc, seen from the segment paged in there. */
 static void statusPcSymbol(CtrlText* text, Int32 pc)
 {
-    CtrlSymHome home;
     CtrlSymNear near;
-    int slot;
-    int subSlot;
 
-    home.segment = ctrlSlotsPagedIn((UInt16)pc, &slot, &subSlot);
-    home.slot    = (UInt8)slot;
-    home.subSlot = (UInt8)subSlot;
-
-    if (ctrlSymNearest(&home, (UInt16)pc, &near)) {
+    if (ctrlSymNearestPagedIn((UInt16)pc, &near)) {
         ctrlTextAdd(text, "pc:     0x%04X  ", (unsigned)pc);
         if (near.segment >= 0) {
             ctrlTextAdd(text, "seg%d:", (int)near.segment);
@@ -110,6 +107,41 @@ static void statusPcSymbol(CtrlText* text, Int32 pc)
         }
         ctrlTextAdd(text, "\n");
     }
+}
+
+/* Where the machine is, as members; needs a view. */
+static void statusMembers(JsonOut* out, DbgSnapshot* snapshot, Int32 pc)
+{
+    const DbgRegisterBank* regs = ctrlCpuRegisterBankIn(snapshot);
+    const DbgDevice* vdp = dbgSnapshotFindDeviceWithRegisters(snapshot, DBGTYPE_VIDEO);
+    int    scan = vdp != NULL ? ctrlCpuRegisterIndex(vdp->registerBank[0], "SCAN") : -1;
+    UInt32 i;
+
+    jsonOutUInt(out, "tick", boardSystemTime());
+    jsonOutUInt(out, "frame", emulatorGetMachineFrame());
+    if (scan >= 0) {
+        jsonOutUInt(out, "scan", vdp->registerBank[0]->reg[scan].value);
+    }
+    if (pc >= 0) {
+        int   slot;
+        int   subSlot;
+        Int32 segment = ctrlSlotsPagedIn((UInt16)pc, &slot, &subSlot);
+
+        jsonOutInt(out, "pc", pc);
+        if (segment >= 0) {
+            jsonOutInt(out, "pc_segment", segment);
+        }
+    }
+    if (regs == NULL) {
+        return;
+    }
+    jsonOutBeginObjectMember(out, "regs");
+    for (i = 0; i < regs->count; i++) {
+        if (regs->reg[i].name[0] != 0) {
+            jsonOutUInt(out, regs->reg[i].name, regs->reg[i].value);
+        }
+    }
+    jsonOutEndObject(out);
 }
 
 /* The CPU's interrupt lines and the board's pending requests, side by side; needs a view. */
@@ -178,7 +210,7 @@ static const char* statusNotRead(int access, int noMachine)
                                            "not while the machine runs";
 }
 
-void ctrlStatusDescribe(CtrlText* text, int stopReason, int stateAsFound)
+void ctrlStatusDescribe(CtrlText* text, JsonOut* out, int stopReason, int stateAsFound)
 {
     DbgSnapshot* snapshot;
     /* No machine now is the state, whatever the request found. */
@@ -196,6 +228,7 @@ void ctrlStatusDescribe(CtrlText* text, int stopReason, int stateAsFound)
     if (snapshot != NULL) {
         pc = ctrlCpuPcIn(snapshot);
         ctrlStatusListRegisters(text, ctrlCpuRegisterBankIn(snapshot), "regs:");
+        statusMembers(out, snapshot, pc);
         statusInt(text);
         dbgSnapshotDestroy(snapshot);
     }

@@ -28,9 +28,9 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Reads closer together than this fold into one line... */
+/* Reads closer together than this fold into one line. */
 #define ACT_GAP_MS 150
-/* ...but a line never spans more than this. */
+/* A line never spans more than this. */
 #define ACT_SPAN_MS 1000
 
 /* Static: the append path runs next to the emulation thread and must not allocate. */

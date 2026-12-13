@@ -39,9 +39,9 @@
 #define CTRL_MEM_NOUNDO     10  /* nothing left in the journal             */
 #define CTRL_MEM_STALE      11  /* written to a machine that is gone       */
 
-/* What a read (or a write) of size bytes at addr would refuse, found from the layout alone,
-** so a request can be refused on its arguments before it needs the machine paused. byPaging
-** is set when that answer follows what is paged in now. */
+/* Checks from the layout alone whether a read (or a write) of size bytes at addr would be
+** refused, so a request can be refused before it needs the machine paused. byPaging is set
+** when the answer depends on what is paged in now. */
 int ctrlMemCheck(const CtrlAddr* addr, UInt32 size, int isWrite, int* byPaging);
 
 /* Reads size bytes at addr, across segments if needed. On failure dst is untouched. */
@@ -49,6 +49,9 @@ int ctrlMemRead(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size);
 /* The same with no activity entry: only for a read the emulator makes for itself, never one
 ** an agent asked for. */
 int ctrlMemPeek(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size);
+
+/* Logs a read of size bytes at addr, for one made outside ctrlMemRead. */
+void ctrlMemNoteRead(const CtrlAddr* addr, UInt32 size);
 
 /* A segment address may run into the next segment; a CPU address goes to the
 ** bus unclamped. Journals the old bytes when it can (see ctrlMemUndo). */
@@ -65,7 +68,7 @@ int ctrlMemUndoDepth(void);
 /* Why the last ctrlMemWrite was not journalled, or NULL if it was. */
 const char* ctrlMemUndoWhyNot(void);
 
-/* Why a result code came back, in words that can be shown to whoever asked. */
+/* The result code as a message for the caller. */
 const char* ctrlMemErrorText(int result);
 
 /* Bytes left from addr to the end of the space it sits in. */

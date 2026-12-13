@@ -35,7 +35,7 @@ void ctrlMachineReset(int hard);
 /* Read once ctrlMachineReset has returned. */
 int         ctrlMachineResetOutcome(void);
 const char* ctrlMachineResetReason(void);
-/* What a hard reset did not start afresh (saved flash, kept folder disks), as reply lines. */
+/* What a hard reset kept (saved flash, folder disks), as reply lines. */
 const char* ctrlMachineResetNotes(void);
 
 /* A disk drive as the emulator's menus place it: drive A or B, or a hard disk unit. */

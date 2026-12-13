@@ -108,9 +108,9 @@ static int resetFindMissingFile(char* out, int outLen)
     return 0;
 }
 
-/* What a hard reset did not start afresh: flash saved by earlier runs, and folder disks
-** the drive kept, as keptFolder tells from before the reset. Here because the SRAM file
-** name comes in a static buffer. */
+/* Lists what a hard reset kept: flash saved by earlier runs, and folder disks kept in a drive
+** (keptFolder, read before the reset). Runs on this thread because the SRAM file name is in
+** a static buffer. */
 static void tellResetLeftovers(const UInt8* keptFolder)
 {
     Properties* properties = propGetGlobalProperties();
@@ -134,7 +134,7 @@ static void tellResetLeftovers(const UInt8* keptFolder)
         }
         saved = sramCreateFilenameWithSuffix(rom, "", ".flash");
         if (overlaySize != 0 && sramFileStatus(saved, &size) == SRAM_FILE_PRESENT) {
-            ctrlTextAdd(&notes, "flash: the sectors the MSX has flashed, kept in %s, are laid "
+            ctrlTextAdd(&notes, "flash: the sectors the MSX has flashed, kept in %s, are loaded "
                         "over the ROM, so those sectors are not from the ROM file. ", saved);
         }
         else if (overlaySize != 0 || type == ROM_MEGAFLSHSCC || type == ROM_MEGAFLSHSCCPLUS ||
@@ -149,7 +149,7 @@ static void tellResetLeftovers(const UInt8* keptFolder)
             }
             ctrlTextAdd(&notes, "flash: this flash cartridge started from the flash image in "
                         "%s, saved when it was last switched off, not from the ROM file, so a "
-                        "rebuilt ROM is not what runs. ", saved);
+                        "rebuilt ROM file is not used. ", saved);
         }
         else {
             continue;
@@ -166,17 +166,18 @@ static void tellResetLeftovers(const UInt8* keptFolder)
         }
         ctrlMachineDriveName(i, drive, sizeof(drive));
         if (diskDirPending(i)) {
-            ctrlTextAdd(&notes, "disk: the folder %s in %s holds changes the MSX wrote, so the "
-                        "drive kept the MSX's version: files changed in the folder since then "
-                        "(a rebuilt .COM) are not on it, and nothing was written to the folder. "
-                        "Ejecting it in the emulator writes the changes back or drops them (it "
-                        "asks); after that the folder is read afresh.\n", diskDirPath(i), drive);
+            ctrlTextAdd(&notes, "disk: the directory %s in %s has changes the MSX wrote, so the "
+                        "reset did not read it again: files changed in the directory since then "
+                        "(a rebuilt .COM) are not on the disk, and nothing was written to the "
+                        "directory. Ejecting it in the emulator writes the changes back or drops "
+                        "them (it asks); after that the directory is read again.\n",
+                        diskDirPath(i), drive);
         }
         else {
-            ctrlTextAdd(&notes, "disk: the folder %s in %s was kept as it was, as a reset does "
-                        "not read a hard disk folder again: files changed in the folder since "
-                        "the drive read it (a rebuilt .COM) are not on it. Eject it and insert "
-                        "it again in the emulator to read it afresh.\n",
+            ctrlTextAdd(&notes, "disk: a reset does not read a hard disk directory again, %s in "
+                        "%s included: files changed in the directory since it was inserted (a "
+                        "rebuilt .COM) are not on the disk. Eject it and insert "
+                        "it again in the emulator to have it read again.\n",
                         diskDirPath(i), drive);
         }
     }
@@ -200,7 +201,7 @@ void ctrlMachineReset(int hard)
         actionEmuResetSoft();
         return;
     }
-    /* A file the build is rewriting would start the machine without it, or not at all. */
+    /* While a build rewrites a file, the machine would start without it or not start. */
     if (resetFindMissingFile(resetReason, sizeof(resetReason))) {
         resetOutcome = CTRL_MACHINE_RESET_FILE_MISSING;
         return;
@@ -221,7 +222,7 @@ void ctrlMachineReset(int hard)
                      "the machine \"%s\" could not be read from the Machines folder", machineName);
         }
         else {
-            snprintf(resetReason, sizeof(resetReason), "the emulator gave no reason here");
+            snprintf(resetReason, sizeof(resetReason), "the emulator gave no reason");
         }
         return;
     }

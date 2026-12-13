@@ -25,9 +25,9 @@
 
 #include "MsxTypes.h"
 
-/* At a hello, before its session: owner is the number the hello gives, or 0. Returns how
-** many of a client's plain breakpoints were dropped, told to their owner and to one other
-** owner; above CTRL_PLAIN_LIST_MAX means more than that. */
+/* Call at a hello, before its session; owner is the number it gives, or 0. Returns how many
+** plain breakpoints were dropped, reported to their owner and to one other owner; above
+** CTRL_PLAIN_LIST_MAX means more than that. */
 int  ctrlBreakOpen(int owner);
 
 /* A greeted client left without session.end: its plain breakpoints are dropped once the
@@ -35,9 +35,10 @@ int  ctrlBreakOpen(int owner);
 void ctrlBreakLeft(UInt32 nowMs);
 /* Called often while no request is served; ends the grace once it has passed. */
 void ctrlBreakTick(UInt32 nowMs);
-/* No grace runs while stopped, so Agent Control Off ends a departed client's breakpoints now. */
+/* The tick does not run after Off, so Off drops a departed client's breakpoints now. */
 void ctrlBreakDropDeparted(void);
-/* For session.end: the client's plain breakpoints end now; no later hello counts them. */
-void ctrlBreakDropPlain(void);
+/* For session.end: drops the client's plain breakpoints and logpoints now, not counted for
+** a later hello. The drops above also include logpoints. */
+void ctrlBreakDropSession(void);
 
 #endif

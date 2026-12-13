@@ -34,6 +34,7 @@
 #include "MsxTypes.h"
 #include "MediaDb.h"
 #include "Machine.h"
+#include "SlotManager.h"
 #include "VDP.h"
 #include "AudioMixer.h"
 #include <stdio.h>
@@ -186,11 +187,42 @@ int boardSaveState(const char* stateFile, int screenshot);
 #define BOARD_SNAPSHOT_NONE        1  /* none since the machine was built or a cartridge changed */
 #define BOARD_SNAPSHOT_HOST_MEDIUM 2  /* a host folder or drive in a disk drive cannot go back  */
 #define BOARD_SNAPSHOT_FAILED      3  /* not stored whole; an earlier one is gone too            */
+#define BOARD_SNAPSHOT_FULL        4  /* BOARD_SNAPSHOT_MAX are kept, and the name is new        */
+#define BOARD_SNAPSHOT_BAD_NAME    5  /* not 1 to 16 of A-Z a-z 0-9 _ . -                        */
+#define BOARD_SNAPSHOT_KEYS_FULL   6  /* its keys and the text commands queued now do not fit    */
+#define BOARD_SNAPSHOT_NOT_INCLUDED 7 /* the snapshot does not contain that memory (a ROM)       */
 
-/* One machine state kept in memory. Only while the emulation thread is parked, on
-** the window's thread, which is where step back loads its states too. */
-int boardSnapshotTake(void);
-int boardSnapshotRestore(void);
+/* Includes the one with no name; their zip names in the memory store must stay under 32. */
+#define BOARD_SNAPSHOT_MAX      8
+#define BOARD_SNAPSHOT_NAME_MAX 16
+
+typedef struct {
+    char   name[BOARD_SNAPSHOT_NAME_MAX + 1];   /* "" for the one with no name */
+    Int32  pc;
+    UInt32 tick;        /* boardSystemTime() */
+    UInt32 frame;       /* vdpGetMachineFrame() */
+    UInt32 emulatedMs;  /* from the 64-bit board time */
+    UInt32 takenMs;     /* host uptime */
+    SlotWindow windows[8];  /* the paging at the take */
+    int    vramLayout;      /* vdpDebugGetVramLayout() */
+    int    vdpBusy;         /* vdpDebugCommandRunning() */
+} BoardSnapshotInfo;
+
+/* Machine states in memory by name (NULL: the one with no name). These four only while the
+** emulation thread is parked; the rest also while it runs, with access held. A restore puts
+** back the agent's keys too (keyMatrixInputRestore says what the two counts are). */
+int boardSnapshotTake(const char* name, Int32 pc);
+int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys);
+int boardSnapshotDelete(const char* name);
+/* Reads from the snapshot the bytes that the memory at live, a pointer into a device's storage,
+** contained at the take. On any result but OK, part of dst may be written. */
+int boardSnapshotRead(const char* name, const UInt8* live, UInt8* dst, UInt32 size);
+/* Fills info for the snapshot of that name: 0 when there is none. */
+int boardSnapshotFind(const char* name, BoardSnapshotInfo* info);
+/* The snapshots kept, up to max of them; returns how many. */
+int boardSnapshotList(BoardSnapshotInfo* infos, int max);
+/* Non-zero when a cartridge change dropped a snapshot of that name, with the board tick then. */
+int boardSnapshotDroppedByCartridge(const char* name, UInt32* tick);
 
 /* Non-zero while parked by a breakpoint or a watchpoint stop. A breakpoint stop has
 ** tested its address already; a watchpoint stop is in the middle of an instruction. */

@@ -381,6 +381,8 @@ void langInitDutch(LanguageStrings* ls)
     ls->activityVerbRunUntilStop = "uitvoeren tot stop";
     ls->activityVerbBreakClearAll = "alle breekpunten wissen";
     ls->activityVerbScreenText = "schermtekst lezen";
+    ls->activityVerbSnapshotDelete = "snapshot verwijderen";
+    ls->activityVerbMemorySave = "geheugen opslaan";
     ls->menuToolsDebugger       = "Debugger";
     ls->menuToolsTrainer        = "Trainer";
     ls->menuToolsTraceLogger    = "Trace Logger";

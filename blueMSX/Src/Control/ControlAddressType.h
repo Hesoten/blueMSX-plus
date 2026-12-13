@@ -41,8 +41,8 @@ typedef struct {
     UInt8  subSlot;
     Int32  segment;
     UInt32 offset;
-    /* For a parsed ram: address: why it named this slot (CTRL_RAM_*), and the slot page 3
-    ** showed then, so a reply says what the parse saw rather than reading page 3 again. */
+    /* For a parsed ram: address: why it chose this slot (CTRL_RAM_*), and the slot in page 3
+    ** then, so that a reply need not read page 3 again. */
     UInt8  ramWhy;
     UInt8  ramPage3Slot;
     UInt8  ramPage3SubSlot;
@@ -60,7 +60,7 @@ typedef struct {
     Int32    segmentSize; /* in bytes, 0 if none is reported               */
     Int32    segmentCount;/* segments in the slot, -1 if unknown           */
     UInt32   spaceSize;   /* bytes the whole space holds, 0 if unpublished */
-    int      readable;    /* the bytes can be produced at all              */
+    int      readable;    /* the bytes can be read                         */
     int      writable;
     char     contents[CTRL_CONTENTS_MAX];
 } CtrlAddrInfo;

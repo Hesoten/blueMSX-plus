@@ -96,7 +96,13 @@ void r800LoadState(R800* r800)
     r800->vdpTime    =         saveStateGet(state, "vdpTime",    0);
     r800->lastRefreshTime =    saveStateGet(state, "lastRefreshTime", 0);
     r800->cachePage  = (UInt16)saveStateGet(state, "cachePage",  0);
+    r800->callPenalty = (UInt8)saveStateGet(state, "callPenalty", 0);
+    r800->retTaken    = (UInt8)saveStateGet(state, "retTaken",    0);
+    /* An older state: the last external access was long ago. */
+    r800->extBusTime  =        saveStateGet(state, "extBusTime",  r800->systemTime - 0x10000);
     r800->dataBus    = (UInt8) saveStateGet(state, "dataBus",    0);
+    /* An older state leaves the value as it is. */
+    r800->defaultDatabus = (UInt8)saveStateGet(state, "defaultDatabus", r800->defaultDatabus);
     r800->intState   =         saveStateGet(state, "intState",   0);
     r800->nmiState   =         saveStateGet(state, "nmiState",   0);
     r800->nmiEdge    =         saveStateGet(state, "nmiEdge",    0);
@@ -109,6 +115,7 @@ void r800LoadState(R800* r800)
     }
     /* A state from an older build holds its own costs; use this build's. */
     r800UpdateDelays(r800);
+    r800->resumePoint = R800_RESUME_NONE;
 
     r800LoadRegisterState(state, r800->regs,        00);
     r800LoadRegisterState(state, r800->regBanks[0], 01);
@@ -149,7 +156,11 @@ void r800SaveState(R800* r800)
     saveStateSet(state, "vdpTime",    r800->vdpTime);
     saveStateSet(state, "lastRefreshTime", r800->lastRefreshTime);
     saveStateSet(state, "cachePage",  r800->cachePage);
+    saveStateSet(state, "callPenalty", r800->callPenalty);
+    saveStateSet(state, "retTaken",    r800->retTaken);
+    saveStateSet(state, "extBusTime",  r800->extBusTime);
     saveStateSet(state, "dataBus",    r800->dataBus);
+    saveStateSet(state, "defaultDatabus", r800->defaultDatabus);
     saveStateSet(state, "intState",   r800->intState);
     saveStateSet(state, "nmiState",   r800->nmiState);
     saveStateSet(state, "nmiEdge",    r800->nmiEdge);

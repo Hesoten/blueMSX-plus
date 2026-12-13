@@ -55,7 +55,7 @@ int ctrlOpSymLoad(CtrlCall* call)
         snprintf(qualified, sizeof(qualified), "slot%s", slotText);
         if (!ctrlAddrParse(qualified, &slotAddr, err, sizeof(err))) {
             return ctrlReplyError(call, "bad_slot",
-                                  "\"slot\" wants a slot, as in \"1.0\"");
+                                  "\"slot\" must be a slot, as in \"1.0\"");
         }
         wantSlot    = slotAddr.slot;
         wantSubSlot = slotAddr.subSlot;

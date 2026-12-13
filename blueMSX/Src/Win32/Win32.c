@@ -3667,6 +3667,12 @@ int archScreenCaptureToFile(ScreenCaptureType type, const char* fname)
     return wrote;
 }
 
+void* archScreenCapturePng(ScreenCaptureType type, int* size)
+{
+    *size = 0;
+    return createScreenShot(type == SC_LARGE, size, 1);
+}
+
 static LRESULT CALLBACK emuWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam) 
 {
     switch (iMsg) {

@@ -138,8 +138,8 @@ static int pinIsPid(void)
     return i > 0;
 }
 
-/* The instances --instance names, ignoring case: all digits is a pid or a whole
-** machine name; anything else a whole name, or else a part of one. Returns how many. */
+/* Picks the instances --instance names, ignoring case: a number is a pid or a whole
+** machine name, other text a whole name or else part of one. Returns how many. */
 static int pickInstances(const McpInstance* list, int stored, int* picked)
 {
     char pin[64];
@@ -228,8 +228,8 @@ static int emulatorPath(char* out, int outLen)
     return 0;
 }
 
-/* The live instances this server may attach to: onlyPid's alone, if not 0, or those
-** --instance picks. Returns how many were picked; live and stored as listInstances gives. */
+/* Picks the live instances this server may attach to: only onlyPid if it is not 0, else
+** those --instance names. Returns how many; live and stored are as in listInstances. */
 int mcpInstancePick(int onlyPid, McpInstance* list, int* picked, int* live, int* stored)
 {
     int count;
@@ -237,7 +237,7 @@ int mcpInstancePick(int onlyPid, McpInstance* list, int* picked, int* live, int*
 
     *live = listInstances(list, MCP_INSTANCE_MAX, stored);
     count = pickInstances(list, *stored, picked);
-    /* Another instance's hello would drop the plain breakpoints a different conversation kept there. */
+    /* A hello to another instance would drop plain breakpoints that another conversation set there. */
     if (onlyPid != 0) {
         for (count = 0, i = 0; i < *stored; i++) {
             if (list[i].pid == onlyPid) {
@@ -289,11 +289,11 @@ void mcpInstanceExplainNone(const McpInstance* list, int* picked, int live, int 
                   "  \\\"%s\\\" --machine \\\"MSX2 - C-BIOS\\\" "
                   "--rom1 \\\"C:\\\\full\\\\path\\\\game.rom\\\" --agentcontrol full\\n"
                   "In PowerShell put & before the quoted path, or use Start-Process. "
-                  "%s--listmachines lists the machines and --help the other options. If "
-                  "the person already has blueMSX+ open, ask them to choose Tools, Agent "
+                  "%s--listmachines lists the machines and --help the other options. If the user "
+                  "already has blueMSX+ open, ask them to choose Tools, Agent "
                   "Control, Read Only or Full there instead.", exeText,
-                  found ? "" : "blueMSX+.exe is not beside this server, so ask the person "
-                               "for its full path. ");
+                  found ? "" : "blueMSX+.exe is not beside this server, so ask the user for its "
+                               "full path. ");
     }
 }
 
@@ -323,8 +323,8 @@ void mcpInstanceExplainMany(const McpInstance* list, const int* picked, int coun
     else {
         _snprintf(problem, (size_t)problemLen,
                   "%d blueMSX+ instances are accepting agent connections:\\n%s"
-                  "fix: this server talks to one at a time. Ask the person to close the "
-                  "one not meant, or to set Tools, Agent Control, Off in it; if you started "
+                  "fix: this server talks to one at a time. Ask the user to close the one not "
+                  "meant, or to set Tools, Agent Control, Off in it; if you started "
                   "more than one yourself, close the extra ones. To pin one for good, the "
                   "MCP client's settings can start this server with --instance %s.",
                   live, listing,

@@ -39,8 +39,8 @@ static int inlineBytesAfterRst(UInt8 opcode)
     return opcode == 0xCF ? 1 : opcode == 0xF7 ? 3 : 0;
 }
 
-/* For a call or rst: 0, with in stopAt where it may return (two after an rst whose BIOS
-** routine skips inline bytes). Else 1: a plain step does it, once the view is let go. */
+/* Returns 0 for a call or rst, with in stopAt where it may return (two after an rst whose
+** BIOS routine skips inline bytes). Else 1: do a plain step with the view released. */
 int ctrlStepOverStops(CtrlView* view, UInt16* stopAt, int* stops)
 {
     UInt8    window[R800_DASM_MAX_LEN];
@@ -81,7 +81,7 @@ int ctrlStepOverStops(CtrlView* view, UInt16* stopAt, int* stops)
     return 0;
 }
 
-/* A step's own stop at each, which stops whatever a breakpoint there decides. */
+/* Sets the step's own stop at each, regardless of breakpoints there. */
 void ctrlStepSetStops(const UInt16* stopAt, int stops)
 {
     int i;

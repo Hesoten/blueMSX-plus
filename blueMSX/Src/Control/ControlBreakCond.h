@@ -37,15 +37,21 @@ typedef struct {
     UInt32 at;
 } CtrlBreakCondAt;
 
-/* Sets it, replacing its condition with cond (NULL for none) and zeroing its counts; when,
-** the text cond came from or NULL, is kept for listing and stops. 0 when there is no room. */
-int  ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when);
-/* Non-zero when one set here was there. */
+/* Sets it, replacing its condition with cond (NULL for none) and zeroing its counts; when and
+** log, the texts cond came from or NULL, are kept for listing and stops. 0 when no room. */
+int  ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when,
+                      const char* log);
+/* The id of its log records, new at each set; 0 when it has no record. */
+int  ctrlBreakCondId(const CtrlBreakCondAt* at, UInt32* id);
+/* Non-zero when one was set here. */
 int  ctrlBreakCondClear(const CtrlBreakCondAt* at);
 /* Segment ones, and plain ones set here. */
 void ctrlBreakCondClearAll(void);
 /* Only the plain ones set here. */
 void ctrlBreakCondClearPlain(void);
+/* The segment ones set here that log. If a plugin also set a breakpoint there, that one stays
+** and stops every time. */
+void ctrlBreakCondClearSegmentLogs(void);
 /* Whether a breakpoint the debugger window or a plugin set is there too, which stops every
 ** time; for a plain one also such a segment one paged in at that address. */
 int  ctrlBreakCondOthersStop(const CtrlBreakCondAt* at);
@@ -53,6 +59,9 @@ int  ctrlBreakCondOthersStop(const CtrlBreakCondAt* at);
 /* For a listed breakpoint with a condition or skip: its when, hits, matched and skip. */
 void ctrlBreakCondDescribeCounts(CtrlText* text, const CtrlBreakCondAt* at,
                                  const DbgBreakCounts* counts);
+/* After a snapshot was restored: names the breakpoints whose skip has counted hits, in text only
+** when there are any, and gives how many there are in out. */
+void ctrlBreakCondDescribeSkipsUsed(CtrlText* text, JsonOut* out);
 /* For a stop where a breakpoint with a condition or skip stopped, also one a step ended at:
 ** a line, and hits and matched in out. */
 void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* stop);

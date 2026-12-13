@@ -31,8 +31,11 @@
 typedef struct {
     const char*        text;
     const char*        at;      /* the next character to read */
-    DbgBreakCondition* out;
+    DbgCondOp*         ops;     /* DBG_COND_MAX_OPS of them */
+    int*               opCount;
+    const char*        noun;    /* the name of the text in an error: "the condition" */
     int                depth;   /* values the code so far leaves on the stack */
+    int                logValues; /* how many of these are finished values of a log */
     CtrlExprError*     error;
 } Parser;
 
@@ -68,7 +71,7 @@ static const struct {
 
 static int parseExpression(Parser* p, int minPrecedence);
 
-/* Notes the first complaint, at where in the text; returns 0 for the caller to pass up. */
+/* Records the first error, at where in the text; returns 0 for the caller to return. */
 static int fail(Parser* p, const char* where, const char* format, ...)
 {
     va_list args;
@@ -96,17 +99,18 @@ static int emit(Parser* p, const char* where, int op, Int32 value)
     int pushes = op == DBG_COND_CONST || op == DBG_COND_REG;
     int pops   = !pushes && !(op >= DBG_COND_BYTE && op <= DBG_COND_NEG);
 
-    if (p->out->opCount >= DBG_COND_MAX_OPS) {
-        return fail(p, where, "the condition needs more than %d steps", DBG_COND_MAX_OPS);
+    if (*p->opCount >= DBG_COND_MAX_OPS) {
+        return fail(p, where, "%s needs more than %d steps", p->noun, DBG_COND_MAX_OPS);
     }
     if (pushes && p->depth >= DBG_COND_MAX_STACK) {
-        return fail(p, where, "more than %d values are pending here; nest less",
-                    DBG_COND_MAX_STACK);
+        return fail(p, where, "more than %d values are pending here%s; nest less",
+                    DBG_COND_MAX_STACK,
+                    p->logValues > 0 ? ", counting the log's earlier values" : "");
     }
     p->depth += pushes - pops;
-    p->out->ops[p->out->opCount].op    = (UInt8)op;
-    p->out->ops[p->out->opCount].value = value;
-    p->out->opCount++;
+    p->ops[*p->opCount].op    = (UInt8)op;
+    p->ops[*p->opCount].value = value;
+    (*p->opCount)++;
     return 1;
 }
 
@@ -177,7 +181,7 @@ static int parseLabel(Parser* p)
     int i;
 
     p->at++;
-    while (p->at[length] != 0 && strchr(" \t()[]{}!~+-&^|<>=", p->at[length]) == NULL) {
+    while (p->at[length] != 0 && strchr(" \t()[]{}!~+-&^|<>=,", p->at[length]) == NULL) {
         length++;
     }
     if (length == 0) {
@@ -200,8 +204,8 @@ static int parseLabel(Parser* p)
         }
     }
     if (total > matches) {
-        return fail(p, where, "%.60s has more definitions than are looked through; write the "
-                    "address instead", name);
+        return fail(p, where, "%.60s has more definitions than are checked; write the address "
+                    "instead", name);
     }
     p->at += length;
     return emit(p, where, DBG_COND_CONST, found[0].z80Address);
@@ -234,7 +238,7 @@ static int parsePrimary(Parser* p)
         return parseRegister(p);
     }
     if (c == 0) {
-        return fail(p, where, "expected a value, but the condition ends");
+        return fail(p, where, "expected a value, but %s ends", p->noun);
     }
     return fail(p, where, "expected a value, not '%c'", c);
 }
@@ -293,28 +297,37 @@ static int parseExpression(Parser* p, int minPrecedence)
     }
 }
 
+/* Sets the parser on text with no code yet; 0 for text that is not ASCII. */
+static int begin(Parser* p, const char* text, DbgCondOp* ops, int* opCount, const char* noun,
+                 CtrlExprError* error)
+{
+    p->text    = text;
+    p->ops     = ops;
+    p->opCount = opCount;
+    p->noun    = noun;
+    p->depth   = 0;
+    p->logValues = 0;
+    p->error   = error;
+    error->pos = 0;
+    error->message[0] = 0;
+    *opCount = 0;
+
+    /* The caret under an error counts bytes, so one character is one byte. */
+    for (p->at = text; *p->at != 0; p->at++) {
+        if ((unsigned char)*p->at >= 0x80) {
+            return fail(p, p->at, "only ASCII characters can be read");
+        }
+    }
+    p->at = text;
+    return 1;
+}
+
 int ctrlExprCompile(const char* text, DbgBreakCondition* out, CtrlExprError* error)
 {
     Parser p;
 
-    p.text  = text;
-    p.at    = text;
-    p.out   = out;
-    p.depth = 0;
-    p.error = error;
-    error->pos = 0;
-    error->message[0] = 0;
-    out->opCount = 0;
-
-    /* The caret under an error counts bytes, so one character is one byte. */
-    for (p.at = text; *p.at != 0; p.at++) {
-        if ((unsigned char)*p.at >= 0x80) {
-            return fail(&p, p.at, "only ASCII characters can be read");
-        }
-    }
-    p.at = text;
-
-    if (!parseExpression(&p, 1)) {
+    if (!begin(&p, text, out->ops, &out->opCount, "the condition", error) ||
+        !parseExpression(&p, 1)) {
         return 0;
     }
     skipSpace(&p);
@@ -322,4 +335,36 @@ int ctrlExprCompile(const char* text, DbgBreakCondition* out, CtrlExprError* err
         return fail(&p, p.at, "expected an operator, not '%c'", *p.at);
     }
     return 1;
+}
+
+int ctrlExprCompileList(const char* text, DbgBreakCondition* out, CtrlExprError* error)
+{
+    Parser p;
+
+    out->logValues = 0;
+    if (!begin(&p, text, out->logOps, &out->logOpCount, "the log", error)) {
+        return 0;
+    }
+    skipSpace(&p);
+    if (*p.at == 0) {
+        return 1;
+    }
+    for (;;) {
+        if (out->logValues == DBG_LOG_VALUES_MAX) {
+            return fail(&p, p.at, "a log records at most %d values", DBG_LOG_VALUES_MAX);
+        }
+        if (!parseExpression(&p, 1)) {
+            return 0;
+        }
+        out->logValues++;
+        p.logValues = out->logValues;
+        skipSpace(&p);
+        if (*p.at == 0) {
+            return 1;
+        }
+        if (*p.at != ',') {
+            return fail(&p, p.at, "expected an operator or ',', not '%c'", *p.at);
+        }
+        p.at++;
+    }
 }

@@ -69,6 +69,9 @@ const char* ctrlStopReasonText(int reason)
     case CTRL_STOP_VRAM_TIMING: return "vram_timing";
     case CTRL_STOP_STEP_BACK:  return "step_back";
     case CTRL_STOP_FRAME:      return "frame";
+    case CTRL_STOP_PROFILE:    return "profile";
+    case CTRL_STOP_RESTORE:    return "restore";
+    case CTRL_STOP_RUN_TARGET: return "arrived";
     default:                   return "unknown";
     }
 }
@@ -82,13 +85,14 @@ int ctrlStopReasonOf(int cause)
     case DBG_STOP_VRAM_TIMING: return CTRL_STOP_VRAM_TIMING;
     case DBG_STOP_STEP_BACK:   return CTRL_STOP_STEP_BACK;
     case DBG_STOP_FRAME:       return CTRL_STOP_FRAME;
+    case DBG_STOP_PROFILE:     return CTRL_STOP_PROFILE;
     default:                   return CTRL_STOP_USER;
     }
 }
 
 void ctrlStopPost(int reason, UInt32 runGeneration, int watchType, UInt32 watchAddress,
                   int watchMode, int watchKind, int watchAccess, int watchPc,
-                  const DbgBreakHit* breakHit)
+                  UInt32 watchLogFullId, const DbgBreakHit* breakHit)
 {
     UInt32 seq;
     CtrlStop* slot;
@@ -109,6 +113,7 @@ void ctrlStopPost(int reason, UInt32 runGeneration, int watchType, UInt32 watchA
     slot->watchKind     = (UInt8)watchKind;
     slot->watchAccess   = (UInt8)watchAccess;
     slot->watchPc       = watchPc;
+    slot->watchLogFullId = watchLogFullId;
     if (breakHit != NULL) {
         slot->breakHit = *breakHit;
     }
@@ -209,7 +214,7 @@ int ctrlStopLatest(CtrlStop* out)
         got = out->seq == seq;
     }
     unlock();
-    /* A resume, start or reset since then means the machine has moved on. */
+    /* After a resume, start or reset, the stop is no longer current. */
     return got && out->runGeneration == emulatorGetStateSeq();
 }
 

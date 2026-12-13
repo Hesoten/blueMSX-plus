@@ -27,7 +27,7 @@
 #include "Debugger.h"
 
 #define CTRL_STOP_UNKNOWN    0
-#define CTRL_STOP_USER       1  /* somebody pressed pause                  */
+#define CTRL_STOP_USER       1  /* a pause was asked for                   */
 #define CTRL_STOP_STEP       2  /* a single step finished                  */
 #define CTRL_STOP_BREAKPOINT 3  /* a breakpoint fired                      */
 #define CTRL_STOP_MACHINE    4  /* the machine stopped or was replaced     */
@@ -35,6 +35,9 @@
 #define CTRL_STOP_VRAM_TIMING 7 /* the VDP was accessed faster than it can be */
 #define CTRL_STOP_STEP_BACK  8  /* the debugger's step back to the previous instruction ended */
 #define CTRL_STOP_FRAME      9  /* paused itself on a shown frame: a frame step or step back ended, or a hold from a pause was let go */
+#define CTRL_STOP_PROFILE    10 /* the profiler's until was reached */
+#define CTRL_STOP_RESTORE    11 /* a snapshot was restored while paused; replaces the reason of that stop */
+#define CTRL_STOP_RUN_TARGET 12 /* the address given to run.until was reached */
 
 typedef struct {
     UInt32 seq;
@@ -46,6 +49,7 @@ typedef struct {
     UInt8  watchKind;   /* the DBG_WATCH_ kind of watchpoint that matched */
     UInt8  watchAccess; /* what it stops on, a DBG_WATCH_ON_ value */
     int    watchPc;     /* for a read, the start of the instruction that read; -1 if not known */
+    UInt32 watchLogFullId;  /* a logging watch whose record filled the log and stopped it, or 0 */
     DbgBreakHit breakHit;   /* for a breakpoint stop, kept if relabelled a step; else zero */
 } CtrlStop;
 
@@ -58,7 +62,7 @@ int ctrlStopReasonOf(int cause);
 ** breakHit, or NULL, for a breakpoint only. */
 void ctrlStopPost(int reason, UInt32 runGeneration, int watchType, UInt32 watchAddress,
                   int watchMode, int watchKind, int watchAccess, int watchPc,
-                  const DbgBreakHit* breakHit);
+                  UInt32 watchLogFullId, const DbgBreakHit* breakHit);
 
 /* The highest sequence number written so far. */
 UInt32 ctrlStopSeq(void);

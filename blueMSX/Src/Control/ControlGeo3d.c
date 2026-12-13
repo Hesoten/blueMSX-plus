@@ -350,6 +350,7 @@ int ctrlGeo3dItem(CtrlText* text, int cartridge, UInt32 seq, int index, char* er
         }
         ctrlTextAdd(text, "\n");
     }
-    ctrlTextAdd(text, "as at the RUN: the model RAMs may have changed since\n");
+    ctrlTextAdd(text, "these are the values at the time of the RUN; the model data in the 3D "
+                      "engine may have changed since\n");
     return CTRL_GEO3D_OK;
 }

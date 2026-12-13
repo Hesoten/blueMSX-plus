@@ -42,15 +42,16 @@ const char* ctrlMemErrorText(int result)
     case CTRL_MEM_OK:         return "ok";
     case CTRL_MEM_BADADDR:    return "there is no such address on this machine";
     case CTRL_MEM_PASTEND:    return "the range runs past the end of the memory it starts in; use fewer bytes";
-    case CTRL_MEM_NOTPRESENT: return "that address is real but nothing answers there";
-    case CTRL_MEM_PAGEDOUT:   return "that slot does not publish its storage, so it can only be read while it is paged in";
+    case CTRL_MEM_NOTPRESENT: return "that address exists but nothing is connected there";
+    case CTRL_MEM_PAGEDOUT:   return "the emulator cannot read the memory of that slot "
+                                     "directly, so it can only be read while it is paged in";
     case CTRL_MEM_READONLY:   return "that memory is read only";
     case CTRL_MEM_NOVIEW:     return "the emulation thread could not be stopped in time";
     case CTRL_MEM_TOOBIG:     return "that is more than one request may read";
-    case CTRL_MEM_DENIED:     return "access to this emulator was cut off by the user";
+    case CTRL_MEM_DENIED:     return "the user turned Agent Control Off";
     case CTRL_MEM_NOVRAM:     return "there is no video memory behind that address in this screen mode";
-    case CTRL_MEM_NOUNDO:     return "no write is waiting to be taken back";
-    case CTRL_MEM_STALE:      return "those writes were made to a machine that has since been reset, replaced or put back to an earlier moment, so putting the bytes back would land them in whatever occupies that segment now";
+    case CTRL_MEM_NOUNDO:     return "there is no write to undo";
+    case CTRL_MEM_STALE:      return "those writes were made to a machine that has since been reset, replaced or put back to an earlier moment, so undoing them would overwrite what is in that segment now";
     default:                  return "unknown";
     }
 }
@@ -159,7 +160,7 @@ typedef struct {
 } Place;
 
 /* Where size bytes at addr are, from the layout alone. A write to read only is refused before
-** its range; a slot paged out with no storage says nothing answers a read, paged out a write.
+** its range. With no storage, a read of a paged out slot is NOTPRESENT, all else PAGEDOUT.
 ** Video memory is checked in the VRAM layout vramMode, unless that is ANY_MODE. */
 static int locate(const CtrlAddr* addr, UInt32 size, int isWrite, int vramMode, Place* place)
 {
@@ -186,7 +187,7 @@ static int locate(const CtrlAddr* addr, UInt32 size, int isWrite, int vramMode, 
             return CTRL_MEM_NOTPRESENT;
         }
         storageSize = ctrlVramSpan(vdpDebugGetVramBanks(), storageSize);
-        /* Before the end: a range that runs past it there has bytes with no memory first. */
+        /* Checked before the end, as any bytes with no memory come before it. */
         if (vramMode != ANY_MODE && addr->offset < storageSize && ctrlVramLacksBank(vramMode) &&
             ctrlVramUnbacked(addr->offset, size, vramMode) >= 0)
         {
@@ -255,7 +256,7 @@ static int transfer(CtrlView* view, const CtrlAddr* addr, UInt8* bytes, UInt32 s
     if (size == 0) {
         return CTRL_MEM_OK;
     }
-    /* The VDP's command engine first writes what it is behind with. */
+    /* Bring video memory up to date with the VDP's command engine. */
     if (addr->space == CTRL_SPACE_VRAM) {
         vdpForceSync();
     }
@@ -288,9 +289,16 @@ static void placeForLog(const CtrlAddr* addr, CtrlAddrInfo* where)
     }
 }
 
-static int readMemory(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size, int logged)
+void ctrlMemNoteRead(const CtrlAddr* addr, UInt32 size)
 {
     CtrlAddrInfo where;
+
+    placeForLog(addr, &where);
+    ctrlActivityNoteAt(CTRL_ACT_READ, &where, size, NULL, CTRL_ACT_DONE);
+}
+
+static int readMemory(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size, int logged)
+{
     int result;
 
     if (!ctrlClientAllowed(ctrlClientCurrent())) {
@@ -302,8 +310,7 @@ static int readMemory(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 s
 
     result = transfer(view, addr, dst, size, 0, vdpDebugGetVramLayout());
     if (result == CTRL_MEM_OK && logged) {
-        placeForLog(addr, &where);
-        ctrlActivityNoteAt(CTRL_ACT_READ, &where, size, NULL, CTRL_ACT_DONE);
+        ctrlMemNoteRead(addr, size);
     }
     return result;
 }
@@ -323,7 +330,7 @@ int ctrlMemPeek(CtrlView* view, const CtrlAddr* addr, UInt8* dst, UInt32 size)
 #define JOURNAL_SPAN  CTRL_MEM_WRITE_MAX
 
 typedef struct {
-    CtrlAddr addr;         /* canonical: the storage, not the window onto it */
+    CtrlAddr addr;         /* the canonical address, in storage */
     UInt32   size;
     UInt32   generation;
     int      vramMode;     /* the VRAM layout a vram: address was written in */
@@ -346,8 +353,8 @@ static int undoable(const CtrlAddr* addr, UInt32 size, CtrlAddr* undoAt)
 
     if (size == 0 || size > JOURNAL_SPAN) {
         journalWhyNot = size == 0 ? NULL
-            : "that write is larger than the undo journal holds, so it cannot "
-              "be taken back. Read the range first if you need it back";
+            : "that write is larger than the undo journal holds, so it cannot be undone. Read "
+              "the range first if you need to restore it";
         return 0;
     }
 
@@ -357,8 +364,8 @@ static int undoable(const CtrlAddr* addr, UInt32 size, CtrlAddr* undoAt)
     }
 
     if (!ctrlAddrResolve(addr, &info)) {
-        journalWhyNot = "that address could not be resolved to storage, so the "
-                        "write cannot be taken back";
+        journalWhyNot = "that address could not be resolved to storage, so the write cannot be "
+                        "undone";
         return 0;
     }
 
@@ -368,11 +375,10 @@ static int undoable(const CtrlAddr* addr, UInt32 size, CtrlAddr* undoAt)
     {
         /* A bus write may hit a bank selector, which cannot be read back. */
         journalWhyNot =
-            "that write went through the Z80's bus rather than into storage "
-            "this emulator can hand back, so it cannot be undone. On a mapper "
-            "the same address can be a bank selector. Address the storage "
-            "directly -- ram:seg12+0x1A30, or slot1.0:seg5+0x100 -- and the "
-            "write can be taken back";
+            "that write went through the Z80's bus, not directly into memory the emulator can "
+            "restore, so it cannot be undone. On a mapper the same address can be a bank "
+            "selector. To be able to undo it, give the address of the memory itself, as in "
+            "ram:seg12+0x1A30 or slot1.0:seg5+0x100";
         return 0;
     }
 
@@ -381,9 +387,8 @@ static int undoable(const CtrlAddr* addr, UInt32 size, CtrlAddr* undoAt)
     if (info.segmentSize > 0) {
         if (info.canonical.offset + size > (UInt32)info.segmentSize) {
             journalWhyNot =
-                "that write crosses out of one segment into the next, so it "
-                "cannot be taken back as one write. Split it at the segment "
-                "boundary and each half can be";
+                "that write crosses out of one segment into the next, so it cannot be undone as "
+                "one write. Split it at the segment boundary; each part can then be undone";
             return 0;
         }
     }
@@ -393,8 +398,8 @@ static int undoable(const CtrlAddr* addr, UInt32 size, CtrlAddr* undoAt)
         /* Unswitched slot: past the Z80 page, the bytes belong to another slot. */
         journalWhyNot =
             "that write crosses out of one Z80 page into the next, where the "
-            "bytes belong to a different slot, so it cannot be taken back as "
-            "one write. Split it at the page boundary";
+            "bytes belong to a different slot, so it cannot be undone as one write. Split it at "
+            "the page boundary";
         return 0;
     }
 
@@ -541,7 +546,7 @@ int ctrlMemWrite(CtrlView* view, const CtrlAddr* addr, const UInt8* src, UInt32 
         peek = 0;
     }
     else {
-        /* After the read saw the view, before the write: a bank register write moves the page. */
+        /* Resolve before the write, as writing a bank register can switch the page. */
         placeForLog(addr, &where);
     }
 
@@ -552,8 +557,8 @@ int ctrlMemWrite(CtrlView* view, const CtrlAddr* addr, const UInt8* src, UInt32 
             keeping = 1;
         }
         else {
-            journalWhyNot = "what was there could not be read back, so this "
-                            "write cannot be taken back";
+            journalWhyNot = "what was there could not be read back, so this write cannot be "
+                            "undone";
         }
     }
 

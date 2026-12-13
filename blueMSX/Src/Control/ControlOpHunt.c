@@ -32,8 +32,8 @@
 #include <stdio.h>
 #include <string.h>
 
-/* No hunt to go on with, or one about a machine since reset, replaced or put back, which
-** ends it: its candidates would be printed against memory that means something else now. */
+/* Refuses when there is no hunt, or when the machine was reset, replaced or put back since;
+** that ends the hunt, as its candidates no longer match the memory. */
 static int refuseWithoutHunt(CtrlCall* call)
 {
     if (call->session->hunt == NULL) {
@@ -46,8 +46,7 @@ static int refuseWithoutHunt(CtrlCall* call)
         call->session->hunt = NULL;
         return ctrlReplyError(call, "stale_hunt",
                               "the machine was reset, replaced or put back to an earlier "
-                              "moment, so the candidates are about memory that no longer means "
-                              "the same thing. Start again.");
+                              "moment, so the candidates no longer match its memory. Start again.");
     }
     return 0;
 }
@@ -102,12 +101,12 @@ static int huntWidthFromName(const char* name, int* width)
 static int refuseOutsideWidth(CtrlCall* call, int compare, Int64 number, Int64 number2)
 {
     static const struct { const char* text; Int64 low; Int64 high; } range[] = {
-        { "a u8 hunt holds 0 to 255",                    0,               0xFF       },
-        { "a u16 hunt holds 0 to 65535",                 0,               0xFFFF     },
-        { "a u32 hunt holds 0 to 0xFFFFFFFF",            0,               0xFFFFFFFF },
-        { "an s8 hunt holds -128 to 127",                -0x80,           0x7F       },
-        { "an s16 hunt holds -32768 to 32767",           -0x8000,         0x7FFF     },
-        { "an s32 hunt holds -0x80000000 to 0x7FFFFFFF", -0x7FFFFFFF - 1, 0x7FFFFFFF }
+        { "a u8 value is 0 to 255",                    0,               0xFF       },
+        { "a u16 value is 0 to 65535",                 0,               0xFFFF     },
+        { "a u32 value is 0 to 0xFFFFFFFF",            0,               0xFFFFFFFF },
+        { "an s8 value is -128 to 127",                -0x80,           0x7F       },
+        { "an s16 value is -32768 to 32767",           -0x8000,         0x7FFF     },
+        { "an s32 value is -0x80000000 to 0x7FFFFFFF", -0x7FFFFFFF - 1, 0x7FFFFFFF }
     };
     int         w;
     const char* key = NULL;
@@ -127,7 +126,7 @@ static int refuseOutsideWidth(CtrlCall* call, int compare, Int64 number, Int64 n
     if (key == NULL) {
         return 0;
     }
-    return ctrlReplyErrorf(call, "bad_value", "\"%s\" is outside what the hunt holds: %s",
+    return ctrlReplyErrorf(call, "bad_value", "\"%s\" is out of range for this hunt: %s",
                            key, range[w].text);
 }
 
@@ -137,8 +136,8 @@ static int huntSigned(int width, UInt32 value)
            width == CTRL_HUNT_S16 ? (Int16)value : (Int32)value;
 }
 
-/* Says when the hunt left video memory out, or when the VDP now lays it out otherwise than
-** the vram: addresses of the hunt number it. */
+/* Says when the hunt left video memory out, or when the VRAM layout changed since, so the
+** hunt's vram: addresses no longer match it. */
 static void describeHuntLayout(CtrlText* text, const CtrlHunt* hunt)
 {
     char   began[32];
@@ -258,7 +257,7 @@ int ctrlOpHuntStart(CtrlCall* call)
                 "hunting %u kB, %u candidates.\n"
                 "Now let the machine change the value you are looking for, then\n"
                 "refine with compare = increased, decreased, unchanged, changed\n"
-                "or eq with a value. Repeat until a handful are left.\n",
+                "or eq with a value. Repeat until a few are left.\n",
                 (unsigned)(ctrlHuntScannableSize(call->session->hunt) / 1024),
                 (unsigned)ctrlHuntCandidateCount(call->session->hunt));
     describeHuntLayout(&call->text, call->session->hunt);
@@ -325,7 +324,8 @@ int ctrlOpHuntRefine(CtrlCall* call)
             return ctrlReplyError(call, "revoked", ctrlMemErrorText(CTRL_MEM_DENIED));
         }
         return ctrlReplyError(call, "stale_hunt",
-                              "the hunt no longer describes the machine that is running");
+                              "the machine has changed since the hunt started, so start a new "
+                              "hunt");
     }
 
     ctrlTextAdd(&call->text, "%s: %u candidates left\n",
@@ -337,9 +337,8 @@ int ctrlOpHuntRefine(CtrlCall* call)
     if (remaining == 0) {
         ctrlTextAdd(&call->text,
                     "Nothing matched. If the machine did not run between this "
-                    "refine and the last one, nothing can have changed -- let it "
-                    "run, or make the value change, and start a new "
-                    "hunt.\n");
+                    "refine and the last one, nothing can have changed. Start a new hunt, and "
+                    "let the machine run or make the value change before refining.\n");
     }
     jsonOutUInt(&call->out, "candidates", remaining);
     return ctrlReplyDone(call);
@@ -379,6 +378,6 @@ int ctrlOpHuntEnd(CtrlCall* call)
         call->session->hunt = NULL;
         ctrlActivityNoteOn(CTRL_ACT_HUNT_END, NULL, NULL, CTRL_ACT_DONE);
     }
-    ctrlTextAdd(&call->text, "hunt abandoned\n");
+    ctrlTextAdd(&call->text, "hunt ended\n");
     return ctrlReplyDone(call);
 }

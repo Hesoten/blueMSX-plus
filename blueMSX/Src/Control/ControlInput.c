@@ -26,6 +26,7 @@
 #include "ControlMemory.h"
 #include "ControlAddress.h"
 #include "ControlPeer.h"
+#include "Board.h"
 #include "KeyMatrixInput.h"
 #include "InputEvent.h"
 #include "JoystickPort.h"
@@ -121,7 +122,7 @@ static const char internationalTable[] =
     ")!@#$%^&*(_+|{}:\"~<>?" "\x01" "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const char japaneseTable[] = "-^\\@[;:],./" "\xff" "=~|`{+*}<>?_";
 
-/* Spelled out: EC_ letter codes follow the key matrix, so EC_A + n is not the nth letter. */
+/* EC_ letter codes follow the key matrix, so EC_A + n is not the nth letter. */
 static const UInt8 letterCode[26] = {
     EC_A, EC_B, EC_C, EC_D, EC_E, EC_F, EC_G, EC_H, EC_I,
     EC_J, EC_K, EC_L, EC_M, EC_N, EC_O, EC_P, EC_Q, EC_R,
@@ -173,8 +174,8 @@ static int biosHasTable(const UInt8* bios, int size, const char* table, int leng
     return 0;
 }
 
-/* blueMSX knows no layout, so the BIOS in slot0.0 decides by its decode table;
-** the byte at 0x2C alone is wrong for C-BIOS, Brazilian and Russian machines. */
+/* The layout is found from the decode table of the BIOS in slot0.0; the byte at 0x2C
+** alone is wrong for C-BIOS, Brazilian and Russian machines. */
 static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
 {
     static UInt8 bios[0x4000];
@@ -189,7 +190,7 @@ static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
     addr.subSlot = 0;
     addr.segment = CTRL_SEGMENT_FLAT;
     addr.offset  = 0;
-    /* A hold: the BIOS banks do not change while the machine runs. */
+    /* A hold is enough: the BIOS banks do not change at run time. */
     if (ctrlViewTake(&view, DBG_ACCESS_HOLD, CTRL_VIEW_TIMEOUT_MS) != DBG_ACCESS_OK) {
         fail(err, errLen, "the emulator window was changing the machine, so the keyboard "
              "layout could not be read from the BIOS; call again");
@@ -206,7 +207,7 @@ static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
         read = ctrlMemPeek(&view, &addr, bios, sizeof(bios));
     }
     ctrlViewRelease(&view);
-    /* A hold reads no memory: the bus of a running machine is not read. */
+    /* Under a hold, the memory of a running machine is not read. */
     if (read == CTRL_MEM_NOVIEW) {
         fail(err, errLen, "the BIOS in slot0.0 of this machine has no ROM banks to read while "
              "it runs, and typing needs it running, so the keyboard layout is unknown; press "
@@ -234,18 +235,36 @@ static const KeyChar* machineLayout(int* cbios, char* err, int errLen)
     return NULL;
 }
 
-/* The key queue drains on board time, which stops while the machine is paused. */
-static int requireRunning(const CtrlTakeOver* takeOver, char* err, int errLen)
+/* The key queue drains on board time, which stops while the machine is paused: then the keys
+** wait in the queue for it to run, with *paused set, and the request does not wait for them. */
+static int requireRunning(int* paused, char* err, int errLen)
 {
-    /* A take over can wait for the run: it is done at the moment the machine goes on. */
-    if (emulatorGetState() == EMU_RUNNING ||
-        (takeOver->asked && emulatorGetState() == EMU_PAUSED)) {
+    EmuState state = emulatorGetState();
+
+    *paused = state == EMU_PAUSED;
+    if (state == EMU_RUNNING || state == EMU_PAUSED) {
         return 1;
+    }
+    if (state == EMU_STOPPED) {
+        return CTRL_INPUT_NO_MACHINE;
     }
     fail(err, errLen,
          "the machine is not running, and keys are only scanned while it is. "
          "Resume the machine first.");
     return 0;
+}
+
+/* Read under a view or a hold: a step back loads states on the window's thread meanwhile. */
+static int replayPending(void)
+{
+    CtrlView view;
+    int pending = 0;
+
+    if (ctrlViewTakeBest(&view, CTRL_VIEW_TIMEOUT_MS) == DBG_ACCESS_OK) {
+        pending = boardRewindReplaying();
+        ctrlViewRelease(&view);
+    }
+    return pending;
 }
 
 static int refreshRate(void)
@@ -263,15 +282,36 @@ static int wallMs(int frames)
     return (int)((double)frames * 1000.0 / refreshRate() * 3579545.0 / (hz > 0 ? hz : 3579545));
 }
 
+/* A stop waits up to 3 s for the emulation thread to end, then gives up. */
+#define STOP_DROP_WAIT_MS 3500
+
+/* When only the trailing wait is left, every key went down and up. Foreign text commands are
+** not counted, so *remaining is this request's events only. If the run ended meanwhile, it
+** is the number of events dropped with the queue. */
+static int waitResult(UInt32 epoch, int* remaining, int* dropped, int code)
+{
+    int left;
+
+    *remaining = keyMatrixInputRemainingEvents();
+    if (keyMatrixInputRunEnded(epoch, &left)) {
+        *dropped = 1;
+        *remaining = left;
+        code = CTRL_INPUT_DROPPED;
+    }
+    return *remaining <= 1 ? 1 : code;
+}
+
 /* Must not hold a view while waiting: the queue drains only while the machine runs.
-** CTRL_INPUT_STOPPED once the machine pauses (*dropped when it stopped, which empties
-** the queue) or takes no event while running (*idleMs); a suspend is waited out. */
-static int waitDrained(int longestWaitFrames, int* remaining, int* idleMs, int* dropped,
-                       char* err, int errLen)
+** CTRL_INPUT_STOPPED once the machine pauses or takes no event while running (*idleMs),
+** CTRL_INPUT_DROPPED once the machine stops (*dropped); a suspend is waited out. */
+static int waitDrained(UInt32 epoch, int longestWaitFrames, int* remaining, int* idleMs,
+                       int* dropped, char* err, int errLen)
 {
     int    limit = wallMs(longestWaitFrames) + 2000;
     int    last = keyMatrixInputRemaining();
     UInt32 since = archGetSystemUpTime(1000);
+    UInt32 stoppedAt = 0;
+    int    left;
 
     *idleMs = 0;
     *dropped = 0;
@@ -279,8 +319,11 @@ static int waitDrained(int longestWaitFrames, int* remaining, int* idleMs, int* 
         EmuState state = emulatorGetState();
         int      idle;
 
+        if (keyMatrixInputRunEnded(epoch, &left)) {
+            break;
+        }
         if (ctrlClientAllBlocked()) {
-            fail(err, errLen, "agent control was turned off at the emulator before "
+            fail(err, errLen, "Agent Control was turned Off at the emulator before "
                  "the keys were all delivered; the rest may still be typed");
             return 0;
         }
@@ -288,14 +331,25 @@ static int waitDrained(int longestWaitFrames, int* remaining, int* idleMs, int* 
         if (ctrlPeerGone()) {
             keyMatrixInputCancel();
             fail(err, errLen, "the connection was closed before the keys were all "
-                 "delivered; the rest were dropped, and keys this call still holds "
-                 "are let go when the current hold ends");
+                 "delivered; the rest were dropped, and keys this call still holds are released "
+                 "when the current hold ends");
             return 0;
         }
-        /* Only the trailing wait left means every key went down and up. */
+        /* Once stopped, the queue is dropped by the end of the run, or by the next start
+        ** when the stop gave up on the emulation thread; a later state cannot keep it. */
+        if (state == EMU_STOPPED && !*dropped) {
+            *dropped = 1;
+            stoppedAt = archGetSystemUpTime(1000);
+        }
+        if (*dropped) {
+            if ((int)(archGetSystemUpTime(1000) - stoppedAt) > STOP_DROP_WAIT_MS) {
+                return waitResult(epoch, remaining, dropped, CTRL_INPUT_DROPPED);
+            }
+            archThreadSleep(2);
+            continue;
+        }
         if (state != EMU_RUNNING && state != EMU_SUSPENDED) {
-            *dropped = state == EMU_STOPPED;
-            return *remaining == 1 ? 1 : CTRL_INPUT_STOPPED;
+            return waitResult(epoch, remaining, dropped, CTRL_INPUT_STOPPED);
         }
         /* Only running time counts; a menu or a dragged window suspends the machine,
         ** and a rewind holds the keys back until it is past where it began. */
@@ -306,36 +360,48 @@ static int waitDrained(int longestWaitFrames, int* remaining, int* idleMs, int* 
         idle = (int)(archGetSystemUpTime(1000) - since);
         if (idle > limit) {
             *idleMs = idle;
-            return *remaining == 1 ? 1 : CTRL_INPUT_STOPPED;
+            return waitResult(epoch, remaining, dropped, CTRL_INPUT_STOPPED);
         }
         archThreadSleep(2);
     }
-    return 1;
+    return waitResult(epoch, remaining, dropped, 1);
 }
 
-/* Queues the events, behind a take over when asked. */
-static int submit(const KeyMatrixEvent* events, int count, CtrlTakeOver* takeOver,
-                  char* err, int errLen)
+/* Queues the events into the run of epoch, behind a take over when asked. */
+static int submit(UInt32 epoch, const KeyMatrixEvent* events, int count,
+                  CtrlTakeOver* takeOver, char* err, int errLen)
 {
+    int result;
+
+    takeOver->waitsForReplay = !takeOver->asked && replayPending();
+    takeOver->queuedAhead = keyMatrixInputRemainingKeys();
     if (takeOver->asked) {
-        takeOver->droppedEvents = keyMatrixInputSubmitTakeOver(events, count);
-        if (takeOver->droppedEvents >= 0) {
-            return 1;
-        }
+        takeOver->droppedEvents = keyMatrixInputSubmitTakeOver(epoch, events, count);
+        result = takeOver->droppedEvents >= 0 ? 1 : takeOver->droppedEvents == -2 ? -1 : 0;
     }
-    else if (keyMatrixInputSubmitEvents(events, count)) {
+    else {
+        result = keyMatrixInputSubmitEvents(epoch, events, count);
+    }
+    if (result > 0) {
+        takeOver->queuedEvents = keyMatrixInputRemainingKeys();
         return 1;
+    }
+    /* The run that was checked ended before the keys were queued. */
+    if (result < 0) {
+        return CTRL_INPUT_NO_MACHINE;
     }
     fail(err, errLen, "the key queue is full, or this machine has no keyboard");
     return 0;
 }
 
-/* After the keys went in, or the machine stopped first: what the take over did. */
-static int tookOver(CtrlTakeOver* takeOver, int result)
+/* After the keys went in, or the machine paused first: what the take over did. */
+static int tookOver(CtrlTakeOver* takeOver, int result, int dropped)
 {
     if (takeOver->asked) {
         takeOver->done = keyMatrixInputTookOver(&takeOver->droppedMs);
-        if (!takeOver->done && result != 0 && emulatorGetState() == EMU_PAUSED) {
+        /* After a stop nothing is queued, whatever state the next start is in. */
+        if (!takeOver->done && !dropped && (result == 1 || result == CTRL_INPUT_STOPPED) &&
+            emulatorGetState() == EMU_PAUSED) {
             return CTRL_INPUT_QUEUED;
         }
         takeOver->done = takeOver->done && takeOver->droppedMs > 0;
@@ -343,15 +409,25 @@ static int tookOver(CtrlTakeOver* takeOver, int result)
     return result;
 }
 
+/* Paused when the keys went in, they wait for the machine to run, so the request does not:
+** CTRL_INPUT_QUEUED, or 0 when it ran meanwhile, or a take over was done already. */
+static int queuedWhilePaused(CtrlTakeOver* takeOver, int paused)
+{
+    if (!paused || emulatorGetState() != EMU_PAUSED) {
+        return 0;
+    }
+    return !takeOver->asked || tookOver(takeOver, 1, 0) == CTRL_INPUT_QUEUED ? CTRL_INPUT_QUEUED : 0;
+}
+
 /* The trailing wait of an earlier request may still run; give it an emulated second.
-** A take over drops it instead. */
-static int queueFree(const CtrlTakeOver* takeOver, char* err, int errLen)
+** A take over drops it instead, and on a paused machine the keys queue behind it. */
+static int queueFree(const CtrlTakeOver* takeOver, int paused, char* err, int errLen)
 {
     char   message[200];
     UInt32 start = archGetSystemUpTime(1000);
     int    left;
 
-    if (takeOver->asked) {
+    if (takeOver->asked || paused) {
         return 1;
     }
     while ((left = keyMatrixInputRemaining()) > 0 && emulatorGetState() == EMU_RUNNING &&
@@ -368,6 +444,19 @@ static int queueFree(const CtrlTakeOver* takeOver, char* err, int errLen)
     return 0;
 }
 
+/* Whether agent control holds the key once the queue is entered. A take over drops the queue
+** and releases the keys its requests would have released. */
+static int agentHolds(int code, int takingOver)
+{
+    int queued;
+
+    if (takingOver) {
+        return eventInjected[code] && !keyMatrixInputReleaseQueued(code);
+    }
+    queued = keyMatrixInputQueuedDown(code);
+    return queued >= 0 ? queued : eventInjected[code];
+}
+
 /* Names up to 4 held keys of one source, the agent's (1) or the emulator's (0). */
 static int heldNames(int byAgent, int takingOver, char* names, int namesLen)
 {
@@ -380,11 +469,7 @@ static int heldNames(int byAgent, int takingOver, char* names, int namesLen)
         const char* name = inputEventCodeToString(code);
 
         if (!inputEventIsKeyboard(code) ||
-            !(byAgent ? eventInjected[code] : eventMap[code] && !eventInjected[code])) {
-            continue;
-        }
-        /* A take over lets go of what the requests it drops would have let go. */
-        if (byAgent && takingOver && keyMatrixInputReleaseQueued(code)) {
+            !(byAgent ? agentHolds(code, takingOver) : eventMap[code] && !eventInjected[code])) {
             continue;
         }
         if (count < 4) {
@@ -414,7 +499,7 @@ static int noKeyHeld(const CtrlTakeOver* takeOver, char* err, int errLen)
     snprintf(err, (size_t)errLen,
              "held keys would change what is typed:%s%s%s%s%s%s",
              byAgent ? " " : "", agent,
-             byAgent ? " held through agent control (let go with how=release)" : "",
+             byAgent ? " held through Agent Control (release with how=release)" : "",
              byAgent && byEmulator ? ";" : "", byEmulator ? " " : "", emulator);
     if (byEmulator) {
         int used = (int)strlen(err);
@@ -464,8 +549,8 @@ static int joystickConnected(int code, const char* name, char* err, int errLen)
         return 1;
     }
     snprintf(message, sizeof(message),
-             "joystick port %d has %s%s in it, so %.40s reaches nothing. Ask "
-             "the person at the keyboard to connect a joystick to port %d.",
+             "joystick port %d has %s%s connected, so %.40s has no effect. Ask the user to "
+             "connect a joystick to port %d.",
              port + 1, type == JOYSTICK_PORT_NONE ? "" : "the ",
              type == JOYSTICK_PORT_NONE ? "nothing" :
              joystickPortGetDescription(type, 0), name, port + 1);
@@ -506,7 +591,7 @@ static int keyCodes(const char* keys, UInt8* codes, int* codeCount, char* err, i
             char message[160];
             snprintf(message, sizeof(message), "no key called \"%.40s\".", token);
             fail(err, errLen, message);
-            return -1;
+            return CTRL_INPUT_UNKNOWN_KEY;
         }
         if (!joystickConnected(code, token, err, errLen)) {
             return 0;
@@ -516,8 +601,8 @@ static int keyCodes(const char* keys, UInt8* codes, int* codeCount, char* err, i
     return 1;
 }
 
-/* Down in the order named, up in reverse, so a leading modifier wraps the key, then a
-** trailing wait so the program has had a scan to see the keys. Returns how many events. */
+/* Presses the keys in the order named and releases them in reverse, so a leading modifier
+** stays down. A trailing wait lets the program scan them. Returns how many events. */
 static int keyEvents(KeyMatrixEvent* events, const UInt8* codes, int codeCount, int how,
                      int holdFrames, int gapFrames)
 {
@@ -545,6 +630,18 @@ static int keyEvents(KeyMatrixEvent* events, const UInt8* codes, int codeCount, 
     return at;
 }
 
+/* The number of events that press or release a key. A reply counts only these, not waits. */
+static int countKeyEvents(const KeyMatrixEvent* events, int count)
+{
+    int keys = 0;
+    int i;
+
+    for (i = 0; i < count; i++) {
+        keys += events[i].kind != KM_WAIT_FRAMES;
+    }
+    return keys;
+}
+
 /* Why the keys were not all delivered, from what waitDrained found. */
 static void explainKeysStopped(const char* keys, int how, int codeCount, int remaining,
                                int idleMs, int dropped, char* err, int errLen)
@@ -553,9 +650,8 @@ static void explainKeysStopped(const char* keys, int how, int codeCount, int rem
 
     if (dropped) {
         snprintf(message, sizeof(message),
-                 "the machine was stopped before %.40s was done; stopping drops "
-                 "the queued keys and lets go of held ones, so send it again once "
-                 "a machine runs.", keys);
+                 "the machine was stopped before %.40s was done; stopping drops the queued keys "
+                 "and releases held ones, so send it again once a machine runs.", keys);
     }
     else if (idleMs > 0) {
         snprintf(message, sizeof(message),
@@ -566,20 +662,20 @@ static void explainKeysStopped(const char* keys, int how, int codeCount, int rem
     else if (how == CTRL_INPUT_TAP && remaining <= codeCount + 2) {
         snprintf(message, sizeof(message),
                  "the machine stopped (paused or at a breakpoint) with %.40s held "
-                 "down; it is let go when the machine runs again, so do not send "
+                 "down; it is released when the machine runs again, so do not send "
                  "it again.", keys);
     }
     else {
         snprintf(message, sizeof(message),
                  "the machine stopped (paused or at a breakpoint) before %.40s %s; "
                  "that happens when it runs again, so do not send it again.",
-                 keys, how == CTRL_INPUT_RELEASE ? "was let go" : "went down");
+                 keys, how == CTRL_INPUT_RELEASE ? "was released" : "was pressed");
     }
     fail(err, errLen, message);
 }
 
 int ctrlInputKey(const char* keys, int how, int holdFrames, int gapFrames,
-                 CtrlTakeOver* takeOver, char* err, int errLen)
+                 CtrlTakeOver* takeOver, int* keyEventsOut, char* err, int errLen)
 {
     KeyMatrixEvent events[EVENTS_MAX];
     UInt8 codes[8];
@@ -589,6 +685,8 @@ int ctrlInputKey(const char* keys, int how, int holdFrames, int gapFrames,
     int   remaining;
     int   idleMs;
     int   dropped;
+    int   paused;
+    UInt32 epoch = keyMatrixInputEpoch();
 
     if (keys == NULL || keys[0] == 0) {
         fail(err, errLen, "no key named");
@@ -597,17 +695,25 @@ int ctrlInputKey(const char* keys, int how, int holdFrames, int gapFrames,
     if ((result = keyCodes(keys, codes, &codeCount, err, errLen)) <= 0) {
         return result;
     }
-    if (!requireRunning(takeOver, err, errLen) || !queueFree(takeOver, err, errLen)) {
+    if ((result = requireRunning(&paused, err, errLen)) != 1) {
+        return result;
+    }
+    if (!queueFree(takeOver, paused, err, errLen)) {
         return 0;
     }
 
     at = keyEvents(events, codes, codeCount, how, holdFrames, gapFrames);
-    if (!submit(events, at, takeOver, err, errLen)) {
-        return 0;
+    if ((result = submit(epoch, events, at, takeOver, err, errLen)) != 1) {
+        return result;
     }
-    result = tookOver(takeOver, waitDrained(holdFrames > gapFrames ? holdFrames : gapFrames,
-                                            &remaining, &idleMs, &dropped, err, errLen));
-    if (result == CTRL_INPUT_STOPPED) {
+    *keyEventsOut = countKeyEvents(events, at);
+    if ((result = queuedWhilePaused(takeOver, paused)) != 0) {
+        return result;
+    }
+    result = waitDrained(epoch, holdFrames > gapFrames ? holdFrames : gapFrames, &remaining,
+                         &idleMs, &dropped, err, errLen);
+    result = tookOver(takeOver, result, dropped);
+    if (result == CTRL_INPUT_STOPPED || result == CTRL_INPUT_DROPPED) {
         explainKeysStopped(keys, how, codeCount, remaining, idleMs, dropped, err, errLen);
     }
     return result;
@@ -728,7 +834,7 @@ static int typedKeys(TypedKeys* keys, const char* text, const KeyChar* layout, i
             fail(err, errLen, message);
             return 0;
         }
-        /* Measured on C-BIOS 0.23: it decodes row 1 bits 5-7 and row 2 bits 0-1 as F1-F5. */
+        /* C-BIOS 0.23 decodes row 1 bits 5-7 and row 2 bits 0-1 as F1-F5. */
         if (cbios && (code == EC_AT || code == EC_LBRACK || code == EC_SEMICOL ||
                       code == EC_COLON || code == EC_RBRACK)) {
             snprintf(message, sizeof(message),
@@ -781,7 +887,8 @@ static void tellLockLights(int letters, char* note, int noteLen)
 
 /* How far typing got before the machine stopped taking keys, from what waitDrained found. */
 static void explainTypeStopped(const char* text, const KeyChar* layout, int delivered,
-                               int idleMs, int dropped, char* err, int errLen)
+                               int idleMs, int dropped, int* typedOut, int* nextHeldOut,
+                               char* err, int errLen)
 {
     char message[240];
     int  total = (int)strlen(text);
@@ -803,16 +910,19 @@ static void explainTypeStopped(const char* text, const KeyChar* layout, int deli
         sent += shifted ? 6 : 4;
         done++;
     }
+    *typedOut = done;
+    *nextHeldOut = held;
     if (dropped) {
         snprintf(message, sizeof(message),
-                 "the machine was stopped after %d of %d characters; stopping "
+                 "the machine was stopped after %d of %d characters%s; stopping "
                  "drops the queued keys, so the rest were not typed. Send them "
-                 "again once a machine runs.", done, total);
+                 "again once a machine runs.", done, total,
+                 held ? ", with the next one's key held down (it may have been read)" : "");
     }
     else if (idleMs > 0) {
         snprintf(message, sizeof(message),
                  "the machine has run but took no key event for %d ms; %d of %d "
-                 "characters went in%s, and the rest stay queued and are typed "
+                 "characters were typed%s, and the rest stay queued and are typed "
                  "when it does, so do not resend them.", idleMs, done, total,
                  held ? " and the next one's key is down" : "");
     }
@@ -821,14 +931,14 @@ static void explainTypeStopped(const char* text, const KeyChar* layout, int deli
                  "the machine stopped (paused or at a breakpoint) after %d of %d "
                  "characters%s; the rest stay queued and are typed when it runs "
                  "again, so do not resend them.", done, total,
-                 held ? ", the next one's key down (it may have been read)" : "");
+                 held ? ", with the next one's key held down (it may have been read)" : "");
     }
     fail(err, errLen, message);
 }
 
 int ctrlInputType(const char* text, int holdFrames, int gapFrames, CtrlTakeOver* takeOver,
-                  int* keyEventsOut, int* framesOut, char* note, int noteLen,
-                  char* err, int errLen)
+                  int* keyEventsOut, int* framesOut, int* typedOut, int* nextHeldOut,
+                  char* note, int noteLen, char* err, int errLen)
 {
     TypedKeys keys;
     const KeyChar* layout;
@@ -837,14 +947,21 @@ int ctrlInputType(const char* text, int holdFrames, int gapFrames, CtrlTakeOver*
     int remaining;
     int idleMs;
     int dropped;
+    int paused;
+    UInt32 epoch = keyMatrixInputEpoch();
 
     note[0] = 0;
     if (text == NULL || text[0] == 0) {
         fail(err, errLen, "nothing to type");
         return 0;
     }
-    if (!checkTypeable(text, err, errLen) || !requireRunning(takeOver, err, errLen) ||
-        !queueFree(takeOver, err, errLen) || !noKeyHeld(takeOver, err, errLen)) {
+    if (!checkTypeable(text, err, errLen)) {
+        return 0;
+    }
+    if ((result = requireRunning(&paused, err, errLen)) != 1) {
+        return result;
+    }
+    if (!queueFree(takeOver, paused, err, errLen) || !noKeyHeld(takeOver, err, errLen)) {
         return 0;
     }
     layout = machineLayout(&cbios, err, errLen);
@@ -858,19 +975,24 @@ int ctrlInputType(const char* text, int holdFrames, int gapFrames, CtrlTakeOver*
     }
     tellLockLights(keys.letters, note, noteLen);
 
-    if (!submit(keys.events, keys.count, takeOver, err, errLen)) {
-        return 0;
+    if ((result = submit(epoch, keys.events, keys.count, takeOver, err, errLen)) != 1) {
+        return result;
     }
     if (keyEventsOut != NULL) {
-        *keyEventsOut = keys.count;
+        *keyEventsOut = countKeyEvents(keys.events, keys.count);
     }
     if (framesOut != NULL) {
         *framesOut = keys.frames;
     }
-    result = tookOver(takeOver, waitDrained(holdFrames > gapFrames ? holdFrames : gapFrames,
-                                            &remaining, &idleMs, &dropped, err, errLen));
-    if (result == CTRL_INPUT_STOPPED) {
-        explainTypeStopped(text, layout, keys.count - remaining, idleMs, dropped, err, errLen);
+    if ((result = queuedWhilePaused(takeOver, paused)) != 0) {
+        return result;
+    }
+    result = waitDrained(epoch, holdFrames > gapFrames ? holdFrames : gapFrames, &remaining,
+                         &idleMs, &dropped, err, errLen);
+    result = tookOver(takeOver, result, dropped);
+    if (result == CTRL_INPUT_STOPPED || result == CTRL_INPUT_DROPPED) {
+        explainTypeStopped(text, layout, keys.count - remaining, idleMs, dropped, typedOut,
+                           nextHeldOut, err, errLen);
     }
     return result;
 }

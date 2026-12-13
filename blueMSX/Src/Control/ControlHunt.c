@@ -207,7 +207,7 @@ static Int32 asSigned(UInt32 value, int bytes)
     }
 }
 
-/* Adjacent segments are rarely adjacent in Z80 space, so a value across a boundary is not one. */
+/* Adjacent segments are rarely adjacent in Z80 space, so skip a value across a boundary. */
 static int straddlesSegment(const HuntSpace* space, UInt32 offsetInSpace, int bytes)
 {
     UInt32 segmentSize;
@@ -219,8 +219,8 @@ static int straddlesSegment(const HuntSpace* space, UInt32 offsetInSpace, int by
     return (offsetInSpace % segmentSize) + (UInt32)bytes > segmentSize;
 }
 
-/* Video memory in program order for the hunt's VRAM layout, so a value reads in the bytes the
-** program addresses. An address with no byte behind it reads as 0. */
+/* Copies video memory in the order the program addresses it, by the hunt's VRAM layout. An
+** address with no byte behind it reads as 0. */
 static void sampleVram(const CtrlHunt* hunt, const HuntSpace* space, UInt8* into)
 {
     UInt32 k;
@@ -417,7 +417,7 @@ int ctrlHuntRefine(CtrlHunt* hunt, CtrlView* view, int compare,
         hunt->cur  = reusable;
     }
 
-    /* Must run with the machine parked, or the sample is not one consistent instant. */
+    /* The machine must be parked, or the sample mixes different moments. */
     sample(hunt, hunt->cur);
 
     for (i = 0; i < hunt->spaceCount; i++) {

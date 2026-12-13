@@ -23,13 +23,15 @@
 #include "ControlBreak.h"
 #include "ControlBreakCond.h"
 #include "ControlProtocol.h"
+#include "ControlWatch.h"
 #include "Debugger.h"
+#include "DebugLogpoints.h"
 
 /* The owner number the last client gave in its hello, or 0. */
 static int         lastOwner;
 
-/* Plain breakpoints dropped after their client left without coming back, kept for the hello
-** of droppedOwner, the owner that set them; one hello from another owner is also told. */
+/* How many plain breakpoints were dropped after their client left for good. Reported at the
+** next hello of droppedOwner, who set them, and at one hello from another owner. */
 static int         droppedAfterLeaving;
 
 static int         droppedOwner;
@@ -45,18 +47,30 @@ static int         leftPending;
 
 static UInt32      leftAtMs;
 
-/* With no request being served, for a client that left without session.end and did not
-** come back in time: drops the plain breakpoints it kept, and a later hello counts them. */
+/* Drops a departed client's logpoints, so that they cannot fill the log and stop the machine.
+** The plain ones go with the plain breakpoints, after which the caller calls
+** dbgLogCancelStop. */
+static void dropLogpoints(void)
+{
+    ctrlBreakCondClearSegmentLogs();
+    ctrlWatchDropLogs();
+}
+
+/* For a client that left without session.end and did not come back in time: drops its
+** logpoints and plain breakpoints, counted for a later hello. No request may be running. */
 static void dropDeparted(void)
 {
     UInt16 kept[CTRL_PLAIN_LIST_MAX + 1];
     int    count = dbgListKeptBreakpoints(kept, CTRL_PLAIN_LIST_MAX + 1);
 
+    dropLogpoints();
     if (count == 0) {
+        dbgLogCancelStop();
         return;
     }
     ctrlBreakCondClearPlain();
-    /* One owner's count at a time: an earlier owner's that was not yet told is lost. */
+    dbgLogCancelStop();
+    /* Only one owner's count is kept; an earlier owner's unreported count is lost. */
     if (droppedOwner != lastOwner) {
         droppedAfterLeaving = 0;
     }
@@ -85,9 +99,11 @@ void ctrlBreakDropDeparted(void)
     dropDeparted();
 }
 
-void ctrlBreakDropPlain(void)
+void ctrlBreakDropSession(void)
 {
+    dropLogpoints();
     ctrlBreakCondClearPlain();
+    dbgLogCancelStop();
 }
 
 int ctrlBreakOpen(int owner)

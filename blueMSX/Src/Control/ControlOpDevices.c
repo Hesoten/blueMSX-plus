@@ -66,7 +66,7 @@ static void listMemoryBlocks(CtrlText* text, const DbgDevice* device)
     }
 }
 
-/* One line per device: what it has, not its values. */
+/* One line per device, without its values. */
 static void listDevices(CtrlText* text, DbgSnapshot* snapshot)
 {
     int count = dbgSnapshotGetDeviceCount(snapshot);
@@ -190,8 +190,8 @@ int ctrlOpDevices(CtrlCall* call)
                                "machine has %d devices (generation %u)", count - 1, count,
                                (unsigned)generation);
     }
-    ctrlTextAdd(&call->text, "generation %u: an index holds only while it stays %u; a reset, a "
-                "cartridge change or a state load changes it\n", (unsigned)generation,
+    ctrlTextAdd(&call->text, "generation %u: an index is valid only while it stays %u; a reset, "
+                "a cartridge change or a state load changes it\n", (unsigned)generation,
                 (unsigned)generation);
     if (given) {
         describeDevice(&call->text, dbgSnapshotGetDevice(snapshot, (int)index), (int)index);

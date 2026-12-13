@@ -62,7 +62,9 @@
 #define CTRL_ACT_RUN_UNTIL_STOP 33
 #define CTRL_ACT_BREAK_CLEAR_ALL 34
 #define CTRL_ACT_SCREEN_TEXT 35
-#define CTRL_ACT_VERB_COUNT  36
+#define CTRL_ACT_SNAPSHOT_DELETE 36
+#define CTRL_ACT_MEMORY_SAVE 37
+#define CTRL_ACT_VERB_COUNT  38
 
 /* How an entry ended; DONE unless it says otherwise. */
 #define CTRL_ACT_DONE         0
@@ -138,7 +140,7 @@ int  ctrlClientAllBlocked(void);
 /* How much of the machine a connected client may touch; enforced where a request is answered
 ** (ControlRequest.c and the ops that check it), never in a bridge. */
 #define CTRL_GATE_OFF      0  /* not listening at all                       */
-#define CTRL_GATE_READONLY 1  /* may look; may not write, run or break      */
+#define CTRL_GATE_READONLY 1  /* may read; may not write, run or break      */
 #define CTRL_GATE_FULL     2
 
 int  ctrlGateLevel(void);
@@ -150,7 +152,7 @@ const char* ctrlGateLevelText(int level);
 void       ctrlClientSetCurrent(CtrlClient client);
 CtrlClient ctrlClientCurrent(void);
 
-/* ---- what --------------------------------------------------------------- */
+/* ---- logging ------------------------------------------------------------ */
 
 /* target names what was acted on when it is no address: a register, a bank, keys. */
 void ctrlActivityNoteOn(int verb, const char* target, const char* detail, int outcome);
@@ -181,7 +183,7 @@ void ctrlActivityNoteFailed(int verb, const char* opName, const char* target, in
 void ctrlActivityNoteWrite(int verb, const CtrlAddrInfo* where, UInt32 bytes,
                            const UInt8* before, const UInt8* after, int peek, int outcome);
 
-/* ---- reading it back ---------------------------------------------------- */
+/* ---- reading the log ---------------------------------------------------- */
 
 /* The oldest and newest seq still held; returns 0 when nothing is. */
 int  ctrlActivitySeqRange(UInt32* first, UInt32* last);

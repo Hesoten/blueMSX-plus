@@ -49,6 +49,9 @@ static char stateFile[512];
 /* Set when a part of the state being written could not be stored. */
 static int  writeFailed;
 
+static SaveStateBufferCb bufferCb;
+static void*             bufferCbRef;
+
 static UInt32 tagFromName(const char* tagName)
 {
     UInt32 tag = 0;
@@ -207,6 +210,19 @@ void saveStateSet(SaveState* state, const char* tagName, UInt32 value)
     state->buffer[state->offset++] = value;
 }
 
+void saveStateSetBufferCb(SaveStateBufferCb cb, void* ref)
+{
+    bufferCb    = cb;
+    bufferCbRef = ref;
+}
+
+void saveStateReportZeros(const void* buffer, UInt32 length)
+{
+    if (bufferCb != NULL) {
+        bufferCb(bufferCbRef, buffer, length, NULL, 0);
+    }
+}
+
 void saveStateSetBuffer(SaveState* state, const char* tagName, void* buffer, UInt32 length)
 {
     checkTag(state, tagName);
@@ -215,6 +231,10 @@ void saveStateSetBuffer(SaveState* state, const char* tagName, void* buffer, UIn
     state->buffer[state->offset++] = tagFromName(tagName);
     state->buffer[state->offset++] = length;
     memcpy(state->buffer + state->offset, buffer, length);
+    if (bufferCb != NULL) {
+        bufferCb(bufferCbRef, buffer, length, state->fileName,
+                 state->offset * sizeof(UInt32));
+    }
     state->offset += (length + sizeof(UInt32) - 1) / sizeof(UInt32);
 }
 

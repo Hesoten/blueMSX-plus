@@ -58,7 +58,7 @@ static int sameName(const char* have, const char* want)
     return *have == 0 && *want == 0;
 }
 
-static int registerIndex(const DbgRegisterBank* regs, const char* name)
+int ctrlCpuRegisterIndex(const DbgRegisterBank* regs, const char* name)
 {
     UInt32 i;
 
@@ -76,7 +76,7 @@ static int registerIndex(const DbgRegisterBank* regs, const char* name)
 static Int32 ctrlCpuRegisterIn(DbgSnapshot* snapshot, const char* name)
 {
     const DbgRegisterBank* regs = ctrlCpuRegisterBankIn(snapshot);
-    int index = registerIndex(regs, name);
+    int index = ctrlCpuRegisterIndex(regs, name);
 
     if (index < 0) {
         return -1;
@@ -191,7 +191,7 @@ static int setInBank(DbgRegisterBank* regs, const char* name, int half, UInt32 v
                      Int32* previous, int* bits, char* err, int errLen)
 {
     const char* target = half >= 0 ? regHalf[half].pair : name;
-    int         index  = registerIndex(regs, target);
+    int         index  = ctrlCpuRegisterIndex(regs, target);
     int         width;
     UInt32      held;
     UInt32      toWrite = value;
@@ -224,7 +224,7 @@ static int setInBank(DbgRegisterBank* regs, const char* name, int half, UInt32 v
     }
 
     if (!dbgDeviceWriteRegister(regs, index, toWrite)) {
-        snprintf(err, (size_t)errLen, "this CPU refused to set %s", name);
+        snprintf(err, (size_t)errLen, "%s could not be set on this CPU", name);
         return 0;
     }
     return 1;

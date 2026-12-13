@@ -23,16 +23,21 @@
 #include "ControlBreakCond.h"
 #include "ControlAddress.h"
 #include "ControlProtocol.h"
+#include "DebugLogpoints.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Room for a when for each segment breakpoint and each plain one with a record. */
 #define WHEN_TEXTS_MAX 128
 
-/* The text each condition was compiled from, which only the agent's side keeps. */
+/* The source text of each condition and log, which the debugger does not keep. */
 typedef struct {
     int             used;
     CtrlBreakCondAt at;
+    int             hasWhen;
     char            when[CTRL_BREAK_WHEN_MAX + 1];
+    int             logging;
+    char            log[CTRL_BREAK_WHEN_MAX + 1];
 } WhenText;
 
 static WhenText whenTexts[WHEN_TEXTS_MAX];
@@ -67,13 +72,19 @@ static int countsOf(const CtrlBreakCondAt* at, DbgBreakCounts* counts)
                                          counts);
 }
 
-static void keepWhen(const CtrlBreakCondAt* at, const char* when)
+static void keepText(char* to, const char* text)
+{
+    strncpy(to, text != NULL ? text : "", CTRL_BREAK_WHEN_MAX);
+    to[CTRL_BREAK_WHEN_MAX] = 0;
+}
+
+static void keepWhen(const CtrlBreakCondAt* at, const char* when, const char* log)
 {
     WhenText* kept = findWhen(at);
     DbgBreakCounts counts;
     int i;
 
-    if (when == NULL) {
+    if (when == NULL && log == NULL) {
         if (kept != NULL) {
             kept->used = 0;
         }
@@ -84,17 +95,19 @@ static void keepWhen(const CtrlBreakCondAt* at, const char* when)
             kept = &whenTexts[i];
         }
     }
-    /* Full only of ones left behind by breakpoints cleared elsewhere. */
+    /* None is free: reuse one whose breakpoint was cleared elsewhere. */
     for (i = 0; i < WHEN_TEXTS_MAX && kept == NULL; i++) {
         if (!countsOf(&whenTexts[i].at, &counts)) {
             kept = &whenTexts[i];
         }
     }
     if (kept != NULL) {
-        kept->used = 1;
-        kept->at   = *at;
-        strncpy(kept->when, when, CTRL_BREAK_WHEN_MAX);
-        kept->when[CTRL_BREAK_WHEN_MAX] = 0;
+        kept->used    = 1;
+        kept->at      = *at;
+        kept->hasWhen = when != NULL;
+        kept->logging = log != NULL;
+        keepText(kept->when, when);
+        keepText(kept->log, log);
     }
 }
 
@@ -110,7 +123,31 @@ void ctrlBreakCondClearPlain(void)
     }
 }
 
-int ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when)
+void ctrlBreakCondClearSegmentLogs(void)
+{
+    int i;
+
+    dbgClearSegmentLogpoints();
+    for (i = 0; i < WHEN_TEXTS_MAX; i++) {
+        if (whenTexts[i].logging && whenTexts[i].at.segment >= 0) {
+            whenTexts[i].used = 0;
+        }
+    }
+}
+
+int ctrlBreakCondId(const CtrlBreakCondAt* at, UInt32* id)
+{
+    DbgBreakCounts counts;
+
+    if (!countsOf(at, &counts)) {
+        return 0;
+    }
+    *id = counts.stamp;
+    return 1;
+}
+
+int ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, const char* when,
+                     const char* log)
 {
     int set;
 
@@ -121,14 +158,14 @@ int ctrlBreakCondSet(const CtrlBreakCondAt* at, const DbgBreakCondition* cond, c
         set = dbgSetKeptBreakpoint((UInt16)at->at, cond);
     }
     if (set) {
-        keepWhen(at, when);
+        keepWhen(at, when, log);
     }
     return set;
 }
 
 int ctrlBreakCondClear(const CtrlBreakCondAt* at)
 {
-    keepWhen(at, NULL);
+    keepWhen(at, NULL, NULL);
     if (at->segment >= 0) {
         return dbgClearSegmentBreakpoint(at->slot, at->subSlot, at->segment, (int)at->at);
     }
@@ -167,11 +204,68 @@ void ctrlBreakCondDescribeCounts(CtrlText* text, const CtrlBreakCondAt* at,
 {
     const WhenText* kept = findWhen(at);
 
-    if (kept != NULL) {
+    if (kept != NULL && kept->hasWhen) {
         ctrlTextAdd(text, "  when %s", kept->when);
+    }
+    if (kept != NULL && kept->logging) {
+        ctrlTextAdd(text, "  log #%u: %s", (unsigned)counts->stamp,
+                    kept->log[0] != 0 ? kept->log : "(no values)");
     }
     ctrlTextAdd(text, "  hits %u  matched %u  skip %u", (unsigned)counts->hits,
                 (unsigned)counts->matched, (unsigned)counts->skip);
+}
+
+#define SKIPS_NAMED 4
+
+/* Adds one whose skip has counted hits, by name for the first SKIPS_NAMED of them. */
+static void addSkipUsed(CtrlText* names, const char* at, const DbgBreakCounts* counts, int* used)
+{
+    if (counts->skip == 0 || counts->matched == 0) {
+        return;
+    }
+    if (*used < SKIPS_NAMED) {
+        ctrlTextAdd(names, "%s%s (matched %u, skip %u)", *used > 0 ? ", " : "", at,
+                    (unsigned)counts->matched, (unsigned)counts->skip);
+    }
+    (*used)++;
+}
+
+void ctrlBreakCondDescribeSkipsUsed(CtrlText* text, JsonOut* out)
+{
+    UInt16   plain[CTRL_PLAIN_LIST_MAX];
+    int      plainCount = dbgListKeptBreakpoints(plain, CTRL_PLAIN_LIST_MAX);
+    DbgBreakCounts counts;
+    CtrlText names;
+    char     nameBuffer[SKIPS_NAMED * 96];
+    char     at[64];
+    int      slot, subSlot, segment, offset;
+    int      used = 0;
+    int      i;
+
+    ctrlTextInit(&names, nameBuffer, sizeof(nameBuffer));
+    for (i = 0; i < dbgSegmentBreakpointCapacity(); i++) {
+        if (dbgGetSegmentBreakpoint(i, &slot, &subSlot, &segment, &offset) &&
+            dbgGetSegmentBreakpointCounts(i, &counts))
+        {
+            ctrlAddrPrintSegment(at, sizeof(at), 1, slot, subSlot, segment, (UInt32)offset);
+            addSkipUsed(&names, at, &counts, &used);
+        }
+    }
+    for (i = 0; i < plainCount; i++) {
+        if (dbgGetKeptBreakpointCounts(plain[i], &counts)) {
+            snprintf(at, sizeof(at), "0x%04X", plain[i]);
+            addSkipUsed(&names, at, &counts, &used);
+        }
+    }
+    if (used > 0) {
+        ctrlTextAdd(text, "%d breakpoint%s with skip still count%s the hits from before the restore: "
+                    "%s", used, used == 1 ? "" : "s", used == 1 ? "s" : "", nameBuffer);
+        if (used > SKIPS_NAMED) {
+            ctrlTextAdd(text, " and %d more", used - SKIPS_NAMED);
+        }
+        ctrlTextAdd(text, ". To count from here, set %s again.\n", used == 1 ? "it" : "them");
+    }
+    jsonOutInt(out, "skips_used", used);
 }
 
 void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* stop)
@@ -190,17 +284,27 @@ void ctrlBreakCondDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* sto
     at.subSlot = hit->subSlot;
     at.segment = hit->segment;
     at.at      = hit->segment < 0 ? hit->address : (UInt32)hit->offset;
-    /* Its when only while the condition is the one the stop counted, not a later set's. */
+    /* Show the when only if the condition was not replaced since the stop. */
     kept = countsOf(&at, &counts) && counts.stamp == hit->stamp ? findWhen(&at) : NULL;
 
     ctrlTextAdd(text, "%sbreakpoint at ", stop->reason == CTRL_STOP_STEP ? "the step ended at the "
                                                                          : "");
     describeAt(text, &at);
-    if (kept != NULL) {
+    if (kept != NULL && kept->hasWhen) {
         ctrlTextAdd(text, " when %s", kept->when);
     }
     ctrlTextAdd(text, ": reached %u time%s, condition true %u time%s\n", (unsigned)hit->hits,
                 hit->hits == 1 ? "" : "s", (unsigned)hit->matched, hit->matched == 1 ? "" : "s");
+    if (hit->logFull) {
+        ctrlTextAdd(text, "logpoint #%u filled the log to %u records, which stopped the machine "
+                    "before the instruction: read bmsx_trace op=log with clear=true until more "
+                    "is false, then resume\n", (unsigned)hit->logFullId,
+                    (unsigned)DBG_LOG_STOP_AT);
+    }
     jsonOutUInt(out, "hits", hit->hits);
     jsonOutUInt(out, "matched", hit->matched);
+    if (hit->logFull) {
+        jsonOutBool(out, "log_full", 1);
+        jsonOutUInt(out, "log_id", hit->logFullId);
+    }
 }

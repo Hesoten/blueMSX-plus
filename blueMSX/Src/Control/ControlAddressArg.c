@@ -84,7 +84,7 @@ static void tellBareDecimal(CtrlText* out, const char* typed)
     }
 }
 
-/* Which mapper ram: took, and why, as the parse saw page 3: reading it again could disagree. */
+/* Says which mapper ram: chose and why, from page 3 as parsed; it may have changed since. */
 static void tellRamChoice(CtrlText* out, const CtrlAddr* addr)
 {
     if (addr->ramWhy == CTRL_RAM_PAGE3) {
@@ -100,8 +100,8 @@ static void tellRamChoice(CtrlText* out, const CtrlAddr* addr)
         return;
     }
     if (emulatorGetState() == EMU_RUNNING) {
-        ctrlTextAdd(out, "; page 3 was read while the machine runs; BIOS slot routines switch "
-                    "it for a moment, so pause for a fixed answer");
+        ctrlTextAdd(out, "; page 3 was read while the machine runs, and BIOS slot routines "
+                    "switch that page for a moment; pause and ask again to be sure");
     }
     ctrlTextAdd(out, "\n");
 }
@@ -109,19 +109,62 @@ static void tellRamChoice(CtrlText* out, const CtrlAddr* addr)
 void ctrlAddrArgTellHowRead(CtrlCall* call, const char* typed, const CtrlAddr* addr)
 {
     tellBareDecimal(&call->text, typed);
-    tellRamChoice(&call->text, addr);
+    if (addr->ramWhy != CTRL_RAM_NONE && !call->ramChoiceReported) {
+        tellRamChoice(&call->text, addr);
+        call->ramChoiceReported = 1;
+    }
     if (addr->symbolByPaging && emulatorGetState() == EMU_RUNNING) {
         ctrlTextAdd(&call->text, "Of the definitions of that name, the one paged in was taken. "
                     "%s\n", CTRL_TEXT_RUNNING_LAYOUT);
     }
 }
 
-int ctrlAddrArgRead(CtrlCall* call, int flags, CtrlAddr* addr)
+int ctrlAddrArgReadText(CtrlCall* call, const char* typed, int flags, CtrlAddr* addr,
+                        char* err, int errLen)
 {
     char text[CTRL_AT_MAX + 1];
+    int  substituted;
+
+    strcpy(text, typed);
+    substituted = ctrlAddrSubstituteRegister(text, sizeof(text), err, errLen);
+    if (substituted < 0) {
+        return 0;
+    }
+    /* The op checks its other arguments first, then refuses as it refuses any read. */
+    if (substituted == 0) {
+        memset(addr, 0, sizeof(*addr));
+        addr->space  = CTRL_SPACE_CPU;
+        call->atUnread = 1;
+        return 1;
+    }
+    if (!ctrlAddrParse(text, addr, err, errLen)) {
+        return 0;
+    }
+    /* seg<n> on a slot that reports no segments would otherwise read as no address at all. */
+    if (addr->space == CTRL_SPACE_SLOT && addr->segment >= 0 &&
+        emulatorGetState() != EMU_STOPPED &&
+        slotDebugGetSegmentSize(addr->slot, addr->subSlot) <= 0 &&
+        slotDebugGetContents(addr->slot, addr->subSlot)[0] != 0)
+    {
+        CtrlText why;
+
+        ctrlTextInit(&why, err, errLen);
+        ctrlSlotsDescribeNoSegments(&why, addr->slot, addr->subSlot);
+        /* Segment breakpoints stay across a restart, even one under a mapper with no segments. */
+        if (flags & CTRL_ADDR_ARG_TELLS_KEPT) {
+            ctrlTextAdd(&why, "; a segment breakpoint kept from an earlier start is cleared with "
+                        "clear_all, which clears every segment breakpoint");
+        }
+        return 0;
+    }
+    ctrlAddrArgTellHowRead(call, text, addr);
+    return 1;
+}
+
+int ctrlAddrArgRead(CtrlCall* call, int flags, CtrlAddr* addr)
+{
     char err[CTRL_ADDR_ERR_MAX];
     const char* typed;
-    int  substituted;
     int  refused;
 
     if ((flags & CTRL_ADDR_ARG_NEEDS_MACHINE) && (refused = ctrlRefuseWithoutMachine(call, NULL)) != 0) {
@@ -133,40 +176,35 @@ int ctrlAddrArgRead(CtrlCall* call, int flags, CtrlAddr* addr)
                               "\"0xC000\", \"pc\", \"@DRAW_SPRITES\", "
                               "\"ram:seg12+0x1A30\" or \"slot1.0:seg5+0x100\"");
     }
-    strcpy(text, typed);
-    substituted = ctrlAddrSubstituteRegister(text, sizeof(text), err, sizeof(err));
-    if (substituted < 0) {
-        return ctrlReplyError(call, "bad_address", err);
+    return ctrlAddrArgReadText(call, typed, flags, addr, err, sizeof(err))
+           ? 0 : ctrlReplyError(call, "bad_address", err);
+}
+
+int ctrlAddrArgReadCode(CtrlCall* call, int flags, const char* what, CtrlAddr* addr,
+                        CtrlAddrInfo* info)
+{
+    int refused;
+
+    if ((refused = ctrlAddrArgRead(call, flags, addr)) != 0 ||
+        (refused = ctrlAddrArgResolve(call, addr, info)) != 0)
+    {
+        return refused;
     }
-    /* The op checks its other arguments first, then refuses as it refuses any read. */
-    if (substituted == 0) {
-        memset(addr, 0, sizeof(*addr));
-        addr->space  = CTRL_SPACE_CPU;
-        call->atUnread = 1;
+    if (info->canonical.space != CTRL_SPACE_SLOT) {
+        return ctrlReplyErrorf(call, "bad_address",
+                               "%s needs an address in a slot, where code can run", what);
+    }
+    return 0;
+}
+
+int ctrlAddrArgRefusePagedOut(CtrlCall* call, const CtrlAddrInfo* info, const char* what)
+{
+    if (info->canonical.segment >= 0 || info->z80Address >= 0) {
         return 0;
     }
-    if (!ctrlAddrParse(text, addr, err, sizeof(err))) {
-        return ctrlReplyError(call, "bad_address", err);
-    }
-    /* seg<n> on a slot that reports no segments would otherwise read as no address at all. */
-    if (addr->space == CTRL_SPACE_SLOT && addr->segment >= 0 &&
-        emulatorGetState() != EMU_STOPPED &&
-        slotDebugGetSegmentSize(addr->slot, addr->subSlot) <= 0 &&
-        slotDebugGetContents(addr->slot, addr->subSlot)[0] != 0)
-    {
-        CtrlText why;
-
-        ctrlTextInit(&why, err, sizeof(err));
-        ctrlSlotsDescribeNoSegments(&why, addr->slot, addr->subSlot);
-        /* Segment breakpoints stay across a restart, even one under a mapper with no segments. */
-        if (flags & CTRL_ADDR_ARG_TELLS_KEPT) {
-            ctrlTextAdd(&why, "; a segment breakpoint kept from an earlier start is removed "
-                        "with clear_all, which removes every segment breakpoint");
-        }
-        return ctrlReplyError(call, "bad_address", err);
-    }
-    ctrlAddrArgTellHowRead(call, text, addr);
-    return 0;
+    return ctrlReplyErrorf(call, "paged_out",
+                           "no segment is known for that address and the slot is not "
+                           "paged in there, so there is no address %s", what);
 }
 
 int ctrlAddrArgRefuseNoVram(CtrlCall* call, UInt32 address, UInt32 size, int mode)
