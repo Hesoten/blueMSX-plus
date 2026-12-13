@@ -156,6 +156,12 @@ int OPLTimerOver(FM_OPL *OPL,int c);
 
 int Y8950UpdateOne(FM_OPL *OPL);
 
+/* For the tool windows: envelopes and key scaling of the 18 operators, and where the ADPCM plays. Returns half the swing of a
+** channel at full volume. */
+struct SoundFmState;
+struct SoundAdpcmState;
+float OPLReadState(const FM_OPL *OPL, struct SoundFmState *fm, struct SoundAdpcmState *pcm);
+
 /* Returns 1 if "fmopl" section loaded, 0 if absent (chip untouched). */
 int  Y8950LoadState(FM_OPL *OPL);
 void Y8950SaveState(FM_OPL *OPL);

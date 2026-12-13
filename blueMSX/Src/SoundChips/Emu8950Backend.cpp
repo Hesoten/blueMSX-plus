@@ -22,6 +22,7 @@
 */
 #include "Emu8950Backend.h"
 extern "C" {
+#include "SoundState.h"
 #include "Emu8950/emu8950.h"
 #include "Emu8950/emuadpcm.h"
 #include "../Utils/SaveState.h"
@@ -161,6 +162,26 @@ bool Emu8950Backend::setVoices(struct MixerVoices* v, bool active)
     voices = active ? v : NULL;
     OPL_setVoiceHook((OPL*)opl, voices != NULL ? voiceHook : NULL, this);
     return true;
+}
+
+float Emu8950Backend::readOperators(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    /* In the engine's order; 0.1875 dB steps, silent from 93 dB on. */
+    static const UInt8 stages[4] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE };
+    const OPL* chip = (const OPL*)opl;
+
+    for (int i = 0; i < 18; i++) {
+        const OPL_SLOT&  slot = chip->slot[i];
+        SoundFmOperator& op   = fm.ch[i / 2].op[i % 2];
+        op.stage    = slot.eg_out < 0x1f0 && slot.eg_state < 4 ? stages[slot.eg_state] : SOUND_OFF;
+        op.envelope = (UInt16)(slot.eg_out * 6);
+        op.total    = (UInt16)(slot.tll * 6);
+    }
+    const OPL_ADPCM* a = chip->adpcm;
+    const_cast<Emu8950Backend*>(this)->getAdpcmRam(&pcm.size);
+    pcm.position = a != NULL ? a->play_addr / 2 : 0;
+    pcm.playing  = a != NULL && a->play_start && (a->reg[0x07] & 0x28) == 0x20;     /* from memory, not SP-OFF */
+    return 2042;
 }
 
 /* Called for every chip sample with a copy of the 15 channel outputs. */

@@ -31,6 +31,7 @@
 #include "OpenMsxY8950Latest.h"
 
 extern "C" {
+#include "SoundState.h"
 #include "../Utils/SaveState.h"
 }
 
@@ -104,6 +105,14 @@ void Y8950Adpcm::reset(EmuTime time)
     restart(aud);
 
     y8950.setStatus(Y8950::STATUS_BUF_RDY);
+}
+
+/* Of the part that is heard, in half bytes as it counts them. */
+void Y8950Adpcm::readState(SoundAdpcmState& out) const
+{
+    out.size     = (UInt32)ram.size();
+    out.position = aud.memPtr / 2;
+    out.playing  = isPlaying() && !isMuted() && (reg7 & 0x20);
 }
 
 bool Y8950Adpcm::isPlaying() const
@@ -499,6 +508,14 @@ void Y8950Adpcm::blueMsxCopyRamTo(uint8_t* dst, unsigned len) const
     unsigned n = ram.size();
     if (len < n) n = len;
     for (unsigned i = 0; i < n; i++) dst[i] = ram[i];
+}
+
+UInt32 Y8950Adpcm::blueMsxRead(UInt32 address, UInt8* dst, UInt32 count) const
+{
+    UInt32 size = ram.size();
+    count = address >= size ? 0 : std::min(count, size - address);
+    for (UInt32 i = 0; i < count; i++) dst[i] = ram[address + i];
+    return count;
 }
 
 unsigned Y8950Adpcm::blueMsxRamSize() const

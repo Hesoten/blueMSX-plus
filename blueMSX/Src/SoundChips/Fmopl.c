@@ -18,6 +18,7 @@
 #include <stdarg.h>
 #include <math.h>
 #include "Fmopl.h"
+#include "SoundState.h"
 #include "Switches.h"
 #include "SaveState.h"
 #include "Board.h"
@@ -1642,3 +1643,26 @@ void Y8950SaveState(FM_OPL *OPL)
     saveStateClose(state);
 }
 
+float OPLReadState(const FM_OPL *OPL, SoundFmState *fm, SoundAdpcmState *pcm)
+{
+	int i;
+
+	for (i = 0; i < 18; i++) {
+		const OPL_SLOT *SLOT = &OPL->P_CH[i / 2].SLOT[i & 1];
+		SoundFmOperator *op = &fm->ch[i / 2].op[i & 1];
+		int level = ENV_CURVE[SLOT->evc >> ENV_BITS];
+		int keyOn = OPL->P_CH[i / 2].keyon;
+
+		/* With the key down, a percussive envelope falls in what this engine calls the release. */
+		op->stage    = SLOT->evc >= EG_OFF ? SOUND_OFF :
+		               SLOT->evm == ENV_MOD_AR ? SOUND_ATTACK :
+		               SLOT->evm == ENV_MOD_DR ? (SLOT->evs == 0 && SLOT->evc >= SLOT->SL ? SOUND_SUSTAIN : SOUND_DECAY) :
+		               keyOn ? SOUND_SUSTAIN : SOUND_RELEASE;
+		op->envelope = (UInt16)(level * 32 * EG_STEP);
+		op->total    = (UInt16)(SLOT->TLL * 32 * EG_STEP);
+	}
+	pcm->position = OPL->deltat->now_addr >> 1;
+	pcm->playing  = OPL->deltat->flag && (OPL->deltat->reg[0] & 0x20);    /* heard with SP-OFF too in this core */
+	/* A voice's samples have 10 of the table's 26 bits cut off. */
+	return (float)(((1 << TL_BITS) - 1) >> (OPL_OUTSB - 3));
+}

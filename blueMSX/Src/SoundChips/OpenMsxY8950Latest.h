@@ -51,6 +51,8 @@ extern "C" {
 ** member-function signatures below resolve to ::SaveState rather than
 ** openmsx::SaveState (which would otherwise be an unrelated type). */
 struct SaveState;
+struct SoundFmState;
+struct SoundAdpcmState;
 
 namespace openmsx {
 
@@ -373,6 +375,10 @@ public:
     ** voices, apply their gains and meter each channel as well. */
     void generateMono(int32_t* out, unsigned num, struct MixerVoices* voices = NULL);
 
+    /* For the tool windows: envelopes and key scaling of the 18 operators, and where the ADPCM plays. Returns half
+    ** the swing of a channel at full volume. */
+    float readState(struct SoundFmState& fm, struct SoundAdpcmState& pcm) const;
+
     using ResampledSoundDevice::setVolume;
     using ResampledSoundDevice::getName;
 
@@ -382,6 +388,7 @@ public:
     void blueMsxAdpcmCopyRamFrom(const uint8_t* src, size_t len);
     void blueMsxAdpcmCopyRamTo(uint8_t* dst, size_t len) const;
     size_t blueMsxAdpcmRamSize() const;
+    UInt32 blueMsxAdpcmRead(UInt32 address, UInt8* dst, UInt32 count) const;
 
 private:
     float getAmplificationFactorImpl() const override;

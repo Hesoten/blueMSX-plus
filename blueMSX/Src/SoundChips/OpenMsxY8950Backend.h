@@ -55,6 +55,8 @@ public:
     virtual bool   irqPending();
 
     virtual bool   setVoices(struct MixerVoices* voices, bool active);
+    virtual float  readOperators(struct SoundFmState& fm, struct SoundAdpcmState& pcm) const;
+    virtual UInt32 readSamples(UInt32 address, UInt8* dst, UInt32 count);
 
 private:
     OpenMsxY8950InstState* inst;

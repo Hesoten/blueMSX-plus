@@ -60,6 +60,7 @@ public:
     virtual bool   irqPending();
 
     virtual bool   setVoices(struct MixerVoices* voices, bool active);
+    virtual float  readOperators(struct SoundFmState& fm, struct SoundAdpcmState& pcm) const;
 
 private:
     void        syncAdpcm();

@@ -153,6 +153,18 @@ Y8950MultiBackend::Y8950MultiBackend(void* hostRef)
     if (desired >= 0) s_active = desired;
 }
 
+UInt32 Y8950MultiBackend::readSamples(UInt32 address, UInt8* dst, UInt32 count)
+{
+    Y8950BackendBase* heard = backends[y8950BackendActiveGet()];
+    return heard ? heard->readSamples(address, dst, count) : 0;
+}
+
+float Y8950MultiBackend::readOperators(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    const Y8950BackendBase* heard = backends[y8950BackendActiveGet()];
+    return heard ? heard->readOperators(fm, pcm) : 0;
+}
+
 Y8950MultiBackend::~Y8950MultiBackend()
 {
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
