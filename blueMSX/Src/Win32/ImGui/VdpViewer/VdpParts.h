@@ -55,8 +55,9 @@ void fitCell(const char* text, const char* tip = NULL);
 /* A tooltip held still while the mouse rests on one item: new content on a new item, else at most
 ** twice a second, and never narrower than it has been on that item. */
 struct SteadyTip { ImGuiID id = 0; int frame = -2; double at = 0; float w = 0; char text[2048] = ""; };
-/* Begins t's tooltip for item id; true when it takes new content now. */
-bool steadyTipBegin(SteadyTip& t, ImGuiID id);
+/* Begins t's tooltip for item id; true when it takes new content now. text: that content when it is
+** plain text, kept in t.text, so the window is wide enough in the same frame. */
+bool steadyTipBegin(SteadyTip& t, ImGuiID id, const char* text = NULL);
 /* Ends t's tooltip, noting its width as the auto-fit counts it. */
 void steadyTipEnd(SteadyTip& t);
 void steadyTooltip(SteadyTip& t, ImGuiID id, const char* text);

@@ -125,7 +125,7 @@ private:
     int  placeLine = -1, lineFixed = -1, rowPin = -1;   /* the line row's: hovered, clicked, pin it last saw */
     int  fitN = 0;
     float fitKey[8];
-    parts::SteadyTip notesTip;
+    parts::SteadyTip notesTip, tileTip;
     ui::HeightHold selHold;          /* the pinned plane's card, as rows come and go */
     int            selHoldPin = -1;
     Layout lastL = {};             /* last frame's, for Ctrl+wheel about the mouse */

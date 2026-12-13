@@ -769,7 +769,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
             if (ImGui::IsItemHovered()) {
                 char tip[256];
                 stateText(n, tip, sizeof(tip));
-                ui::ItemTooltip(tip);
+                parts::steadyTooltip(tileTip, ImGui::GetItemID(), tip);
                 hotNext = n;
                 spriteStatus(n, false);
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) pinPlane(n, f);

@@ -128,13 +128,17 @@ void fitCell(const char* text, const char* tip)
     ui::TextFit(dl, p, maxX, text, 0, ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip), tip);
 }
 
-bool steadyTipBegin(SteadyTip& t, ImGuiID id)
+bool steadyTipBegin(SteadyTip& t, ImGuiID id, const char* text)
 {
     int frame = ImGui::GetFrameCount();
     double now = ImGui::GetTime();
     bool item = id != t.id || t.frame != frame - 1, fresh = item || now - t.at >= 0.5;
     if (item) t.w = 0;
     if (fresh) t.at = now;
+    if (fresh && text) {
+        snprintf(t.text, sizeof(t.text), "%s", text);
+        t.w = fmaxf(t.w, ImGui::CalcTextSize(t.text).x + ImGui::GetStyle().WindowPadding.x * 2);
+    }
     t.id = id;
     t.frame = frame;
     ImGui::SetNextWindowSizeConstraints(ImVec2(t.w, 0), ImVec2(FLT_MAX, FLT_MAX));
@@ -151,7 +155,7 @@ void steadyTipEnd(SteadyTip& t)
 
 void steadyTooltip(SteadyTip& t, ImGuiID id, const char* text)
 {
-    if (steadyTipBegin(t, id)) snprintf(t.text, sizeof(t.text), "%s", text);
+    steadyTipBegin(t, id, text);
     ImGui::TextUnformatted(t.text);
     steadyTipEnd(t);
 }
