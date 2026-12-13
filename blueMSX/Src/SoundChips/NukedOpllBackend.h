@@ -43,6 +43,7 @@ public:
     virtual void saveState();
 
     virtual bool setVoices(struct MixerVoices* voices, bool active);
+    virtual float readOperators(struct SoundOpllState& out) const;
 
 private:
     /* Clock the chip once, mix its DAC sample, and feed RateConv every

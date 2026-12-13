@@ -39,6 +39,7 @@ extern "C" {
 #include "DeviceManager.h"
 #include "Language.h"
 #include "AnalogFilter.h"
+#include "SoundState.h"
 #include "Properties.h"
 }
 
@@ -70,6 +71,10 @@ struct YM_2413 {
         memset(registers, 0, sizeof(registers));
         ym2413 = new Ym2413MultiBackend(100, registers);
         memset(defaultBuffer, 0, sizeof(defaultBuffer));
+        voices = NULL;
+        memset(keyOns, 0, sizeof(keyOns));
+        memset(&before, 0, sizeof(before));
+        beforeKnown = false;
 
         analogSampleRate = AUDIO_SAMPLERATE;
         analogLpfHz      = g_ym2413AnalogLpfHz;
@@ -95,7 +100,58 @@ struct YM_2413 {
     int    analogLpfHz;
     int    analogHpfHz;
     YM_2413* nextLive;
+
+    /* For the tool windows: presses of each key, and while one records, the operators before the last update */
+    MixerVoices* voices;
+    UInt8  keyOns[14];
+    bool   beforeKnown;
+    SoundOpllState before;
 };
+
+/* A mirror address writes the register it mirrors, as the chip does. */
+static UInt8 registerAt(UInt8 address)
+{
+    return address >= 0x19 && (address & 0x0f) >= 9 ? address - 9 : address;
+}
+
+/* Counts the keys that go down with this write. */
+static void countKeys(YM_2413* ym2413, UInt8 address, UInt8 data)
+{
+    static const UInt8 drumBit[5] = { 0x10, 0x01, 0x08, 0x04, 0x02 };   /* BD, HH, SD, TOM, CYM */
+    UInt8 pressed = data & ~ym2413->registers[address];
+
+    if (address >= 0x20 && address <= 0x28 && (pressed & 0x10)) {
+        ym2413->keyOns[address - 0x20]++;
+    }
+    for (int i = 0; address == 0x0e && i < 5; i++) {
+        if ((data & 0x20) && (pressed & drumBit[i])) {
+            ym2413->keyOns[9 + i]++;
+        }
+    }
+}
+
+static UInt32 ym2413ReadState(void* ref, SoundChipState* dst)
+{
+    YM_2413* ym2413 = (YM_2413*)ref;
+    SoundOpllState now;
+    int i;
+
+    memset(&now, 0, sizeof(now));
+    dst->voiceFull = ym2413->ym2413->readOperators(now);
+    memcpy(now.regs, ym2413->registers, sizeof(now.regs));
+    memcpy(now.keyOns, ym2413->keyOns, sizeof(now.keyOns));
+    for (i = 0; i < 18; i++) {
+        SoundOperator& op = now.op[i / 2][i % 2];
+        op.stageEnd    = op.stage;
+        op.envelopeEnd = op.envelope;
+        if (ym2413->beforeKnown) {
+            op.stage    = ym2413->before.op[i / 2][i % 2].stage;
+            op.envelope = ym2413->before.op[i / 2][i % 2].envelope;
+        }
+    }
+    dst->opll = now;
+    return SOUND_PART_OPLL;
+}
 
 extern "C" {
     
@@ -129,6 +185,7 @@ void ym2413LoadState(YM_2413* ref)
     saveStateClose(state);
 
     ym2413->ym2413->loadState();
+    ym2413->beforeKnown = false;
 }
 
 void ym2413Reset(YM_2413* ref)
@@ -137,6 +194,7 @@ void ym2413Reset(YM_2413* ref)
 
     memset(ym2413->registers, 0, sizeof(ym2413->registers));
     ym2413->ym2413->reset(boardSystemTime());
+    ym2413->beforeKnown = false;
     analogFilterReset(&ym2413->analog);
 }
 
@@ -149,11 +207,9 @@ void ym2413WriteData(YM_2413* ym2413, UInt8 data)
 {
     UInt32 systemTime = boardSystemTime();
     mixerSync(ym2413->mixer);
-    ym2413->registers[ym2413->address & 0xff] = data;
-    /* A mirror address writes the register it mirrors, as the chip does. */
-    if (ym2413->address >= 0x19 && (ym2413->address & 0x0f) >= 9) {
-        ym2413->registers[ym2413->address - 9] = data;
-    }
+    countKeys(ym2413, registerAt(ym2413->address), data);
+    ym2413->registers[ym2413->address] = data;
+    ym2413->registers[registerAt(ym2413->address)] = data;
     ym2413->ym2413->writeReg(ym2413->address, data, systemTime);
 }
 
@@ -163,6 +219,10 @@ static Int32* ym2413Sync(void* ref, UInt32 count)
     int* genBuf;
     UInt32 i;
 
+    ym2413->beforeKnown = ym2413->voices && ym2413->voices->capture;
+    if (ym2413->beforeKnown) {
+        ym2413->ym2413->readOperators(ym2413->before);
+    }
     genBuf = ym2413->ym2413->updateBuffer(count);
 
     if (genBuf == NULL) {
@@ -231,7 +291,9 @@ YM_2413* ym2413Create(Mixer* mixer)
 
     ym2413->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_MSXMUSIC, 0, ym2413Sync, ym2413SetSampleRate, ym2413);
     /* Only the backend that is heard feeds the voices; it also sets scale. */
-    ym2413->ym2413->setVoices(mixerAttachVoices(mixer, ym2413->handle, 14, ym2413VoiceNames, 1.0f), true);
+    ym2413->voices = mixerAttachVoices(mixer, ym2413->handle, 14, ym2413VoiceNames, 1.0f);
+    ym2413->ym2413->setVoices(ym2413->voices, true);
+    mixerSetStateCallback(mixer, ym2413->handle, ym2413ReadState);
 
     UInt32 rate = mixerGetSampleRate(mixer);
     ym2413->ym2413->setSampleRate(rate, boardGetYm2413Oversampling());

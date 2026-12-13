@@ -25,6 +25,7 @@ extern "C" {
 #include "Emu2413/emu2413.h"
 #include "../Utils/SaveState.h"
 #include "AudioMixer.h"
+#include "SoundState.h"
 }
 #include <cstring>
 
@@ -104,6 +105,32 @@ void Emu2413Backend::voiceHook(void* ref, short* chOut, int count)
     if (self->voicesMetered) {
         voices->samples++;
     }
+}
+
+float Emu2413Backend::readOperators(SoundOpllState& out) const
+{
+    /* In the engine's order: attack, decay, sustain, release, the damping before an attack. */
+    static const UInt8 stages[5] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE, SOUND_RELEASE };
+
+    for (int i = 0; i < 18; i++) {
+        const OPLL_SLOT&  slot  = opll->slot[i];
+        const OPLL_PATCH& patch = *slot.patch;
+        SoundOperator&    op    = out.op[i / 2][i % 2];
+        op.ar = patch.AR;
+        op.dr = patch.DR;
+        op.sl = patch.SL;
+        op.rr = patch.RR;
+        op.multi     = patch.ML;
+        op.wave      = patch.WS;
+        op.sustained = patch.EG;
+        op.envelope  = slot.eg_out < 127 ? (UInt8)slot.eg_out : 127;
+        op.total     = slot.tll < 255 ? (UInt8)slot.tll : 255;
+        op.stage     = slot.eg_state < 5 && slot.eg_out < 124 ? stages[slot.eg_state] : SOUND_OFF;
+        if (i % 2 == 0) {
+            out.feedback[i / 2] = patch.FB;
+        }
+    }
+    return 2042;
 }
 
 int* Emu2413Backend::updateBuffer(int length)

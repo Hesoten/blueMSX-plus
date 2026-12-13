@@ -11,6 +11,7 @@
 extern "C" {
 #include "SaveState.h"
 #include "AudioMixer.h"
+#include "SoundState.h"
 }
 
 #ifdef assert
@@ -1068,6 +1069,45 @@ bool OpenYM2413_2::setVoices(struct MixerVoices* v, bool active)
 {
     voices = active ? v : NULL;
     return true;
+}
+
+float OpenYM2413_2::readOperators(SoundOpllState& out) const
+{
+    for (int i = 0; i < 18; ++i) {
+        const Slot&    slot  = i % 2 ? ch[i / 2].car : ch[i / 2].mod;
+        const Patch&   patch = patches[slot.patchIdx];
+        SoundOperator& op    = out.op[i / 2][i % 2];
+        unsigned       level = slot.eg_phase >> (EG_DP_BITS - EG_BITS);
+
+        op.ar = patch.AR;
+        op.dr = patch.DR;
+        op.sl = patch.SL;
+        op.rr = patch.RR;
+        op.multi     = patch.ML;
+        op.wave      = patch.WF;
+        op.sustained = patch.EG;
+        op.total     = slot.tll < 255 ? (UInt8)slot.tll : 255;
+        switch (slot.eg_mode) {
+        case ATTACK:
+            op.stage = SOUND_ATTACK;
+            level    = AR_ADJUST_TABLE[level & ((1 << EG_BITS) - 1)];
+            break;
+        case DECAY:   op.stage = SOUND_DECAY;   break;
+        case SUSHOLD:
+        case SUSTINE: op.stage = SOUND_SUSTAIN; break;
+        case RELEASE:
+        case SETTLE:  op.stage = SOUND_RELEASE; break;
+        default:      op.stage = SOUND_OFF; level = 127; break;
+        }
+        op.envelope = level < 127 ? (UInt8)level : 127;
+        if (op.envelope >= 124) {
+            op.stage = SOUND_OFF;
+        }
+        if (i % 2 == 0) {
+            out.feedback[i / 2] = patch.FB;
+        }
+    }
+    return 255;
 }
 
 int* OpenYM2413_2::updateBuffer(int length)

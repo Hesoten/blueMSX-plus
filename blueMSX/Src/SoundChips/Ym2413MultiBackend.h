@@ -58,6 +58,7 @@ public:
 
     /* Hands the voices to the backend that is heard, every update. */
     virtual bool setVoices(struct MixerVoices* voices, bool active);
+    virtual float readOperators(struct SoundOpllState& out) const;
 
 private:
     void resync(int idx);

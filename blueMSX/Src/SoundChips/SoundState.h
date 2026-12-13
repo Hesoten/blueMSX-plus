@@ -56,13 +56,37 @@ typedef struct {
     UInt8  sccPlus;     /* 0: K051649, 1: K052539 */
 } SoundSccState;
 
-enum { SOUND_PART_PSG = 1, SOUND_PART_SCC = 2 };
+enum { SOUND_PART_PSG = 1, SOUND_PART_SCC = 2, SOUND_PART_OPLL = 4 };
+
+enum { SOUND_OFF, SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE };
+
+/* One operator of an FM channel: the settings in use, from a built-in patch too, and its envelope.
+** Levels are attenuations in steps of 0.375 dB; 127 and more is silent. */
+typedef struct {
+    UInt8 ar, dr, sl, rr;
+    UInt8 multi;
+    UInt8 wave;         /* 0: sine, 1: its upper half */
+    UInt8 sustained;    /* holds the sustain level while the key is down */
+    UInt8 stage;        /* SOUND_OFF to SOUND_RELEASE, before the first frame of the last update */
+    UInt8 envelope;     /* the envelope alone, at that moment */
+    UInt8 stageEnd;     /* the same after its last frame */
+    UInt8 envelopeEnd;
+    UInt8 total;        /* added to it by total level or volume, and key scaling */
+} SoundOperator;
+
+typedef struct SoundOpllState {
+    UInt8 regs[0x40];
+    UInt8 feedback[9];
+    UInt8 keyOns[14];   /* counts each key pressed: the 9 channels, then BD, HH, SD, TOM, CYM */
+    SoundOperator op[9][2];     /* modulator, carrier */
+} SoundOpllState;
 
 typedef struct SoundChipState {
     UInt32 parts;       /* SOUND_PART_*: which of the following are filled */
     float  voiceFull;   /* half the swing of a voice at full volume, in the samples it gives the mixer */
     SoundPsgState psg;
     SoundSccState scc;
+    SoundOpllState opll;
 } SoundChipState;
 
 static __inline void soundPsgNoiseNext(SoundPsgNoise* noise)

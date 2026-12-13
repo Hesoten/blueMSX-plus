@@ -45,6 +45,7 @@ namespace sound {
 
 struct QueuedState {
     UInt32         frame;       /* the first mixed frame this state made */
+    UInt32         count;       /* frames from its start to its end values */
     SoundChipState state;
 };
 
@@ -136,6 +137,7 @@ static void take(Mixer* mixer, ChipQueue& c, UInt32 frame, UInt32 mixed)
         }
     }
     next.frame = frame;
+    next.count = mixed - frame;
     c.pushed++;
 }
 
@@ -541,6 +543,24 @@ static bool covers(const Recording* r)
     return r != NULL && r->running && (Int32)(sampleFrame - r->from) > COVER;
 }
 
+/* Moves the envelopes on to part of the way, 0 to 1, from their start to their end. */
+static void advanceOpll(SoundOpllState& s, float part)
+{
+    for (int i = 0; i < 18; i++) {
+        SoundOperator& op = s.op[i / 2][i % 2];
+        /* Louder at the end, yet past the attack: that came right at the start. */
+        bool struck = op.envelopeEnd < op.envelope && op.stageEnd != SOUND_ATTACK;
+        if (part >= 1 || struck) {
+            op.stage    = op.stageEnd;
+            op.envelope = op.envelopeEnd;
+        }
+        else {
+            op.stage    = op.stage == SOUND_OFF ? op.stageEnd : op.stage;
+            op.envelope = (UInt8)(op.envelope + (op.envelopeEnd - op.envelope) * part + 0.5f);
+        }
+    }
+}
+
 void feedFrame(FeedUser user, const FeedWish* wishes, int wishCount)
 {
     FeedWish all[CHIPS];
@@ -625,6 +645,7 @@ void feedFrame(FeedUser user, const FeedWish* wishes, int wishCount)
             c.heard = q.state;
             UInt32 since = newerOf(shownFrame, q.frame) - q.frame;
             soundPsgAdvance(&c.heard.psg, since < 4 * LONGEST_SAME ? since : 4 * LONGEST_SAME);
+            advanceOpll(c.heard.opll, since < q.count ? (float)since / q.count : 1);
         }
     }
     ReleaseSRWLockExclusive(&lock);
