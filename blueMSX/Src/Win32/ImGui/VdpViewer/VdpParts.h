@@ -98,11 +98,19 @@ struct PartScroll { bool x, y; ImVec2 content; };
 PartScroll partScroll(ImVec2 size, ImVec2 avail);
 /* How wide the line row's second line is for a busiest line over the limit. */
 float lineRowHeadW();
-/* The line row's tiles from its top, with room for the fence's label over them or not; its numbers' height. */
-float lineRowTop(bool label);
-float lineRowNumberH();
-/* The fence at x beside tiles at y..y1 and its label: right of it, or left where it would pass right. */
-void lineRowFence(ImDrawList* dl, float x, float y, float y1, float right, int limit, bool label);
+/* The line row has two rows of cells as far apart as the attribute table's, tile px across with their
+** numbers under them: the sprites the chip draws, then, under the limit's line, those past it. */
+float lineRowCellW(float tile);
+/* How wide cells of them are, how many fit w px, the tiles' top in row 0 or 1 from its top, and its height. */
+float lineRowCellsW(int cells, float tile);
+int lineRowCells(float w, float tile);
+float lineRowTileY(int row, float tile);
+float lineRowH(float tile);
+/* The most of count sprites past the limit the second row shows in cells cells, leaving room for "+N"
+** when they do not all fit. */
+int lineRowPastShown(int count, int cells, float tile);
+/* The limit's line between the rows of a line row at at, w px wide, its label at the right end. */
+void lineRowLimit(ImDrawList* dl, ImVec2 at, float tile, float w, int limit);
 /* A point of a part by its cell, for Ctrl+wheel: off is from the cell's first dot, in px. */
 struct CellPoint { int col, row; ImVec2 off; };
 /* The cell at p of a part of cols x rows cells; start(col, row) is a cell's first dot, its label above it. */

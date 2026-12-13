@@ -5167,12 +5167,6 @@ private:
         return sprSelSet && sprSel.sizeKey < 32 ? 8 : 16;
     }
 
-    /* The line row's tile scale for an attribute tile scale: whole, so every dot is as wide. */
-    static float sprLineScale(float t)
-    {
-        return fmaxf(floorf(ImGui::GetStyle().FontScaleDpi + 0.5f), floorf(t * 0.75f));
-    }
-
     /* Pattern cells a row in rowW px, tile px across: a power of two up to the sheet's row, so rows start on round numbers. */
     int sprPatCols(float tile, float rowW) const
     {
@@ -5209,7 +5203,7 @@ private:
     {
         float title = partTitleH(), lh = ImGui::GetTextLineHeight(), tile = sprTileDots() * sc;
         if (part == SPT_PLACE) return ImVec2(sprBandsW() + 256 * sc, title + scene.lines * sc);
-        if (part == SPT_LINE) return ImVec2(w, lineRowTop(sprFenceFits(tile, w)) + tile + lineRowNumberH());
+        if (part == SPT_LINE) return ImVec2(fmaxf(w, lineRowCellsW(8, tile)), lineRowH(tile));
         if (part == SPT_ATTRS) return ImVec2(8 * (tile + ui::Px(4)) - ui::Px(4), title + 4 * (lh + tile + ui::Px(6)) - ui::Px(6));
         /* A pattern's users take up to three lines under it. */
         if (part == SPT_MAG) return ImVec2(fmaxf(w, sprMagW(sc)), lh + title + tile + ui::Px(8) + fmaxf(lh * 3, sprWhyH(w)));
@@ -5221,8 +5215,8 @@ private:
     void sprPartCells(int part, const SprLayout& L, int* cols, int* rows, ImVec2* dots) const
     {
         int size = sprTileDots();
-        *cols = part == SPT_LINE ? 32 : part == SPT_ATTRS ? 8 : part == SPT_PATS ? L.patCols : 1;
-        *rows = part == SPT_ATTRS ? 4 : part == SPT_PATS ? ((size == 16 ? 64 : 256) + L.patCols - 1) / L.patCols : 1;
+        *cols = part == SPT_LINE ? lineRowCells(L.size[part].x, size * L.scale[part]) : part == SPT_ATTRS ? 8 : part == SPT_PATS ? L.patCols : 1;
+        *rows = part == SPT_LINE ? 2 : part == SPT_ATTRS ? 4 : part == SPT_PATS ? ((size == 16 ? 64 : 256) + L.patCols - 1) / L.patCols : 1;
         *dots = part == SPT_PLACE ? ImVec2(256, (float)scene.lines) : ImVec2((float)size, (float)size);
     }
 
@@ -5232,29 +5226,8 @@ private:
         float lh = ImGui::GetTextLineHeight(), y = partTitleH() + lh, tile = sprTileDots() * L.scale[part];
         if (part == SPT_PLACE) return ImVec2(sprBandsW(), partTitleH());
         if (part == SPT_MAG) return ImVec2(sprMagLabelW(), y);
-        if (part == SPT_LINE) {
-            float x = col * sprLineCellW(tile) + (sprView.fr != NULL && col >= sprView.fr->limit ? sprFenceW() : 0);
-            return ImVec2(x, lineRowTop(sprFenceFits(tile, L.size[part].x)));
-        }
+        if (part == SPT_LINE) return ImVec2(col * lineRowCellW(tile), lineRowTileY(row, tile));
         return ImVec2(col * (tile + ui::Px(4)), y + floorf(row * (part == SPT_PATS ? sprPatPitch(tile) : lh + tile + ui::Px(6))));
-    }
-
-    /* The line row's cell for a tile tile px wide, with its number under it, and the room for the fence. */
-    static float sprLineCellW(float tile)
-    {
-        ui::PushFont(UI_FONT_BODY, 11);
-        float w = ImGui::CalcTextSize("#31").x;
-        ui::PopFont();
-        return ceilf(fmaxf(tile, w)) + ui::Px(4);
-    }
-    static float sprFenceW()
-    {
-        return floorf(ui::Px(14));
-    }
-    /* Whether the line row shows a sprite past the limit in w px, so that its fence needs a label. */
-    bool sprFenceFits(float tile, float w) const
-    {
-        return sprView.fr != NULL && sprView.fr->limit * sprLineCellW(tile) + sprFenceW() + tile <= w;
     }
 
     /* How wide a part is without the room its text has to the right. */
@@ -5270,7 +5243,7 @@ private:
         return ui::Px(6) + ui::Px(2) + ui::Px(24) + ui::Px(4);
     }
 
-    /* The parts at zoom N: placement N px a dot, attributes as wide, patterns as large as the attributes,
+    /* The parts at zoom N: placement N px a dot, attributes as wide, patterns and the line row as large as the attributes,
     ** the magnifier half as wide. Tier 1: three columns, the patterns under the last two; 2: two
     ** columns, the magnifier and patterns under the others; 3: one, wider than W if need be. */
     SprLayout sprLayoutAt(float W, int N) const
@@ -5284,8 +5257,7 @@ private:
         L.width = L.size[SPT_PLACE].x;
         L.height = L.fitH = L.size[SPT_PLACE].y;
         if (!sprSelSet) return L;
-        L.scale[SPT_ATTRS] = L.scale[SPT_PATS] = tile / size;
-        L.scale[SPT_LINE]  = sprLineScale(tile / size);
+        L.scale[SPT_ATTRS] = L.scale[SPT_PATS] = L.scale[SPT_LINE] = tile / size;
         L.scale[SPT_MAG]   = fmaxf(6.0f, 128.0f * N / size);
         float place = L.size[SPT_PLACE].x, attrs = sprPartSize(SPT_ATTRS, L.scale[SPT_ATTRS], W).x, mag = sprMagW(L.scale[SPT_MAG]);
         float left = fmaxf(place, mag);
@@ -5327,7 +5299,7 @@ private:
     ** when what the layouts depend on changed. */
     int sprFitZoom(float W, float H)
     {
-        float key[7] = { W, H, (float)scene.lines, (float)sprTileDots(), sprSelSet ? 1.0f + (sprView.fr != NULL ? sprView.fr->limit : 0) : 0.0f, ImGui::GetTextLineHeight(), ui::Px(100) };
+        float key[7] = { W, H, (float)scene.lines, (float)sprTileDots(), sprSelSet ? 1.0f : 0.0f, ImGui::GetTextLineHeight(), ui::Px(100) };
         const char* lang = ts(TS_SPR_TAB_MAG_HINT);
         if (sprFitN > 0 && sprFitLang == lang && memcmp(key, sprFitKey, sizeof(key)) == 0) return sprFitN;
         sprFitLang = lang;
@@ -5993,9 +5965,9 @@ private:
         }
         *why = sprLineAutoOver ? ROW_OVER : ROW_BUSIEST;
         if (sprView.fr == NULL) return -1;
-        /* The shown table away from the line for a quarter second: picked again at once. */
+        /* No sprite of the shown table on the line for a quarter second: picked again at once. */
         if (sprLineAuto >= 0 && sprLineAuto < scene.lines && now - sprLineAutoAt < 1.0) {
-            if (lineRowCount(sprLineAuto) >= 0) sprLineAutoGone = -1;
+            if (lineRowCount(sprLineAuto) > 0) sprLineAutoGone = -1;
             else if (sprLineAutoGone < 0) sprLineAutoGone = now;
             if (sprLineAutoGone < 0 || now - sprLineAutoGone < 0.25) return sprLineAuto;
         }
@@ -6016,7 +5988,7 @@ private:
     }
 
     /* The sprites in range of the line lineRowPick gives, in the order the VDP checks them,
-    ** with why in the caption. A fence at the limit. */
+    ** with why in the caption: those up to the limit, then those past it under the limit's line. */
     void sprDrawLineRow(const VdpDebugState* s, Focus& f, ImVec2 at, float sc, float partW)
     {
         if (sprView.fr == NULL) return;
@@ -6042,40 +6014,31 @@ private:
         int ids[32];
         for (int k = 0; k < count; k++) ids[k] = fr->line[L].id[k];
         sprRenderTiles(s, *fr, ids, count, count, sprLinePic, &sprLineHash);
-        float tile = fr->size * t, cellW = sprLineCellW(tile), fence = sprFenceW();
-        bool label = sprFenceFits(sprTileDots() * sc, partW);
-        float y = floorf(at.y + lineRowTop(label));
-        dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + partW, y + tile + lh + ui::Px(2)), true);
-        /* Only whole tiles, each hoverable; the rest are counted as "+N" at the end. */
-        float right = at.x + partW;
-        auto tileX = [&](int k) { return at.x + k * cellW + (k >= fr->limit ? fence : 0); };
-        int shown = count;
-        while (shown > 0 && tileX(shown - 1) + tile > right) shown--;
-        char more[16] = "";
-        if (shown < count) {
-            for (;;) {
-                snprintf(more, sizeof(more), "+%d", count - shown);
-                if (shown == 0 || tileX(shown - 1) + cellW + ImGui::CalcTextSize(more).x <= right) break;
-                shown--;
-            }
+        float tile = fr->size * t, rowTile = sprTileDots() * sc, cellW = lineRowCellW(rowTile);
+        /* Each row shows whole tiles, each hoverable; those that do not fit are counted as "+N" at the end. */
+        int cells = lineRowCells(partW, rowTile), past = count - fr->limit;
+        int shown = past > 0 ? fr->limit + lineRowPastShown(past, cells, rowTile) : count, step = 1;
+        char num[16];
+        for (int k = 0; k < shown; k++) {
+            snprintf(num, sizeof(num), "#%d", ids[k]);
+            step = ImMax(step, cellNumberStep(num, 11, cellW));
         }
         for (int k = 0; k < shown; k++) {
-            int n = ids[k], row = vdpSpriteRow(*fr, n, L);
-            float x = tileX(k);
+            int n = ids[k], row = vdpSpriteRow(*fr, n, L), drop = k >= fr->limit, col = drop ? k - fr->limit : k;
+            float x = at.x + col * cellW, y = at.y + lineRowTileY(drop, rowTile);
             ImVec2 a(x, y), b(x + tile, y + tile);
             drawCheckerRect(dl, a, b);
             if (sprLinePic.tex.id()) ui::ImageNearest(dl, sprLinePic.tex.id(), a, b, ImVec2((float)k / count, 0), ImVec2((float)(k + 1) / count, 1));
             canvasGrid(sprCv, dl, a, b, t, t);
             if (row >= 0) dl->AddLine(ImVec2(a.x, a.y + (row + 0.5f) * t), ImVec2(b.x, a.y + (row + 0.5f) * t), t_.accent, th);
             if (sprPatMark(s, f, *fr, n)) dl->AddRect(ImVec2(a.x - th, a.y - th), ImVec2(b.x + th, b.y + th), t_.accent, 0, th);
-            if (k >= fr->limit) {
+            if (drop) {
                 dl->AddLine(a, b, t_.critical, th * 1.5f);
                 dl->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, a.y), t_.critical, th * 1.5f);
             }
-            char num[16];
             snprintf(num, sizeof(num), "#%d", n);
             ui::PushFont(UI_FONT_BODY, 11);
-            dl->AddText(ImVec2(x, b.y + ui::Px(1)), k >= fr->limit ? t_.critical : t_.textSecondary, num);
+            if (col % step == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), drop ? t_.critical : t_.textSecondary, num);
             ui::PopFont();
             ImGui::SetCursorScreenPos(a);
             ImGui::PushID(100 + k);
@@ -6092,16 +6055,12 @@ private:
                 ui::StatusText(ts(TS_GUTTER_LINE), line, cap);
             }
         }
-        if (more[0]) {
-            float mx = shown > 0 ? tileX(shown - 1) + cellW : at.x;
-            dl->AddText(ImVec2(mx, floorf(y + (tile - lh) / 2)), count > fr->limit ? t_.critical : t_.textSecondary, more);
+        if (past <= 0) return;
+        if (shown < count) {
+            snprintf(num, sizeof(num), "+%d", count - shown);
+            dl->AddText(ImVec2(at.x + (shown - fr->limit) * cellW, floorf(at.y + lineRowTileY(1, rowTile) + (tile - lh) / 2)), t_.critical, num);
         }
-        if (count > fr->limit && fr->limit < shown) {
-            /* The fence: the VDP stops drawing here. */
-            float fx = at.x + fr->limit * cellW + fence / 2 - ui::Px(2);
-            lineRowFence(dl, fx, y, y + tile, right, fr->limit, label);
-        }
-        dl->PopClipRect();
+        lineRowLimit(dl, at, rowTile, lineRowCellsW(ImMax(8, shown - fr->limit), rowTile), fr->limit);
     }
 
     /* The line labels' column left of the magnified sprite. */

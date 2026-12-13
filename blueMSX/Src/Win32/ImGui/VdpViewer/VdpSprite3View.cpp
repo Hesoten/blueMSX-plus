@@ -72,18 +72,10 @@ float lineRowGap()
     return parts::partGap().y - ui::Px(6);
 }
 
-/* The line row under the attribute tiles: caption, the 16 drawn, the fence, the dropped. */
+/* The line row under the attribute tiles, the gap over it included. */
 float lineRowH(int N)
 {
-    float lh = ImGui::GetTextLineHeight(), rowH = 16.0f * N + lh + ui::Px(2);
-    return lineRowGap() + lh + parts::partTitleH() + rowH + lh + ui::Px(2) + rowH;
-}
-
-/* Its tiles' top from the end of the attribute rows: those drawn (k 0), the dropped (1). */
-float lineRowTileY(int k, int N)
-{
-    float lh = ImGui::GetTextLineHeight();
-    return lineRowGap() + lh + parts::partTitleH() + k * (16.0f * N + lh + ui::Px(2) + lh + ui::Px(2));
+    return lineRowGap() + parts::lineRowH(16.0f * N);
 }
 
 /* Screen px a dot of the magnifier for a plane of rows pattern rows at zoom N. */
@@ -519,7 +511,7 @@ ImVec2 Sp3Panel::cellAt(int part, int N, int col, int row) const
     if (part == PART_PATS) return ImVec2(0, y + row * 256 * px + (row + 1) * pageLabelH());
     for (int r = 0; r < row && r < 4; r++) y += lh + attrRows(r) * px + ui::Px(6);
     if (row < 4) y += lh;
-    else y += lineRowTileY(row - 4, N);
+    else y += lineRowGap() + parts::lineRowTileY(row - 4, 16.0f * N);
     return ImVec2(col * (16 * px + ui::Px(4)), y);
 }
 
@@ -813,7 +805,7 @@ int Sp3Panel::lineRowPick(int* why) const
     return line;
 }
 
-/* The planes in range of the line lineRowPick gives, in scan order, a fence at 16. */
+/* The planes in range of the line lineRowPick gives, in scan order: 16, then those past the limit. */
 void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
 {
     const UiTokens& t = uiTokens();
@@ -828,17 +820,10 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
                                             TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
     int count = fm.count[line];
     parts::lineRowTitle(dl, at, at.x + partW, line, count, named ? ts(whyText[why]) : NULL);
-    /* Two rows of 16 cells as wide as the attribute tiles: the 16 drawn, a fence, then the dropped.
-    ** Each tile is the 16 rows about the row the line samples, so every cell is as tall. */
-    float tile = 16 * px, cellW = tile + ui::Px(4), rowH = tile + lh + ui::Px(2);
-    float y1 = floorf(at.y + lh + parts::partTitleH()), y2 = floorf(y1 + rowH + lh + ui::Px(2));
-    int dropShown = count - SP3_LIMIT < SP3_LIMIT ? count - SP3_LIMIT : SP3_LIMIT;
-    char more[16] = "";
-    if (count > 2 * SP3_LIMIT) {
-        dropShown = SP3_LIMIT - 1;
-        snprintf(more, sizeof(more), "+%d", count - SP3_LIMIT - dropShown);
-    }
-    int shown = count < SP3_LIMIT ? count : SP3_LIMIT + dropShown, step[2] = { 1, 1 };
+    /* Each tile is the 16 rows about the row the line samples, so every cell is as tall. */
+    float tile = 16 * px, cellW = parts::lineRowCellW(tile);
+    float y1 = at.y + parts::lineRowTileY(0, tile), y2 = at.y + parts::lineRowTileY(1, tile);
+    int past = count - SP3_LIMIT, shown = past > 0 ? SP3_LIMIT + parts::lineRowPastShown(past, SP3_LIMIT, tile) : count, step[2] = { 1, 1 };
     for (int k = 0; k < shown; k++) {
         char num[16];
         snprintf(num, sizeof(num), "#%d", fm.id[line][k]);
@@ -882,15 +867,13 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
         }
     }
     ui::PopFont();
-    if (more[0]) dl->AddText(ImVec2(at.x + dropShown * cellW, floorf(y2 + (tile - lh) / 2)), t.critical, more);
-    if (count > SP3_LIMIT) {
-        /* The fence: the VDP stops drawing here; what is under it is dropped. */
-        float fy = floorf(y1 + rowH + ui::Px(1));
-        char lim[64];
-        textf(lim, sizeof(lim), ts(TS_SPR_TAB_FENCE), SP3_LIMIT);
-        dl->AddLine(ImVec2(at.x, fy), ImVec2(at.x + SP3_LIMIT * cellW - ui::Px(4), fy), t.critical, th * 2);
-        dl->AddText(ImVec2(at.x, fy + th), t.critical, lim);
+    if (past <= 0) return;
+    if (shown < count) {
+        char more[16];
+        snprintf(more, sizeof(more), "+%d", count - shown);
+        dl->AddText(ImVec2(at.x + (shown - SP3_LIMIT) * cellW, floorf(y2 + (tile - lh) / 2)), t.critical, more);
     }
+    parts::lineRowLimit(dl, at, tile, parts::lineRowCellsW(SP3_LIMIT, tile), SP3_LIMIT);
 }
 
 /* The hovered plane, else the pinned one, row by row: the line at each change of state,

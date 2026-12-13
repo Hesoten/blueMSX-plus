@@ -272,28 +272,57 @@ float lineRowHeadW()
     return ceilf(ImGui::CalcTextSize(text).x);
 }
 
-float lineRowTop(bool label)
+float lineRowCellW(float tile)
 {
-    return ImGui::GetTextLineHeight() + (label ? ImGui::GetTextLineHeight() + ui::Px(2) + smallLineH() : partTitleH());
+    return tile + ui::Px(4);
 }
 
-float lineRowNumberH()
+float lineRowCellsW(int cells, float tile)
 {
-    return ui::Px(1) + smallLineH();
+    return cells * lineRowCellW(tile) - ui::Px(4);
 }
 
-void lineRowFence(ImDrawList* dl, float x, float y, float y1, float right, int limit, bool label)
+int lineRowCells(float w, float tile)
+{
+    int n = (int)floorf((w + ui::Px(4)) / lineRowCellW(tile));
+    return n < 1 ? 1 : n;
+}
+
+float lineRowTileY(int row, float tile)
+{
+    float top = ImGui::GetTextLineHeight() + partTitleH();
+    return floorf(top + row * (tile + ui::Px(1) + smallLineH() * 2 + ui::Px(2)));
+}
+
+float lineRowH(float tile)
+{
+    return lineRowTileY(1, tile) + tile + ui::Px(1) + smallLineH();
+}
+
+int lineRowPastShown(int count, int cells, float tile)
+{
+    if (count <= cells) return count;
+    char more[16];
+    int n = cells;
+    do {
+        n--;
+        snprintf(more, sizeof(more), "+%d", count - n);
+    } while (n > 0 && n * lineRowCellW(tile) + ImGui::CalcTextSize(more).x > lineRowCellsW(cells, tile));
+    return n;
+}
+
+void lineRowLimit(ImDrawList* dl, ImVec2 at, float tile, float w, int limit)
 {
     const UiTokens& t = uiTokens();
-    float h = label ? smallLineH() : 0;
     char text[64];
     textf(text, sizeof(text), ts(TS_SPR_TAB_FENCE), limit);
-    dl->AddLine(ImVec2(x, y - h), ImVec2(x, y1), t.critical, fmaxf(1.0f, ui::Px(1)) * 2);
-    if (!label) return;
+    float bottom = at.y + lineRowTileY(1, tile) - ui::Px(1);
     ui::PushFont(UI_FONT_BODY, 11);
-    float w = ImGui::CalcTextSize(text).x, tx = x + ui::Px(4);
-    if (tx + w > right) tx = x - ui::Px(4) - w;
-    dl->AddText(ImVec2(tx, y - h - ui::Px(1)), t.critical, text);
+    ImVec2 size = ImGui::CalcTextSize(text);
+    float y = floorf(bottom - size.y);
+    dl->AddLine(ImVec2(at.x, y + floorf(size.y / 2)), ImVec2(at.x + w - size.x - ui::Px(4), y + floorf(size.y / 2)), t.critical,
+                fmaxf(1.0f, ui::Px(1)) * 2);
+    dl->AddText(ImVec2(at.x + w - size.x, y), t.critical, text);
     ui::PopFont();
 }
 

@@ -1916,7 +1916,8 @@ private:
         return best;
     }
 
-    /* The chosen line's sprites in range at tl px a dot, in the order the chip checks them; the fence after the 16 places. */
+    /* The chosen line's sprites in range at tl px a dot, in the order the chip checks them: those with one of the
+    ** 16 places, then those past them under the limit's line. */
     void sprDrawLineRow(const V9990DebugState* s, Focus& f, ImVec2 at, float tl, float partW)
     {
         const UiTokens& t = uiTokens();
@@ -1929,35 +1930,21 @@ private:
         static const ToolStringId whyText[] = { TS_SPR_TAB_WHY_HOVER, TS_SPR_TAB_WHY_FIXED, TS_SPR_TAB_WHY_PIN_DROP,
                                                 TS_SPR_TAB_WHY_PIN, TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
         lineRowTitle(dl, at, at.x + partW, line, ln.count, why > 0 ? ts(whyText[why - 1]) : NULL);
-        float fence = floorf(ui::Px(14));
-        float tile = 16 * tl, cellW = tile + ui::Px(4);
+        float tile = 16 * tl, cellW = lineRowCellW(tile);
         bool over = false;
         for (int k = ln.places; k < ln.count; k++) over = over || !spr.spr[ln.id[k]].pr0;
-        float y = floorf(at.y + lineRowTop(true));
-        /* The last number may be wider than its tile. */
-        dl->PushClipRect(at, ImVec2(at.x + partW + partGap().x / 2, y + tile + lh + ui::Px(2)), true);
-        float right = at.x + partW;
-        auto tileX = [&](int k) { return at.x + k * cellW + (k >= ln.places ? fence : 0); };
-        int shown = ln.count;
-        while (shown > 0 && tileX(shown - 1) + tile > right) shown--;
-        char more[16] = "";
-        if (shown < ln.count) {
-            for (;;) {
-                snprintf(more, sizeof(more), "+%d", ln.count - shown);
-                if (shown == 0 || tileX(shown - 1) + cellW + ImGui::CalcTextSize(more).x <= right) break;
-                shown--;
-            }
-        }
-        int step = 1;
+        int out = ln.count - ln.places;
+        int shown = out > 0 ? ln.places + lineRowPastShown(out, lineRowCells(partW, tile), tile) : ln.count, step = 1;
+        char num[16];
         for (int k = 0; k < shown; k++) {
-            char num[16];
             snprintf(num, sizeof(num), "#%d", ln.id[k]);
             step = ImMax(step, cellNumberStep(num, 11, cellW));
         }
         for (int k = 0; k < shown; k++) {
             int n = ln.id[k], row = (line - spr.spr[n].y - 1) & 0xff;
             bool past = k >= ln.places && !spr.spr[n].pr0;
-            float x = tileX(k);
+            int col = k >= ln.places ? k - ln.places : k;
+            float x = at.x + col * cellW, y = at.y + lineRowTileY(k >= ln.places, tile);
             ImVec2 a(x, y), b(x + tile, y + tile);
             sprTile(dl, n, a, b, tl, false);
             dl->AddLine(ImVec2(a.x, a.y + (row + 0.5f) * tl), ImVec2(b.x, a.y + (row + 0.5f) * tl), t.accent, th);
@@ -1966,10 +1953,9 @@ private:
                 dl->AddLine(a, b, t.critical, th * 1.5f);
                 dl->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, a.y), t.critical, th * 1.5f);
             }
-            char num[16];
             snprintf(num, sizeof(num), "#%d", n);
             ui::PushFont(UI_FONT_BODY, 11);
-            if (k % step == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), past ? t.critical : spr.spr[n].pr0 ? t.textTertiary : t.textSecondary, num);
+            if (col % step == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), past ? t.critical : spr.spr[n].pr0 ? t.textTertiary : t.textSecondary, num);
             ui::PopFont();
             ImGui::SetCursorScreenPos(a);
             ImGui::PushID(1000 + k);
@@ -1980,15 +1966,12 @@ private:
                 ui::StatusText(ts(TS_GUTTER_LINE), line, sprLineText(line));
             }
         }
-        if (more[0]) {
-            float mx = shown > 0 ? tileX(shown - 1) + cellW : at.x;
-            dl->AddText(ImVec2(mx, floorf(y + (tile - lh) / 2)), over ? t.critical : t.textSecondary, more);
+        if (out <= 0) return;
+        if (shown < ln.count) {
+            snprintf(num, sizeof(num), "+%d", ln.count - shown);
+            dl->AddText(ImVec2(at.x + (shown - ln.places) * cellW, floorf(at.y + lineRowTileY(1, tile) + (tile - lh) / 2)), over ? t.critical : t.textSecondary, num);
         }
-        if (ln.count > ln.places && ln.places < shown) {
-            float fx = at.x + ln.places * cellW + fence / 2 - ui::Px(2);
-            lineRowFence(dl, fx, y, y + tile, right, V9_SPRITE_PLACES, true);
-        }
-        dl->PopClipRect();
+        lineRowLimit(dl, at, tile, lineRowCellsW(ImMax((int)V9_SPRITE_PLACES, shown - ln.places), tile), V9_SPRITE_PLACES);
     }
 
     /* Why sprite n is or is not drawn, in a sentence or two. */
@@ -2219,7 +2202,7 @@ private:
     {
         float lh = ImGui::GetTextLineHeight(), title = partTitleH(), tile = 16 * sc;
         if (part == SP_PLACE) return ImVec2(sprBandW() + spr.width * sc, title + V9_SPRITE_LINES * sc * spr.width / 256);
-        if (part == SP_LINE) return ImVec2(w, lineRowTop(true) + tile + lineRowNumberH());
+        if (part == SP_LINE) return ImVec2(fmaxf(w, lineRowCellsW(V9_SPRITE_PLACES, tile)), lineRowH(tile));
         if (part == SP_ATTRS) return ImVec2(16 * (tile + ui::Px(4)) - ui::Px(4), title + 8 * floorf(lh + tile + ui::Px(6)) - ui::Px(6));
         if (part == SP_MAG && side) return ImVec2(w, lh + title + fmaxf(tile, lh + ui::Px(24) + sprWhyH(w - sprMagTextX(sc))));
         if (part == SP_MAG) return ImVec2(w, lh + title + tile + ui::Px(8) + lh + ui::Px(24) + sprWhyH(w));
@@ -2227,25 +2210,25 @@ private:
         return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), title + ((256 + cols - 1) / cols) * sprPatPitch(tile));
     }
 
-    /* The parts at zoom N: placement 256 * N px wide, attributes and patterns at N px a dot, the
-    ** magnifier at 8 N; in three columns, the patterns under all of them, else in two, the magnifier and
+    /* The parts at zoom N: placement 256 * N px wide, attributes, line row and patterns at N px a dot,
+    ** the magnifier at 8 N; in three columns, the patterns under all of them, else in two, the magnifier and
     ** patterns under the others, else in one. Two columns stack those two when that gives 32 patterns a row. */
     SprLayout sprLayoutAt(float W, int N) const
     {
         SprLayout L = {};
         L.scale[SP_PLACE] = (float)N * 256 / spr.width;
-        L.scale[SP_ATTRS] = L.scale[SP_PATS] = (float)N;
+        L.scale[SP_ATTRS] = L.scale[SP_PATS] = L.scale[SP_LINE] = (float)N;
         L.scale[SP_MAG] = fmaxf(6.0f, 8.0f * N);
-        float gap = partGap().x, place = sprPartSize(SP_PLACE, L.scale[SP_PLACE], W).x, attrs = sprPartSize(SP_ATTRS, (float)N, W).x;
+        float gap = partGap().x, attrs = sprPartSize(SP_ATTRS, (float)N, W).x;
+        /* The left column: the placement and the line row's 16 places. */
+        float place = fmaxf(sprPartSize(SP_PLACE, L.scale[SP_PLACE], W).x, lineRowCellsW(V9_SPRITE_PLACES, 16.0f * N));
         /* The magnifier's picture or its sixteen colours, whichever is wider; with room for text beside the other parts. */
         float mag = ui::Px(30) + fmaxf(16 * L.scale[SP_MAG], 16 * ui::Px(13)), left = fmaxf(place, mag);
         float magWide = ui::Px(30) + 16 * L.scale[SP_MAG] + ui::Px(150);
         bool wide = place + gap + attrs + gap + magWide <= W, one = !wide && left + gap + attrs > W;
         if (wide) left = place;
-        /* Wider where there is room: the line row's 16 places, the fence, one past it and "+99". */
-        float fence = floorf(ui::Px(14)), cell = ui::Px(4), tl = fmaxf(1.0f, floorf(N * 0.75f));
-        float need = (V9_SPRITE_PLACES + 1) * (16 * tl + cell) + fence + ImGui::CalcTextSize("+99").x;
-        float spare = W - left - gap - attrs - (wide ? gap + magWide : 0);
+        /* Wider where there is room for the line row's second line. */
+        float need = lineRowHeadW(), spare = W - left - gap - attrs - (wide ? gap + magWide : 0);
         if (!one && need > left) left += fminf(need - left, spare);
         float x = one ? 0 : floorf(left) + gap, magX = wide ? x + attrs + gap : 0;
         L.patsUnder = !wide && !one && sprPatCols(16.0f * N, W - x) < 32 && sprPatCols(16.0f * N, W) == 32;
@@ -2254,9 +2237,6 @@ private:
         room[SP_MAG] = wide || one || L.patsUnder ? W - magX : x - gap;
         room[SP_ATTRS] = W - x;
         room[SP_PATS] = wide || L.patsUnder ? W : W - x;
-        /* Tiles as large as fit the 16 places and the fence, never below 1 px a dot. */
-        while (tl > 1 && V9_SPRITE_PLACES * (16 * tl + cell) + fence > room[SP_LINE]) tl -= 1;
-        L.scale[SP_LINE] = tl;
         for (int p = 0; p < SP_COUNT; p++) L.size[p] = sprPartSize(p, L.scale[p], room[p], L.patsUnder);
         L.patCols = sprPatCols(16.0f * N, room[SP_PATS]);
         L.width = wide ? magX + magWide : one ? fmaxf(fmaxf(place, attrs), mag) : x + attrs;
