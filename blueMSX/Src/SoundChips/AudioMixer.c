@@ -1541,6 +1541,7 @@ int mixerGetInstances(Mixer* mixer, MixerInstanceInfo* out, int max, UInt32* gen
         out[i].index  = channels[i].index;
         out[i].device = channels[i].device;
         out[i].hasState = channels[i].stateCallback != NULL;
+        out[i].silenced = channels[i].meterGainLeft == 0 && channels[i].meterGainRight == 0;
         memcpy(out[i].name, channels[i].name, sizeof(out[i].name));
     }
     if (generation != NULL) {

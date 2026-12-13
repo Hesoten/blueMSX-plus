@@ -685,9 +685,12 @@ typedef struct ControlDeckProperties {
     int  open;
 } ControlDeckProperties;
 
-/* The Detailed Mixer: only where it was; its sound settings are not kept. */
+/* The Detailed Mixer: where it was and what it shows; its sound settings are not kept. */
 typedef struct DetailedMixerProperties {
     ToolWindowPlacement window;
+    char view[8];           /* "strips" or "rows" */
+    char chips[512];        /* ids in the order shown, "-" before hidden ones; chips not named are shown */
+    char folded[512];
 } DetailedMixerProperties;
 
 typedef struct Properties {

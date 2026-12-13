@@ -25,17 +25,24 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
-#include <map>
 #include <string>
 #include <vector>
 #include "imgui.h"
+#include "ImGuiHost.h"
+#include "ImGuiWidgets.h"
 #include "ImGuiWindow.h"
 #include "DetailedMixer.h"
+#include "MixerControls.h"
 #include "ToolText.h"
 #include "Sound/ChipInfo.h"
+#include "Sound/ChipList.h"
 #include "Sound/LevelMeter.h"
+#include "Sound/SampleScope.h"
+#include "Sound/SoundFeed.h"
+#include "Sound/SoundText.h"
 extern "C" {
 #include "AudioMixer.h"
+#include "Emulator.h"
 #include "Properties.h"
 #include "Language.h"
 }
@@ -44,212 +51,120 @@ extern "C" {
 #error "Build ImGui files with IMGUI_USER_CONFIG set to imconfig_bluemsx.h"
 #endif
 
-/* Sizes are in pixels at 96 DPI and scaled when drawn. */
-#define TRACK_H     90.0f
-#define STRIP_W     44.0f
-#define STRIP_STEP  46.0f
-#define ALL_W       72.0f
-#define GROUP_GAP   10.0f
-#define PANEL_GAP   5.5f
-#define HEADER_H    27.0f
-#define FOOTER_H    8.0f
-#define TITLE_X     9.0f
-#define TOPBAR_H    32.0f
-#define TOP_BTN_H   24.0f
-#define TOP_BTN_PAD 20.0f   /* added to the label's width */
-#define MASTER_W    110.0f
-#define FRAME       3.0f
-#define MARGIN      10.0f
-#define FOLD_W      26.0f
+using namespace sound;
 
-/* A strip from its top: name, colour bar, meter and fader, buttons. */
-#define BAR_Y       21.0f
-#define TRACK_Y     27.0f
-#define BUTTON_Y    (TRACK_Y + TRACK_H + 6)
-#define BUTTON_H    22.0f
-#define STRIP_H     (BUTTON_Y + BUTTON_H)
-#define STRIPS_Y    27.0f   /* below the group label */
-#define WELL_H      (6 + STRIPS_Y + STRIP_H + 6)
-#define PANEL_H     (HEADER_H + WELL_H + FOOTER_H)
+/* Of everything but the text and hairlines, at a zoom of 100 %. */
+static const float SIZE = 0.9f;
+/* Sizes in px at 96 DPI before SIZE; first what is as in the Audio Viewer. */
+static const float MARGIN = PANEL_GAP / SIZE, GAP = MARGIN, ROUND = PANEL_CORNER / SIZE;
+static const float TOP_ROW = TOP_ROW_HEIGHT / SIZE, TOP_PAD = TOP_ROW_PAD / SIZE;
+static const float HEAD = HEADING_HEIGHT / SIZE, HEAD_PAD = HEADING_PAD / SIZE, HEAD_MARK = HEADING_MARK / SIZE;
+static const float HEAD_TITLE = HEADING_TITLE / SIZE, FOLD_W = FOLD_WIDTH / SIZE, FOLD_H = FOLD_HEIGHT / SIZE;
+static const float TOP_BUTTON_W = 28, TOP_BUTTON_H = 24;    /* without SIZE, as in the other tools */
+static const float MASTER_MOST = 420, MASTER_LEAST = 60;    /* length of its meter */
 
-/* Text sizes. */
-#define F_TOP_BTN   16.0f
-#define F_TITLE     20.0f
-#define F_HEAD      16.0f
-#define F_NAME      17.0f
-#define F_BTN       16.0f
-#define F_ALL_BTN   17.0f
-#define F_MARK      15.0f
+/* A strip of the vertical view from its top: name, colour bar, wave, meter and fader, buttons. */
+static const float LABEL = 27;      /* the group names above the strips */
+static const float STRIP_W = 44, STRIP_STEP = 46, ALL_W = 72, ALL_GAP = 8, GROUP_GAP = 10;
+static const float BAR_Y = 21, WAVE_Y = 26, WAVE_H = 18, TRACK_Y = 49, TRACK_H = 90;
+static const float BUTTON_Y = TRACK_Y + TRACK_H + 6, BUTTON_W = 19, BUTTON_H = 22, STRIP_H = BUTTON_Y + BUTTON_H;
+static const float PAD = 6, LINE_GAP = 6;
+
+/* A row of the horizontal view: name or ALL with its knob, meter and fader, wave, buttons. */
+static const float ROW_H = 26, ROW_PAD = 8, NAME_AREA = 96, ROW_WAVE_W = 62, ROW_BUTTON_H = 22;
+static const float ROW_METER_LEAST = 100, ROW_METER_MOST = 240, ROW_WAVE_MOST = 220;   /* a wide row lengthens both up to these */
+static const float WAVE_GAP = 9, WAVE_GAP_LEAST = 4;   /* to each side of the wave; the thumb ends where the meter does */
+static const float COLUMN = 330, COLUMN_LEAST = 280;   /* from the first on there are more; the last fits the narrowest window */
+static const float COLUMN_MOST = 2 * ROW_PAD + NAME_AREA + ROW_METER_MOST + ROW_WAVE_MOST + 2 * WAVE_GAP + 2 * BUTTON_W + 2;
+
+static const float KNOB_R = 9;
+static const unsigned int MUTE_FILL = 0xff5f6d, MUTE_TEXT = 0xffffff, SOLO_FILL = 0xffd34e, SOLO_TEXT = 0x2a2100;
+
+/* What fills the height of a wave: of a chip's output and of one voice, in parts of full scale before the
+** mixer turns the chips down. */
+static const float CHIP_FULL = 2, VOICE_FULL = 0.6f;
 
 struct Voice {
-    char name[16];
-    int  live;
-    int  idle;   /* unused in the chip's current mode */
-    int  volume, mute, solo;
-    int  meter;
-};
-
-struct Group {
-    const char* label;
-    ImU32       color;
-    int         from, to;
+    char  name[16];
+    int   live;
+    int   idle;     /* unused in the chip's current mode */
+    int   volume, mute, solo;
+    int   meter;
+    int   cls;      /* CLASS_* */
+    float scale;    /* of its samples */
 };
 
 struct Chip {
     MixerInstanceInfo  info;
+    std::string        id;
     char               title[64];
     char               shortTitle[32];   /* when only ALL shows */
     const char*        engine;
-    ImU32              color;
     int                volume, mute, solo;
     int                meterL, meterR;
     int                pan;      /* 0..100 as heard */
     bool               shared;   /* another chip of the same type is present */
-    bool               open;
-    float              titleW, engineW;     /* header text, 96 DPI units */
+    bool               shown, open;
     std::vector<Voice> voices;
-    std::vector<Group> groups;
 };
 
-struct Piece {
-    int  group;
-    int  from, to;
-    bool cont;
-};
-
-struct Seg {
-    int                chip;
-    bool               first;
-    std::vector<Piece> pieces;
-};
-
-using namespace sound;
-
-static float                S = 1.0f;
-static std::vector<Chip>    chips;
-static std::map<long, bool> folded;
-static float                contW;
-
-static inline float px(float v) { return v * S; }
-template <class T> static inline T maxOf(T a, T b) { return a > b ? a : b; }
-template <class T> static inline T minOf(T a, T b) { return a < b ? a : b; }
-
-static long chipKey(const MixerInstanceInfo& i)
-{
-    return ((long)i.type << 24) | ((long)(i.slot & 0xff) << 16) | ((long)(i.sslot & 0xff) << 8) | (i.index & 0xff);
-}
-
-/* ---- volume scale ----------------------------------------------------- */
-
-/* The engine's curve: 100 is unity and each step is a third of a dB, with
-** the bottom pulled to silence. */
-static double volumeGain(int v)
-{
-    double bottom = pow(10.0, -100 / 60.0);
-    return v >= 100 ? 1.0 : (pow(10.0, (v - 100) / 60.0) - bottom) / (1.0 - bottom);
-}
-
-static void volumeText(int v, char* buf, size_t size)
-{
-    double g = volumeGain(v);
-    if (g <= 0.0) {
-        snprintf(buf, size, "-inf");
-    }
-    else {
-        snprintf(buf, size, "%.1f", 20.0 * log10(g));
-    }
-}
-
-static int volumeForDb(double db)
-{
-    double bottom = pow(10.0, -100 / 60.0);
-    return (int)floor(100 + 60 * log10(pow(10.0, db / 20.0) * (1.0 - bottom) + bottom) + 0.5);
-}
-
-static void drawMeter(ImDrawList* dl, ImVec2 p, float w, unsigned int color, int percent)
-{
-    drawLevelMeter(dl, p, ImVec2(p.x + w, p.y + px(TRACK_H)), false, px(1), px(1), color, percent);
-}
+static ChipList          list(LIST_FOLD_VOICES);
+static std::vector<Chip> chips;     /* all present, hidden ones too, in the order of the list */
+static bool              feeding;   /* feedOpen without its feedClose */
 
 /* ---- gathering the chips ---------------------------------------------- */
 
-static bool chipBefore(const Chip& a, const Chip& b)
+static void gatherVoices(Mixer* mixer, Chip& c)
 {
-    return instanceBefore(a.info, b.info);
-}
+    MixerVoiceInfo info[MIXER_MAX_VOICES];
+    int count = mixerGetVoices(mixer, c.info.handle, info, MIXER_MAX_VOICES);
 
-static float textWidth(const char* s, float size);
-static const char* foldLabel(const Chip& c, char* buf, size_t size);
+    for (int v = 0; v < count; v++) {
+        Voice voice = {};
+        memcpy(voice.name, info[v].name, sizeof(voice.name));
+        voice.live  = info[v].live;
+        voice.idle  = info[v].idle;
+        voice.cls   = voiceClassOf(info[v]);
+        voice.scale = info[v].scale;
+        voice.meter = voice.live ? mixerMeterGetVoicePercent(mixer, c.info.handle, v) : 0;
+        mixerGetInstanceSetting(mixer, c.info.type, c.info.slot, c.info.sslot, c.info.index, v,
+                                &voice.volume, &voice.mute, &voice.solo);
+        c.voices.push_back(voice);
+    }
+}
 
 static void gather(Mixer* mixer)
 {
     MixerInstanceInfo info[MAX_CHANNELS];
+    Properties* prop = propGetGlobalProperties();
     int count = mixerGetInstances(mixer, info, MAX_CHANNELS, NULL);
 
-    contW = textWidth(ts(TS_MIXER_CONTINUED), F_TITLE);
+    count = count < MAX_CHANNELS ? count : MAX_CHANNELS;
+    list.refresh(mixer);
     chips.clear();
-    int perType[MIXER_CHANNEL_TYPE_COUNT] = { 0 };
-    for (int i = 0; i < count && i < MAX_CHANNELS; i++) {
-        if (info[i].index >= 1 && info[i].type >= 0 && info[i].type < MIXER_CHANNEL_TYPE_COUNT) {
-            perType[info[i].type]++;
+    for (const ListedChip& listed : list.chips()) {
+        Chip c = {};
+        c.info   = listed.info;
+        c.id     = listed.id;
+        c.engine = engineName(c.info.type);
+        c.shown  = listed.shown;
+        c.open   = !listed.folded;
+        c.pan    = prop->sound.mixerChannel[c.info.type].pan;
+        memcpy(c.title, listed.title, sizeof(c.title));
+        for (int i = 0; i < count; i++) {
+            if (info[i].index < 1) continue;
+            if (info[i].handle == c.info.handle) chipShortTitle(info, count, i, c.shortTitle, sizeof(c.shortTitle));
+            else if (info[i].type == c.info.type) c.shared = true;
         }
-    }
-    for (int i = 0; i < count && i < MAX_CHANNELS; i++) {
-        if (info[i].index < 1) {
-            continue;
-        }
-        Chip c;
-        c.info   = info[i];
-        c.engine = engineName(info[i].type);
-        c.color  = chipColor(info[i]);
-        c.shared = info[i].type >= 0 && info[i].type < MIXER_CHANNEL_TYPE_COUNT && perType[info[i].type] > 1;
-        chipTitle(info, count < MAX_CHANNELS ? count : MAX_CHANNELS, i, c.title, sizeof(c.title));
-        chipShortTitle(info, count < MAX_CHANNELS ? count : MAX_CHANNELS, i, c.shortTitle, sizeof(c.shortTitle));
-        mixerGetInstanceSetting(mixer, info[i].type, info[i].slot, info[i].sslot, info[i].index, -1,
-                                &c.volume, &c.mute, &c.solo);
-        {
-            Properties* prop = propGetGlobalProperties();
-            c.pan = prop != NULL && info[i].type >= 0 && info[i].type < MIXER_CHANNEL_TYPE_COUNT ?
-                    prop->sound.mixerChannel[info[i].type].pan : 50;
-        }
-        int l = mixerMeterGetInstancePercent(mixer, info[i].handle, 0);
-        int r = mixerMeterGetInstancePercent(mixer, info[i].handle, 1);
-        c.meterL = l;
-        c.meterR = r;
-        c.open  = !folded[chipKey(info[i])];
-
-        MixerVoiceInfo vi[MIXER_MAX_VOICES];
-        int n = mixerGetVoices(mixer, info[i].handle, vi, MIXER_MAX_VOICES);
-        for (int v = 0; v < n; v++) {
-            Voice voice;
-            strncpy(voice.name, vi[v].name, sizeof(voice.name) - 1);
-            voice.name[sizeof(voice.name) - 1] = 0;
-            voice.live  = vi[v].live;
-            voice.idle  = vi[v].idle;
-            voice.meter = voice.live ? mixerMeterGetVoicePercent(mixer, info[i].handle, v) : 0;
-            mixerGetInstanceSetting(mixer, info[i].type, info[i].slot, info[i].sslot, info[i].index, v,
-                                    &voice.volume, &voice.mute, &voice.solo);
-            int cls = voiceClassOf(vi[v]);
-            if (c.groups.empty() || voiceClassOf(vi[c.groups.back().from]) != cls) {
-                Group g;
-                g.label = className(lookType(info[i]), cls);
-                g.color = classColor(lookType(info[i]), cls);
-                g.from  = v;
-                g.to    = v + 1;
-                c.groups.push_back(g);
-            }
-            else {
-                c.groups.back().to = v + 1;
-            }
-            c.voices.push_back(voice);
-        }
-        c.titleW  = textWidth(c.title, F_TITLE);
-        c.engineW = textWidth(c.engine, F_HEAD);
+        mixerGetInstanceSetting(mixer, c.info.type, c.info.slot, c.info.sslot, c.info.index, -1, &c.volume, &c.mute, &c.solo);
+        c.meterL = mixerMeterGetInstancePercent(mixer, c.info.handle, 0);
+        c.meterR = mixerMeterGetInstancePercent(mixer, c.info.handle, 1);
+        gatherVoices(mixer, c);
         chips.push_back(c);
     }
-    /* By type (see chipRank), then by slot. */
-    std::stable_sort(chips.begin(), chips.end(), chipBefore);
 }
+
+/* ---- settings --------------------------------------------------------- */
 
 static void setChip(Mixer* mixer, const Chip& c, int volume, int mute, int solo)
 {
@@ -264,27 +179,20 @@ static void setVoice(Mixer* mixer, const Chip& c, int v, int volume, int mute, i
 /* The Sound Mixer's mute for a whole type, saved with it. */
 static bool typeMuted(int type)
 {
-    Properties* p = propGetGlobalProperties();
-    return p != NULL && type >= 0 && type < MIXER_CHANNEL_TYPE_COUNT && !p->sound.mixerChannel[type].enable;
+    return !propGetGlobalProperties()->sound.mixerChannel[type].enable;
 }
 
 static void setTypeMute(Mixer* mixer, int type, bool mute)
 {
-    Properties* p = propGetGlobalProperties();
-    if (p != NULL && type >= 0 && type < MIXER_CHANNEL_TYPE_COUNT) {
-        p->sound.mixerChannel[type].enable = !mute;
-        mixerEnableChannelType(mixer, type, !mute);
-    }
+    propGetGlobalProperties()->sound.mixerChannel[type].enable = !mute;
+    mixerEnableChannelType(mixer, type, !mute);
 }
 
 /* A chip's pan is the Sound Mixer's for its type, saved with it. */
 static void setTypePan(Mixer* mixer, int type, int pan)
 {
-    Properties* p = propGetGlobalProperties();
-    if (p != NULL && type >= 0 && type < MIXER_CHANNEL_TYPE_COUNT) {
-        p->sound.mixerChannel[type].pan = pan;
-        mixerSetChannelTypePan(mixer, type, pan);
-    }
+    propGetGlobalProperties()->sound.mixerChannel[type].pan = pan;
+    mixerSetChannelTypePan(mixer, type, pan);
 }
 
 static bool chipMuted(const Chip& c)
@@ -310,8 +218,7 @@ static void toggleChipMute(Mixer* mixer, Chip& c)
     if (typeMuted(c.info.type)) {
         /* Their solos go too, voices included: a muted solo would still
         ** silence this one. */
-        for (size_t i = 0; i < chips.size(); i++) {
-            Chip& o = chips[i];
+        for (Chip& o : chips) {
             if (&o == &c || o.info.type != c.info.type) {
                 continue;
             }
@@ -335,777 +242,704 @@ static void toggleChipMute(Mixer* mixer, Chip& c)
     }
 }
 
-/* ---- row layout ------------------------------------------------------- */
-
-static float textWidth(const char* s, float size)
+/* Hidden chips too: their solos silence the others all the same. */
+static int countSolos()
 {
-    /* Measured at the size it is drawn, in 96 DPI units. */
-    return ImGui::GetFont()->CalcTextSizeA(px(size), FLT_MAX, 0, s).x / S;
+    int n = 0;
+    for (const Chip& c : chips) {
+        n += c.solo != 0;
+        for (const Voice& v : c.voices) n += v.solo != 0;
+    }
+    return n;
 }
 
-static const char* foldLabel(const Chip& c, char* buf, size_t size)
+static void clearSolos(Mixer* mixer)
 {
-    if (c.open) {
-        snprintf(buf, size, "%s", ts(TS_MIXER_COLLAPSE_TIP));
-    }
-    else {
-        snprintf(buf, size, ts(TS_MIXER_EXPAND_TIP), (int)c.voices.size());
-    }
-    return buf;
-}
-
-/* Shrink a title to fit, down to three quarters, then cut it with an
-** ellipsis. Returns the size to draw it at. */
-static float fitText(char* buf, size_t size, float fontSize, float room)
-{
-    static const char ellipsis[] = { (char)0xe2, (char)0x80, (char)0xa6, 0 };   /* U+2026 */
-    float w = textWidth(buf, fontSize);
-    if (w <= room) {
-        return fontSize;
-    }
-    float least = fontSize * 0.75f;
-    if (fontSize * room / w >= least) {
-        return fontSize * room / w;
-    }
-    size_t len = strlen(buf);
-    while (len > 0) {
-        /* Step back over a whole UTF-8 character. */
-        do { len--; } while (len > 0 && ((unsigned char)buf[len] & 0xc0) == 0x80);
-        if (len + 4 > size) {
-            continue;
-        }
-        memcpy(buf + len, ellipsis, sizeof(ellipsis));
-        if (textWidth(buf, least) <= room) {
-            break;
+    for (const Chip& c : chips) {
+        if (c.solo) setChip(mixer, c, c.volume, c.mute, 0);
+        for (size_t v = 0; v < c.voices.size(); v++) {
+            if (c.voices[v].solo) setVoice(mixer, c, (int)v, c.voices[v].volume, c.voices[v].mute, 0);
         }
     }
-    return least;
 }
 
-static float pieceWidth(const Piece& p)
+/* ---- parts of both views ---------------------------------------------- */
+
+static unsigned int meterHex(const Chip& c, int cls)
 {
-    return STRIP_STEP * (p.to - p.from) + 4;
+    return cls == CLASS_MAIN ? chipColor(c.info) : classColor(lookType(c.info), cls);
 }
 
-static float segWidth(const Seg& s)
+static ImU32 colourOf(const Pen& k, const Chip& c, int cls)
 {
-    const Chip& c = chips[s.chip];
-    float w = 26 + (s.first ? ALL_W : 0) + (s.first && !s.pieces.empty() ? 8 : 0);
-    for (size_t i = 0; i < s.pieces.size(); i++) {
-        w += pieceWidth(s.pieces[i]) + (i ? GROUP_GAP : 0);
-    }
-    /* A panel showing only ALL is always that narrow; its title shrinks. */
-    if (s.first && s.pieces.empty()) {
-        return w;
-    }
-    float head = TITLE_X + 9 + c.titleW + (s.first ? 0 : contW);
-    if (s.first) {
-        head += 8 + c.engineW;
-        if (!c.voices.empty()) {
-            head += 8 + FOLD_W + 7;
-        }
-    }
-    return maxOf(w, head);
+    return rgb(cls == CLASS_MAIN ? chipColor(c.info, k.dark) : classColor(lookType(c.info), cls, k.dark));
 }
 
-static Seg headSeg(int chip, bool first)
+/* line: FEED_WHOLE or a voice. */
+static void drawWave(const Pen& k, const Chip& c, int line, ImVec2 a, ImVec2 b, ImU32 colour, bool silenced)
 {
-    Seg s;
-    s.chip  = chip;
-    s.first = first;
-    return s;
+    static float s[2 * SCOPE_HALF];
+    float gain = volumeGain(c.volume), full = 0;
+
+    if (gain > 0) {
+        full = line == FEED_WHOLE ? CHIP_FULL / gain : c.voices[line].scale > 0 ? VOICE_FULL * 32767 / c.voices[line].scale / gain : 0;
+    }
+    k.dl->AddRectFilled(a, b, k.c.well, k.px(2));
+    bool any = feedSamples(c.info.handle, line, SCOPE_HALF, SCOPE_HALF, s);
+    drawScope(k.dl, ImVec2(a.x + k.px(1), a.y + k.px(1)), ImVec2(b.x - k.px(1), b.y - k.px(1)), any ? s : NULL, full, silenced ? k.c.dim : colour,
+              ui::WithAlpha(k.c.dim, 110), fmaxf(1, floorf(k.scale + 0.5f)));
 }
 
-static Seg wholeSeg(int chip)
+/* M and S of a voice or of a chip, v < 0, from p on. */
+static void drawButtons(const Pen& k, Mixer* mixer, Chip& c, int v, ImVec2 p, float w, float h, float gap, float em)
 {
-    Seg s = headSeg(chip, true);
-    if (chips[chip].open) {
-        for (size_t g = 0; g < chips[chip].groups.size(); g++) {
-            Piece p = { (int)g, chips[chip].groups[g].from, chips[chip].groups[g].to, false };
-            s.pieces.push_back(p);
-        }
+    const Voice* voice = v >= 0 ? &c.voices[v] : NULL;
+    bool   mute = voice ? voice->mute != 0 : chipMuted(c), solo = voice ? voice->solo != 0 : c.solo != 0;
+    bool   usable = !voice || voice->live;     /* without an output of its own a lit button can still be put out */
+    bool   overridden = voice && solo && c.solo;    /* a solo on the whole chip already lets every voice through */
+    ImVec2 size(k.px(w), k.px(h));
+
+    if (pushButton(k, "m", "M", p, size, em, mute, MUTE_FILL, MUTE_TEXT, usable || mute)) {
+        if (voice) setVoice(mixer, c, v, voice->volume, !voice->mute, voice->solo);
+        else       toggleChipMute(mixer, c);
     }
-    return s;
+    p.x += k.px(w + gap);
+    if (pushButton(k, "s", "S", p, size, em, solo, SOLO_FILL, SOLO_TEXT, usable || solo, overridden)) {
+        if (voice) setVoice(mixer, c, v, voice->volume, voice->mute, !voice->solo);
+        else       setChip(mixer, c, c.volume, c.mute, !c.solo);
+    }
+    if (overridden) ui::ItemTooltip(ts(TS_MIXER_SOLO_OVERRIDDEN_TIP));
 }
 
-/* The least of a group that may stand alone: all of a group of up to
-** eight voices, otherwise four. */
-static Piece minPiece(const Piece& g, int from, bool cont)
-{
-    Piece p = { g.group, from, g.to, cont };
-    if (g.to - g.from > 8) {
-        p.to = minOf(g.to, from + 4);
-    }
-    return p;
-}
-
-/* Narrowest a row can be without a panel sticking out of it: a later part
-** must hold eight voices, the most a long group can leave after a cut. */
-static float minRowWidth()
-{
-    float m = 0;
-    for (int i = 0; i < (int)chips.size(); i++) {
-        Seg whole = wholeSeg(i);
-        if (whole.pieces.empty()) {
-            m = maxOf(m, segWidth(whole));
-            continue;
-        }
-        Seg first = headSeg(i, true);
-        first.pieces.push_back(minPiece(whole.pieces[0], whole.pieces[0].from, false));
-        m = maxOf(m, segWidth(first));
-        for (size_t g = 0; g < whole.pieces.size(); g++) {
-            Seg cont = headSeg(i, false);
-            Piece p = whole.pieces[g];
-            p.to   = minOf(p.to, p.from + 8);
-            p.cont = true;
-            cont.pieces.push_back(p);
-            m = maxOf(m, segWidth(cont));
-        }
-    }
-    return m;
-}
-
-typedef std::vector<std::vector<Seg> > Rows;
-
-static void put(Rows& rows, float& w, const Seg& s)
-{
-    if (!rows.back().empty()) w += PANEL_GAP;
-    rows.back().push_back(s);
-    w += segWidth(s);
-}
-
-static void newRow(Rows& rows, float& w)
-{
-    if (!rows.back().empty()) {
-        rows.push_back(std::vector<Seg>());
-        w = 0;
-    }
-}
-
-static float room(const Rows& rows, float w, float t)
-{
-    return rows.back().empty() ? t : t - w - PANEL_GAP;
-}
-
-/* Fill rows up to width t. A chip wider than a row is cut between its
-** groups, and a group of more than eight voices into runs of four or more;
-** eager starts it in what is left of a row. Returns the number of cuts. */
-static int layout(float t, bool eager, Rows& rows, float& widest)
-{
-    float w = 0;
-    rows.assign(1, std::vector<Seg>());
-
-    for (int ci = 0; ci < (int)chips.size(); ci++) {
-        Seg whole = wholeSeg(ci);
-        float full = segWidth(whole);
-        if (full <= room(rows, w, t)) { put(rows, w, whole); continue; }
-        if (full <= t || whole.pieces.empty()) { newRow(rows, w); put(rows, w, whole); continue; }
-
-        Seg cur = headSeg(ci, true);
-        cur.pieces.push_back(minPiece(whole.pieces[0], whole.pieces[0].from, false));
-        if (!eager || segWidth(cur) > room(rows, w, t)) newRow(rows, w);
-        cur.pieces.clear();
-
-        for (size_t gi = 0; gi < whole.pieces.size(); gi++) {
-            const Piece& g = whole.pieces[gi];
-            int off = g.from, guard = 0;
-            while (off < g.to && guard++ < 100) {
-                Piece p = { g.group, off, g.to, off != g.from };
-                cur.pieces.push_back(p);
-                if (segWidth(cur) <= room(rows, w, t)) { off = g.to; continue; }
-                int rest = g.to - off, k = 0;
-                if (rest > 8) {
-                    for (k = rest - 4; k >= 4; k--) {
-                        cur.pieces.back().to = off + k;
-                        if (segWidth(cur) <= room(rows, w, t)) break;
-                    }
-                    if (k < 4) k = 0;
-                }
-                if (k == 0 && rows.back().empty() && !cur.first && cur.pieces.size() == 1) {
-                    k = rest;   /* nothing fits an empty row: let it stick out */
-                }
-                if (k > 0) { cur.pieces.back().to = off + k; off += k; }
-                else cur.pieces.pop_back();
-                if (!cur.pieces.empty() || cur.first) put(rows, w, cur);
-                newRow(rows, w);
-                cur = headSeg(ci, false);
-            }
-        }
-        if (!cur.pieces.empty()) put(rows, w, cur);
-    }
-    if (rows.back().empty() && rows.size() > 1) rows.pop_back();
-
-    int cuts = -(int)chips.size();
-    widest = 0;
-    for (size_t r = 0; r < rows.size(); r++) {
-        float rw = 0;
-        for (size_t i = 0; i < rows[r].size(); i++) {
-            rw += segWidth(rows[r][i]) + (i ? PANEL_GAP : 0);
-            cuts++;
-            for (size_t k = 0; k < rows[r][i].pieces.size(); k++) cuts += rows[r][i].pieces[k].cont;
-        }
-        widest = maxOf(widest, rw);
-    }
-    return cuts;
-}
-
-/* The fewest rows, then the fewest cuts, then the narrowest width, so the
-** rows come out about the same length. Kept until the chips or the width
-** change. Returns the widest row. */
-static float balance(float cap, Rows& rows)
-{
-    static Rows        keptRows;
-    static float       keptWidest;
-    static std::string keptKey;
-
-    char buf[96];
-    std::string key;
-    snprintf(buf, sizeof(buf), "%.0f %.3f|", cap, S);
-    key = buf;
-    for (size_t i = 0; i < chips.size(); i++) {
-        snprintf(buf, sizeof(buf), "%ld %d %d %s|", chipKey(chips[i].info), (int)chips[i].open,
-                 (int)chips[i].voices.size(), chips[i].engine);
-        key += buf;
-    }
-    if (key == keptKey) {
-        rows = keptRows;
-        return keptWidest;
-    }
-
-    float least = minRowWidth(), widest, bestWidest = 0;
-    int bestOver = 0, bestRows = 0, bestCuts = 0;
-    cap = maxOf(cap, least);
-    for (int eager = 0; eager < 2; eager++) {
-        for (float t = least; t < cap + 6; t += 6) {
-            Rows r;
-            int cuts = layout(minOf(t, cap), eager != 0, r, widest);
-            int over = widest > cap, n = (int)r.size();
-            bool better;
-            if (!bestRows)              better = true;
-            else if (over != bestOver)  better = over < bestOver;
-            else if (n != bestRows)     better = n < bestRows;
-            else if (cuts != bestCuts)  better = cuts < bestCuts;
-            else                        better = widest < bestWidest;
-            if (better) {
-                bestOver   = over;
-                bestRows   = n;
-                bestCuts   = cuts;
-                bestWidest = widest;
-                rows = r;
-            }
-        }
-    }
-    keptKey    = key;
-    keptRows   = rows;
-    keptWidest = bestWidest;
-    return bestWidest;
-}
-
-/* ---- drawing helpers -------------------------------------------------- */
-
-static void text(ImDrawList* dl, ImVec2 p, float size, ImU32 col, const char* s)
-{
-    dl->AddText(ImGui::GetFont(), px(size), p, col, s);
-}
-
-static void textCentered(ImDrawList* dl, float cx, float y, float size, ImU32 col, const char* s)
-{
-    text(dl, ImVec2(cx - px(textWidth(s, size)) / 2, y), size, col, s);
-}
-
-static void panelBody(ImDrawList* dl, ImVec2 a, ImVec2 b)
-{
-    dl->AddRectFilled(ImVec2(a.x, a.y + px(2)), ImVec2(b.x, b.y + px(2)), IM_COL32(0, 0, 0, 90), px(6));
-    dl->AddRectFilled(a, b, rgb(0x444c56), px(6));
-    dl->AddRectFilledMultiColor(ImVec2(a.x + px(3), a.y + px(1)), ImVec2(b.x - px(3), a.y + px(70)),
-                                rgb(0x6a7380), rgb(0x6a7380), rgb(0x444c56), rgb(0x444c56));
-    dl->AddRect(a, b, rgb(0x22272c), px(6));
-    dl->AddLine(ImVec2(a.x + px(6), a.y + px(1)), ImVec2(b.x - px(6), a.y + px(1)), IM_COL32(255, 255, 255, 56));
-}
-
-static void well(ImDrawList* dl, ImVec2 a, ImVec2 b)
-{
-    dl->AddRectFilled(a, ImVec2(b.x, b.y + px(1)), IM_COL32(255, 255, 255, 30), px(6));
-    dl->AddRectFilled(a, b, rgb(0x23272c), px(6));
-    dl->AddRectFilledMultiColor(ImVec2(a.x + px(3), a.y), ImVec2(b.x - px(3), a.y + px(4)),
-                                IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
-}
-
-/* A push button drawn in the skin's style; returns true when clicked. A dim
-** button is on but overridden by something else. */
-static bool button(ImDrawList* dl, const char* id, const char* label, ImVec2 p, ImVec2 size, float fontSize,
-                   bool on, unsigned int onBg, unsigned int onFg, bool enabled = true, bool dim = false)
-{
-    ImGui::SetCursorScreenPos(p);
-    bool clicked = ImGui::InvisibleButton(id, size) && enabled;
-    bool hover = enabled && ImGui::IsItemHovered();
-    ImVec2 b(p.x + size.x, p.y + size.y);
-    if (on) {
-        dl->AddRectFilled(p, b, rgb(onBg, dim ? 90 : 255), px(3));
-    }
-    else {
-        unsigned int top = hover ? 0x59626d : 0x4a525c, bottom = hover ? 0x474f59 : 0x3a4048;
-        dl->AddRectFilledMultiColor(ImVec2(p.x + px(1), p.y + px(1)), ImVec2(b.x - px(1), b.y - px(1)),
-                                    rgb(top), rgb(top), rgb(bottom), rgb(bottom));
-    }
-    dl->AddRect(p, b, on ? IM_COL32(0, 0, 0, 90) : rgb(0x22272c), px(3));
-    textCentered(dl, (p.x + b.x) / 2, p.y + (size.y - px(fontSize)) / 2 - px(1), fontSize,
-                 on && !dim ? rgb(onFg) : rgb(0xd5dbe2), label);
-    return clicked;
-}
-
-/* A tooltip beside a control rather than under the pointer, which hides it.
-** Left of the control first, away from the arrow that hangs down-right of
-** the pointer; right of it when there is no room; always inside the window. */
-static void tipBeside(float left, float right, float y, const char* text)
-{
-    ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImVec2 pad = ImGui::GetStyle().WindowPadding;
-    ImVec2 size = ImGui::CalcTextSize(text);
-    float w = size.x + pad.x * 2, h = size.y + pad.y * 2;
-    float x = left - px(8) - w;
-    if (x < vp->Pos.x) {
-        x = right + px(8);
-    }
-    x = maxOf(vp->Pos.x, minOf(x, vp->Pos.x + vp->Size.x - w));
-    float top = maxOf(vp->Pos.y, minOf(y - h / 2, vp->Pos.y + vp->Size.y - h));
-    ImGui::SetNextWindowPos(ImVec2(x, top), ImGuiCond_Always);
-    ImGui::SetTooltip("%s", text);
-}
-
-/* A vertical fader over 0..100 of height h, left out when shorter than two
-** thumbs; a double click sets reset. Returns true when the value changed. */
-static bool fader(ImDrawList* dl, const char* id, ImVec2 p, float w, float h, float thumbH, int* value, bool enabled,
-                  int reset = 100, const char* note = NULL)
-{
-    if (h < thumbH * 2) {
-        return false;
-    }
-    ImGui::SetCursorScreenPos(p);
-    ImGui::InvisibleButton(id, ImVec2(w, h));
-    /* After a double click resets the fader, the held button must not drag. */
-    static ImGuiID resetHeld = 0;
-    ImGuiID item = ImGui::GetItemID();
-    int old = *value;
-    if (resetHeld == item && !ImGui::IsItemActive()) {
-        resetHeld = 0;
-    }
-    if (enabled) {
-        if (ImGui::IsItemActive() && resetHeld != item) {
-            float y = ImGui::GetIO().MousePos.y - p.y - thumbH / 2;
-            *value = (int)floorf(100.0f * (1.0f - y / (h - thumbH)) + 0.5f);
-        }
-        if (ImGui::IsItemHovered()) {
-            if (ImGui::IsMouseDoubleClicked(0)) {
-                *value = reset;
-                resetHeld = item;
-            }
-        }
-        *value = maxOf(0, minOf(100, *value));
-    }
-    float cx = p.x + w / 2;
-    dl->AddRectFilled(ImVec2(cx - px(2), p.y), ImVec2(cx + px(2), p.y + h), rgb(0x0e1012), px(2));
-    dl->AddRect(ImVec2(cx - px(2), p.y), ImVec2(cx + px(2), p.y + h), rgb(0x3a4048), px(2));
-    float ty = p.y + (1.0f - *value / 100.0f) * (h - thumbH);
-    dl->AddRectFilled(ImVec2(p.x, ty + px(1)), ImVec2(p.x + w, ty + thumbH + px(2)), IM_COL32(0, 0, 0, 160), px(2));
-    dl->AddRectFilled(ImVec2(p.x, ty), ImVec2(p.x + w, ty + thumbH), rgb(0xb4bcc6), px(2));
-    for (float ly = ty + px(1); ly < ty + thumbH - px(1); ly += px(3)) {
-        dl->AddRectFilled(ImVec2(p.x + px(1), ly), ImVec2(p.x + w - px(1), ly + px(2)), rgb(0xf1f4f7));
-    }
-    dl->AddRect(ImVec2(p.x, ty), ImVec2(p.x + w, ty + thumbH), rgb(0x6c7480), px(2));
-    if (enabled && (ImGui::IsItemHovered() || ImGui::IsItemActive())) {
-        char db[16], tip[160];
-        volumeText(*value, db, sizeof(db));
-        snprintf(tip, sizeof(tip), note != NULL ? "%s dB\n%s" : "%s dB", db, note);
-        tipBeside(p.x, p.x + w, ty + thumbH / 2, tip);
-    }
-    return *value != old;
-}
-
-/* A pan knob over 0..100, 50 in the middle; drag sideways or up and down.
-** Returns 1 when turned and 2 on a double click. */
-static int knob(ImDrawList* dl, const char* id, ImVec2 c, float r, int* value, ImU32 mark)
-{
-    static float dragged;
-    ImGuiIO& io = ImGui::GetIO();
-    int result = 0;
-    int old = *value;
-
-    ImGui::SetCursorScreenPos(ImVec2(c.x - r, c.y - r));
-    ImGui::InvisibleButton(id, ImVec2(2 * r, 2 * r));
-    /* After a double click resets the knob, the held button must not turn
-    ** it back. */
-    static ImGuiID resetHeld = 0;
-    ImGuiID item = ImGui::GetItemID();
-    if (resetHeld == item && !ImGui::IsItemActive()) {
-        resetHeld = 0;
-    }
-    if (ImGui::IsItemActivated()) {
-        dragged = (float)*value;
-    }
-    if (ImGui::IsItemActive() && resetHeld != item) {
-        dragged += (io.MouseDelta.x - io.MouseDelta.y) / S * 0.6f;
-        dragged = maxOf(0.0f, minOf(100.0f, dragged));
-        *value = (int)floorf(dragged + 0.5f);
-    }
-    if (ImGui::IsItemHovered()) {
-        if (ImGui::IsMouseDoubleClicked(0)) {
-            result = 2;
-            resetHeld = item;
-        }
-    }
-    if (result == 0 && *value != old) {
-        result = 1;
-    }
-
-    dl->AddCircleFilled(ImVec2(c.x, c.y + px(1)), r, IM_COL32(0, 0, 0, 110));
-    dl->AddCircleFilled(c, r, rgb(0x59626d));
-    dl->AddCircleFilled(c, r - px(2), rgb(0x3a4048));
-    dl->AddCircle(c, r, rgb(0x22272c), 0, px(1));
-    float ang = (-135.0f + 270.0f * *value / 100.0f) * 3.14159265f / 180.0f;
-    ImVec2 tip(c.x + sinf(ang) * (r - px(2)), c.y - cosf(ang) * (r - px(2)));
-    dl->AddLine(ImVec2(c.x + sinf(ang) * px(2), c.y - cosf(ang) * px(2)), tip, mark, px(2.5f));
-    return result;
-}
-
-static void panText(int pan, char* buf, size_t size)
-{
-    if (pan == 50) {
-        snprintf(buf, size, "PAN C");
-    }
-    else {
-        snprintf(buf, size, "PAN %c%d", pan < 50 ? 'L' : 'R', (pan < 50 ? 50 - pan : pan - 50) * 2);
-    }
-}
-
-/* ---- strips ----------------------------------------------------------- */
-
-static void voiceStrip(Mixer* mixer, ImDrawList* dl, Chip& c, int v, unsigned int color, ImVec2 p)
+static void voiceFader(const Pen& k, Mixer* mixer, Chip& c, int v, ImVec2 a, ImVec2 b, bool horizontal, float thumb)
 {
     Voice& voice = c.voices[v];
-    bool dead = !voice.live;
+    int    volume = voice.volume;
+    if (fader(k, "f", a, b, horizontal, k.px(thumb), &volume, voice.live != 0, 100,
+              !voice.live ? ts(TS_MIXER_NO_VOICE_OUTPUT_TIP) : voice.idle ? ts(TS_MIXER_VOICE_IDLE_TIP) : NULL)) {
+        setVoice(mixer, c, v, volume, voice.mute, voice.solo);
+        voice.volume = volume;
+    }
+}
+
+static void chipFader(const Pen& k, Mixer* mixer, Chip& c, ImVec2 a, ImVec2 b, bool horizontal, float thumb)
+{
+    int volume = c.volume;
+    if (fader(k, "f", a, b, horizontal, k.px(thumb), &volume, true)) {
+        setChip(mixer, c, volume, c.mute, c.solo);
+        c.volume = volume;
+    }
+}
+
+/* L, the knob and R, centred on cx. */
+static void drawPan(const Pen& k, Mixer* mixer, Chip& c, float cx, float cy)
+{
+    float r = k.px(KNOB_R), gap = k.px(4);
+    k.text(cx - r - gap - k.width(TEXT_MARK, "L"), cy, TEXT_MARK, k.c.dim, "L");
+    k.text(cx + r + gap, cy, TEXT_MARK, k.c.dim, "R");
+    if (panKnob(k, "pan", ImVec2(cx, cy), r, &c.pan, colourOf(k, c, CLASS_MAIN))) {
+        setTypePan(mixer, c.info.type, c.pan);
+    }
+}
+
+/* The engine's name after the title where it has room, else both in a tooltip. brief: the short title. */
+static void drawHead(const Pen& k, Chip& c, ImVec2 a, ImVec2 b, bool brief, bool sideways)
+{
+    char  text[96], tip[128];
+    bool  folds = !c.voices.empty();
+    float cy = a.y + k.px(HEAD / 2), left = a.x + k.px(HEAD_PAD), right = b.x - k.px(folds ? FOLD_W + 6 : 6);
+
+    k.dl->AddRectFilled(a, ImVec2(b.x, a.y + k.px(HEAD)), k.c.plate, k.px(ROUND), ImDrawFlags_RoundTop);
+    if (!brief) {
+        ImVec2 square(floorf(left + 0.5f), floorf(cy - k.px(HEAD_MARK / 2) + 0.5f));
+        k.dl->AddRectFilled(square, ImVec2(square.x + k.px(HEAD_MARK), square.y + k.px(HEAD_MARK)), colourOf(k, c, CLASS_MAIN), k.px(2));
+        left += k.px(HEAD_TITLE);
+    }
+    snprintf(text, sizeof(text), "%s", brief ? c.shortTitle : c.title);
+    float size = fitText(k, text, sizeof(text), TEXT_HEADING, right - left);
+    float end  = left + k.text(left, cy, size, k.c.text, text) + k.px(8);
+    bool  room = size == TEXT_HEADING && end + k.width(TEXT_SMALL, c.engine) <= right;
+    if (room) {
+        k.text(end, cy, TEXT_SMALL, k.c.dim, c.engine);
+    }
+    if ((brief || !room) && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, ImVec2(right, a.y + k.px(HEAD)))) {
+        snprintf(tip, sizeof(tip), c.engine[0] ? "%s\n%s" : "%s", c.title, c.engine);
+        ImGui::SetTooltip("%s", tip);
+    }
+    if (folds) {
+        char label[64];
+        if (c.open) textf(label, sizeof(label), "%s", ts(TS_MIXER_COLLAPSE_TIP));
+        else        textf(label, sizeof(label), ts(TS_MIXER_EXPAND_TIP), (int)c.voices.size());
+        if (drawFoldButton(ImVec2(b.x - k.px(FOLD_W + 2), a.y + k.px((HEAD - FOLD_H) / 2)), !c.open, sideways, label)) {
+            list.setFolded(c.id, c.open);
+        }
+    }
+}
+
+static void drawCard(const Pen& k, ImVec2 a, ImVec2 b)
+{
+    k.dl->AddRectFilled(a, b, k.c.card, k.px(ROUND));
+    k.dl->AddRect(a, b, k.c.panelEdge, k.px(ROUND), 1);
+}
+
+/* ---- the vertical view ------------------------------------------------ */
+
+static void drawVoiceStrip(const Pen& k, Mixer* mixer, Chip& c, int v, ImVec2 p)
+{
+    Voice& voice = c.voices[v];
     /* Idle voices are dimmed but stay adjustable: games switch the mode
     ** often, and the setting must hold when the voice comes back. */
-    bool idle = !dead && voice.idle;
-    int alpha = dead ? 80 : idle ? 120 : 255;
-    float cx = p.x + px(STRIP_W) / 2;
-    char id[16];
+    int    alpha = !voice.live ? 80 : voice.idle ? 120 : 255;
+    ImU32  colour = ui::WithAlpha(colourOf(k, c, voice.cls), alpha);
+    float  cx = p.x + k.px(STRIP_W / 2), top = p.y + k.px(TRACK_Y), foot = top + k.px(TRACK_H);
 
     ImGui::PushID(v);
     /* A long name such as ADPCM shrinks to the strip. */
-    float nameSize = F_NAME, nameW = textWidth(voice.name, F_NAME);
-    if (nameW > STRIP_W - 2) {
-        nameSize = F_NAME * (STRIP_W - 2) / nameW;
-    }
-    textCentered(dl, cx, p.y + px(1) + px(F_NAME - nameSize) / 2, nameSize, rgb(0xe8ecf1, alpha), voice.name);
-    dl->AddRectFilled(ImVec2(cx - px(16), p.y + px(BAR_Y)), ImVec2(cx + px(16), p.y + px(BAR_Y + 2)), rgb(color, alpha), px(1));
+    float nameWidth = k.width(TEXT_NAME, voice.name), size = TEXT_NAME;
+    if (nameWidth > k.px(STRIP_W - 2)) size *= k.px(STRIP_W - 2) / nameWidth;
+    k.centred(cx, p.y + k.px(11), size, ui::WithAlpha(k.c.text, alpha), voice.name);
+    k.dl->AddRectFilled(ImVec2(cx - k.px(16), p.y + k.px(BAR_Y)), ImVec2(cx + k.px(16), p.y + k.px(BAR_Y + 2)), colour, k.px(1));
+    drawWave(k, c, v, ImVec2(p.x + k.px(2), p.y + k.px(WAVE_Y)), ImVec2(p.x + k.px(STRIP_W - 2), p.y + k.px(WAVE_Y + WAVE_H)), colour, c.info.silenced != 0);
 
-    ImVec2 track(p.x + px(7), p.y + px(TRACK_Y));
-    drawMeter(dl, track, px(8), color, voice.meter);
-    if (dead || idle) {
-        dl->AddRectFilled(track, ImVec2(track.x + px(8), track.y + px(TRACK_H)), IM_COL32(35, 39, 44, 170));
+    ImVec2 meter(p.x + k.px(7), top);
+    drawLevelMeter(k.dl, meter, ImVec2(meter.x + k.px(8), foot), false, k.px(1), k.px(1), meterHex(c, voice.cls), voice.meter, k.dark);
+    if (alpha < 255) {
+        k.dl->AddRectFilled(meter, ImVec2(meter.x + k.px(8), foot), ui::WithAlpha(k.c.card, 170));
     }
-    int vol = voice.volume;
-    if (fader(dl, "f", ImVec2(p.x + px(21), track.y), px(16), px(TRACK_H), px(11), &vol, !dead, 100,
-              idle ? ts(TS_MIXER_VOICE_IDLE_TIP) : NULL)) {
-        setVoice(mixer, c, v, vol, voice.mute, voice.solo);
-        voice.volume = vol;
-    }
-    if (dead && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", ts(TS_MIXER_NO_VOICE_OUTPUT_TIP));
-    }
-
-    snprintf(id, sizeof(id), "m");
-    if (button(dl, id, "M", ImVec2(p.x + px(2), p.y + px(BUTTON_Y)), ImVec2(px(19), px(BUTTON_H)), F_BTN,
-               voice.mute != 0, 0xff5f6d, 0xffffff, !dead || voice.mute)) {
-        setVoice(mixer, c, v, voice.volume, !voice.mute, voice.solo);
-    }
-    /* A solo on the whole chip already lets every voice through. */
-    bool overridden = voice.solo && c.solo;
-    snprintf(id, sizeof(id), "s");
-    if (button(dl, id, "S", ImVec2(p.x + px(23), p.y + px(BUTTON_Y)), ImVec2(px(19), px(BUTTON_H)), F_BTN,
-               voice.solo != 0, 0xffd34e, 0x2a2100, !dead || voice.solo, overridden)) {
-        setVoice(mixer, c, v, voice.volume, voice.mute, !voice.solo);
-    }
-    if (overridden && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", ts(TS_MIXER_SOLO_OVERRIDDEN_TIP));
-    }
+    voiceFader(k, mixer, c, v, ImVec2(p.x + k.px(21), top), ImVec2(p.x + k.px(37), foot), false, 11);
+    drawButtons(k, mixer, c, v, ImVec2(p.x + k.px(2), p.y + k.px(BUTTON_Y)), BUTTON_W, BUTTON_H, 2, TEXT_SMALL);
     ImGui::PopID();
 }
 
-static void allStrip(Mixer* mixer, ImDrawList* dl, Chip& c, ImVec2 a)
+static void drawAllStrip(const Pen& k, Mixer* mixer, Chip& c, ImVec2 a)
 {
-    ImVec2 p(a.x, a.y + px(STRIPS_Y));
-    ImVec2 b(a.x + px(ALL_W), p.y + px(STRIP_H + 4));
-    float cx = (a.x + b.x) / 2;
+    static const struct { const char* text; float db; } marks[] = { { "0", 0 }, { "-6", -6 }, { "-12", -12 }, { "-24", -24 } };
+    ImVec2 p(a.x, a.y + k.px(LABEL)), b(a.x + k.px(ALL_W), p.y + k.px(STRIP_H + 4));
+    ImU32  colour = colourOf(k, c, CLASS_MAIN);
+    float  cx = (a.x + b.x) / 2, top = p.y + k.px(TRACK_Y), foot = top + k.px(TRACK_H);
 
-    dl->AddRectFilled(a, b, rgb(0x2c3137), px(5));
-    dl->AddRect(a, b, rgb(0x3d444d), px(5));
-    /* Pan above, where the voice strips have their group label. */
-    {
-        ImVec2 kc(cx, a.y + px(15));
-        float r = px(11);
-        text(dl, ImVec2(kc.x - r - px(5) - px(textWidth("L", F_MARK)), kc.y - px(F_MARK / 2) - px(1)), F_MARK, rgb(0x8a939e), "L");
-        text(dl, ImVec2(kc.x + r + px(5), kc.y - px(F_MARK / 2) - px(1)), F_MARK, rgb(0x8a939e), "R");
-        int pan = c.pan;
-        int turned = knob(dl, "pan", kc, r, &pan, rgb(c.color));
-        if (turned != 0) {
-            c.pan = turned == 2 ? 50 : pan;
-            setTypePan(mixer, c.info.type, c.pan);
-        }
-        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
-            char pt[24];
-            panText(c.pan, pt, sizeof(pt));
-            tipBeside(kc.x - r, kc.x + r, kc.y, pt);
-        }
-    }
-    textCentered(dl, cx, p.y + px(1), F_NAME, rgb(c.color), "ALL");
-    dl->AddRectFilled(ImVec2(cx - px(24), p.y + px(BAR_Y)), ImVec2(cx + px(24), p.y + px(BAR_Y + 2)), rgb(c.color), px(1));
-
-    ImVec2 track(a.x + px(28), p.y + px(TRACK_Y));
-    static const struct { const char* t; double db; } marks[] = {
-        { "0", 0 }, { "-6", -6 }, { "-12", -12 }, { "-24", -24 }
-    };
-    for (int i = 0; i < 4; i++) {
-        int v = volumeForDb(marks[i].db);
-        float y = track.y + (1.0f - v / 100.0f) * (px(TRACK_H) - px(12)) + px(6);
-        float tw = px(textWidth(marks[i].t, F_MARK));
-        text(dl, ImVec2(a.x + px(25) - tw, y - px(F_MARK / 2)), F_MARK, rgb(0x8a939e), marks[i].t);
+    k.dl->AddRectFilled(a, b, k.c.tile, k.px(5));
+    k.dl->AddRect(a, b, k.c.tileEdge, k.px(5));
+    /* Pan above, where the voice strips have their group's name. */
+    drawPan(k, mixer, c, cx, a.y + k.px(15));
+    k.centred(cx, p.y + k.px(11), TEXT_NAME, colour, "ALL");
+    k.dl->AddRectFilled(ImVec2(cx - k.px(24), p.y + k.px(BAR_Y)), ImVec2(cx + k.px(24), p.y + k.px(BAR_Y + 2)), colour, k.px(1));
+    drawWave(k, c, FEED_WHOLE, ImVec2(a.x + k.px(5), p.y + k.px(WAVE_Y)), ImVec2(b.x - k.px(5), p.y + k.px(WAVE_Y + WAVE_H)), colour, c.info.silenced != 0);
+    for (const auto& m : marks) {
+        float y = foot - k.px(6) - volumeForDb(m.db) / 100.0f * k.px(TRACK_H - 12);
+        k.text(a.x + k.px(25) - k.width(TEXT_MARK, m.text), y, TEXT_MARK, k.c.dim, m.text);
     }
     /* Left and right side by side. */
-    drawMeter(dl, track, px(7), c.color, c.meterL);
-    drawMeter(dl, ImVec2(track.x + px(8), track.y), px(7), c.color, c.meterR);
-    int vol = c.volume;
-    if (fader(dl, "all", ImVec2(a.x + px(48), track.y), px(18), px(TRACK_H), px(12), &vol, true)) {
-        setChip(mixer, c, vol, c.mute, c.solo);
-        c.volume = vol;
+    for (int side = 0; side < 2; side++) {
+        float x = a.x + k.px(28.0f + 8 * side);
+        drawLevelMeter(k.dl, ImVec2(x, top), ImVec2(x + k.px(7), foot), false, k.px(1), k.px(1), chipColor(c.info), side ? c.meterR : c.meterL, k.dark);
     }
-    if (button(dl, "allm", "M", ImVec2(a.x + px(6), p.y + px(BUTTON_Y)), ImVec2(px(29), px(BUTTON_H)), F_ALL_BTN,
-               chipMuted(c), 0xff5f6d, 0xffffff)) {
-        toggleChipMute(mixer, c);
-    }
-    if (button(dl, "alls", "S", ImVec2(a.x + px(37), p.y + px(BUTTON_Y)), ImVec2(px(29), px(BUTTON_H)), F_ALL_BTN,
-               c.solo != 0, 0xffd34e, 0x2a2100)) {
-        setChip(mixer, c, c.volume, c.mute, !c.solo);
-    }
+    chipFader(k, mixer, c, ImVec2(a.x + k.px(48), top), ImVec2(a.x + k.px(66), foot), false, 12);
+    drawButtons(k, mixer, c, -1, ImVec2(a.x + k.px(6), p.y + k.px(BUTTON_Y)), 29, BUTTON_H, 2, TEXT_SMALL);
 }
 
-static void drawSeg(Mixer* mixer, ImDrawList* dl, const Seg& s, ImVec2 a, float w)
+/* Where the strips of a panel go: in lines as long as the window, with a place for group names only in lines
+** where a group begins. */
+struct StripPlan {
+    struct Place { float x, y; bool first; float lineEnd; };    /* first: of its group */
+    std::vector<Place> voices;
+    float w, h;
+};
+
+static StripPlan planStrips(const Chip& c, float most)
 {
-    Chip& c = chips[s.chip];
-    ImVec2 b(a.x + w, a.y + px(PANEL_H));
-    char buf[96];
+    StripPlan plan;
+    float  x = ALL_W, y = LABEL, widest = ALL_W;
+    size_t lineStart = 0;
 
-    ImGui::PushID((int)chipKey(c.info));
-    ImGui::PushID(s.first ? 0 : s.pieces.empty() ? 1 : 2 + s.pieces[0].from);
-    panelBody(dl, a, b);
-
-    /* header */
-    bool narrow = s.first && s.pieces.empty();
-    snprintf(buf, sizeof(buf), "%s%s", narrow ? c.shortTitle : c.title, s.first ? "" : ts(TS_MIXER_CONTINUED));
-    if (narrow && ImGui::IsMouseHoveringRect(a, ImVec2(b.x - px(7 + FOLD_W), a.y + px(HEADER_H)))) {
-        ImGui::SetTooltip("%s", c.title);
-    }
-    float room = (b.x - a.x) / S - TITLE_X - 7 - (s.first && !c.voices.empty() ? FOLD_W + 4 : 0);
-    float titleSize = fitText(buf, sizeof(buf), F_TITLE, room);
-    text(dl, ImVec2(a.x + px(TITLE_X), a.y + px(3) + px(F_TITLE - titleSize) / 2), titleSize, rgb(0xe8ecf1), buf);
-    if (s.first && titleSize == F_TITLE && textWidth(buf, F_TITLE) + 8 + textWidth(c.engine, F_HEAD) <= room) {
-        float tx = a.x + px(TITLE_X) + px(textWidth(buf, F_TITLE)) + px(8);
-        text(dl, ImVec2(tx, a.y + px(7)), F_HEAD, rgb(0xc3cad3), c.engine);
-    }
-    if (s.first) {
-        if (!c.voices.empty()) {
-            /* A double chevron: pointing left folds the channels into ALL,
-            ** pointing right opens them again. */
-            char fl[32];
-            ImVec2 fp(b.x - px(7 + FOLD_W), a.y + px(3));
-            if (button(dl, "fold", "", fp, ImVec2(px(FOLD_W), px(22)), F_HEAD, false, 0, 0)) {
-                folded[chipKey(c.info)] = c.open;
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", foldLabel(c, fl, sizeof(fl)));
-            }
-            float dir = c.open ? -1.0f : 1.0f, mx = fp.x + px(FOLD_W) / 2, my = fp.y + px(11);
-            for (int k = 0; k < 2; k++) {
-                float tip = mx + dir * px(k == 0 ? 4.5f : -0.5f), back = tip - dir * px(4);
-                ImVec2 pts[3] = { ImVec2(back, my - px(4.5f)), ImVec2(tip, my), ImVec2(back, my + px(4.5f)) };
-                dl->AddPolyline(pts, 3, rgb(0xd5dbe2), px(1.6f));
-            }
+    for (size_t v = 0; c.open && v < c.voices.size(); v++) {
+        bool first = v == 0 || c.voices[v].cls != c.voices[v - 1].cls;
+        x += v == 0 ? ALL_GAP : first && x > 0 ? GROUP_GAP : 0;
+        if (x + STRIP_STEP > most) {
+            /* The line above is full; names only if a group begins in this one. */
+            bool   named = first;
+            size_t fits = (size_t)fmaxf(1, floorf(most / STRIP_STEP));
+            for (size_t n = v + 1; n < c.voices.size() && n < v + fits; n++) named |= c.voices[n].cls != c.voices[n - 1].cls;
+            x = 0;
+            y += STRIP_H + LINE_GAP + (named ? LABEL : 0);
+            lineStart = v;
+        }
+        StripPlan::Place place = { x, y, first, 0 };
+        plan.voices.push_back(place);
+        x += STRIP_STEP;
+        widest = fmaxf(widest, x);
+        for (size_t n = lineStart; n <= v; n++) {
+            if (c.voices[n].cls == c.voices[v].cls) plan.voices[n].lineEnd = x - 4;
         }
     }
+    plan.w = widest + 2 * PAD;
+    plan.h = HEAD + PAD + y + STRIP_H + 4 + PAD;
+    return plan;
+}
 
-    /* well */
-    ImVec2 wa(a.x + px(7), a.y + px(HEADER_H)), wb(b.x - px(7), a.y + px(HEADER_H + WELL_H));
-    well(dl, wa, wb);
-    float x = wa.x + px(6), y = wa.y + px(6);
-    if (s.first) {
-        allStrip(mixer, dl, c, ImVec2(x, y));
-        x += px(ALL_W + 8);
-    }
-    for (size_t i = 0; i < s.pieces.size(); i++) {
-        const Piece& p = s.pieces[i];
-        const Group& g = c.groups[p.group];
-        float gw = px(pieceWidth(p));
-        snprintf(buf, sizeof(buf), "%s%s", g.label, p.cont ? ts(TS_MIXER_CONTINUED) : "");
-        text(dl, ImVec2(x + px(5), y + px(2)), F_NAME, rgb(g.color), buf);
-        float lx = x + px(5) + px(textWidth(buf, F_NAME)) + px(6);
-        dl->AddLine(ImVec2(lx, y + px(12)), ImVec2(x + gw - px(4), y + px(12)), rgb(0x3d444d));
-        for (int v = p.from; v < p.to; v++) {
-            voiceStrip(mixer, dl, c, v, g.color, ImVec2(x + px(3) + (v - p.from) * px(STRIP_STEP), y + px(STRIPS_Y)));
+static void drawStripPanel(const Pen& k, Mixer* mixer, Chip& c, const StripPlan& plan, ImVec2 a, float w)
+{
+    ImVec2 b(a.x + w, a.y + k.px(plan.h)), in(a.x + k.px(PAD), a.y + k.px(HEAD + PAD));
+
+    ImGui::PushID(c.info.handle);      /* not its id, which another chip can take over */
+    drawCard(k, a, b);
+    drawHead(k, c, a, b, plan.voices.empty(), true);
+    drawAllStrip(k, mixer, c, in);
+    for (size_t v = 0; v < plan.voices.size(); v++) {
+        const StripPlan::Place& at = plan.voices[v];
+        ImVec2 p(in.x + k.px(at.x), in.y + k.px(at.y));
+        if (at.first) {
+            const char* name = className(lookType(c.info), c.voices[v].cls);
+            float cy = p.y - k.px(LABEL - 13), x = p.x + k.px(3);
+            x += k.text(x, cy, TEXT_NAME, colourOf(k, c, c.voices[v].cls), name) + k.px(6);
+            float end = in.x + k.px(at.lineEnd);
+            if (end > x) k.dl->AddRectFilled(ImVec2(x, floorf(cy)), ImVec2(end, floorf(cy) + 1), k.c.tileEdge);
         }
-        x += gw + px(GROUP_GAP);
+        if (ImGui::IsRectVisible(p, ImVec2(p.x + k.px(STRIP_W), p.y + k.px(STRIP_H)))) {
+            drawVoiceStrip(k, mixer, c, (int)v, p);
+        }
     }
-
-    ImGui::PopID();
     ImGui::PopID();
 }
 
-static void drawMaster(Mixer* mixer, ImDrawList* dl, ImVec2 a, ImVec2 b)
+/* As many panels side by side as fit. */
+static ImVec2 drawStrips(const Pen& k, Mixer* mixer, ImVec2 origin, float width)
 {
-    panelBody(dl, a, b);
-    ImVec2 wa(a.x + px(7), a.y + px(HEADER_H)), wb(b.x - px(7), b.y - px(FOOTER_H));
-    well(dl, wa, wb);
-    float cx = (wa.x + wb.x) / 2;
-    textCentered(dl, cx, a.y + px(3), F_TITLE, rgb(0xe8ecf1), "MASTER");
-    /* Meters on the left, the Sound Mixer's master volume on the right. */
-    float mx = cx - px(16);
-    text(dl, ImVec2(mx - px(18), wa.y + px(5)), F_HEAD, rgb(0xc3cad3), "L");
-    text(dl, ImVec2(mx + px(10), wa.y + px(5)), F_HEAD, rgb(0xc3cad3), "R");
-    /* The Sound Mixer's master mute, saved with it. */
+    float x = 0, y = 0, tallest = 0, widest = 0, most = width / k.scale - 2 * PAD;
+
+    for (Chip& c : chips) {
+        if (!c.shown) continue;
+        StripPlan plan = planStrips(c, most);
+        float w = k.px(plan.w);
+        if (!plan.voices.empty()) {
+            /* A heading longer than few strips still shows its title; the engine's name only with room. */
+            w = fmaxf(w, fminf(k.width(TEXT_HEADING, c.title) + k.px(HEAD_PAD + HEAD_TITLE + 8 + FOLD_W + 6), width));
+        }
+        if (x > 0 && x + w > width) {
+            x = 0;
+            y += tallest + k.px(GAP);
+            tallest = 0;
+        }
+        ImVec2 a(floorf(origin.x + x), floorf(origin.y + y));
+        if (ImGui::IsRectVisible(a, ImVec2(a.x + w, a.y + k.px(plan.h)))) {
+            drawStripPanel(k, mixer, c, plan, a, w);
+        }
+        x += w + k.px(GAP);
+        widest  = fmaxf(widest, x - k.px(GAP));
+        tallest = fmaxf(tallest, k.px(plan.h));
+    }
+    return ImVec2(widest, y + tallest);
+}
+
+/* ---- the horizontal view ---------------------------------------------- */
+
+/* Where the parts of a row are, the same for ALL and the voices. */
+struct RowPlan {
+    ImVec2 bar, barEnd, wave, waveEnd, buttons;
+
+    RowPlan(const Pen& k, ImVec2 a, float w)
+    {
+        float top = a.y + k.px(4), foot = a.y + k.px(ROW_H - 4), right = a.x + w - k.px(ROW_PAD);
+        buttons = ImVec2(right - k.px(2 * BUTTON_W + 2), a.y + k.px((ROW_H - ROW_BUTTON_H) / 2));
+        bar     = ImVec2(a.x + k.px(ROW_PAD + NAME_AREA), top);
+        float least = k.px(ROW_WAVE_W), most = k.px(ROW_WAVE_MOST), room = buttons.x - bar.x;
+        float gap = floorf(fmaxf(k.px(WAVE_GAP_LEAST), fminf(k.px(WAVE_GAP), (room - k.px(ROW_METER_LEAST) - least) / 2)));
+        /* In a narrow window both get shorter alike. */
+        least = fminf(least, (room - 2 * gap) * ROW_WAVE_W / (ROW_WAVE_W + ROW_METER_LEAST));
+        waveEnd = ImVec2(floorf(buttons.x) - gap, foot);
+        /* What a wide row has more is shared, until the meter or the wave is as long as it should get. */
+        room -= 2 * gap;
+        float length = fmaxf(least, (room - k.px(ROW_METER_LEAST) + least) / 2);
+        length = fminf(most, fmaxf(length, room - k.px(ROW_METER_MOST)));
+        barEnd = ImVec2(floorf(waveEnd.x - length) - gap, foot);
+        wave   = ImVec2(barEnd.x + gap, top);
+    }
+};
+
+static void drawVoiceRow(const Pen& k, Mixer* mixer, Chip& c, int v, ImVec2 a, float w)
+{
+    Voice& voice = c.voices[v];
+    int    alpha = !voice.live ? 80 : voice.idle ? 120 : 255;
+    ImU32  colour = ui::WithAlpha(colourOf(k, c, voice.cls), alpha);
+    float  cy = a.y + k.px(ROW_H / 2);
+    ImVec2 lamp(a.x + k.px(ROW_PAD + 3), cy);
+    RowPlan at(k, a, w);
+
+    ImGui::PushID(v);
+    k.dl->AddCircleFilled(lamp, k.px(3), ui::WithAlpha(k.c.faint, 70));
+    if (voice.meter > 0) k.dl->AddCircleFilled(lamp, k.px(3), ui::WithAlpha(colour, alpha * (100 + voice.meter) / 200));
+    k.text(lamp.x + k.px(9), cy, TEXT_NAME, ui::WithAlpha(k.c.text, alpha), voice.name);
+    ImVec2 m0(at.bar.x, cy - k.px(4)), m1(at.barEnd.x, cy + k.px(4));
+    drawLevelMeter(k.dl, m0, m1, true, k.px(1), k.px(1), meterHex(c, voice.cls), voice.meter, k.dark);
+    if (alpha < 255) k.dl->AddRectFilled(m0, m1, ui::WithAlpha(k.c.card, 170));
+    voiceFader(k, mixer, c, v, at.bar, at.barEnd, true, 7);
+    drawWave(k, c, v, at.wave, at.waveEnd, colour, c.info.silenced != 0);
+    drawButtons(k, mixer, c, v, at.buttons, BUTTON_W, ROW_BUTTON_H, 2, TEXT_SMALL);
+    ImGui::PopID();
+}
+
+static void drawAllRow(const Pen& k, Mixer* mixer, Chip& c, ImVec2 a, float w)
+{
+    ImU32  colour = colourOf(k, c, CLASS_MAIN);
+    float  cy = a.y + k.px(ROW_H / 2);
+    RowPlan at(k, a, w);
+
+    k.text(a.x + k.px(ROW_PAD), cy, TEXT_NAME, colour, "ALL");
+    drawPan(k, mixer, c, a.x + k.px(ROW_PAD + 62), cy);
+    /* Left above, right below. */
+    for (int side = 0; side < 2; side++) {
+        float y = cy + k.px(side ? 0.5f : -7.5f);
+        drawLevelMeter(k.dl, ImVec2(at.bar.x, y), ImVec2(at.barEnd.x, y + k.px(7)), true, k.px(1), k.px(1), chipColor(c.info), side ? c.meterR : c.meterL, k.dark);
+    }
+    chipFader(k, mixer, c, at.bar, at.barEnd, true, 7);
+    drawWave(k, c, FEED_WHOLE, at.wave, at.waveEnd, colour, c.info.silenced != 0);
+    drawButtons(k, mixer, c, -1, at.buttons, BUTTON_W, ROW_BUTTON_H, 2, TEXT_SMALL);
+}
+
+/* Which column each panel starts in and how many it spans. Worked out as if nothing were folded, so that
+** folding a panel moves no other to another column. */
+struct ColumnPlan {
+    std::string      key;
+    std::vector<int> at, span;
+};
+
+/* Finds the columns with the least sum of squared heights, which keeps them equally long. */
+struct ColumnSearch {
+    std::vector<float> heights, sums;
+    std::vector<int>   at, best;
+    float              least = FLT_MAX;
+    int                tries = 0;
+
+    void place(size_t i, float cost)
+    {
+        if (cost >= least || ++tries > 100000) {
+            return;
+        }
+        if (i == heights.size()) {
+            least = cost;
+            best  = at;
+            return;
+        }
+        /* The shortest column first, so that the first try is a good one already. */
+        std::vector<int> order(sums.size());
+        for (size_t c = 0; c < order.size(); c++) order[c] = (int)c;
+        std::stable_sort(order.begin(), order.end(), [this](int a, int b) { return sums[a] < sums[b]; });
+        for (int c : order) {
+            float before = sums[c];
+            sums[c] += heights[i];
+            at[i] = c;
+            place(i + 1, cost + sums[c] * sums[c] - before * before);
+            sums[c] = before;
+            if (before == 0) break;     /* further empty columns are the same */
+        }
+    }
+};
+
+static const ColumnPlan& planColumns(const std::vector<Chip*>& shown, int columns)
+{
+    static ColumnPlan plan;
+    const float LONG = 7;       /* rows from which a panel takes more columns while there are some */
+    std::string key = std::to_string(columns);
+    int   count = (int)shown.size(), longest = 0;
+    float total = 0;
+
+    for (const Chip* c : shown) key += "," + c->id + ":" + std::to_string(c->voices.size());
+    if (key == plan.key) {
+        return plan;
+    }
+    plan.key = key;
+    plan.at.assign(count, 0);
+    plan.span.assign(count, 1);
+    if (columns >= count) {
+        /* A column for each; those left over widen the longest, up to three each. */
+        for (int extra = columns - count; extra > 0; extra--) {
+            int   widen = -1;
+            float most = LONG;
+            for (int i = 0; i < count; i++) {
+                float rows = (shown[i]->voices.size() + 1.0f) / plan.span[i];
+                if (plan.span[i] < 3 && rows >= most) {
+                    most  = rows;
+                    widen = i;
+                }
+            }
+            if (widen < 0) break;
+            plan.span[widen]++;
+        }
+        for (int i = 1; i < count; i++) plan.at[i] = plan.at[i - 1] + plan.span[i - 1];
+        return plan;
+    }
+    std::vector<float> heights;
+    for (int i = 0; i < count; i++) {
+        heights.push_back((shown[i]->voices.size() + 1) * ROW_H + HEAD + GAP + 8);
+        total += heights[i];
+        longest = heights[i] > heights[longest] ? i : longest;
+    }
+    /* One much longer than its share takes the columns at one side. */
+    int wide = (int)(heights[longest] * columns / total + 0.5f);
+    wide = std::max(1, std::min(wide, std::min(3, columns - 1)));
+    plan.span[longest] = wide;
+    bool right = longest >= count / 2;
+    ColumnSearch search;
+    for (int i = 0; i < count; i++) {
+        if (wide == 1 || i != longest) search.heights.push_back(heights[i]);
+    }
+    search.sums.assign(wide == 1 ? columns : columns - wide, 0.0f);
+    search.at.assign(search.heights.size(), 0);
+    search.place(0, 0);
+    for (int i = 0, n = 0; i < count; i++) {
+        if (wide > 1 && i == longest) plan.at[i] = right ? columns - wide : 0;
+        else                          plan.at[i] = search.best[n++] + (wide > 1 && !right ? wide : 0);
+    }
+    return plan;
+}
+
+static float drawRowPanel(const Pen& k, Mixer* mixer, Chip& c, ImVec2 a, float w, int inner)
+{
+    int    rows = c.open ? (int)c.voices.size() + 1 : 1, each = (rows + inner - 1) / inner;
+    float  h = k.px(HEAD + 4 + each * ROW_H + 4), rowWidth = w / inner;
+    ImVec2 b(a.x + w, a.y + h);
+
+    if (!ImGui::IsRectVisible(a, b)) {
+        return h;
+    }
+    ImGui::PushID(c.info.handle);      /* not its id, which another chip can take over */
+    drawCard(k, a, b);
+    drawHead(k, c, a, b, false, false);
+    for (int i = 0; i < rows; i++) {
+        ImVec2 p(a.x + i / each * rowWidth, a.y + k.px(HEAD + 4 + i % each * ROW_H));
+        if (i == 0) drawAllRow(k, mixer, c, p, rowWidth);
+        else if (ImGui::IsRectVisible(p, ImVec2(p.x + rowWidth, p.y + k.px(ROW_H)))) drawVoiceRow(k, mixer, c, i - 1, p, rowWidth);
+    }
+    ImGui::PopID();
+    return h;
+}
+
+static ImVec2 drawRows(const Pen& k, Mixer* mixer, ImVec2 origin, float width)
+{
+    std::vector<Chip*> shown;
+    for (Chip& c : chips) {
+        if (c.shown) shown.push_back(&c);
+    }
+    float gap = k.px(GAP);
+    int   columns = (int)((width + gap) / k.px(COLUMN + GAP));
+    columns = columns < 1 ? 1 : columns > 6 ? 6 : columns;
+    const ColumnPlan& plan = planColumns(shown, columns);
+    int   used = 1;
+    for (size_t i = 0; i < shown.size(); i++) used = used > plan.at[i] + plan.span[i] ? used : plan.at[i] + plan.span[i];
+    float w = fminf(fmaxf((width - gap * (used - 1)) / used, k.px(COLUMN_LEAST)), k.px(COLUMN_MOST)), tallest = 0;
+    std::vector<float> bottom(used, 0.0f);
+
+    for (size_t i = 0; i < shown.size(); i++) {
+        int   column = plan.at[i], span = plan.span[i];
+        float x = floorf(origin.x + column * (w + gap)), y = floorf(origin.y + bottom[column]);
+        bottom[column] += drawRowPanel(k, mixer, *shown[i], ImVec2(x, y), floorf(w * span + gap * (span - 1)), span) + gap;
+        tallest = fmaxf(tallest, bottom[column] - gap);
+    }
+    return ImVec2(used * (w + gap) - gap, tallest);
+}
+
+/* ---- the top row ------------------------------------------------------ */
+
+/* A crossed out S, its line as thin as those of the icon font. */
+static void drawClearSoloIcon(ImDrawList* dl, ImVec2 c, float em, ImU32 col)
+{
+    float r = em * 0.36f;
+    ui::PushFont(UI_FONT_BODY, 14);
+    ImVec2 s = ImGui::CalcTextSize("S");
+    dl->AddText(ImVec2(floorf(c.x - s.x / 2), floorf(c.y - s.y / 2)), col, "S");
+    ui::PopFont();
+    dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), col, em / 16);
+}
+
+/* The icon font's sliders standing up. */
+static void drawFadersIcon(ImDrawList* dl, ImVec2 c, float, ImU32 col)
+{
+    int first = dl->VtxBuffer.Size;
+    ui::DrawIcon(dl, c, UI_ICON_SLIDERS, 16, col);
+    for (int i = first; i < dl->VtxBuffer.Size; i++) {
+        ImVec2& p = dl->VtxBuffer[i].pos;
+        p = ImVec2(c.x + p.y - c.y, c.y + p.x - c.x);
+    }
+}
+
+static void nextTopButton(const Pen& k, float* x, float y)
+{
+    *x -= ui::Px(TOP_BUTTON_W) + k.px(2);
+    ImGui::SetCursorScreenPos(ImVec2(*x, y));
+}
+
+/* The Sound Mixer's master volume and mute, saved with it. */
+static void drawMaster(const Pen& k, Mixer* mixer, float x, float right, float cy)
+{
     Properties* prop = propGetGlobalProperties();
-    if (prop != NULL && wb.y - px(BUTTON_H + 6) >= wa.y + px(24) &&
-        button(dl, "masterm", "M", ImVec2(cx - px(29), wb.y - px(BUTTON_H + 6)), ImVec2(px(58), px(BUTTON_H)),
-               F_ALL_BTN, !prop->sound.masterEnable, 0xff5f6d, 0xffffff)) {
+    float button = k.px(BUTTON_H), high = k.px(8);
+
+    x += k.text(x, cy, TEXT_HEADING, k.c.text, "MASTER") + k.px(8);
+    k.text(x, cy - high / 2 - k.px(1), TEXT_MARK, k.c.dim, "L");
+    k.text(x, cy + high / 2 + k.px(1), TEXT_MARK, k.c.dim, "R");
+    x += k.px(11);
+    float end = fminf(right - button - k.px(8), x + k.px(MASTER_MOST));
+    bool  room = end - x >= k.px(MASTER_LEAST);
+    for (int side = 0; side < 2 && room; side++) {
+        float y = side ? cy + k.px(1) : cy - k.px(1) - high;
+        drawLevelMeter(k.dl, ImVec2(x, y), ImVec2(end, y + high), true, k.px(2), k.px(1), METER_MASTER, mixerMeterGetMasterPercent(mixer, side), k.dark);
+    }
+    int volume = prop->sound.masterVolume;
+    if (room && fader(k, "master", ImVec2(x, cy - k.px(11)), ImVec2(end, cy + k.px(11)), true, k.px(8), &volume, true, 75)) {
+        prop->sound.masterVolume = volume;
+        mixerSetMasterVolume(mixer, volume);
+    }
+    if (pushButton(k, "masterMute", "M", ImVec2(end + k.px(8), cy - button / 2), ImVec2(button, button), TEXT_SMALL,
+                   !prop->sound.masterEnable, MUTE_FILL, MUTE_TEXT)) {
         prop->sound.masterEnable = !prop->sound.masterEnable;
         mixerEnableMaster(mixer, prop->sound.masterEnable);
     }
-    float scale = (wb.y - wa.y - px(32) - px(BUTTON_H + 6)) / px(TRACK_H);
-    if (scale <= 0) {
-        return;
+}
+
+/* Returns its height. narrow: the buttons go below MASTER. */
+static float drawTopRow(const Pen& k, Mixer* mixer, ImVec2 a, float right, bool* strips, bool asRows, bool tall)
+{
+    float row = k.px(TOP_ROW), pad = k.px(TOP_PAD), x = right - pad;
+    bool  narrow = (right - a.x) / k.scale < 460;
+    float y = a.y + (narrow ? row - k.px(6) : 0), by = y + floorf((row - ui::Px(TOP_BUTTON_H)) / 2);
+    float bottom = y + row;
+    int   solos = countSolos();
+
+    k.dl->AddRectFilled(ImVec2(a.x, bottom - 1), ImVec2(right, bottom), k.c.hair);
+    x = list.drawButtons(x, by, bottom, k.dark, !asRows);
+    x -= k.px(10);
+    nextTopButton(k, &x, by);
+    /* Disabled while the window is too low; a stored vertical view returns when it grows. */
+    const char* upright = ts(tall ? TS_MIXER_STRIPS : TS_MIXER_STRIPS_NO_ROOM);
+    ImGui::BeginDisabled(!tall);
+    if (ui::HasIcons() ? ui::DrawnIconButton("strips", drawFadersIcon, upright, !asRows) : ui::IconButton("strips", NULL, "||", upright, !asRows)) *strips = true;
+    ImGui::EndDisabled();
+    nextTopButton(k, &x, by);
+    if (ui::IconButton("rows", UI_ICON_SLIDERS, "=", ts(TS_MIXER_ROWS), asRows)) *strips = false;
+    x -= k.px(10);
+    char tip[96], number[8];
+    snprintf(tip, sizeof(tip), "%s", ts(TS_MIXER_CLEAR_SOLO));
+    if (solos > 0) {
+        size_t n = strlen(tip);
+        tip[n++] = '\n';
+        textf(tip + n, sizeof(tip) - n, ts(TS_MIXER_SOLO_COUNT), solos);
     }
-    int vol = prop != NULL ? prop->sound.masterVolume : 0;
-    if (prop != NULL && fader(dl, "master", ImVec2(cx + px(18), wa.y + px(24)), px(18), px(TRACK_H) * scale, px(12),
-                              &vol, true, 75)) {
-        prop->sound.masterVolume = vol;
-        mixerSetMasterVolume(mixer, vol);
+    ImGui::BeginDisabled(solos == 0);
+    nextTopButton(k, &x, by);
+    if (ui::DrawnIconButton("clearSolo", drawClearSoloIcon, tip)) clearSolos(mixer);
+    ImGui::EndDisabled();
+    if (solos > 0) {
+        snprintf(number, sizeof(number), "%d", solos);
+        float w = fmaxf(k.px(15), k.width(TEXT_MARK, number) + k.px(7)), top = by - k.px(2), end = x + ui::Px(TOP_BUTTON_W) + k.px(5);
+        k.dl->AddRectFilled(ImVec2(end - w, top), ImVec2(end, top + k.px(15)), rgb(SOLO_FILL), k.px(7.5f));
+        k.centred(end - w / 2, top + k.px(7.5f), TEXT_MARK, rgb(0x3a2a00), number);
     }
-    for (int side = 0; side < 2; side++) {
-        float x0 = side == 0 ? mx - px(20) : mx + px(6);
-        ImVec2 p(x0, wa.y + px(24));
-        drawLevelMeter(dl, p, ImVec2(x0 + px(14), p.y + px(TRACK_H) * scale), false, px(2), px(1),
-                       METER_MASTER, mixerMeterGetMasterPercent(mixer, side));
-    }
+    drawMaster(k, mixer, a.x + pad, narrow ? right - pad : x - k.px(12), a.y + (narrow ? k.px(TOP_ROW / 2) : row / 2));
+    return bottom - a.y;
 }
 
 /* ---- the window ------------------------------------------------------- */
 
-static void draw(ImGuiToolWindow*, void*)
+static void feedChips()
+{
+    std::vector<FeedWish> wishes;
+    for (const Chip& c : chips) {
+        FeedWish w = { c.info.handle, c.open && !c.voices.empty() };
+        if (c.shown) wishes.push_back(w);
+    }
+    feedFrame(FEED_MIXER, wishes.data(), (int)wishes.size());
+}
+
+static void draw(ImGuiToolWindow* window, void*)
 {
     Mixer* mixer = mixerGetGlobalMixer();
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImDrawList* bg = ImGui::GetWindowDrawList();
-    ImVec2 o = vp->Pos, e(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
+    ImVec2 a = vp->Pos, b(a.x + vp->Size.x, a.y + vp->Size.y);
+    DetailedMixerProperties& kept = propGetGlobalProperties()->detailedMixer;
 
-    S = ImGui::GetStyle().FontScaleDpi;
     if (mixer == NULL) {
         return;
     }
     gather(mixer);
-    /* Draw over the whole window, padding included. */
-    ImGui::PushClipRect(o, e, false);
+    feedChips();
 
-    int soloCount = 0;
-    for (size_t i = 0; i < chips.size(); i++) {
-        soloCount += chips[i].solo != 0;
-        for (size_t v = 0; v < chips[i].voices.size(); v++) soloCount += chips[i].voices[v].solo != 0;
-    }
+    Pen k;
+    k.dl    = ImGui::GetWindowDrawList();
+    k.dark  = imguiHostIsDark(window);
+    k.c     = soundColours(k.dark);
+    k.scale = ImGui::GetStyle().FontScaleDpi * SIZE;
+    /* Over the whole window, its padding included. */
+    ImGui::PushClipRect(a, b, false);
+    bool  strips = strcmp(kept.view, "rows") != 0;
+    float onePanel = k.px(HEAD + 2 * PAD + LABEL + STRIP_H + 4 + 2 * MARGIN);
+    bool  tall = b.y - a.y - k.px(TOP_ROW) >= onePanel;     /* high enough for one line of strips */
+    bool  asRows = !strips || !tall;
+    float top = drawTopRow(k, mixer, a, b.x, &strips, asRows, tall);
+    strcpy(kept.view, strips ? "strips" : "rows");
 
-    /* frame and top bar */
-    bg->AddRectFilledMultiColor(o, e, rgb(0xa3adba), rgb(0xa3adba), rgb(0x7d8794), rgb(0x7d8794));
-    ImVec2 ia(o.x + px(FRAME), o.y + px(FRAME)), ib(e.x - px(FRAME), e.y - px(FRAME));
-    bg->AddRectFilled(ia, ib, rgb(0x33393f), px(4));
-    ImVec2 ta = ia, tb(ib.x, ia.y + px(TOPBAR_H));
-    bg->AddRectFilledMultiColor(ta, tb, rgb(0x8f99a6), rgb(0x8f99a6), rgb(0x5d6774), rgb(0x5d6774));
-    bg->AddLine(ImVec2(ta.x, tb.y), tb, rgb(0x2b3036));
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    float bx = tb.x - px(14);
-    float by = ta.y + px((TOPBAR_H - TOP_BTN_H) / 2);
-    {
-        const char* label;
-        bool anyFolded = false;
-        for (size_t i = 0; i < chips.size(); i++) anyFolded |= !chips[i].voices.empty() && !chips[i].open;
-        label = anyFolded ? ts(TS_MIXER_EXPAND_ALL) : ts(TS_MIXER_COLLAPSE_ALL);
-        float w = px(textWidth(label, F_TOP_BTN) + TOP_BTN_PAD);
-        bx -= w;
-        if (button(dl, "toggleAll", label, ImVec2(bx, by), ImVec2(w, px(TOP_BTN_H)), F_TOP_BTN, false, 0, 0)) {
-            for (size_t i = 0; i < chips.size(); i++) folded[chipKey(chips[i].info)] = !anyFolded;
-        }
-        const char* clear = ts(TS_MIXER_CLEAR_SOLO);
-        w = px(textWidth(clear, F_TOP_BTN) + TOP_BTN_PAD);
-        bx -= w + px(8);
-        if (button(dl, "clearSolo", clear, ImVec2(bx, by), ImVec2(w, px(TOP_BTN_H)), F_TOP_BTN, false, 0, 0, soloCount > 0)) {
-            for (size_t i = 0; i < chips.size(); i++) {
-                Chip& c = chips[i];
-                if (c.solo) setChip(mixer, c, c.volume, c.mute, 0);
-                for (size_t v = 0; v < c.voices.size(); v++) {
-                    if (c.voices[v].solo) setVoice(mixer, c, (int)v, c.voices[v].volume, c.voices[v].mute, 0);
-                }
-            }
-        }
-        if (soloCount > 0) {
-            char buf[32];
-            snprintf(buf, sizeof(buf), ts(TS_MIXER_SOLO_COUNT), soloCount);
-            float sw = px(textWidth(buf, F_TOP_BTN) + 16);
-            bx -= sw + px(10);
-            bg->AddRectFilled(ImVec2(bx, by), ImVec2(bx + sw, by + px(TOP_BTN_H)), rgb(0xffd34e), px(TOP_BTN_H / 2));
-            text(bg, ImVec2(bx + px(8), by + px((TOP_BTN_H - F_TOP_BTN) / 2) - px(1)), F_TOP_BTN, rgb(0x3a2a00), buf);
-        }
-    }
-
-    /* rows of chip panels, then the master on the right */
-    ImVec2 ra(ia.x + px(MARGIN), tb.y + px(MARGIN));
-    ImVec2 rb(ib.x - px(MARGIN + MASTER_W + MARGIN), ib.y - px(MARGIN));
-    Rows rows;
-    float widest = balance(maxOf(100.0f, (rb.x - ra.x) / S - 14), rows);
-
-    /* As tall as the rows of panels beside it, not the whole window. */
-    float masterH = maxOf(1, (int)rows.size()) * px(PANEL_H + PANEL_GAP) - px(PANEL_GAP);
-    drawMaster(mixer, dl, ImVec2(rb.x + px(MARGIN), ra.y), ImVec2(ib.x - px(MARGIN), minOf(rb.y, ra.y + masterH)));
-
-    ImGui::SetCursorScreenPos(ra);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::BeginChild("rows", ImVec2(rb.x - ra.x, rb.y - ra.y), 0,
+    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + top));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(k.px(MARGIN), k.px(MARGIN)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0);
+    ImGui::BeginChild(asRows ? "rowPanels" : "stripPanels", ImVec2(b.x - a.x, b.y - a.y - top), ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_HorizontalScrollbar);
-    ImDrawList* cl = ImGui::GetWindowDrawList();
+    ImGui::PopStyleVar(2);
+    k.dl = ImGui::GetWindowDrawList();
     ImVec2 origin = ImGui::GetCursorScreenPos();
-    for (size_t r = 0; r < rows.size(); r++) {
-        float x = origin.x;
-        float y = origin.y + r * px(PANEL_H + PANEL_GAP);
-        for (size_t i = 0; i < rows[r].size(); i++) {
-            float w = px(segWidth(rows[r][i]));
-            drawSeg(mixer, cl, rows[r][i], ImVec2(x, y), w);
-            x += w + px(PANEL_GAP);
-        }
+    /* Room for the scroll bar is kept, so folding a panel does not change the widths. */
+    float  width = b.x - a.x - 2 * k.px(MARGIN) - ImGui::GetStyle().ScrollbarSize;
+    bool   any = false;
+    for (const Chip& c : chips) any |= c.shown;
+    if (any) {
+        ImVec2 size = asRows ? drawRows(k, mixer, origin, width) : drawStrips(k, mixer, origin, width);
+        ImGui::SetCursorScreenPos(origin);
+        ImGui::Dummy(size);
     }
-    ImGui::SetCursorScreenPos(origin);
-    ImGui::Dummy(ImVec2(px(widest), rows.size() * px(PANEL_H + PANEL_GAP)));
+    else {
+        ui::PushFont(UI_FONT_BODY, TEXT_SMALL);
+        ImGui::PushStyleColor(ImGuiCol_Text, k.c.dim);
+        ImGui::TextWrapped("%s", ts(emulatorGetState() == EMU_STOPPED ? TS_EMU_STOPPED : TS_AV_NONE_SELECTED));
+        ImGui::PopStyleColor();
+        ui::PopFont();
+    }
     ImGui::EndChild();
-    ImGui::PopStyleVar();
     ImGui::PopClipRect();
+    list.save(kept.chips, sizeof(kept.chips), kept.folded, sizeof(kept.folded));
+}
+
+/* The window may have closed already when opening it fails. */
+static void stopFeed()
+{
+    if (feeding) {
+        feedClose(FEED_MIXER);
+        mixerEnableDetailMeters(mixerGetGlobalMixer(), 0);
+    }
+    feeding = false;
 }
 
 static void closed(void*)
 {
-    Mixer* mixer = mixerGetGlobalMixer();
-    if (mixer != NULL) {
-        mixerEnableDetailMeters(mixer, 0);
-    }
+    stopFeed();
 }
 
 extern "C" void detailedMixerShow(void)
 {
     ImGuiToolDesc desc = {};
+    DetailedMixerProperties& kept = propGetGlobalProperties()->detailedMixer;
+    bool open = imguiToolIsOpen("mixer") != 0;
+
+    if (mixerGetGlobalMixer() == NULL) {
+        return;
+    }
+    if (!feeding) {
+        feeding = feedOpen(FEED_MIXER);
+        if (!feeding) {
+            return;
+        }
+        mixerEnableDetailMeters(mixerGetGlobalMixer(), 1);
+    }
+    if (!open) {
+        list.load(kept.chips, kept.folded);
+    }
     desc.id     = "mixer";
     desc.title  = langMenuToolsMixerDetailed();
     desc.width  = 1332;
@@ -1113,8 +947,8 @@ extern "C" void detailedMixerShow(void)
     desc.flags  = IMGUI_TOOL_ALWAYS_DARK;
     desc.draw   = draw;
     desc.closed = closed;
-    desc.placement = &propGetGlobalProperties()->detailedMixer.window;
-    if (imguiToolOpen(&desc) != NULL && mixerGetGlobalMixer() != NULL) {
-        mixerEnableDetailMeters(mixerGetGlobalMixer(), 1);
+    desc.placement = &kept.window;
+    if (imguiToolOpen(&desc) == NULL && !open) {
+        stopFeed();
     }
 }

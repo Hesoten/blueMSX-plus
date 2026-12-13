@@ -199,6 +199,7 @@ typedef struct {
     char  name[16]; /* "" unless mixerSetCreateName gave one */
     Int32 device;   /* equal for the chips of one device; 0 without a slot */
     Int32 hasState; /* mixerReadState works for it */
+    Int32 silenced; /* a mute, a solo elsewhere or a volume of 0 silences it */
 } MixerInstanceInfo;
 
 /* UI thread: copy up to max registered instances into out and return how

@@ -588,6 +588,9 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->detailedMixer.window.width = 0;
     properties->detailedMixer.window.height = 0;
     properties->detailedMixer.window.zoomPct = 100;
+    strcpy(properties->detailedMixer.view, "strips");
+    properties->detailedMixer.chips[0] = 0;
+    properties->detailedMixer.folded[0] = 0;
 
     for (i = 0; i < PROP_MAX_CARTS; i++) {
         properties->media.carts[i].fileName[0] = 0;
@@ -1050,6 +1053,9 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_3(propFile, detailedMixer, window, width);
     GET_INT_VALUE_3(propFile, detailedMixer, window, height);
     GET_INT_VALUE_3(propFile, detailedMixer, window, zoomPct);
+    GET_STR_VALUE_2(propFile, detailedMixer, view);
+    GET_STR_VALUE_2(propFile, detailedMixer, chips);
+    GET_STR_VALUE_2(propFile, detailedMixer, folded);
 
     GET_STR_VALUE_2(propFile,  capture, audioDir);
     GET_STR_VALUE_2(propFile,  capture, videoDir);
@@ -1488,6 +1494,9 @@ void propSave(Properties* properties)
     SET_INT_VALUE_3(propFile, detailedMixer, window, width);
     SET_INT_VALUE_3(propFile, detailedMixer, window, height);
     SET_INT_VALUE_3(propFile, detailedMixer, window, zoomPct);
+    SET_STR_VALUE_2(propFile, detailedMixer, view);
+    SET_STR_VALUE_2(propFile, detailedMixer, chips);
+    SET_STR_VALUE_2(propFile, detailedMixer, folded);
 
     SET_STR_VALUE_2(propFile,  capture, audioDir);
     SET_STR_VALUE_2(propFile,  capture, videoDir);
