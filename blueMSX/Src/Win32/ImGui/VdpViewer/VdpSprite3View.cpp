@@ -66,11 +66,16 @@ float pageLabelH()
     return ImGui::GetTextLineHeight() + ui::Px(2);
 }
 
-/* The line row under the attribute tiles: caption, the 16 drawn, the fence, the dropped. */
+/* The line row starts as far below the attribute tiles as another part, their rows ending in Px(6). */
+float lineRowGap()
+{
+    return parts::partGap().y - ui::Px(6);
+}
+
+/* The line row under the attribute tiles, the gap over it included. */
 float lineRowH(int N)
 {
-    float lh = ImGui::GetTextLineHeight(), rowH = 16.0f * N + lh + ui::Px(2);
-    return ui::Px(4) + lh + ui::Px(4) + rowH + lh + ui::Px(2) + rowH;
+    return lineRowGap() + parts::lineRowH(16.0f * N);
 }
 
 /* Screen px a dot of the magnifier for a plane of rows pattern rows at zoom N. */
@@ -92,6 +97,7 @@ Sp3Panel::Sp3Panel()
     memset(fitKey, 0, sizeof(fitKey));
     memset(scrRow, 0, sizeof(scrRow));
     memset(scrOrg, 0, sizeof(scrOrg));
+    scrPicW = 0;
     memset(scrState, 0, sizeof(scrState));
     memset(scrDrop, 0, sizeof(scrDrop));
 }
@@ -413,13 +419,13 @@ void Sp3Panel::atlasImage(ImDrawList* dl, int n, ImVec2 a, float px) const
     ui::ImageNearest(dl, atlasPic.tex.id(), a, b, ImVec2(u, v), ImVec2(u + 16.0f / 256, v + rows / 512.0f));
 }
 
-/* The 16 colours of palette set ps from a as SP3 sprites show them, colour 0 clear. */
-void Sp3Panel::swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a) const
+/* The 16 colours of palette set ps from a as SP3 sprites show them, colour 0 clear, narrower to fit in w. */
+void Sp3Panel::swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a, float w) const
 {
     const UiTokens& t = uiTokens();
-    float sw = ui::Px(12);
+    float gap = ui::Px(2), sw = fminf(ui::Px(12), floorf((w + gap) / 16 - gap));
     for (int c = 0; c < 16; c++) {
-        ImVec2 c0(a.x + c * (sw + ui::Px(2)), a.y), c1(c0.x + sw, c0.y + sw);
+        ImVec2 c0(a.x + c * (sw + gap), a.y), c1(c0.x + sw, c0.y + sw);
         if (c == 0) parts::drawCheckerRect(dl, c0, c1);
         else dl->AddRectFilled(c0, c1, (ImU32)sp3Rgba(s, ps & 15, c));
         dl->AddRect(c0, c1, t.controlStroke);
@@ -468,7 +474,7 @@ void Sp3Panel::header(const VdpDebugState* s)
 /* A part's size at zoom N, its title included. */
 ImVec2 Sp3Panel::partSize(int part, int N) const
 {
-    float lh = ImGui::GetTextLineHeight(), title = lh + ui::Px(6), px = (float)N;
+    float lh = ImGui::GetTextLineHeight(), title = parts::partTitleH(), px = (float)N;
     if (part == PART_PLACE) return ImVec2(placeBandW() + 256 * px, title + fr->lines * px);
     if (part == PART_ATTRS) {
         float h = title;
@@ -478,9 +484,35 @@ ImVec2 Sp3Panel::partSize(int part, int N) const
     if (part == PART_MAG) {
         float gh = 0;
         for (int rows = 16; rows <= 128; rows *= 2) gh = fmaxf(gh, rows * magScale(rows, N));
-        return ImVec2(fmaxf(magLabelW() + 16 * magScale(16, N), 16 * ui::Px(14)), title + gh + ui::Px(8) + ui::Px(12));
+        return ImVec2(fmaxf(magLabelW() + 16 * magScale(16, N), 16 * ui::Px(14)), lh + title + gh + ui::Px(8) + ui::Px(12));
     }
-    return ImVec2(256 * px, lh * 2 + ui::Px(6) + pageCount * (pageLabelH() + 256 * px));
+    return ImVec2(256 * px, title + pageCount * (pageLabelH() + 256 * px));
+}
+
+void Sp3Panel::partCells(int part, int* cols, int* rows) const
+{
+    *cols = part == PART_ATTRS ? 16 : 1;
+    *rows = part == PART_ATTRS ? 6 : part == PART_PATS && pageCount > 0 ? pageCount : 1;
+}
+
+ImVec2 Sp3Panel::cellDots(int part, int row) const
+{
+    if (part == PART_PLACE) return ImVec2(256, (float)fr->lines);
+    if (part == PART_PATS) return ImVec2(256, 256);
+    int magN = hot >= 0 ? hot : pin;
+    return ImVec2(16, part == PART_MAG ? (float)(magN >= 0 ? fr->p[magN].rows : 16) : row < 4 ? (float)attrRows(row) : 16.0f);
+}
+
+ImVec2 Sp3Panel::cellAt(int part, int N, int col, int row) const
+{
+    float lh = ImGui::GetTextLineHeight(), px = (float)N, y = parts::partTitleH();
+    if (part == PART_PLACE) return ImVec2(placeBandW(), y);
+    if (part == PART_MAG) return ImVec2(magLabelW(), y + lh);
+    if (part == PART_PATS) return ImVec2(0, y + row * 256 * px + (row + 1) * pageLabelH());
+    for (int r = 0; r < row && r < 4; r++) y += lh + attrRows(r) * px + ui::Px(6);
+    if (row < 4) y += lh;
+    else y += lineRowGap() + parts::lineRowTileY(row - 4, 16.0f * N);
+    return ImVec2(col * (16 * px + ui::Px(4)), y);
 }
 
 /* The parts at zoom N in the widest tier that fits W: three columns, two, or one. */
@@ -493,7 +525,7 @@ Sp3Panel::Layout Sp3Panel::layoutAt(float W, int N) const
         { { PART_PLACE, PART_ATTRS, PART_MAG, PART_PATS }, { -1 }, { -1 } },
     };
     Layout L = {};
-    float gap = ui::Px(12);
+    float gap = parts::partGap().x, vgap = parts::partGap().y;
     for (int p = 0; p < PART_COUNT; p++) {
         L.size[p] = partSize(p, N);
         L.scale[p] = (float)N;
@@ -508,17 +540,19 @@ Sp3Panel::Layout Sp3Panel::layoutAt(float W, int N) const
         float y = 0, w = 0;
         for (int j = 0; j < 4 && tiers[L.tier][i][j] >= 0; j++) {
             int p = tiers[L.tier][i][j];
+            /* Beside the attribute table the magnifier starts no higher than the line row, which is under the table. */
+            if (p == PART_MAG && L.tier == 1) y = fmaxf(y, L.size[PART_ATTRS].y - lineRowH(N) + lineRowGap());
             L.at[p] = ImVec2(x, y);
-            y += L.size[p].y + gap;
+            y += L.size[p].y + vgap;
             w = fmaxf(w, L.size[p].x);
         }
-        L.height = fmaxf(L.height, y - gap);
+        L.height = fmaxf(L.height, y - vgap);
         x += w + gap;
     }
     L.width = x - gap;
     /* What Fit fits: every other part and the patterns' first row of tiles. */
     for (int p = 0; p < PART_COUNT; p++) {
-        float bottom = p == PART_PATS ? L.at[p].y + ImGui::GetTextLineHeight() * 2 + ui::Px(6) + pageLabelH() + 16.0f * N : L.at[p].y + L.size[p].y;
+        float bottom = p == PART_PATS ? L.at[p].y + parts::partTitleH() + pageLabelH() + 16.0f * N : L.at[p].y + L.size[p].y;
         L.fitH = fmaxf(L.fitH, bottom);
     }
     return L;
@@ -559,13 +593,9 @@ void Sp3Panel::drawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, int N)
     const Sp3Frame& fm = *fr;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), px = (float)N;
-    ui::PushFont(UI_FONT_STRONG);
-    dl->AddText(at, t.text, ts(TS_SPR_TAB_PLACE));
-    float tw = ImGui::CalcTextSize(ts(TS_SPR_TAB_PLACE)).x;
-    ui::PopFont();
-    dl->AddText(ImVec2(at.x + tw + ui::Px(8), at.y), t.textSecondary, ts(TS_SPR_TAB_PLACE_SUB));
+    parts::partTitle(dl, at, at.x + placeBandW() + 256 * px, ts(TS_SPR_TAB_PLACE));
     int lines = fm.lines;
-    float y0 = floorf(at.y + lh + ui::Px(6));
+    float y0 = floorf(at.y + parts::partTitleH());
     ImVec2 img(at.x + placeBandW(), y0), end(img.x + 256 * px, y0 + lines * px);
     char key[64];
     snprintf(key, sizeof(key), "%d/%d/%08X", lines, dropped, t.critical);
@@ -707,10 +737,8 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
     const Sp3Frame& fm = *fr;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), px = (float)N, tile = 16 * px, cellW = tile + ui::Px(4);
-    ui::PushFont(UI_FONT_STRONG);
-    dl->AddText(at, t.text, ts(TS_SPR_TAB_ATTRS));
-    ui::PopFont();
-    float y = floorf(at.y + lh + ui::Px(6));
+    parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_ATTRS));
+    float y = floorf(at.y + parts::partTitleH()), em = parts::cellNumberEm("63", cellW);
     for (int r = 0; r < 4; r++) {
         for (int c = 0; c < 16; c++) {
             int n = r * 16 + c;
@@ -720,7 +748,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
             bool isHot = n == hot, isPin = n == pin;
             char num[8];
             snprintf(num, sizeof(num), "%d", n);
-            dl->AddText(ImVec2(x, y), isHot || isPin ? t.accent : p.step >= fm.stopStep ? t.textTertiary : t.textSecondary, num);
+            parts::cellNumber(dl, ImVec2(x, y), em, isHot || isPin ? t.accent : p.step >= fm.stopStep ? t.textTertiary : t.textSecondary, num);
             atlasImage(dl, n, a, px);
             parts::canvasGrid(cv, dl, a, b, px, px);
             tileMarks(dl, n, a, b, px);
@@ -733,7 +761,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
             if (ImGui::IsItemHovered()) {
                 char tip[256];
                 stateText(n, tip, sizeof(tip));
-                ui::ItemTooltip(tip);
+                parts::steadyTooltip(tileTip, ImGui::GetItemID(), tip);
                 hotNext = n;
                 spriteStatus(n, false);
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) pinPlane(n, f);
@@ -741,7 +769,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
         }
         y += lh + attrRows(r) * px + ui::Px(6);
     }
-    drawLineRow(f, ImVec2(at.x, floorf(y + ui::Px(4))), N, partW);
+    drawLineRow(f, ImVec2(at.x, floorf(y + lineRowGap())), N, partW);
 }
 
 namespace {
@@ -777,7 +805,7 @@ int Sp3Panel::lineRowPick(int* why) const
     return line;
 }
 
-/* The planes in range of the line lineRowPick gives, in scan order, a fence at 16. */
+/* The planes in range of the line lineRowPick gives, in scan order: 16, then those past the limit. */
 void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
 {
     const UiTokens& t = uiTokens();
@@ -785,27 +813,24 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), px = (float)N;
     int why = WHY_BUSIEST, line = lineRowPick(&why);
-    if (line < 0) return;
+    /* No line has sprites: line 0, with none, keeps the heading in place. */
+    bool named = line >= 0;
+    if (line < 0) line = 0;
     static const ToolStringId whyText[] = { TS_SPR_TAB_WHY_HOVER, TS_SPR_TAB_WHY_FIXED, TS_SPR_TAB_WHY_PIN_DROP, TS_SPR_TAB_WHY_PIN,
                                             TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
     int count = fm.count[line];
-    char cap[256];
-    int cl = textf(cap, sizeof(cap), ts(TS_SPR_TAB_LINE), line, count);
-    if (cl > 0 && cl < (int)sizeof(cap)) textf(cap + cl, sizeof(cap) - cl, "%s", ts(whyText[why]));
-    bool overCap = ImGui::ItemAdd(ImRect(at, ImVec2(at.x + partW, at.y + lh)), 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-    ui::TextFit(dl, at, at.x + partW, cap, t.textSecondary, overCap);
-    /* Two rows of 16 cells as wide as the attribute tiles: the 16 drawn, a fence, then the dropped.
-    ** Each tile is the 16 rows about the row the line samples, so every cell is as tall. */
-    float tile = 16 * px, cellW = tile + ui::Px(4), rowH = tile + lh + ui::Px(2);
-    float y1 = floorf(at.y + lh + ui::Px(4)), y2 = floorf(y1 + rowH + lh + ui::Px(2));
-    int dropShown = count - SP3_LIMIT < SP3_LIMIT ? count - SP3_LIMIT : SP3_LIMIT;
-    char more[16] = "";
-    if (count > 2 * SP3_LIMIT) {
-        dropShown = SP3_LIMIT - 1;
-        snprintf(more, sizeof(more), "+%d", count - SP3_LIMIT - dropShown);
+    parts::lineRowTitle(dl, at, at.x + partW, line, count, named ? ts(whyText[why]) : NULL);
+    /* Each tile is the 16 rows about the row the line samples, so every cell is as tall. */
+    float tile = 16 * px, cellW = parts::lineRowCellW(tile);
+    float y1 = at.y + parts::lineRowTileY(0, tile), y2 = at.y + parts::lineRowTileY(1, tile);
+    int past = count - SP3_LIMIT, shown = past > 0 ? SP3_LIMIT + parts::lineRowPastShown(past, SP3_LIMIT, tile) : count, step[2] = { 1, 1 };
+    for (int k = 0; k < shown; k++) {
+        char num[16];
+        snprintf(num, sizeof(num), "#%d", fm.id[line][k]);
+        step[k / SP3_LIMIT] = ImMax(step[k / SP3_LIMIT], parts::cellNumberStep(num, 10, cellW));
     }
     ui::PushFont(UI_FONT_BODY, 10);
-    for (int k = 0; k < count && k < SP3_LIMIT + (dropShown > 0 ? dropShown : 0); k++) {
+    for (int k = 0; k < shown; k++) {
         int n = fm.id[line][k];
         const Sp3Plane& p = fm.p[n];
         bool drop = k >= SP3_LIMIT;
@@ -830,7 +855,7 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
         }
         char num[16];
         snprintf(num, sizeof(num), "#%d", n);
-        if (ImGui::CalcTextSize(num).x <= cellW) dl->AddText(ImVec2(x, b.y + ui::Px(1)), drop ? t.critical : t.textSecondary, num);
+        if (k % SP3_LIMIT % step[drop] == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), drop ? t.critical : t.textSecondary, num);
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(100 + k);
         ImGui::InvisibleButton("##sp3ltile", ImVec2(tile, tile));
@@ -842,15 +867,13 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
         }
     }
     ui::PopFont();
-    if (more[0]) dl->AddText(ImVec2(at.x + dropShown * cellW, floorf(y2 + (tile - lh) / 2)), t.critical, more);
-    if (count > SP3_LIMIT) {
-        /* The fence: the VDP stops drawing here; what is under it is dropped. */
-        float fy = floorf(y1 + rowH + ui::Px(1));
-        char lim[64];
-        textf(lim, sizeof(lim), ts(TS_SPR_TAB_FENCE), SP3_LIMIT);
-        dl->AddLine(ImVec2(at.x, fy), ImVec2(at.x + SP3_LIMIT * cellW - ui::Px(4), fy), t.critical, th * 2);
-        dl->AddText(ImVec2(at.x, fy + th), t.critical, lim);
+    if (past <= 0) return;
+    if (shown < count) {
+        char more[16];
+        snprintf(more, sizeof(more), "+%d", count - shown);
+        dl->AddText(ImVec2(at.x + (shown - SP3_LIMIT) * cellW, floorf(y2 + (tile - lh) / 2)), t.critical, more);
     }
+    parts::lineRowLimit(dl, at, tile, parts::lineRowCellsW(SP3_LIMIT, tile), SP3_LIMIT);
 }
 
 /* The hovered plane, else the pinned one, row by row: the line at each change of state,
@@ -863,20 +886,18 @@ void Sp3Panel::drawMag(const VdpDebugState* s, ImVec2 at, int N, float partW)
     float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
     int n = hot >= 0 ? hot : pin;
     if (n < 0) {
-        ImGui::SetCursorScreenPos(at);
-        ImGui::PushTextWrapPos(at.x + partW);
-        parts::note(ts(TS_SPR_TAB_MAG_HINT));
-        ImGui::PopTextWrapPos();
+        parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE));
+        parts::wrappedText(ImVec2(at.x, at.y + lh), partW, ts(TS_SPR_TAB_MAG_HINT), t.textSecondary);
         return;
     }
     const Sp3Plane& p = fm.p[n];
-    char head[256];
-    if (p.firstLine >= 0) textf(head, sizeof(head), ts(TS_SP3_TAB_MAG), n, p.page, p.pattern, p.x, p.firstLine, p.lastLine, p.mgx, p.height);
-    else textf(head, sizeof(head), ts(TS_SP3_TAB_MAG_OFF), n, p.page, p.pattern, p.x, p.mgx, p.height);
-    ui::PushFont(UI_FONT_STRONG);
-    ui::TextFit(dl, at, at.x + partW, head, t.text, false);
-    ui::PopFont();
-    float m = magScale(p.rows, N), y0 = floorf(at.y + lh + ui::Px(6)), gx = floorf(at.x + magLabelW());
+    char id[16], head[256];
+    snprintf(id, sizeof(id), "#%d", n);
+    if (p.firstLine >= 0) textf(head, sizeof(head), ts(TS_SP3_TAB_MAG), p.page, p.pattern, p.x, p.firstLine, p.lastLine, p.mgx, p.height);
+    else textf(head, sizeof(head), ts(TS_SP3_TAB_MAG_OFF), p.page, p.pattern, p.x, p.mgx, p.height);
+    parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE), id);
+    parts::partLine(dl, ImVec2(at.x, at.y + lh), at.x + partW, head, t.textSecondary);
+    float m = magScale(p.rows, N), y0 = floorf(at.y + lh + parts::partTitleH()), gx = floorf(at.x + magLabelW());
     ImVec2 ga(gx, y0), gb(gx + 16 * m, y0 + p.rows * m);
     atlasImage(dl, n, ga, m);
     /* The first display line each row, as the tile shows it, is in range on. */
@@ -906,7 +927,7 @@ void Sp3Panel::drawMag(const VdpDebugState* s, ImVec2 at, int N, float partW)
     }
     parts::canvasGrid(cv, dl, ga, gb, m, m);
     dl->AddRect(ga, gb, t.controlStrongStroke, 0, th);
-    swatchRow(dl, s, p.ps, ImVec2(gx, gb.y + ui::Px(8)));
+    swatchRow(dl, s, p.ps, ImVec2(gx, gb.y + ui::Px(8)), at.x + partW - gx);
     /* Held while the mouse is over it, so it does not fall back to the pin. */
     ImGui::SetCursorScreenPos(ga);
     ImGui::InvisibleButton("##sp3mag", ImVec2(gb.x - ga.x, gb.y - ga.y));
@@ -927,14 +948,11 @@ void Sp3Panel::drawPats(const VdpDebugState* s, Focus& f, ImVec2 at, int N, floa
     const UiTokens& t = uiTokens();
     const Sp3Frame& fm = *fr;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    float lh = ImGui::GetTextLineHeight(), px = (float)N;
-    ui::PushFont(UI_FONT_STRONG);
-    dl->AddText(at, t.text, ts(TS_SPR_TAB_PATS));
-    ui::PopFont();
+    float px = (float)N;
     char sub[256];
     textf(sub, sizeof(sub), ts(TS_SP3_TAB_PATS_SUB), sheetPs);
-    ui::TextFit(dl, ImVec2(at.x, at.y + lh + ui::Px(2)), at.x + partW, sub, t.textSecondary, false);
-    float y = floorf(at.y + lh * 2 + ui::Px(6));
+    parts::partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_PATS), sub);
+    float y = floorf(at.y + parts::partTitleH());
     /* Each page under its own label, the sheet N px a dot. */
     for (int i = 0; i < pageCount; i++) {
         char lab[64];
@@ -994,7 +1012,9 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     ui::EndCommandBar();
 
     choosePages();
+    parts::beginPartHeader();
     header(s);
+    parts::endPartHeader();
     ensureAtlas(s);
     /* The sheets read VRAM, R#6, the palette set and the fixed colours alone, so they wait for those to change. */
     unsigned pal = fnvWords(s->paletteExt + (sheetPs << 4), 16);
@@ -1015,18 +1035,21 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
 
     /* As the mode 1/2 tab: the parts in a child, a scrollbar only for what does not fit. */
     ImVec2 avail = ImGui::GetContentRegionAvail(), childAt = ImGui::GetCursorScreenPos();
-    float W = avail.x - ImGui::GetStyle().ScrollbarSize - ui::Px(8);
+    float W = parts::partRoomW(avail.x);
     ui::CanvasZoom& zs = cv.z();
     zs.zoom = zs.zoom < 1 ? 1 : zs.zoom > 32 ? 32 : zs.zoom;
     /* Ctrl+wheel keeps the dot under the mouse where it is, or the part's corner in view when it moves. */
     int z = ui::CanvasWheelZoom(cv), anchor = -1;
-    ImVec2 m = ImGui::GetIO().MousePos, dot(0, 0);
+    ImVec2 m = ImGui::GetIO().MousePos;
+    parts::CellPoint cell = {};
     if (z > 0) {
         for (int p = 0; p < PART_COUNT && anchor < 0; p++) {
-            ImVec2 a(lastO.x + lastL.at[p].x, lastO.y + lastL.at[p].y);
+            ImVec2 a(floorf(lastO.x + lastL.at[p].x), floorf(lastO.y + lastL.at[p].y));
             if (lastL.scale[p] > 0 && m.x >= a.x && m.y >= a.y && m.x < a.x + lastL.size[p].x && m.y < a.y + lastL.size[p].y) {
+                int cols, rows;
                 anchor = p;
-                dot = ImVec2((m.x - a.x) / lastL.scale[p], (m.y - a.y) / lastL.scale[p]);
+                partCells(p, &cols, &rows);
+                cell = parts::cellPointAt(ImVec2(m.x - a.x, m.y - a.y), cols, rows, [&](int c, int r) { return cellAt(p, lastN, c, r); });
             }
         }
         zs.zoom = z;
@@ -1034,41 +1057,36 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     }
     int N = zs.fit ? fitZoom(W, avail.y) : zs.zoom;
     Layout L = layoutAt(W, N);
-    float bar = ImGui::GetStyle().ScrollbarSize;
-    bool over = L.height + ui::Px(8) > avail.y, overX = false;
-    for (int i = 0; i < 2; i++) {
-        overX = L.width > avail.x - (over ? bar : 0);
-        over = L.height + ui::Px(8) > avail.y - (overX ? bar : 0);
-    }
-    ImVec2 content(fmaxf(W, L.width), L.height + ui::Px(8));
-    ImVec2 scroll(overX ? -1.0f : 0.0f, over ? -1.0f : 0.0f);
+    parts::PartScroll ps = parts::partScroll(ImVec2(L.width, L.height), avail);
+    ImVec2 scroll(ps.x ? -1.0f : 0.0f, ps.y ? -1.0f : 0.0f), org = parts::partOrigin();
     if (anchor >= 0) {
-        ImVec2 a(L.at[anchor].x, L.at[anchor].y + ui::Px(4));
-        bool moved = L.tier != lastL.tier;
-        ImVec2 tgt = moved ? a : ImVec2(a.x + dot.x * L.scale[anchor], a.y + dot.y * L.scale[anchor]);
-        ImVec2 off = moved ? ImVec2(0, 0) : ImVec2(m.x - childAt.x, m.y - childAt.y);
-        if (overX) scroll.x = fmaxf(0, tgt.x - off.x);
-        if (over) scroll.y = fmaxf(0, tgt.y - off.y);
-        ImGui::SetNextWindowContentSize(content);
+        ImVec2 a(org.x + L.at[anchor].x, org.y + L.at[anchor].y);
+        bool moved = L.tier != lastL.tier && anchor != PART_PLACE;
+        ImVec2 c = cellAt(anchor, N, cell.col, cell.row), in = parts::cellOffsetAt(cell.off, cellDots(anchor, cell.row), lastL.scale[anchor], L.scale[anchor]);
+        ImVec2 tgt = moved ? a : ImVec2(a.x + c.x + in.x, a.y + c.y + in.y);
+        ImVec2 off = moved ? org : ImVec2(m.x - childAt.x, m.y - childAt.y);
+        if (ps.x) scroll.x = fmaxf(0, tgt.x - off.x);
+        if (ps.y) scroll.y = fmaxf(0, tgt.y - off.y);
+        ImGui::SetNextWindowContentSize(ps.content);
     }
     if (scroll.x >= 0 || scroll.y >= 0) ImGui::SetNextWindowScroll(scroll);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGuiWindowFlags bars = (over ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
-                            (overX ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
+    ImGuiWindowFlags bars = (ps.y ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
+                            (ps.x ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
     ImGui::BeginChild("sp3", avail, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | bars);
     ImGui::PopStyleVar();
-    ImVec2 o = ImGui::GetCursorScreenPos();
-    o.y += ui::Px(4);
+    ImVec2 corner = ImGui::GetCursorScreenPos(), o(corner.x + org.x, corner.y + org.y);
     lastL = L;
-    lastO = ImVec2(o.x, o.y - ui::Px(4));
+    lastN = N;
+    lastO = o;
     /* Each part from a whole pixel, so its dots come out even. */
     auto partAt = [&](int p) { return ImVec2(floorf(o.x + L.at[p].x), floorf(o.y + L.at[p].y)); };
     drawPlace(s, f, partAt(PART_PLACE), N);
-    drawAttrs(f, partAt(PART_ATTRS), N, L.size[PART_ATTRS].x);
+    drawAttrs(f, partAt(PART_ATTRS), N, L.tier == 0 ? L.size[PART_ATTRS].x : W - L.at[PART_ATTRS].x);
     drawMag(s, partAt(PART_MAG), N, L.size[PART_MAG].x);
     drawPats(s, f, partAt(PART_PATS), N, L.size[PART_PATS].x);
-    ImGui::SetCursorScreenPos(ImVec2(o.x, o.y - ui::Px(4)));
-    ImGui::Dummy(content);
+    ImGui::SetCursorScreenPos(corner);
+    ImGui::Dummy(ps.content);
     bool hovered = ImGui::IsWindowHovered();
     ImGui::EndChild();
     ui::CanvasShown(cv, (float)N, hovered);
@@ -1093,7 +1111,7 @@ bool Sp3Panel::layer(const VdpDebugState* s, int lines, bool noLimit, uint32_t* 
     return true;
 }
 
-void Sp3Panel::screenBegin(const VdpDebugState* s, bool boxes, bool counts)
+void Sp3Panel::screenBegin(const VdpDebugState* s, bool boxes, bool counts, int picW)
 {
     /* Each line's own band says whether it has sprites, so scan them all. */
     const Sp3Frame& fm = frame(s, true);
@@ -1101,6 +1119,7 @@ void Sp3Panel::screenBegin(const VdpDebugState* s, bool boxes, bool counts)
     hotNext = -1;
     scrBoxes = boxes;
     scrCounts = counts;
+    scrPicW = picW;
     scrLimit = vdpGetNoSpritesLimit() ? SP3_PLANES : SP3_LIMIT;
     memset(scrState, SP3_LINE_OFF, sizeof(scrState));
     for (int d = 0; d < SP3_LINES; d++) {
@@ -1146,7 +1165,14 @@ void Sp3Panel::screenBox(ImDrawList* dl, const ui::CanvasXf& xf, int n, bool me)
         int e = d;
         while (e < p.lastLine && scrState[e + 1] == SP3_LINE_SAME && sp3SourceRow(f, n, e + 1) >= 0 &&
                scrRow[e + 1] == scrRow[e] + 1 && scrOrg[e + 1] == scrOrg[d]) e++;
-        float xa = (float)(scrOrg[d] + 2 * x0[0]), xb = (float)(scrOrg[d] + 2 * x1[0]);
+        /* Clip the box to the display area and to the picture. */
+        int lo = scrOrg[d] > 0 ? scrOrg[d] : 0, hi = scrOrg[d] + 512 < scrPicW ? scrOrg[d] + 512 : scrPicW;
+        int ia = scrOrg[d] + 2 * x0[0], ib = scrOrg[d] + 2 * x1[0];
+        float xa = (float)(ia > lo ? ia : lo), xb = (float)(ib < hi ? ib : hi);
+        if (xb <= xa) {
+            d = e + 1;
+            continue;
+        }
         ImVec2 a = xf.toScreen(xa, (float)scrRow[d]), b = xf.toScreen(xb, (float)(scrRow[e] + 1));
         ImU32 col = 0;
         dl->AddRect(a, b, ui::WithAlpha(t.layer, 200), 0, lw + th * 2);
@@ -1398,6 +1424,6 @@ void Sp3Panel::selectionBody(const VdpDebugState* s, Focus&)
     }
     ImGui::EndGroup();
     /* The 16 colours of its palette set as SP3 sprites show them, colour 0 clear. */
-    swatchRow(dl, s, q.ps, ImGui::GetCursorScreenPos());
+    swatchRow(dl, s, q.ps, ImGui::GetCursorScreenPos(), 16 * ui::Px(14));
     ImGui::Dummy(ImVec2(16 * (ui::Px(12) + ui::Px(2)), ui::Px(12)));
 }

@@ -1107,40 +1107,29 @@ static void draw(ImGuiToolWindow*, void*)
     float mapH = mapCardH(mapOpen, plan);
     float bottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - ui::StatusBarHeight() - ui::Px(8) - mapH - ui::Px(8);
     avail.y = fmaxf(bottom - top.y, ui::Px(120));
-    /* The details pane at the right, or its rail when folded; the view takes the rest. */
-    /* Its edge drags it from 330 wide to where the view keeps 360. */
-    float paneW = ui::Px(358), gap = ui::Px(12);
-    bool side = avail.x >= paneW + gap + ui::Px(360);
-    if (side) {
-        if (paneOpen) paneW = ui::SplitSizeX("##panesplit", &paneWidth, ui::Px(330), avail.x - gap - ui::Px(360));
-        float w = paneOpen ? paneW : ui::InspectorRailWidth();
-        ImGui::BeginChild("left", ImVec2(avail.x - w - gap, avail.y), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        viewArea(v, e->family, st);
-        ImGui::EndChild();
-        if (paneOpen) {
-            ImGui::SameLine(0, 0);
-            ui::SplitBarX("##panesplit", gap, avail.y, paneW);
-            ImGui::SameLine(0, 0);
-        }
-        else {
-            ImGui::SameLine(0, gap);
-        }
-        if (ui::BeginInspectorPane("inspector", &paneOpen, ImVec2(paneW, avail.y), ts(TS_PANE_CLOSE), ts(TS_PANE_OPEN))) {
-            drawCards(v, e->family, st);
-        }
-        ui::EndInspectorPane();
+    /* The details pane at the right, or its rail when folded; the view takes the rest. The pane
+    ** keeps the width its edge was dragged to, 330 or more, as the window narrows; only the view shrinks. */
+    float paneW = ui::InspectorRailWidth(), gap = ui::Px(12);
+    if (paneOpen) {
+        float most = fmaxf(avail.x - gap - ui::Px(48), 1.0f);
+        paneW = ui::SplitSizeX("##panesplit", &paneWidth, fminf(ui::Px(330), most), most);
+    }
+    ImGui::BeginChild("left", ImVec2(avail.x - paneW - gap, avail.y), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    viewArea(v, e->family, st);
+    ImGui::EndChild();
+    if (paneOpen) {
+        ImGui::SameLine(0, 0);
+        ui::SplitBarX("##panesplit", gap, avail.y, paneW);
+        ImGui::SameLine(0, 0);
     }
     else {
-        /* Too narrow for a column: the cards go under the view, which keeps room for its splitter. */
-        ImGui::BeginChild("stack", ImVec2(0, avail.y));
-        ImGui::BeginChild("left", ImVec2(0, fmaxf(ui::Px(480), avail.y * 0.6f)), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        viewArea(v, e->family, st);
-        ImGui::EndChild();
-        drawCards(v, e->family, st);
-        ImGui::EndChild();
+        ImGui::SameLine(0, gap);
     }
+    if (ui::BeginInspectorPane("inspector", &paneOpen, ImVec2(paneW, avail.y), ts(TS_PANE_CLOSE), ts(TS_PANE_OPEN))) {
+        drawCards(v, e->family, st);
+    }
+    ui::EndInspectorPane();
 
     ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + avail.y + ui::Px(8)));
     ui::ExpanderStyle es;

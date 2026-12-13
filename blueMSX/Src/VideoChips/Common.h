@@ -118,6 +118,7 @@ Pixel *RefreshBorder(VDP* vdp, int Y, Pixel bgColor, int line512, int borderExtr
     }
 
     frameBufferSetDoubleWidth(frameBuffer, Y, line512);
+    frameBuffer->line[Y].hAdjust = vdp->HAdjust + borderExtra;
 
     for (offset = lineSize * (BORDER_WIDTH + vdp->HAdjust + borderExtra) - 1; offset >= 0; offset--) {
         *linePtr++ = bgColor;
@@ -160,6 +161,7 @@ Pixel *RefreshBorder6(VDP* vdp, int Y, Pixel bgColor1, Pixel bgColor2, int line5
     }
 
     frameBufferSetDoubleWidth(frameBuffer, Y, line512);
+    frameBuffer->line[Y].hAdjust = vdp->HAdjust + borderExtra;
 
     for (offset = lineSize * (BORDER_WIDTH + vdp->HAdjust + borderExtra) - 1; offset >= 0; offset -= 2) {
         *linePtr++ = bgColor1;

@@ -133,11 +133,12 @@ typedef struct {
 
 #define VDP_SHOT_ROWS  240
 #define VDP_SHOT_WIDTH 544  /* (8 + 256 + 8) << 1; wider rows would be cut */
-#define VDP_SPR_TABS   64   /* sprite tables a shot holds */
+#define VDP_SPR_TABS   VDP_SHOT_ROWS  /* sprite tables a shot holds: one a row at most */
 
 /* The sprite tables and registers a row's sprites were laid out from, as the VDP
 ** read them: base is the logical address of bytes[0], the 1 KB block holding the
-** attributes (and in sprite mode 2 the colours); bytes it does not read are 0. */
+** attributes (and in sprite mode 2 the colours); bytes it does not read are 0,
+** all of them with sprites off (R#8 SPD or R#1 BL clear). */
 typedef struct {
     UInt8 regs[32];
     int   screenMode;
@@ -176,6 +177,7 @@ typedef struct {
     int    hAdjust;         /* the left border is (8 + hAdjust (+ hAdjustSc0 in text modes)) << shift samples, as at the frame's end */
     int    hAdjustSc0;
     UInt8  shift[VDP_SHOT_ROWS];
+    Int8   hAdj[VDP_SHOT_ROWS];  /* the left border of row y is (8 + hAdj[y]) << shift[y] samples, as the row was drawn */
     UInt16 pix[VDP_SHOT_ROWS][VDP_SHOT_WIDTH];
     /* While the sprite split is armed: each row drawn again without sprites
     ** as its line ended (sprBg), the samples its sprites could cover
@@ -187,7 +189,6 @@ typedef struct {
     /* While the sprite tables are armed: the table each row's sprites came
     ** from (sprTabRow, 0xff none) and how sure that is (sprTabState). */
     int    sprTabCount;
-    int    sprTabLost;  /* rows whose table did not fit in the frame's tables */
     UInt8  sprTabRow[VDP_SHOT_ROWS];
     UInt8  sprTabState[VDP_SHOT_ROWS];  /* VDP_SPR_ROW_*: APPROX when they changed while the line was drawn */
     VdpSprTable sprTab[VDP_SPR_TABS];

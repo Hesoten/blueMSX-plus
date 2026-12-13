@@ -23,10 +23,12 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ImGuiTheme.h"
 #include "VdpParts.h"
+#include "ToolText.h"
 
 #ifndef BLUEMSX_IMGUI_CONFIG
 #error "Build ImGui files with IMGUI_USER_CONFIG set to imconfig_bluemsx.h"
@@ -126,13 +128,17 @@ void fitCell(const char* text, const char* tip)
     ui::TextFit(dl, p, maxX, text, 0, ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip), tip);
 }
 
-bool steadyTipBegin(SteadyTip& t, ImGuiID id)
+bool steadyTipBegin(SteadyTip& t, ImGuiID id, const char* text)
 {
     int frame = ImGui::GetFrameCount();
     double now = ImGui::GetTime();
     bool item = id != t.id || t.frame != frame - 1, fresh = item || now - t.at >= 0.5;
     if (item) t.w = 0;
     if (fresh) t.at = now;
+    if (fresh && text) {
+        snprintf(t.text, sizeof(t.text), "%s", text);
+        t.w = fmaxf(t.w, ImGui::CalcTextSize(t.text).x + ImGui::GetStyle().WindowPadding.x * 2);
+    }
     t.id = id;
     t.frame = frame;
     ImGui::SetNextWindowSizeConstraints(ImVec2(t.w, 0), ImVec2(FLT_MAX, FLT_MAX));
@@ -149,9 +155,16 @@ void steadyTipEnd(SteadyTip& t)
 
 void steadyTooltip(SteadyTip& t, ImGuiID id, const char* text)
 {
-    if (steadyTipBegin(t, id)) snprintf(t.text, sizeof(t.text), "%s", text);
+    steadyTipBegin(t, id, text);
     ImGui::TextUnformatted(t.text);
     steadyTipEnd(t);
+}
+
+const char* pausedText(bool unknown)
+{
+    /* The strings start with a space for the status line; skip it here. */
+    const char* text = ts(unknown ? TS_OUT_PAUSED_UNKNOWN : TS_OUT_PAUSED);
+    return text + strspn(text, " ");
 }
 
 float monoWidth(const char* const* texts, int n)
@@ -168,6 +181,205 @@ void note(const char* text)
     ImGui::PushStyleColor(ImGuiCol_Text, uiTokens().textSecondary);
     ImGui::TextWrapped("%s", text);
     ImGui::PopStyleColor();
+}
+
+void wrappedText(ImVec2 at, float w, const char* text, ImU32 col)
+{
+    ImGui::SetCursorScreenPos(at);
+    /* The wrap position is in the window's space. */
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
+    ImGui::PushStyleColor(ImGuiCol_Text, col ? col : uiTokens().text);
+    ImGui::TextUnformatted(text);
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
+void partLine(ImDrawList* dl, ImVec2 at, float maxX, const char* text, ImU32 col)
+{
+    ImRect box(at, ImVec2(maxX, at.y + ImGui::GetTextLineHeight()));
+    bool hovered = ImGui::ItemAdd(box, 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    ui::TextFit(dl, at, maxX, text, col, hovered);
+}
+
+void partTitle(ImDrawList* dl, ImVec2 at, float maxX, const char* title, const char* note)
+{
+    const UiTokens& t = uiTokens();
+    ui::PushFont(UI_FONT_STRONG);
+    partLine(dl, at, maxX, title, t.text);
+    float x = at.x + ImGui::CalcTextSize(title).x + ui::Px(8);
+    ui::PopFont();
+    if (note && *note && x + ui::Px(16) < maxX) partLine(dl, ImVec2(x, at.y), maxX, note, t.textSecondary);
+}
+
+float partTitleH()
+{
+    return ImGui::GetTextLineHeight() + ui::Px(8);
+}
+
+ImVec2 partGap()
+{
+    return ImVec2(ui::Px(24), ui::Px(20));
+}
+
+void beginPartHeader()
+{
+    ImGui::Indent(partOrigin().x);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0));
+}
+
+void endPartHeader()
+{
+    ImGui::PopStyleVar();
+    ImGui::Unindent(partOrigin().x);
+}
+
+ImVec2 partOrigin()
+{
+    return ImVec2(ui::Px(8), ui::Px(8));
+}
+
+float partRoomW(float w)
+{
+    return w - partOrigin().x * 2 - ImGui::GetStyle().ScrollbarSize;
+}
+
+PartScroll partScroll(ImVec2 size, ImVec2 avail)
+{
+    ImVec2 o = partOrigin();
+    float bar = ImGui::GetStyle().ScrollbarSize, w = o.x + size.x, h = o.y + size.y + ui::Px(12);
+    PartScroll s = { false, h > avail.y, ImVec2(0, h) };
+    for (int i = 0; i < 2; i++) {
+        s.x = w > avail.x - (s.y ? bar : 0);
+        s.y = h > avail.y - (s.x ? bar : 0);
+    }
+    s.content.x = s.x ? w + o.x : w;
+    return s;
+}
+
+static float smallLineH()
+{
+    ui::PushFont(UI_FONT_BODY, 11);
+    float h = ImGui::GetTextLineHeight();
+    ui::PopFont();
+    return h;
+}
+
+float lineRowHeadW()
+{
+    char text[128];
+    int k = textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_COUNT), 200, 20);
+    textf(text + k, sizeof(text) - k, ts(TS_SPR_TAB_LINE_WHY), ts(TS_SPR_TAB_WHY_OVER));
+    return ceilf(ImGui::CalcTextSize(text).x);
+}
+
+float lineRowCellW(float tile)
+{
+    return tile + ui::Px(4);
+}
+
+float lineRowCellsW(int cells, float tile)
+{
+    return cells * lineRowCellW(tile) - ui::Px(4);
+}
+
+int lineRowCells(float w, float tile)
+{
+    int n = (int)floorf((w + ui::Px(4)) / lineRowCellW(tile));
+    return n < 1 ? 1 : n;
+}
+
+float lineRowTileY(int row, float tile)
+{
+    float top = ImGui::GetTextLineHeight() + partTitleH();
+    return floorf(top + row * (tile + ui::Px(1) + smallLineH() * 2 + ui::Px(2)));
+}
+
+float lineRowH(float tile)
+{
+    return lineRowTileY(1, tile) + tile + ui::Px(1) + smallLineH();
+}
+
+int lineRowPastShown(int count, int cells, float tile)
+{
+    if (count <= cells) return count;
+    char more[16];
+    int n = cells;
+    do {
+        n--;
+        snprintf(more, sizeof(more), "+%d", count - n);
+    } while (n > 0 && n * lineRowCellW(tile) + ImGui::CalcTextSize(more).x > lineRowCellsW(cells, tile));
+    return n;
+}
+
+void lineRowLimit(ImDrawList* dl, ImVec2 at, float tile, float w, int limit)
+{
+    const UiTokens& t = uiTokens();
+    char text[64];
+    textf(text, sizeof(text), ts(TS_SPR_TAB_FENCE), limit);
+    float bottom = at.y + lineRowTileY(1, tile) - ui::Px(1);
+    ui::PushFont(UI_FONT_BODY, 11);
+    ImVec2 size = ImGui::CalcTextSize(text);
+    float y = floorf(bottom - size.y);
+    dl->AddLine(ImVec2(at.x, y + floorf(size.y / 2)), ImVec2(at.x + w - size.x - ui::Px(4), y + floorf(size.y / 2)), t.critical,
+                fmaxf(1.0f, ui::Px(1)) * 2);
+    dl->AddText(ImVec2(at.x + w - size.x, y), t.critical, text);
+    ui::PopFont();
+}
+
+float stackParts(std::initializer_list<int> parts, float x, float y, const ImVec2* size, ImVec2* at)
+{
+    for (int p : parts) {
+        if (size[p].x <= 0) continue;
+        at[p] = ImVec2(x, y);
+        y += size[p].y + partGap().y;
+    }
+    return y;
+}
+
+float stackRows(std::initializer_list<int> left, std::initializer_list<int> right, int mag, int pats, bool under,
+                float x, const ImVec2* size, ImVec2* at)
+{
+    float y = fmaxf(stackParts(left, 0, 0, size, at), stackParts(right, x, 0, size, at));
+    float below = stackParts({ mag }, 0, y, size, at);
+    return under ? stackParts({ pats }, 0, below, size, at) : fmaxf(below, stackParts({ pats }, x, y, size, at));
+}
+
+ImVec2 cellOffsetAt(ImVec2 off, ImVec2 dots, float was, float now)
+{
+    auto at = [&](float v, float n) { return v < 0 ? v : v < n * was ? v * now / was : v + n * (now - was); };
+    return ImVec2(at(off.x, dots.x), at(off.y, dots.y));
+}
+
+float cellNumberEm(const char* widest, float cell)
+{
+    return ImGui::CalcTextSize(widest).x + ui::Px(2) > cell ? 11.0f : 0.0f;
+}
+
+int cellNumberStep(const char* widest, float em, float cell)
+{
+    ui::PushFont(UI_FONT_BODY, em);
+    float w = ImGui::CalcTextSize(widest).x;
+    ui::PopFont();
+    return w + ui::Px(2) > cell ? 2 : 1;
+}
+
+void cellNumber(ImDrawList* dl, ImVec2 at, float em, ImU32 col, const char* num)
+{
+    float lh = ImGui::GetTextLineHeight();
+    ui::PushFont(UI_FONT_BODY, em);
+    dl->AddText(ImVec2(at.x, at.y + lh - ImGui::GetTextLineHeight()), col, num);
+    ui::PopFont();
+}
+
+void lineRowTitle(ImDrawList* dl, ImVec2 at, float maxX, int line, int count, const char* why, const char* table)
+{
+    char text[320];
+    partTitle(dl, at, maxX, ts(TS_SPR_TAB_LINE));
+    int k = count <= 0 ? textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_NONE), line) :
+            count == 1 ? textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_ONE), line) : textf(text, sizeof(text), ts(TS_SPR_TAB_LINE_COUNT), line, count);
+    if (why && k > 0 && k < (int)sizeof(text)) k += textf(text + k, sizeof(text) - k, ts(TS_SPR_TAB_LINE_WHY), why);
+    if (table && k > 0 && k < (int)sizeof(text)) textf(text + k, sizeof(text) - k, "%s", table);
+    partLine(dl, ImVec2(at.x, at.y + ImGui::GetTextLineHeight()), maxX, text, uiTokens().textSecondary);
 }
 
 void emptyView(const char* text)

@@ -37,6 +37,7 @@ struct VdpRasterMark {
     int  splitDot;      /* >= 0: SCREEN 5-12 R#2/R#23 change part way into `line`, from this
                         ** dot of 256 (twice it in 512-dot modes) */
     bool prev;          /* from the previous frame, shown below the beam while paused */
+    int  band;          /* REG: the band this write starts, or -1 */
 };
 
 /* Display lines that share the registers the picture is laid out from. */
@@ -80,6 +81,8 @@ int  vdpRasterBandAt(const VdpRasterView& v, int d);
 /* Same mode, table bases, sprite size, TP, scroll and page; a band is found
 ** again after a rebuild by this. */
 bool vdpRasterSameKey(const VdpBand& a, const VdpBand& b);
+/* Whether register reg differs between bands a and b in a way that splits them. */
+bool vdpBandSplitsOn(const VdpBand& a, const VdpBand& b, int reg);
 /* The 256-line rows of page a band reads, R#2 line masks of the bitmap modes applied;
 ** runs of [from, to). Only FIL looks at page: it weaves the pair's rows. */
 void vdpRasterBandRows(const VdpDebugState* s, const VdpBand& b, int page, std::vector<int>& runs);
@@ -87,6 +90,11 @@ void vdpRasterBandRows(const VdpDebugState* s, const VdpBand& b, int page, std::
 ** (page, from, to) up to four times, split where the R#26/R#27 window wraps, with SP2 between
 ** the even page and the odd one, under FIL on both of the pair. Returns the count. */
 int  vdpRasterBandCols(const VdpBand& b, int seg[12]);
+/* The horizontal scroll from R#26 and R#27 in dots: 0-511 when *sp2 is set (two-page scroll,
+** bitmap modes only), else 0-255. */
+int  vdpBandHScroll(const VdpBand& b, bool* sp2);
+/* Whether a bitmap band shows its page without scroll, SP2 or R#2 line mask. */
+bool vdpBandWindowPlain(const VdpDebugState* s, const VdpBand& b);
 const char* vdpRegisterName(int reg);
 
 /* The layout a band's lines are drawn with. */

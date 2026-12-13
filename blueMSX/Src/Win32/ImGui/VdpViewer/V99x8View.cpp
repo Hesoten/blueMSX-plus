@@ -677,6 +677,7 @@ public:
             sprPatHotNext.p = -1;
         }
         if (v < 0 || v >= n || strcmp(d[v].key, "geo3d") != 0) g3d.leave();
+        sprTabShown = v >= 0 && v < n && strcmp(d[v].key, "sprites") == 0;
         ensureScene(s);
         sprKeepPin(f);
         stripHold();
@@ -786,7 +787,7 @@ public:
             }
             const char* off = sprOffWhy(fr);
             if (fr.mode == 0) textf(out, size, "%s", ts(TS_SPR_CARD_NONE));
-            else if (off != NULL) textf(out, size, ts(TS_SUM_SPRITES_OFF), fr.mode, fr.size == 16 ? "16\xC3\x97" "16" : "8\xC3\x97" "8", off);
+            else if (off != NULL) textf(out, size, ts(TS_SUM_SPRITES_OFF), fr.mode, off);
             else textf(out, size, ts(TS_SUM_SPRITES), fr.mode, fr.size == 16 ? "16\xC3\x97" "16" : "8\xC3\x97" "8", shownCount);
         }
         return out;
@@ -897,16 +898,17 @@ public:
         /* The map is drawn before the views: bring the bands up to date with st. */
         const_cast<V99x8View*>(this)->ensureRaster(s);
         if (max > MAX_LANES) max = MAX_LANES;
-        if (!raster.valid || raster.bands.size() <= 1) {
+        if (!raster.valid || splitBands() <= 1) {
             /* One band drew the frame; the frame's end may hold the next one's tables. */
-            bool one = raster.valid && raster.bands.size() == 1 && bandDrawn(raster.bands[0]);
+            bool one = raster.valid && !raster.bands.empty() && bandDrawn(raster.bands[0]);
             k = laneRanges(s, one ? vdpLayoutOf(raster.bands[0]) : vdpLayoutOf(s), out, max, -1);
         }
         else {
             /* Each band's tables; a table two bands read is one lane naming both, spanning the longer read
             ** where one band reads more of it (same name and cap: a 32-byte SCREEN 1 colour table stays apart). */
-            for (int bi = 0; bi < (int)raster.bands.size(); bi++) {
-                const VdpBand& b = raster.bands[bi];
+            for (int at = 0; at < splitBands(); at++) {
+                int bi = rowBand(at);
+                const VdpBand b = shownBand(bi);
                 if (!bandDrawn(b)) continue;
                 VramLane mine[16];
                 int n = laneRanges(s, vdpLayoutOf(b), mine, 16, bi);
@@ -1044,6 +1046,8 @@ public:
         sp3.forget();
         g3d.forget();
         sprRowSeq = 0;
+        sceneKeepable = sceneHeld = false;
+        sprApproxAt = -1;
         sprPinKeepAttr = -1;
         sprPinKeepVer = ~0u;
         sprPlacePic.forget();
@@ -1189,6 +1193,7 @@ private:
     VdpRasterView   raster;
     unsigned        rasterVer = ~0u;
     bool            rasterBuilt = false;
+    int             beamJoin = -1;        /* the first band below the beam if it continues the band above it, else -1 */
     int             selBand = -1;         /* the band picked on the Splits card */
     ui::HeightHold  pillHold, bandHold;   /* the Splits card's pill row and band rows keep their room a while */
     VdpBandKey      selKey;               /* found again by its family and lines after a rebuild */
@@ -1207,6 +1212,14 @@ private:
     bool            cardBand = false;     /* the card shows the band picked after the pin */
     UInt8           rasterRegs[32];       /* the registers the bands were checked against */
     mutable float   ovMarkX = 0;          /* left edge of the gutter's raster marks */
+    mutable float   ovRowY = 0, ovRowH = 0;   /* the screen y of image row 0, and the height of a row on the screen */
+    /* The gutter row of the hovered marks and the band they start, and the band hovered on the
+    ** Splits card; markHoverAt and cardHoverAt are the ImGui frames of the last hover. */
+    int             markHoverRow = -1, markHoverBand = -1, markHoverAt = -9;
+    int             cardHoverBand = -1, cardHoverAt = -9;
+    int             beamHoverAt = -9;     /* the ImGui frame the beam line was last hovered in */
+    float           ovBeamY = -FLT_MAX;   /* the screen y of the beam line */
+    SteadyTip       markTip;
     /* The bands each map lane serves, and its label, kept for the shell to read. */
     static const int MAX_LANES = 64;
     struct LaneServe { unsigned modes = 0; int runFirst[8], runLast[8], runs = 0; };
@@ -1268,7 +1281,7 @@ private:
     /* The sprites of each display line, one source for Output's boxes, the cards and
     ** the Sprites tab: from the table the line used when recorded, else (FALLBACK) from
     ** its band's registers and VRAM at the frame's end. Frames count with the VDP's limit. */
-    enum { SS_NONE = VDP_SPR_ROW_NONE, SS_EXACT = VDP_SPR_ROW_EXACT, SS_APPROX = VDP_SPR_ROW_APPROX, SS_FALLBACK, SS_LOST };
+    enum { SS_NONE = VDP_SPR_ROW_NONE, SS_EXACT = VDP_SPR_ROW_EXACT, SS_APPROX = VDP_SPR_ROW_APPROX, SS_FALLBACK };
     /* The lines one table lays out, known by its attributes, patterns, sprite mode and size. */
     struct SprSlot {
         int  attr, patBase, mode, sizeKey;
@@ -1283,7 +1296,7 @@ private:
     struct SprAgg { int drawn, dropped, hidden, firstDropped, lastDropped; bool collides; };
     struct SprScene {
         bool recorded = false;
-        int  lines = 0, drawLimit = 0, lost = 0, approx = 0;   /* drawLimit: the emulator's, 0 the VDP's */
+        int  lines = 0, drawLimit = 0, approx = 0;   /* drawLimit: the emulator's, 0 the VDP's */
         std::vector<VdpSpriteFrame> frames;
         std::vector<int16_t> lineFrame;  /* per display line: into frames, or -1 */
         std::vector<uint8_t> lineState;  /* per display line: SS_* */
@@ -1296,6 +1309,12 @@ private:
     };
     SprScene             scene;
     unsigned             sceneKey[9] = { ~0u };
+    /* sceneKeepable: the scene is of this chip, machine and state; sceneHeld: it stands for a newer
+    ** picture without sprites (sceneHolds). sprTabShown: the Sprites tab is the one drawn. */
+    bool                 sprTabShown = false, sceneKeepable = false, sceneHeld = false;
+    /* Lines whose table changed as they were drawn, kept a while for the note while running. */
+    int                  sprApproxHeld = 0;
+    double               sprApproxAt = -1;
     /* The table the Sprites tab shows, picked or the first by line, held while a double buffer swaps
     ** tables: its frame, sprites, row states (sprRowState) and lines as last laid out, and the
     ** picture (emulated frame count) it was last used in. */
@@ -1335,7 +1354,7 @@ private:
     /* The Sprites tab. */
     bool                 sprDropped = true;  /* dropped sprites in red stipple */
     /* The tab's parts: where each is, at what scale (screen px per sprite dot), in which tier. */
-    enum { SPT_PLACE, SPT_ATTRS, SPT_MAG, SPT_PATS, SPT_COUNT };
+    enum { SPT_PLACE, SPT_LINE, SPT_ATTRS, SPT_MAG, SPT_PATS, SPT_COUNT };
     struct SprLayout {
         float  scale[SPT_COUNT];
         ImVec2 at[SPT_COUNT], size[SPT_COUNT];
@@ -1344,9 +1363,10 @@ private:
         int    tier, patCols;
     };
     ui::CanvasState      sprCv;              /* the shared zoom; the tab lays out its own parts */
-    SprLayout            sprLastL = {};      /* last frame's layout and content origin, for Ctrl+wheel */
+    SprLayout            sprLastL = {};      /* last frame's layout and the parts' origin, for Ctrl+wheel */
     ImVec2               sprLastO = ImVec2(0, 0);
-    float                sprFitKey[7] = {};  /* what Fit's zoom sprFitN was found for */
+    float                sprFitKey[7] = {};  /* what Fit's zoom sprFitN was found for, with the language's text */
+    const char*          sprFitLang = NULL;
     int                  sprFitN = 0;
     ViewPicture          sprPlacePic;
     unsigned             sprPlaceHash = 0;
@@ -1616,7 +1636,11 @@ private:
         memcpy(rasterRegs, s->regs, 32);
         vdpRasterBuild(s, lines, &raster);
         vdpRasterGroups(raster, groups);
-        selBand = selWanted ? vdpRasterFindBand(raster, selKey) : -1;
+        beamJoin = -1;
+        for (size_t i = 1; i < raster.bands.size(); i++) {
+            if (sameAcrossBeam(raster.bands[i - 1], raster.bands[i])) beamJoin = (int)i;
+        }
+        selBand = selWanted ? rowBand(bandRow(vdpRasterFindBand(raster, selKey))) : -1;
     }
 
     /* The palette each display line was drawn with, from the shot of the frame the bands are of. */
@@ -1758,6 +1782,8 @@ private:
                 lineRowReset();
                 sprSelReset();
                 sprPinKeepAttr = -1;
+                sceneKeepable = false;
+                sprApproxAt = -1;
             }
             sprRowSeq = o->seq;
         }
@@ -1767,10 +1793,14 @@ private:
         sprSrcBank = srcBank;
         unsigned key[9] = { ver, shell::pictureVersion(), shell::rasterVersion(), (unsigned)(uintptr_t)ts(TS_SPR_OFF_BLANKED),
                             o != NULL ? 1u + (unsigned)o->sprTabCount + (o->stale ? 0x100u : 0u) : 0u,
-                            (unsigned)vdpGetNoSpritesLimit() | ((unsigned)vdpGetSpritesEnable() << 1), (unsigned)raster.lines,
+                            (unsigned)vdpGetNoSpritesLimit() | ((unsigned)vdpGetSpritesEnable() << 1) | (sceneMayHold() ? 4u : 0u), (unsigned)raster.lines,
                             (unsigned)srcBank | (sprTablesUsable(s) ? 0x100u : 0u), src != s ? banks.version(srcBank) : 0u };
         if (memcmp(key, sceneKey, sizeof(key)) == 0) return;
+        bool sameSource = key[5] == sceneKey[5] && key[6] == sceneKey[6] && key[7] == sceneKey[7];
         memcpy(sceneKey, key, sizeof(key));
+        sceneHeld = sameSource && sceneHolds(s, o);
+        if (sceneHeld) return;
+        sceneKeepable = true;
         if (o != NULL) sprSceneSeq = o->seq;
         sprUseValid = o != NULL && o->sprUseCount > 0;
         sprUseSince = sprUseValid ? o->sprUseSince : 0;
@@ -1790,13 +1820,12 @@ private:
         sc.recorded = o != NULL && o->sprTabCount > 0 && !o->stale && sprTablesUsable(s);
         sc.lines = lines;
         sc.drawLimit = vdpGetNoSpritesLimit() ? 32 : 0;
-        sc.lost = sc.recorded ? o->sprTabLost : 0;
         sc.frames.clear();
         sc.lineFrame.assign(lines, -1);
         sc.lineState.assign(lines, SS_FALLBACK);
         if (sc.recorded) {
-            sc.frames.resize(o->sprTabCount);
-            for (int i = 0; i < o->sprTabCount; i++) vdpEvalSpritesFrom(src, o->sprTab[i], &sc.frames[i]);
+            /* Only the tables display lines use are laid out: a border row's is not seen. */
+            std::vector<int16_t> frameOf(o->sprTabCount, -1);
             int y0 = outFirstLine(s, o) - o->displayOffset, first = -1, last = -1;
             std::vector<bool> otherBank(lines, false);
             for (int d = 0; d < lines; d++) {
@@ -1807,14 +1836,20 @@ private:
                     otherBank[d] = true;
                     continue;
                 }
-                sc.lineFrame[d] = o->sprTabRow[y];
+                int16_t& fi = frameOf[o->sprTabRow[y]];
+                if (fi < 0) {
+                    fi = (int16_t)sc.frames.size();
+                    sc.frames.emplace_back();
+                    vdpEvalSpritesFrom(src, o->sprTab[o->sprTabRow[y]], &sc.frames.back());
+                }
+                sc.lineFrame[d] = fi;
                 sc.lineState[d] = o->sprTabState[y];
                 if (first < 0) first = d;
                 last = d;
             }
             /* Arming came within the frame: the lines before or after it are not missing, only unknown. */
-            for (int d = first; d >= 0 && d < lines; d++) {
-                if (sc.lineFrame[d] < 0 && !otherBank[d] && (d < last || sc.lost > 0)) sc.lineState[d] = sc.lost > 0 ? SS_LOST : SS_NONE;
+            for (int d = first; d >= 0 && d < last; d++) {
+                if (sc.lineFrame[d] < 0 && !otherBank[d]) sc.lineState[d] = SS_NONE;
             }
         }
         sceneFallback(src, srcBank, !sprTablesUsable(s));
@@ -1825,12 +1860,50 @@ private:
             sc.lineOff[d] = fr != NULL && (fr->off != NULL || fr->mode == 0 ||
                                            (sc.lineState[d] == SS_FALLBACK && d < (int)raster.spritesOff.size() && raster.spritesOff[d]));
             /* Lines that show no sprites do not count, but the first after sprites stopped may still have drawn them. */
-            bool prevShows = d > 0 && sc.lineFrame[d - 1] >= 0 && !sc.lineOff[d - 1] && sc.lineState[d - 1] != SS_NONE && sc.lineState[d - 1] != SS_LOST;
+            bool prevShows = d > 0 && sc.lineFrame[d - 1] >= 0 && !sc.lineOff[d - 1] && sc.lineState[d - 1] != SS_NONE;
             sc.approx += sc.lineState[d] == SS_APPROX && (!sc.lineOff[d] || prevShows);
+        }
+        double now = ImGui::GetTime();
+        if (sc.approx > 0 && (sc.approx >= sprApproxHeld || !sprApproxRecent())) {
+            sprApproxHeld = sc.approx;
+            sprApproxAt = now;
         }
         sceneSlots(src);
         sprKeepSel();
         sprHotFind(hotAttr);
+    }
+
+    /* Whether sprApproxHeld still describes the last pictures. */
+    bool sprApproxRecent() const
+    {
+        return sprApproxAt >= 0 && ImGui::GetTime() - sprApproxAt < 1.5;
+    }
+
+    /* Whether the scene may stand for a newer picture: only running, and with the Sprites tab shown. */
+    bool sceneMayHold() const
+    {
+        return sprTabShown && emulatorGetState() == EMU_RUNNING;
+    }
+
+    /* Whether picture o has SPD on every line while lines showed sprites in the last SPR_AWAY_SHOWN
+    ** pictures (by the record, which sees between pictures): the tab then keeps the scene it has. */
+    bool sceneHolds(const VdpDebugState* s, const VdpFrameShot* o) const
+    {
+        if (!sceneMayHold() || !sceneKeepable || !scene.recorded || scene.slots.empty() || scene.lines != raster.lines) return false;
+        if (o == NULL || o->stale || !sprTablesUsable(s)) return false;
+        int y0 = outFirstLine(s, o) - o->displayOffset;
+        for (int d = 0; d < raster.lines; d++) {
+            int y = d + y0;
+            if (y < 0 || y >= o->rows || o->sprTabRow[y] >= o->sprTabCount || !(o->sprTab[o->sprTabRow[y]].regs[8] & 0x02)) return false;
+        }
+        UInt32 last = sprSceneSeq;
+        for (int i = 0; i < o->sprUseCount && i < VDP_SPR_USES; i++) {
+            int attr, patBase, mode, sizeKey;
+            if (!vdpSpriteUseKey(s, o->sprUse[i], &attr, &patBase, &mode, &sizeKey)) continue;
+            UInt32 used = (Int32)(o->sprUse[i].seq - o->seq) > 0 ? o->seq : o->sprUse[i].seq;
+            if ((Int32)(used - last) > 0) last = used;
+        }
+        return o->seq - last <= (UInt32)SPR_AWAY_SHOWN;
     }
 
     /* Frames for the lines no table was recorded for: the band's registers, VRAM at the frame's end; with
@@ -1881,7 +1954,7 @@ private:
         std::vector<int> perFrame;
         for (int d = 0; d < sc.lines; d++) {
             int fi = sc.lineFrame[d];
-            if (fi < 0 || sc.lineOff[d] || sc.lineState[d] == SS_NONE || sc.lineState[d] == SS_LOST) continue;
+            if (fi < 0 || sc.lineOff[d] || sc.lineState[d] == SS_NONE) continue;
             const VdpSpriteFrame& fr = sc.frames[fi];
             SprSlot id = {};
             id.attr = fr.spr[0].attrAddr;
@@ -2407,7 +2480,7 @@ private:
             g3d.unpin();
         }
         selWanted = i >= 0 && i < (int)raster.bands.size();
-        if (selWanted) selKey = vdpBandKeyOf(raster.bands[i]);
+        if (selWanted) selKey = vdpBandKeyOf(shownBand(i));
     }
 
     /* Whether pieces from vdpRasterBandCols fall on page p. */
@@ -2419,26 +2492,133 @@ private:
         return false;
     }
 
-    /* Frames a band's pieces on the Bitmap picture: pages and columns from seg, rows by page. */
-    void bandFrames(ImDrawList* dl, const ui::CanvasXf& xf, const VdpDebugState* s, const VdpBand& b, const int* seg, int n,
-                    int bandIndex, float th)
+    /* Part of the area a band shows: a rectangle on one page, in 256ths of the page. An open side means
+    ** the area continues at the opposite edge of the page, or with SP2 on the other page of the pair.
+    ** next: the index of the piece that continues it on the right, or -1. */
+    struct WindowPiece { int band, page, x0, x1, y0, y1; bool openL, openR, openT, openB; int next; };
+
+    /* The pieces of the bands that show bank (-1: any) and belong to group g (NULL: any). With skipPlain,
+    ** none if the frame is a single band without scroll, SP2 or R#2 line mask. */
+    void windowPieces(const VdpDebugState* s, const VdpBandGroup* g, int bank, bool skipPlain, std::vector<WindowPiece>& out) const
+    {
+        out.clear();
+        if (skipPlain && splitBands() == 1 && vdpBandWindowPlain(s, raster.bands[0])) return;
+        std::vector<int> runs, below;
+        for (int at = 0; at < splitBands(); at++) {
+            int i = rowBand(at), seg[12];
+            const VdpBand b = shownBand(i);
+            int n = vdpRasterBandCols(b, seg);
+            if (n == 0 || !bandShowsBank(b, bank) || (g && !vdpGroupHasBand(*g, b))) continue;
+            bool sp2;
+            vdpBandHScroll(b, &sp2);
+            /* With FIL a field shows every other row of a page: merge its rows into one rectangle, together
+            ** with the other field's rows below the beam. */
+            bool fields = b.flat && i + 1 == beamJoin && raster.bands[beamJoin].field != b.field;
+            int slack = fields ? 2 : b.flat ? 1 : 0;
+            size_t prevFirst = out.size(), prevEnd = out.size();
+            for (int k = 0; k < n; k++) {
+                int p = seg[k * 3];
+                vdpRasterBandRows(s, fields ? raster.bands[i] : b, p, runs);
+                if (fields) {
+                    vdpRasterBandRows(s, raster.bands[beamJoin], p, below);
+                    runs.insert(runs.end(), below.begin(), below.end());
+                }
+                size_t first = out.size();
+                for (size_t q = 0; q + 1 < runs.size(); q += 2) {
+                    if (out.size() > first && runs[q] >= out.back().y1 && runs[q] - out.back().y1 <= slack) {
+                        out.back().y1 = runs[q + 1];
+                        continue;
+                    }
+                    /* The R#2 line mask can repeat rows: merge overlapping runs into one rectangle. */
+                    size_t e = first;
+                    while (e < out.size() && !(runs[q] < out[e].y1 && out[e].y0 < runs[q + 1])) e++;
+                    if (e < out.size()) {
+                        out[e].y0 = std::min(out[e].y0, runs[q]);
+                        out[e].y1 = std::max(out[e].y1, runs[q + 1]);
+                        continue;
+                    }
+                    WindowPiece w = { i, p, seg[k * 3 + 1], seg[k * 3 + 2], runs[q], runs[q + 1], false, false, false, false, -1 };
+                    /* R#23 wraps from the page's last row to its first. */
+                    if (out.size() > first && out.back().y1 >= 256 - slack && w.y0 <= slack) out.back().openB = w.openT = true;
+                    out.push_back(w);
+                }
+                /* Columns that wrap from the page's right edge to its left, or with SP2 to the pair's other page. */
+                bool goesOn = k > 0 && seg[(k - 1) * 3 + 2] == 256 && seg[k * 3 + 1] == 0 && (seg[(k - 1) * 3] == p || sp2);
+                for (size_t a = prevFirst; goesOn && a < prevEnd; a++) {
+                    for (size_t c = first; c < out.size(); c++) {
+                        if (out[a].y0 != out[c].y0 || out[a].y1 != out[c].y1) continue;
+                        out[a].openR = out[c].openL = true;
+                        out[a].next = (int)c;
+                    }
+                }
+                prevFirst = first;
+                prevEnd = out.size();
+            }
+        }
+    }
+
+    /* Draws the pieces on page only (-1: all). at(page, x, y, &pos) converts 256ths of a page to a screen
+    ** position, false if the page is not drawn. bold: 2 px lines with an outline, else 1 px. Pages drawn side
+    ** by side are joined across the gap where the area continues; any other open side is drawn with hooks. */
+    template <class At>
+    void drawWindows(ImDrawList* dl, const std::vector<WindowPiece>& pieces, int only, At at, float th, bool bold, bool fillSelected) const
     {
         const UiTokens& t = uiTokens();
-        for (int k = 0; k < n; k++) {
-            int p = seg[k * 3];
-            if (p < 0 || p >= grid.pages) continue;
-            int ox, oy;
-            grid.origin(p, &ox, &oy);
-            std::vector<int> runs;
-            vdpRasterBandRows(s, b, p, runs);
-            float x0 = ox + (float)grid.tileW * seg[k * 3 + 1] / 256, x1 = ox + (float)grid.tileW * seg[k * 3 + 2] / 256;
-            for (size_t q = 0; q + 1 < runs.size(); q += 2) {
-                ImVec2 a = xf.toScreen(x0, (float)(oy + runs[q])), c = xf.toScreen(x1, (float)(oy + runs[q + 1]));
-                if (bandIndex == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
-                /* Inset by the line width, but never inside out for a piece a few dots wide. */
-                float ix = fminf(th, (c.x - a.x) / 2), iy = fminf(th, (c.y - a.y) / 2);
-                dl->AddRect(ImVec2(a.x + ix, a.y + iy), ImVec2(c.x - ix, c.y - iy), bandColour(bandIndex), 0, th);
+        float lw = bold ? th * 2 : th, hook = ui::Px(3);
+        struct Seg { ImVec2 a, b; };
+        /* Whether piece w continues on a page drawn directly to the right of its own; *x is that page's left edge. */
+        auto joins = [&](const WindowPiece& w, float* x) {
+            ImVec2 pa, pb, qa, qb;
+            if (w.next < 0 || pieces[w.next].page == w.page || !at(w.page, 0, 0, &pa) || !at(w.page, 256, 256, &pb) ||
+                !at(pieces[w.next].page, 0, 0, &qa) || !at(pieces[w.next].page, 256, 256, &qb)) return false;
+            *x = qa.x;
+            return fabsf(qa.y - pa.y) < 1 && qa.x >= pb.x && qa.x - pb.x < (pb.x - pa.x) / 2;
+        };
+        for (size_t i = 0; i < pieces.size(); i++) {
+            const WindowPiece& w = pieces[i];
+            ImVec2 a, c;
+            if ((only >= 0 && w.page != only) || !at(w.page, w.x0, w.y0, &a) || !at(w.page, w.x1, w.y1, &c)) continue;
+            ImU32 col = bandColour(w.band);
+            if (fillSelected && w.band == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
+            if (!bold && !w.openL && !w.openR && !w.openT && !w.openB) {
+                dl->AddRect(a, ImVec2(fmaxf(c.x, a.x + th), fmaxf(c.y, a.y + th)), col, 0, th);
+                continue;
             }
+            /* Draw the lines inside the piece; limit the inset to half the size of a small piece. */
+            float ix = fminf(lw / 2, (c.x - a.x) / 2), iy = fminf(lw / 2, (c.y - a.y) / 2);
+            float l = a.x + ix, r = c.x - ix, tp = a.y + iy, bt = c.y - iy;
+            float joinX = 0, unused;
+            bool joined = joins(w, &joinX), joinedIn = false;
+            for (size_t k = 0; w.openL && k < pieces.size(); k++) joinedIn = joinedIn || (pieces[k].next == (int)i && joins(pieces[k], &unused));
+            Seg segs[12];
+            int n = 0;
+            float x0 = w.openL ? a.x : l, x1 = w.openR ? (joined ? joinX : c.x) : r;
+            float y0 = w.openT ? a.y : tp, y1 = w.openB ? c.y : bt;
+            if (!w.openT) segs[n++] = { ImVec2(x0, tp), ImVec2(x1, tp) };
+            if (!w.openB) segs[n++] = { ImVec2(x0, bt), ImVec2(x1, bt) };
+            if (!w.openL) segs[n++] = { ImVec2(l, y0), ImVec2(l, y1) };
+            if (!w.openR) segs[n++] = { ImVec2(r, y0), ImVec2(r, y1) };
+            /* Hooks: a short stroke along an open side at each of its ends. */
+            if (w.openR && !joined) {
+                if (!w.openT) segs[n++] = { ImVec2(r, tp), ImVec2(r, tp + hook) };
+                if (!w.openB) segs[n++] = { ImVec2(r, bt), ImVec2(r, bt - hook) };
+            }
+            if (w.openL && !joinedIn) {
+                if (!w.openT) segs[n++] = { ImVec2(l, tp), ImVec2(l, tp + hook) };
+                if (!w.openB) segs[n++] = { ImVec2(l, bt), ImVec2(l, bt - hook) };
+            }
+            if (w.openT) {
+                if (!w.openL) segs[n++] = { ImVec2(l, tp), ImVec2(l + hook, tp) };
+                if (!w.openR) segs[n++] = { ImVec2(r, tp), ImVec2(r - hook, tp) };
+            }
+            if (w.openB) {
+                if (!w.openL) segs[n++] = { ImVec2(l, bt), ImVec2(l + hook, bt) };
+                if (!w.openR) segs[n++] = { ImVec2(r, bt), ImVec2(r - hook, bt) };
+            }
+            if (bold) {
+                for (int k = 0; k < n; k++) dl->AddLine(segs[k].a, segs[k].b, ui::WithAlpha(t.layer, 200), lw + th * 2);
+            }
+            for (int k = 0; k < n; k++) dl->AddLine(segs[k].a, segs[k].b, col, lw);
         }
     }
 
@@ -2460,7 +2640,7 @@ private:
     ImU32 bandColour(int i) const
     {
         const UiTokens& t = uiTokens();
-        return i == selBand ? t.accent : t.series[(i + 1) % 6];
+        return i == selBand ? t.accent : t.series[(bandRow(i) + 1) % 6];
     }
 
     /* Display line d as "line 115 (display 101)". */
@@ -2497,25 +2677,46 @@ private:
         if (m.prev && at > 0 && (size_t)at < size) textf(out + at, size - at, "%s", ts(TS_MARK_PREV_FRAME));
     }
 
-    /* Every mark on the gutter row nearest y (within one), joined for the status line. */
-    bool marksAtRow(int y, char* out, size_t size) const
+    /* The gutter row of the marks nearest screen y, within 3 px of the row, or -1. */
+    int markRowAt(float y) const
     {
-        int bestRow = -1, bestDist = 2;
+        int bestRow = -1;
+        float bestDist = ui::Px(3);
         for (const VdpRasterMark& m : raster.marks) {
             int r = rowOfDisplayLine(m.line - raster.firstLine);
-            int dist = r < 0 ? 99 : r > y ? r - y : y - r;
-            if (dist < bestDist) { bestRow = r; bestDist = dist; }
+            if (r < 0) continue;
+            float top = ovRowY + ovRowH * r, end = top + ovRowH;
+            float dist = y < top ? top - y : y > end ? y - end : 0;
+            if (dist <= bestDist && (bestRow < 0 || dist < bestDist)) { bestRow = r; bestDist = dist; }
         }
-        if (bestRow < 0) return false;
+        return bestRow;
+    }
+
+    /* Writes the text of every mark on gutter row y, separated by sep;
+    ** *band is the first band one of them starts, or -1. */
+    void marksAtRow(int y, const char* sep, char* out, size_t size, int* band) const
+    {
         size_t at = 0;
         out[0] = 0;
+        *band = -1;
         for (const VdpRasterMark& m : raster.marks) {
-            if (rowOfDisplayLine(m.line - raster.firstLine) != bestRow || at + 4 >= size) continue;
-            if (at) at += (size_t)textf(out + at, size - at, "  |  ");
+            if (rowOfDisplayLine(m.line - raster.firstLine) != y || at + 4 >= size) continue;
+            if (at) at += (size_t)textf(out + at, size - at, "%s", sep);
             markText(m, out + at, size - at);
             at = strlen(out);
+            if (*band < 0 && m.kind == VDP_RASTER_REG) *band = m.band;
         }
-        return true;
+    }
+
+    static bool recent(int at)
+    {
+        return ImGui::GetFrameCount() - at <= 1;
+    }
+
+    /* The band of the hovered mark or Splits card row, or -1. Its line is drawn thicker. */
+    int linkedBand() const
+    {
+        return recent(markHoverAt) ? markHoverBand : recent(cardHoverAt) ? cardHoverBand : -1;
     }
 
     void drawRaster(ImDrawList* dl, const ui::CanvasXf& xf) const
@@ -2523,18 +2724,27 @@ private:
         const UiTokens& t = uiTokens();
         float th = fmaxf(1.0f, ui::Px(1)), w = (float)ovWidth;
         if (!raster.valid) return;
-        bool split = raster.bands.size() > 1;
+        bool split = splitBands() > 1;
+        int linked = linkedBand();
         dl->PushClipRect(xf.clipMin, xf.clipMax, true);
-        for (size_t i = 0; split && i < raster.bands.size(); i++) {
-            const VdpBand& b = raster.bands[i];
-            ImU32 col = bandColour((int)i);
+        for (int k = 0; split && k < splitBands(); k++) {
+            int i = rowBand(k);
+            const VdpBand b = shownBand(i);
+            ImU32 col = bandColour(i);
+            float lw = i == linked ? th * 2 : th;
             int y0 = rowOfDisplayLine(b.first), y1 = rowOfDisplayLine(b.last);
             if (y0 < 0 || y1 < 0) continue;
             ImVec2 a = xf.toScreen(0, (float)y0), c = xf.toScreen(w, (float)(y1 + 1));
-            if ((int)i == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
+            if (i == selBand) dl->AddRectFilled(a, c, ui::WithAlpha(t.accent, 50));
+            if (i == 0 || beamLineStarts(i)) continue;
             /* Dashed where only the sprites' registers change: the background goes on. */
-            if (i > 0 && spriteOnlySplit(raster.bands[i - 1], b)) dashedLine(dl, a, c.x, ui::WithAlpha(col, 160), th);
-            else if (i > 0) dl->AddLine(ImVec2(a.x, a.y), ImVec2(c.x, a.y), col, th);
+            if (spriteOnlySplit(raster.bands[i - 1], b)) dashedLine(dl, a, c.x, ui::WithAlpha(col, 160), lw);
+            else dl->AddLine(ImVec2(a.x, a.y), ImVec2(c.x, a.y), col, lw);
+        }
+        int hoverRow = recent(markHoverAt) ? markHoverRow : -1;
+        if (hoverRow >= 0) {
+            float cy = floorf((xf.toScreen(0, (float)hoverRow).y + xf.toScreen(0, (float)(hoverRow + 1)).y) / 2);
+            dl->AddLine(ImVec2(xf.toScreen(0, 0).x, cy), ImVec2(xf.toScreen(w, 0).x, cy), ui::WithAlpha(t.text, 120), th);
         }
         dl->PopClipRect();
 
@@ -2542,6 +2752,8 @@ private:
         if (xf.gutterMax.x <= xf.gutterMin.x) return;
         float x1 = xf.gutterMax.x, x0 = x1 - ui::Px(10);
         ovMarkX = x1 - ui::Px(12);
+        ovRowY = xf.toScreen(0, 0).y;
+        ovRowH = xf.toScreen(0, 1).y - ovRowY;
         for (const VdpRasterMark& m : raster.marks) {
             int y = rowOfDisplayLine(m.line - raster.firstLine);
             if (y < 0) continue;
@@ -2553,9 +2765,11 @@ private:
                 else dl->AddTriangle(p1, p2, p3, t.text, th);
             }
             else {
-                ImU32 col = m.reg == 23 ? t.accent : m.reg == 2 ? t.series[1] : t.textSecondary;
+                /* A write that starts a band is drawn in the band's colour, like the band's line and Splits card row. */
+                ImU32 col = m.band >= 0 ? bandColour(m.band) : t.textSecondary;
                 if (m.prev) col = ui::WithAlpha(col, 120);
-                dl->AddLine(ImVec2(x0, cy), ImVec2(x1, cy), col, th * 2);
+                bool lit = m.band >= 0 && m.band == linked;
+                dl->AddLine(ImVec2(lit ? x0 - ui::Px(4) : x0, cy), ImVec2(x1, cy), col, lit ? th * 4 : th * 2);
             }
         }
     }
@@ -2714,17 +2928,20 @@ private:
     }
 
     /* The first display sample of display line d, in 544ths of a row (shift-0
-    ** rows are widened to 544 samples too); R#18 and R#25 by the line's band. */
+    ** rows are widened to 544 samples too), from the adjust the row was drawn with. */
     int outOrigin(const VdpDebugState* s, const VdpFrameShot* o, int d) const
     {
-        int adj = o->hAdjust;
-        int b = raster.valid && raster.lines > 0 ? vdpRasterBandAt(raster, d < 0 ? 0 : d >= raster.lines ? raster.lines - 1 : d) : -1;
-        if (b >= 0) {
-            /* As the emulated VDP's onScrModeChange works HAdjust out. */
-            const UInt8* r = raster.bands[b].regs;
-            adj = vdpSetAdjust(r[18], false) + ((r[25] & 0x08) ? 4 : 0);
-        }
-        return (8 + adj + (textLine(s, d) ? o->hAdjustSc0 : 0)) * 2;
+        int y = d + outFirstLine(s, o) - o->displayOffset;
+        if (y >= 0 && y < o->rows) return (8 + o->hAdj[y]) * 2;
+        return (8 + o->hAdjust + (textLine(s, d) ? o->hAdjustSc0 : 0)) * 2;
+    }
+
+    /* With Borders off the picture is the 512 samples after the standard 8-dot border. The display
+    ** area of a line starts outShift samples into it, or before it if negative. */
+    static const int OUT_CROP = 16;
+    int outShift(const VdpDebugState* s, const VdpFrameShot* o, int d) const
+    {
+        return outOrigin(s, o, d) - OUT_CROP;
     }
 
     static uint32_t argb1555ToRgba(UInt16 c)
@@ -2790,13 +3007,10 @@ private:
         outPic.img.assign((size_t)outPic.w * outPic.h, 0);
         outRowApprox.assign(outPic.h, 0);
         for (int d = 0; d < raster.lines; d++) {
-            int y = d + outFirstLine(s, o) - o->displayOffset, x0 = outOrigin(s, o, d);
+            int y = d + outFirstLine(s, o) - o->displayOffset;
             if (y < 0 || y >= o->rows) continue;
             outRowApprox[d] = !outRowLayer(o, y, layer, row.data());
-            for (int x = 0; x < 512; x++) {
-                int i = x0 + x;
-                outPic.img[(size_t)d * 512 + x] = i >= 0 && i < VDP_SHOT_WIDTH ? row[i] : 0;
-            }
+            memcpy(&outPic.img[(size_t)d * 512], &row[OUT_CROP], 512 * sizeof(uint32_t));
         }
     }
 
@@ -2807,7 +3021,7 @@ private:
         runs.clear();
         int bi = f.pinned && bandFocus(f) ? bandOfFocus(f) : -1;
         if (bi < 0) return;
-        const VdpBand& b = raster.bands[bi];
+        const VdpBand b = shownBand(bi);
         int top = f.kind == FOCUS_TILE ? f.b - ((f.b + b.regs[23]) & 7) : f.b, end = f.kind == FOCUS_TILE ? top + 8 : top + 1;
         for (int d = top > b.first ? top : b.first; d < end && d <= b.last; d++) {
             int y = rowOfDisplayLine(d);
@@ -2854,7 +3068,7 @@ private:
         if (!tab && (o == NULL || o->sprTabCount == 0)) return;
         typedef BoxRun Run;
         std::vector<Run> open;
-        int lines = tab ? scene.lines : raster.lines;
+        int lines = tab ? scene.lines : raster.lines, picW = tab ? 512 : outPic.w;
         for (int d = 0; d <= lines; d++) {
             for (Run& r : open) r.live = false;
             int rowState = 0, y = d < lines ? (tab ? d : rowOfDisplayLine(d)) : -1;
@@ -2863,7 +3077,7 @@ private:
             if (tab && fr != NULL) rowState = scene.lineState[d] == SS_EXACT ? SS_EXACT : VDP_SPR_ROW_APPROX;
             /* SPD or a blank screen on this row: the VDP draws no sprite. */
             if (fr != NULL && fr->off == NULL) {
-                int L = (d + fr->vscroll) & 0xff, org = outPicBorders && !tab ? outOrigin(s, o, d) : 0;
+                int L = (d + fr->vscroll) & 0xff, org = tab ? 0 : outPicBorders ? outOrigin(s, o, d) : outShift(s, o, d);
                 const VdpSpriteLine& ln = fr->line[L];
                 for (int k = 0; k < ln.count; k++) {
                     int n = ln.id[k], row = vdpSpriteRow(*fr, n, L);
@@ -2888,9 +3102,10 @@ private:
             }
             for (size_t i = 0; i < open.size();) {
                 if (open[i].live) { i++; continue; }
-                /* Sprites show only over the display, not on the borders. */
+                /* Clip the boxes to the display area, where sprites are visible, and to the picture. */
                 Run r = open[i];
-                int x0 = r.x0 > r.org ? r.x0 : r.org, x1 = r.x0 + r.w < r.org + 512 ? r.x0 + r.w : r.org + 512;
+                int lo = r.org > 0 ? r.org : 0, hi = r.org + 512 < picW ? r.org + 512 : picW;
+                int x0 = r.x0 > lo ? r.x0 : lo, x1 = r.x0 + r.w < hi ? r.x0 + r.w : hi;
                 r.x0 = x0;
                 r.w = x1 - x0;
                 if (r.w > 0) done.push_back(r);
@@ -2993,7 +3208,8 @@ private:
         int d = displayLineOfRow(y), st;
         const VdpSpriteFrame* fr = d >= 0 ? rowFrame(ovState, outShot, d, &st) : NULL;
         if (fr == NULL || fr->off != NULL) return -1;
-        int L = (d + fr->vscroll) & 0xff, dot = (x - (outPicBorders ? outOrigin(ovState, outShot, d) : 0)) >> 1;
+        int org = outPicBorders ? outOrigin(ovState, outShot, d) : outShift(ovState, outShot, d);
+        int L = (d + fr->vscroll) & 0xff, dot = (x - org) >> 1;
         if (dot < 0 || dot >= 256) return -1;
         int n = vdpSpriteAt(*fr, L, dot);
         if (n >= 0) {
@@ -3024,6 +3240,25 @@ private:
         else textf(out, size, ts(TS_LINE_SPRITES), all);
     }
 
+    /* The first image row the paused frame has not started to draw, or -1 if there is none. */
+    int beamImageRow() const
+    {
+        const VdpFrameShot* o = outShot;
+        if (o == NULL || o->ended) return -1;
+        int y = o->drawnRow + (o->drawnSamples > 0 ? 1 : 0);
+        if (!outPicBorders) y -= outFirstLine(ovState, o) - o->displayOffset;
+        if (y < 0) y = 0;
+        return y < outPic.h ? y : -1;
+    }
+
+    /* Whether the beam line is at the start of band i and replaces the band's own line. */
+    bool beamLineStarts(int i) const
+    {
+        if (i <= 0 || i >= (int)raster.bands.size() || !beamBetween(raster.bands[i - 1], raster.bands[i])) return false;
+        int beam = beamImageRow(), y = rowOfDisplayLine(raster.bands[i].first);
+        return beam >= 0 && y >= 0 && beam - y <= 1 && y - beam <= 1;
+    }
+
     static void outputOverlay(ImDrawList* dl, const ui::CanvasXf& xf, void* ref)
     {
         V99x8View* self = (V99x8View*)ref;
@@ -3035,15 +3270,13 @@ private:
         dl->PushClipRect(xf.clipMin, xf.clipMax, true);
         if (self->outDim) dl->AddRectFilled(top, end, ui::WithAlpha(t.layer, 150));
         /* Paused within a frame: from the row the VDP has drawn to on, the frame before. */
-        if (o != NULL && !o->ended) {
-            int y = o->drawnRow + (o->drawnSamples > 0 ? 1 : 0);
-            if (!self->outPicBorders) y -= self->outFirstLine(self->ovState, o) - o->displayOffset;
-            if (y < 0) y = 0;
-            if (y < self->outPic.h) {
-                ImVec2 a = xf.toScreen(0, (float)y);
-                hatch(dl, a, end, ui::WithAlpha(t.text, o->restMissing ? 90 : 50));
-                dl->AddLine(a, ImVec2(end.x, a.y), t.caution, th * 2);
-            }
+        int beam = self->beamImageRow();
+        float beamTh = recent(self->beamHoverAt) || self->beamLineStarts(self->linkedBand()) ? th * 4 : th * 2;
+        if (beam >= 0) {
+            ImVec2 a = xf.toScreen(0, (float)beam);
+            hatch(dl, a, end, ui::WithAlpha(t.text, o->restMissing ? 90 : 50));
+            dl->AddLine(a, ImVec2(end.x, a.y), t.caution, beamTh);
+            self->ovBeamY = a.y;
         }
         /* Rows the sprite split has only roughly, or not at all. */
         const std::vector<uint8_t>& rough = self->outRowApprox;
@@ -3067,6 +3300,10 @@ private:
         if (xf.gutterMax.x > xf.gutterMin.x) dl->AddRectFilled(xf.gutterMin, xf.gutterMax, t.controlFillPressed);
         if (self->outCounts && xf.gutterMax.x > xf.gutterMin.x) self->outputCountGutter(dl, xf);
         if (Sp3Panel::active(self->ovState)) self->sp3.screenOverlay(dl, xf, self->rasterMarks() ? ui::Px(12) : 0);
+        /* Extend the beam line through the marks column, where hovering it shows the same tooltip. */
+        if (beam >= 0 && self->rasterMarks()) {
+            dl->AddLine(ImVec2(xf.gutterMax.x - ui::Px(12), self->ovBeamY), ImVec2(top.x, self->ovBeamY), t.caution, beamTh);
+        }
         self->drawRaster(dl, xf);
     }
 
@@ -3084,7 +3321,7 @@ private:
         int row = outPicBorders ? h.y : h.y + outFirstLine(s, o) - o->displayOffset;
         int line = row + o->displayOffset;
         int d = line - outFirstLine(s, o);
-        int origin = outOrigin(s, o, d), x544 = outPicBorders ? h.x : h.x + origin;
+        int origin = outOrigin(s, o, d), x544 = outPicBorders ? h.x : h.x + OUT_CROP;
         uint32_t c = outPic.img[(size_t)h.y * outPic.w + h.x];
         int shift = row >= 0 && row < o->rows && o->shift[row] ? 1 : 0;
         int dot = (x544 - origin) >> (1 - shift), dots = 256 << shift;
@@ -3105,7 +3342,10 @@ private:
             ui::StatusText("%s", head);
             return;
         }
-        if (raster.bands.size() > 1) textf(where, sizeof(where), ts(TS_STATUS_AT_BAND), b->first, b->last, shortModeName(b->mode));
+        if (splitBands() > 1) {
+            const VdpBand shown = shownBand(bi);
+            textf(where, sizeof(where), ts(TS_STATUS_AT_BAND), shown.first, shown.last, shortModeName(b->mode));
+        }
         /* Paused: rows from drawnRow on are the frame before, but above the beam the log has this frame's registers. */
         int beamRow = raster.beamLine >= 0 ? raster.beamLine - o->displayOffset : o->rows;
         const char* why = NULL;
@@ -3182,9 +3422,7 @@ private:
         /* Without a new picture the last one stays, dimmed; one copied for another tab has no samples. */
         if (o != NULL && o->pixels) {
             char key[64];
-            /* The crop follows the bands' modes, which come with the raster log. */
-            snprintf(key, sizeof(key), "o%d/%d/%d/%u/%d/%d", outBorders, raster.lines, s->screenMode, outBorders ? 0u : shell::rasterVersion(),
-                     outBorders ? 0 : outFirstLine(s, o), layer);
+            snprintf(key, sizeof(key), "o%d/%d/%d/%d/%d", outBorders, raster.lines, s->screenMode, outBorders ? 0 : outFirstLine(s, o), layer);
             bool decoded = outPic.needsDecodeAt(ver, key);
             if (decoded) {
                 decodeOutput(s, o, layer);
@@ -3204,6 +3442,7 @@ private:
         ovSplitWidth = ay == 2 ? 512 : 256;
         if (sp3On) sp3Lines(s, o, sp3Counts);
 
+        ovBeamY = -FLT_MAX;
         ui::CanvasHit h = ui::Canvas("output", outPic.tex.id(), outPic.w, outPic.h, outCv, ImVec2(0, 0), outputOverlay, this);
         if (h.clickedEmpty) shell::releaseSelection();
         /* The status line says when the frame is missing, paused or stale. */
@@ -3219,17 +3458,37 @@ private:
         bool boxed = outBoxes || pinnedSpriteAttr(f) >= 0, boxing = boxed || outCounts;
         if (boxing && (o == NULL || o->sprTabCount == 0))
             ui::StatusText("%s", ts(!outCounts ? TS_OUT_BOXES_WAIT : boxed ? TS_OUT_BOXES_COUNTS_WAIT : TS_OUT_COUNTS_WAIT));
-        else if (boxing && o->sprTabLost > 0)
-            ui::StatusText("%s", ts(!outCounts ? TS_OUT_BOXES_LOST : boxed ? TS_OUT_BOXES_COUNTS_LOST : TS_OUT_COUNTS_LOST));
 
         /* The marks own the gutter's right edge; the sprite counts the rest. */
         char mt[1024];
-        bool onMarks = h.gutterY >= 0 && rasterMarks() && ImGui::GetIO().MousePos.x >= ovMarkX;
+        ImVec2 mouse = ImGui::GetIO().MousePos;
+        bool inMarks = h.gutterY >= 0 && rasterMarks() && mouse.x >= ovMarkX;
+        bool beam = (inMarks || h.valid) && fabsf(mouse.y - ovBeamY) <= ui::Px(3);
+        int markRow = inMarks ? markRowAt(mouse.y) : -1;
         int d = h.gutterY >= 0 ? displayLineOfRow(h.gutterY) : -1, st;
         const VdpSpriteFrame* gf = d >= 0 && outCounts ? rowFrame(s, o, d, &st) : NULL;
+        if (gf != NULL && gf->off != NULL) gf = NULL;
         outHoverAttr = -1;
-        if (onMarks && marksAtRow(h.gutterY, mt, sizeof(mt))) {
+        if (beam || markRow >= 0) {
+            int at = 0, over[2] = { markRow, beam };
+            if (beam) {
+                /* drawnRow and drawnSamples are also 0 while the beam is above the picture: show no line number then. */
+                char line[64] = "";
+                if (o->drawnRow > 0 || o->drawnSamples > 0) lineName(o->drawnRow + o->displayOffset - outFirstLine(s, o), line, sizeof(line));
+                at = textf(mt, sizeof(mt), "%s%s%s%s", line, line[0] ? "\n" : "", pausedText(o->restMissing != 0), markRow >= 0 ? "\n" : "");
+                beamHoverAt = ImGui::GetFrameCount();
+            }
+            if (markRow >= 0) marksAtRow(markRow, "\n", mt + at, sizeof(mt) - at, &markHoverBand);
+            steadyTooltip(markTip, ImHashData(over, sizeof(over), ImGui::GetID("##marks")), mt);
+        }
+        if (markRow >= 0) {
+            marksAtRow(markRow, "  |  ", mt, sizeof(mt), &markHoverBand);
             ui::StatusText("%s", mt);
+            markHoverRow = markRow;
+            markHoverAt = ImGui::GetFrameCount();
+        }
+        else if (beam && !h.clicked) {
+            /* Hovering the beam line shows only its tooltip; a click still pins what is under it. */
         }
         else if (gf != NULL) {
             lineSummary(*gf, d + gf->vscroll, drawLimitOf(*gf), mt, sizeof(mt));
@@ -3244,12 +3503,12 @@ private:
     ** the picture is not of the snapshot's frame, or is the frame before below the beam. */
     void sp3Lines(const VdpDebugState* s, const VdpFrameShot* o, bool counts)
     {
-        sp3.screenBegin(s, boxes, counts);
+        sp3.screenBegin(s, boxes, counts, outPic.w);
         bool same = o != NULL && !o->stale && (!raster.valid || o->frameStart == s->raster[0].frameStart);
         for (int d = 0; same && d < raster.lines; d++) {
             int bi = vdpRasterBandAt(raster, d), shot = d + outFirstLine(s, o) - o->displayOffset;
             bool drawn = bi >= 0 && (o->ended || shot < o->drawnRow);
-            sp3.screenLine(d, rowOfDisplayLine(d), outPicBorders ? outOrigin(s, o, d) : 0, drawn ? &raster.bands[bi] : NULL);
+            sp3.screenLine(d, rowOfDisplayLine(d), outPicBorders ? outOrigin(s, o, d) : outShift(s, o, d), drawn ? &raster.bands[bi] : NULL);
         }
     }
 
@@ -3285,32 +3544,59 @@ private:
         return b.mode >= 0 && !b.unknown;
     }
 
-    /* b only goes on from a below the beam: from the frame before, or with no frame before logged. */
-    static bool sameAcrossBeam(const VdpBand& a, const VdpBand& b)
+    static bool beamBetween(const VdpBand& a, const VdpBand& b)
+    {
+        return a.prev != b.prev || a.unknown != b.unknown;
+    }
+
+    /* b with a's values for what can differ between two frames without a register split: prev, unknown,
+    ** the FIL field, and the text split outside the text modes. */
+    static VdpBand onSideOf(const VdpBand& a, const VdpBand& b)
     {
         VdpBand c = b;
         c.prev = a.prev;
         c.unknown = a.unknown;
-        return vdpRasterSameKey(a, c);
+        c.field = a.field;
+        if (b.mode != 0 && b.mode != 13) c.textSplit = a.textSplit;
+        return c;
+    }
+
+    /* Whether b continues a below the beam: same key, but from the previous frame or with no previous frame logged. */
+    static bool sameAcrossBeam(const VdpBand& a, const VdpBand& b)
+    {
+        return beamBetween(a, b) && vdpRasterSameKey(a, onSideOf(a, b));
     }
 
     /* As sameAcrossBeam, but b may also differ from a in the sprite registers. */
     static bool spriteOnlyAcrossBeam(const VdpBand& a, const VdpBand& b)
     {
-        VdpBand c = b;
-        c.prev = a.prev;
-        c.unknown = a.unknown;
-        return spriteOnlySplit(a, c);
+        return spriteOnlySplit(a, beamBetween(a, b) ? onSideOf(a, b) : b);
     }
 
     /* The bands the frame is split into, a band going on across the beam counted once. */
     int splitBands() const
     {
-        int n = 0;
-        for (size_t i = 0; i < raster.bands.size(); i++) {
-            if (i == 0 || !sameAcrossBeam(raster.bands[i - 1], raster.bands[i])) n++;
-        }
-        return n;
+        return (int)raster.bands.size() - (beamJoin > 0 ? 1 : 0);
+    }
+
+    /* Band i's row when a band split by the beam counts as one, and the first band of row k. */
+    int bandRow(int i) const
+    {
+        return beamJoin > 0 && i >= beamJoin ? i - 1 : i;
+    }
+
+    int rowBand(int k) const
+    {
+        return beamJoin > 0 && k >= beamJoin ? k + 1 : k;
+    }
+
+    /* Band i with all its lines, on both sides of the beam. */
+    VdpBand shownBand(int i) const
+    {
+        int first = rowBand(bandRow(i));
+        VdpBand b = raster.bands[first];
+        if (first + 1 == beamJoin) b.last = raster.bands[beamJoin].last;
+        return b;
     }
 
     /* ---- Page strip ---- */
@@ -3368,7 +3654,6 @@ private:
     std::vector<StripRow>  stripRows;
     std::vector<int>       stripPos;               /* the thumbnails in the order the rows show them */
     std::vector<char>      stripStart;             /* by position: the first of its group */
-    std::vector<int>       stripRuns;
     VdpImage               stripPage;
     std::vector<UInt8>     stripPrev;              /* the VRAM the pictures were decoded from */
     bool                   stripPrevValid = false;
@@ -3971,7 +4256,7 @@ private:
             /* Each line from the table it was laid out from, as Output's boxes. */
             for (int d = 0; d < lines;) {
                 int fi = scene.lineFrame[d], e = d;
-                bool shown = fi >= 0 && !scene.lineOff[d] && scene.lineState[d] != SS_NONE && scene.lineState[d] != SS_LOST;
+                bool shown = fi >= 0 && !scene.lineOff[d] && scene.lineState[d] != SS_NONE;
                 while (e + 1 < lines && scene.lineFrame[e + 1] == fi && scene.lineOff[e + 1] == scene.lineOff[d] &&
                        scene.lineState[e + 1] == scene.lineState[d]) e++;
                 if (!shown) {
@@ -4269,6 +4554,17 @@ private:
         status[0] = 0;
         ui::PushFont(UI_FONT_BODY);
         float clipL = dl->GetClipRectMin().x, clipR = dl->GetClipRectMax().x;
+        /* Thumbnail j of row r at y: its picture's top left and size. */
+        auto thumb = [&](const StripRow& r, int j, float y, ImVec2* a, float* iw, float* ih) {
+            const StripItem& it = stripItems[stripPos[j]];
+            float x = origin.x + stripItemX(j - r.first, tw);
+            float tvW = (float)it.w * it.ax, tvH = (float)it.h * it.ay, sc = fminf(tw / tvW, tw / tvH);
+            *iw = floorf(tvW * sc);
+            *ih = floorf(tvH * sc);
+            *a = ImVec2(floorf(x + (tw - *iw) / 2), y);
+        };
+        std::vector<WindowPiece> windows;
+        int windowsGroup = -1, windowsBank = -2;
         for (const StripRow& r : rows) {
             /* Each group's lines and mode over its thumbnails, kept at the left edge while it scrolls by. */
             for (int j = r.first; r.head && j < r.first + r.count; j++) {
@@ -4291,9 +4587,10 @@ private:
                 float x = origin.x + stripItemX(j - r.first, tw);
                 if (x + tw <= clipL || x >= clipR) continue;
                 const StripGroup* g = it.group < STRIP_GROUPS ? &stripGroups[it.group] : NULL;
-                float tvW = (float)it.w * it.ax, tvH = (float)it.h * it.ay, sc = fminf(tw / tvW, tw / tvH);
-                float iw = floorf(tvW * sc), ih = floorf(tvH * sc);
-                ImVec2 a(floorf(x + (tw - iw) / 2), y), b(a.x + iw, a.y + ih);
+                ImVec2 a;
+                float iw, ih;
+                thumb(r, j, y, &a, &iw, &ih);
+                ImVec2 b(a.x + iw, a.y + ih);
                 ViewPicture* pic = it.pic;
                 if (it.kind == SI_SPRITES || transparent0) drawCheckerRect(dl, a, b);
                 if (pic->tex.id() && pic->h > 0) {
@@ -4303,20 +4600,25 @@ private:
                     /* Where 192 or 212 displayed lines end, and the rows and columns each band reads here. */
                     float ly = floorf(a.y + ih * layoutLines(s, g->regs) / 256);
                     dl->AddLine(ImVec2(a.x, ly), ImVec2(b.x, ly), ui::WithAlpha(t.textTertiary, 140), th);
-                    for (size_t i = 0; (stripMixed || raster.bands.size() > 1) && i < raster.bands.size(); i++) {
-                        const VdpBand& bd = raster.bands[i];
-                        int seg[12], n = vdpRasterBandCols(bd, seg);
-                        if (!showsPage(seg, n, it.page) || !vdpGroupHasBand(*g, bd) || !bandShowsBank(bd, it.bank)) continue;
-                        vdpRasterBandRows(s, bd, it.page, stripRuns);
-                        for (int k = 0; k < n; k++) {
-                            if (seg[k * 3] != it.page) continue;
-                            float x0 = floorf(a.x + iw * seg[k * 3 + 1] / 256), x1 = floorf(a.x + iw * seg[k * 3 + 2] / 256);
-                            for (size_t q = 0; q + 1 < stripRuns.size(); q += 2) {
-                                float y0 = floorf(a.y + ih * stripRuns[q] / 256), y1 = floorf(a.y + ih * stripRuns[q + 1] / 256);
-                                dl->AddRect(ImVec2(x0, y0), ImVec2(fmaxf(x1, x0 + th), fmaxf(y1, y0 + th)), bandColour((int)i), 0, th);
-                            }
-                        }
+                    if (it.group != windowsGroup || it.bank != windowsBank) {
+                        windowPieces(s, g, it.bank, !stripMixed, windows);
+                        windowsGroup = it.group;
+                        windowsBank = it.bank;
                     }
+                    /* Place a page at its thumbnail, if this row has one for the same group and bank. */
+                    auto at = [&](int page, int col, int row, ImVec2* pos) {
+                        for (int k = r.first; k < r.first + r.count; k++) {
+                            const StripItem& o = stripItems[stripPos[k]];
+                            if (o.kind != SI_PAGE || o.group != it.group || o.bank != it.bank || o.page != page) continue;
+                            ImVec2 oa;
+                            float ow, oh;
+                            thumb(r, k, y, &oa, &ow, &oh);
+                            *pos = ImVec2(floorf(oa.x + ow * col / 256), floorf(oa.y + oh * row / 256));
+                            return true;
+                        }
+                        return false;
+                    };
+                    drawWindows(dl, windows, it.page, at, th, splitBands() == 1, false);
                 }
                 if (it.kind == SI_PATGEN && g && (g->mode == 2 || g->mode == 4)) {
                     int blocks = it.v1 / 64;
@@ -4347,11 +4649,11 @@ private:
                 float eye = shown && ui::HasIcons() ? ui::Px(18) : 0;
                 char bandLines[64] = "";
                 size_t bl = 0;
-                for (size_t i = 0; it.kind == SI_PAGE && !stripMixed && raster.bands.size() > 1 && i < raster.bands.size(); i++) {
-                    const VdpBand& bd = raster.bands[i];
+                for (int k = 0; it.kind == SI_PAGE && !stripMixed && splitBands() > 1 && k < splitBands(); k++) {
+                    const VdpBand bd = shownBand(rowBand(k));
                     int seg[12], n = vdpRasterBandCols(bd, seg);
                     if (!showsPage(seg, n, it.page) || !bandShowsBank(bd, it.bank)) continue;
-                    dl->AddCircleFilled(ImVec2(lx + dot, cy), dot, bandColour((int)i));
+                    dl->AddCircleFilled(ImVec2(lx + dot, cy), dot, bandColour(rowBand(k)));
                     lx += dot * 2 + ui::Px(3);
                     if (bl < sizeof(bandLines)) {
                         bl += (size_t)(bd.first == bd.last ? snprintf(bandLines + bl, sizeof(bandLines) - bl, "%s%d", bl ? ", " : "", bd.first)
@@ -4847,7 +5149,7 @@ private:
     bool sceneShows(int d) const
     {
         if (d < 0 || d >= (int)scene.lineFrame.size() || scene.lineFrame[d] < 0 || scene.lineOff[d]) return false;
-        return scene.lineState[d] != SS_NONE && scene.lineState[d] != SS_LOST;
+        return scene.lineState[d] != SS_NONE;
     }
 
     /* Any displayed line in SCREEN 6 or 7: the placement is 512 dots wide. */
@@ -4865,12 +5167,6 @@ private:
         return sprSelSet && sprSel.sizeKey < 32 ? 8 : 16;
     }
 
-    /* The line row's tile scale for an attribute tile scale: whole, so every dot is as wide. */
-    static float sprLineScale(float t)
-    {
-        return fmaxf(floorf(ImGui::GetStyle().FontScaleDpi + 0.5f), floorf(t * 0.75f));
-    }
-
     /* Pattern cells a row in rowW px, tile px across: a power of two up to the sheet's row, so rows start on round numbers. */
     int sprPatCols(float tile, float rowW) const
     {
@@ -4879,33 +5175,66 @@ private:
         return cols;
     }
 
-    /* The patterns' two heading lines. */
-    static float sprPatTitleH()
+    /* The magnifier's own width: the line labels, the picture, then each row's colour and flags. */
+    float sprMagW(float sc) const
     {
-        return ImGui::GetTextLineHeight() * 2 + ui::Px(6);
+        return sprMagLabelW() + sprTileDots() * sc + ui::Px(8) + ui::Px(14) + ui::Px(44);
     }
 
-    /* A part's size at a scale, its title included; the patterns wrap in rowW. */
-    ImVec2 sprPartSize(int part, float sc, float rowW) const
+    /* The tallest text sprWhy gives, wrapped in w px. */
+    static float sprWhyH(float w)
     {
-        float title = ImGui::GetTextLineHeight() + ui::Px(6);
-        float lh = ImGui::GetTextLineHeight();
+        static const ToolStringId texts[] = { TS_SPR_WHY_AFTER, TS_SPR_WHY_OFF_SCREEN, TS_SPR_WHY_OTHER_TABLE, TS_SPR_WHY_CC,
+                                              TS_SPR_WHY_EMPTY, TS_SPR_WHY_COLOUR0_MSX1, TS_SPR_WHY_COLOUR0 };
+        char text[512];
+        float h = 0;
+        for (int i = -3; i < (int)IM_ARRAYSIZE(texts); i++) {
+            int at = i == -3 ? textf(text, sizeof(text), ts(TS_SPR_WHY_TERMINATOR), 216) :
+                     i == -2 ? textf(text, sizeof(text), ts(TS_SPR_WHY_OFF), ts(TS_SPR_OFF_BLANKED)) :
+                     i == -1 ? textf(text, sizeof(text), ts(TS_SPR_WHY_DROPPED), 10, 15, 200, 205, 8) : textf(text, sizeof(text), "%s", ts(texts[i]));
+            textf(text + at, sizeof(text) - at, "%s", ts(TS_SPR_WHY_COLLIDES));
+            h = fmaxf(h, ImGui::CalcTextSize(text, NULL, false, w).y);
+        }
+        return h;
+    }
+
+    /* A part's size at a scale, its title included, in the w px its column has. */
+    ImVec2 sprPartSize(int part, float sc, float w) const
+    {
+        float title = partTitleH(), lh = ImGui::GetTextLineHeight(), tile = sprTileDots() * sc;
         if (part == SPT_PLACE) return ImVec2(sprBandsW() + 256 * sc, title + scene.lines * sc);
-        if (part == SPT_ATTRS) {
-            float tile = sprTileDots() * sc, tileL = sprTileDots() * sprLineScale(sc);
-            float grid = 4 * (lh + tile + ui::Px(6)), lineRow = ui::Px(10) + lh + ui::Px(4) + lh + tileL + lh;
-            return ImVec2(8 * (tile + ui::Px(4)), title + grid + lineRow);
-        }
-        if (part == SPT_MAG) {
-            float grid = sprTileDots() * sc;
-            return ImVec2(sprMagLabelW() + grid + ui::Px(8) + ui::Px(14) + ui::Px(44), title + grid + ui::Px(8) + lh * 3);
-        }
-        if (part == SPT_PATS) {
-            float tile = sprTileDots() * sc;
-            int cols = sprPatCols(tile, rowW), count = sprTileDots() == 16 ? 64 : 256, rows = (count + cols - 1) / cols;
-            return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), sprPatTitleH() + rows * sprPatPitch(tile));
-        }
-        return ImVec2(0, 0);
+        if (part == SPT_LINE) return ImVec2(fmaxf(w, lineRowCellsW(8, tile)), lineRowH(tile));
+        if (part == SPT_ATTRS) return ImVec2(8 * (tile + ui::Px(4)) - ui::Px(4), title + 4 * (lh + tile + ui::Px(6)) - ui::Px(6));
+        /* A pattern's users take up to three lines under it. */
+        if (part == SPT_MAG) return ImVec2(fmaxf(w, sprMagW(sc)), lh + title + tile + ui::Px(8) + fmaxf(lh * 3, sprWhyH(w)));
+        int cols = sprPatCols(tile, w), count = sprTileDots() == 16 ? 64 : 256, rows = (count + cols - 1) / cols;
+        return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), title + rows * sprPatPitch(tile));
+    }
+
+    /* A part's cells and the dots of one. */
+    void sprPartCells(int part, const SprLayout& L, int* cols, int* rows, ImVec2* dots) const
+    {
+        int size = sprTileDots();
+        *cols = part == SPT_LINE ? lineRowCells(L.size[part].x, size * L.scale[part]) : part == SPT_ATTRS ? 8 : part == SPT_PATS ? L.patCols : 1;
+        *rows = part == SPT_LINE ? 2 : part == SPT_ATTRS ? 4 : part == SPT_PATS ? ((size == 16 ? 64 : 256) + L.patCols - 1) / L.patCols : 1;
+        *dots = part == SPT_PLACE ? ImVec2(256, (float)scene.lines) : ImVec2((float)size, (float)size);
+    }
+
+    /* The first dot of a part's cell, from the part's corner. */
+    ImVec2 sprCellAt(int part, const SprLayout& L, int col, int row) const
+    {
+        float lh = ImGui::GetTextLineHeight(), y = partTitleH() + lh, tile = sprTileDots() * L.scale[part];
+        if (part == SPT_PLACE) return ImVec2(sprBandsW(), partTitleH());
+        if (part == SPT_MAG) return ImVec2(sprMagLabelW(), y);
+        if (part == SPT_LINE) return ImVec2(col * lineRowCellW(tile), lineRowTileY(row, tile));
+        return ImVec2(col * (tile + ui::Px(4)), y + floorf(row * (part == SPT_PATS ? sprPatPitch(tile) : lh + tile + ui::Px(6))));
+    }
+
+    /* How wide a part is without the room its text has to the right. */
+    float sprPartOwnW(int part, const SprLayout& L) const
+    {
+        if (part == SPT_MAG) return sprMagW(L.scale[SPT_MAG]);
+        return part == SPT_PATS ? L.patCols * (sprTileDots() * L.scale[SPT_PATS] + ui::Px(4)) - ui::Px(4) : L.size[part].x;
     }
 
     /* The heat and count bands left of the placement. */
@@ -4914,85 +5243,72 @@ private:
         return ui::Px(6) + ui::Px(2) + ui::Px(24) + ui::Px(4);
     }
 
-    /* The parts at zoom N: placement N px a dot, attributes as wide, patterns as large as the attributes
-    ** (wrapped in the width left), the magnifier half as wide; in the widest tier that fits W (all but the
-    ** patterns on one row; placement and attributes on one; each under the other, wider than W if need be). */
+    /* The parts at zoom N: placement N px a dot, attributes as wide, patterns and the line row as large as the attributes,
+    ** the magnifier half as wide. Tier 1: three columns, the patterns under the last two; 2: two
+    ** columns, the magnifier and patterns under the others; 3: one, wider than W if need be. */
     SprLayout sprLayoutAt(float W, int N) const
     {
-        bool has[SPT_COUNT];
-        float sc[SPT_COUNT];
-        int size = sprTileDots();
-        for (int p = 0; p < SPT_COUNT; p++) has[p] = p == SPT_PLACE || sprSelSet;
-        sc[SPT_PLACE] = (float)N;
-        sc[SPT_ATTRS] = 32.0f * N / size;
-        sc[SPT_MAG]   = fmaxf(6.0f, 128.0f * N / size);
-        sc[SPT_PATS]  = sc[SPT_ATTRS];
-        float gap = ui::Px(12);
-        auto w = [&](int p) { return has[p] ? sprPartSize(p, sc[p], W).x : 0.0f; };
-        auto row = [&](int a, int b, int c) {
-            float x = 0;
-            int n = 0;
-            for (int p : { a, b, c }) {
-                if (p >= 0 && has[p]) { x += w(p); n++; }
-            }
-            return x + gap * (n > 1 ? n - 1 : 0);
-        };
         SprLayout L = {};
-        if (row(SPT_PLACE, SPT_ATTRS, SPT_MAG) <= W) L.tier = 1;
-        else if (row(SPT_PLACE, SPT_ATTRS, -1) <= W && w(SPT_MAG) <= W) L.tier = 2;
-        else L.tier = 3;
-        for (int p = 0; p < SPT_COUNT; p++) {
-            L.scale[p] = has[p] ? sc[p] : 0;
-            L.size[p] = has[p] ? sprPartSize(p, L.scale[p], W) : ImVec2(0, 0);
+        int size = sprTileDots();
+        float gap = partGap().x, tile = 32.0f * N;
+        L.scale[SPT_PLACE] = (float)N;
+        L.size[SPT_PLACE] = sprPartSize(SPT_PLACE, (float)N, W);
+        L.tier = 1;
+        L.width = L.size[SPT_PLACE].x;
+        L.height = L.fitH = L.size[SPT_PLACE].y;
+        if (!sprSelSet) return L;
+        L.scale[SPT_ATTRS] = L.scale[SPT_PATS] = L.scale[SPT_LINE] = tile / size;
+        L.scale[SPT_MAG]   = fmaxf(6.0f, 128.0f * N / size);
+        float place = L.size[SPT_PLACE].x, attrs = sprPartSize(SPT_ATTRS, L.scale[SPT_ATTRS], W).x, mag = sprMagW(L.scale[SPT_MAG]);
+        float left = fmaxf(place, mag);
+        L.tier = place + gap + attrs + gap + mag <= W ? 1 : left + gap + attrs <= W ? 2 : 3;
+        /* The right column's x, and the width each part has: the last one in a row has all up to W. */
+        if (L.tier == 1) left = place;
+        /* Wider where there is room for the line row's second line. */
+        float spare = W - left - gap - attrs - (L.tier == 1 ? gap + mag : 0);
+        if (L.tier < 3) left += fmaxf(0, fminf(lineRowHeadW() - left, floorf(spare)));
+        float x = L.tier == 3 ? 0 : left + gap, magX = L.tier == 1 ? x + attrs + gap : 0;
+        float room[SPT_COUNT];
+        room[SPT_LINE] = L.tier == 3 ? W : x - gap;
+        room[SPT_MAG] = L.tier == 2 ? left : W - magX;
+        room[SPT_ATTRS] = room[SPT_PATS] = W - x;
+        for (int p : { SPT_LINE, SPT_ATTRS, SPT_MAG, SPT_PATS }) L.size[p] = sprPartSize(p, L.scale[p], room[p]);
+        L.patCols = sprPatCols(tile, room[SPT_PATS]);
+        L.width = L.tier == 1 ? magX + mag : L.tier == 2 ? x + attrs : fmaxf(attrs, left);
+        /* The patterns' heading runs to W. */
+        L.size[SPT_PATS].x = fmaxf(L.size[SPT_PATS].x, room[SPT_PATS]);
+        float y;
+        if (L.tier == 1) {
+            y = fmaxf(stackParts({ SPT_ATTRS }, x, 0, L.size, L.at), stackParts({ SPT_MAG }, magX, 0, L.size, L.at));
+            y = fmaxf(stackParts({ SPT_PLACE, SPT_LINE }, 0, 0, L.size, L.at), stackParts({ SPT_PATS }, x, y, L.size, L.at));
         }
-        /* Rows of parts, left to right; the patterns beside the magnifier when half a sheet row fits there. */
-        std::vector<std::vector<int>> rows;
-        float tile = size * sc[SPT_PATS], patW = W, beside = W - L.size[SPT_MAG].x - gap;
-        if (L.tier == 1) rows = { { SPT_PLACE, SPT_ATTRS, SPT_MAG }, { SPT_PATS } };
-        else if (L.tier == 2 && sprPatCols(tile, beside) >= (size == 16 ? 8 : 16)) {
-            rows = { { SPT_PLACE, SPT_ATTRS }, { SPT_MAG, SPT_PATS } };
-            patW = beside;
+        else if (L.tier == 2) {
+            y = stackRows({ SPT_PLACE, SPT_LINE }, { SPT_ATTRS }, SPT_MAG, SPT_PATS, false, x, L.size, L.at);
         }
-        else if (L.tier == 2) rows = { { SPT_PLACE, SPT_ATTRS }, { SPT_MAG }, { SPT_PATS } };
-        else rows = { { SPT_PLACE }, { SPT_ATTRS }, { SPT_MAG }, { SPT_PATS } };
-        if (has[SPT_PATS]) {
-            L.size[SPT_PATS] = sprPartSize(SPT_PATS, sc[SPT_PATS], patW);
-            L.patCols = sprPatCols(tile, patW);
-        }
-        float y = 0;
-        for (const std::vector<int>& r : rows) {
-            float x = 0, h = 0;
-            for (int p : r) {
-                if (!has[p]) continue;
-                L.at[p] = ImVec2(x, y);
-                x += L.size[p].x + gap;
-                h = fmaxf(h, L.size[p].y);
-            }
-            if (h > 0) {
-                y += h + gap;
-                L.width = fmaxf(L.width, x - gap);
-            }
-        }
-        L.height = y > 0 ? y - gap : 0;
+        else y = stackParts({ SPT_PLACE, SPT_LINE, SPT_ATTRS, SPT_MAG, SPT_PATS }, 0, 0, L.size, L.at);
+        L.height = y - partGap().y;
         /* What Fit fits: every other part and the patterns' first row. */
         for (int p = 0; p < SPT_COUNT; p++) {
-            if (has[p]) L.fitH = fmaxf(L.fitH, p == SPT_PATS ? L.at[p].y + sprPatTitleH() + sprPatPitch(tile) : L.at[p].y + L.size[p].y);
+            L.fitH = fmaxf(L.fitH, p == SPT_PATS ? L.at[p].y + partTitleH() + sprPatPitch(tile) : L.at[p].y + L.size[p].y);
         }
         return L;
     }
 
     /* Fit: the largest whole zoom whose layout fits W, and H down to the patterns' first row; else the
-    ** largest that fits W; looked for again only when what the layouts depend on changed. */
+    ** largest from 2 up that fits W in more than one column, else in any, else 1; looked for again only
+    ** when what the layouts depend on changed. */
     int sprFitZoom(float W, float H)
     {
         float key[7] = { W, H, (float)scene.lines, (float)sprTileDots(), sprSelSet ? 1.0f : 0.0f, ImGui::GetTextLineHeight(), ui::Px(100) };
-        if (sprFitN > 0 && memcmp(key, sprFitKey, sizeof(key)) == 0) return sprFitN;
+        const char* lang = ts(TS_SPR_TAB_MAG_HINT);
+        if (sprFitN > 0 && sprFitLang == lang && memcmp(key, sprFitKey, sizeof(key)) == 0) return sprFitN;
+        sprFitLang = lang;
         memcpy(sprFitKey, key, sizeof(key));
         int n = 0;
-        for (int pass = 0; pass < 2 && n == 0; pass++) {
+        for (int pass = 0; pass < 3 && n == 0; pass++) {
             for (int N = 32; N > 1 && n == 0; N--) {
                 SprLayout L = sprLayoutAt(W, N);
-                if (L.width <= W && (pass == 1 || L.fitH + ui::Px(8) <= H)) n = N;
+                if (L.width <= W && (pass == 2 || (pass == 1 ? L.tier < 3 : L.fitH + ui::Px(8) <= H))) n = N;
             }
         }
         sprFitN = n > 0 ? n : 1;
@@ -5014,7 +5330,8 @@ private:
         sprRingSeq = o->seq;
         uint8_t bits[30] = {};
         for (int d = 0; d < scene.lines && d < 240; d++) {
-            const VdpSpriteFrame* fr = sceneShows(d) ? sceneFrame(d) : NULL;
+            /* A held scene's own picture has been counted. */
+            const VdpSpriteFrame* fr = !sceneHeld && sceneShows(d) ? sceneFrame(d) : NULL;
             if (fr != NULL && fr->line[(d + fr->vscroll) & 0xff].count > fr->limit) bits[d >> 3] |= (uint8_t)(1 << (d & 7));
         }
         if (sprRingLen == SPR_RING) {
@@ -5129,17 +5446,13 @@ private:
     }
 
     /* The heat and count bands and the placement, at a; hover and pins. */
-    void sprDrawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, float p)
+    void sprDrawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, float p, float partW)
     {
         const UiTokens& t = uiTokens();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, ts(TS_SPR_TAB_PLACE));
-        float tw = ImGui::CalcTextSize(ts(TS_SPR_TAB_PLACE)).x;
-        ui::PopFont();
-        dl->AddText(ImVec2(at.x + tw + ui::Px(8), at.y), t.textSecondary, ts(TS_SPR_TAB_PLACE_SUB));
-        float y0 = floorf(at.y + lh + ui::Px(6)), heatX = at.x, countX = heatX + ui::Px(6) + ui::Px(2), countW = ui::Px(24);
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_PLACE));
+        float y0 = floorf(at.y + partTitleH()), heatX = at.x, countX = heatX + ui::Px(6) + ui::Px(2), countW = ui::Px(24);
         ImVec2 img(at.x + sprBandsW(), y0);
         int lines = scene.lines;
         sprRenderPlace(s);
@@ -5161,7 +5474,7 @@ private:
                 if (c > 0) dl->AddRectFilled(ImVec2(countX, ya), ImVec2(countX + len, yb), c > fr->limit ? t.critical : t.textSecondary);
             }
             /* How the line's table is known, at the band's right edge. */
-            ImU32 mark = st == SS_APPROX ? t.caution : st == SS_FALLBACK ? ui::WithAlpha(t.textTertiary, 140) : st == SS_LOST || st == SS_NONE ?
+            ImU32 mark = st == SS_APPROX ? t.caution : st == SS_FALLBACK ? ui::WithAlpha(t.textTertiary, 140) : st == SS_NONE ?
                          ui::WithAlpha(t.caution, 120) : (d < (int)scene.lineOff.size() && scene.lineOff[d]) ? ui::WithAlpha(t.textTertiary, 90) : 0;
             if (mark && (fr != NULL || st != SS_FALLBACK)) dl->AddRectFilled(ImVec2(countX + countW - ui::Px(2), ya), ImVec2(countX + countW, yb), mark);
             if (linePal.valid && d < (int)linePal.lineState.size() && linePal.lineState[d] == VDP_SPR_ROW_APPROX) {
@@ -5378,8 +5691,9 @@ private:
         char notes[6][384];
         int n = 0;
         if (!scene.slots.empty() && sprSelSet && !sprSelKept && sprView.slot < 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_NOT_KEPT), sprSel.attr);
-        if (scene.approx > 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_APPROX), scene.approx);
-        if (scene.lost > 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_LOST), scene.lost);
+        /* Running, the last count stays as a recent fact, so it does not blink; paused, only this picture's. */
+        int approx = emulatorGetState() == EMU_RUNNING && sprApproxRecent() ? sprApproxHeld : scene.approx;
+        if (approx > 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_APPROX), approx);
         if (vdpGetNoSpritesLimit()) textf(notes[n++], sizeof(notes[0]), "%s", ts(TS_SPR_TAB_NO_LIMIT));
         if (!vdpGetSpritesEnable()) textf(notes[n++], sizeof(notes[0]), "%s", ts(TS_SPR_NOTE_HIDDEN));
         char line[512] = "", all[2048] = "";
@@ -5471,7 +5785,7 @@ private:
     }
 
     /* The 32 attributes of the selected table as pictures, what happens to each row drawn
-    ** over them; under them the hovered line's sprites in the order the VDP checks them. */
+    ** over them. */
     void sprDrawAttrs(const VdpDebugState* s, Focus& f, ImVec2 at, float t, float partW)
     {
         const UiTokens& t_ = uiTokens();
@@ -5480,16 +5794,14 @@ private:
         bool versions = sprSlotSel >= 0 ? scene.slots[sprSlotSel].versions : sprSelSlot.versions;
         ImDrawList* dl = ImGui::GetWindowDrawList();
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight(), tile = fr.size * t, cellW = tile + ui::Px(4);
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t_.text, ts(TS_SPR_TAB_ATTRS));
-        ui::PopFont();
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_ATTRS));
         int ids[32];
         for (int n = 0; n < 32; n++) ids[n] = n;
         sprNotePatterns();
         sprRenderTiles(s, fr, ids, 32, 8, sprAtlasPic, &sprAtlasHash);
         int pinAttr = pinnedSpriteAttr(f), pinN = pinAttr >= 0 ? f.a : -1;
         bool pinHere = pinAttr >= 0 && (pinAttr & ~0x7f) == sprSel.attr;
-        float y0 = floorf(at.y + lh + ui::Px(6));
+        float y0 = floorf(at.y + partTitleH());
         for (int n = 0; n < 32; n++) {
             float x = at.x + (n % 8) * cellW, y = y0 + floorf((n / 8) * (lh + tile + ui::Px(6)));
             ImVec2 a(x, y + lh), b(x + tile, y + lh + tile);
@@ -5598,7 +5910,6 @@ private:
                 ui::StatusText(ts(TS_STATUS_SPRITE), n, sp.y, sp.x, sp.pattern, 0, sp.attrAddr, "");
             }
         }
-        sprDrawLineRow(s, f, ImVec2(at.x, floorf(y0 + 4 * (lh + tile + ui::Px(6)) + ui::Px(10))), sprLineScale(t), partW);
     }
 
     /* The line row forgets the lines it held: a table picked, the chip, machine, state or line count changed. */
@@ -5648,15 +5959,15 @@ private:
         int slot = slotOfAttr(pinAttr, sprPinLine);
         const SprAgg* pag = slot >= 0 ? &scene.agg[(size_t)slot * 32 + f.a] : NULL;
         if (pag == NULL && pinAttr >= 0 && sprSlotSel < 0 && sprSelKept && (pinAttr & ~0x7f) == sprSel.attr) pag = &sprSelAgg[f.a];
-        if (pag != NULL) {
+        if (pag != NULL && (pag->firstDropped >= 0 || sprPinLine >= 0)) {
             *why = pag->firstDropped >= 0 ? ROW_PIN_DROP : ROW_PIN;
             return pag->firstDropped >= 0 ? pag->firstDropped : sprPinLine;
         }
         *why = sprLineAutoOver ? ROW_OVER : ROW_BUSIEST;
         if (sprView.fr == NULL) return -1;
-        /* The shown table away from the line for a quarter second: picked again at once. */
+        /* No sprite of the shown table on the line for a quarter second: picked again at once. */
         if (sprLineAuto >= 0 && sprLineAuto < scene.lines && now - sprLineAutoAt < 1.0) {
-            if (lineRowCount(sprLineAuto) >= 0) sprLineAutoGone = -1;
+            if (lineRowCount(sprLineAuto) > 0) sprLineAutoGone = -1;
             else if (sprLineAutoGone < 0) sprLineAutoGone = now;
             if (sprLineAutoGone < 0 || now - sprLineAutoGone < 0.25) return sprLineAuto;
         }
@@ -5677,9 +5988,10 @@ private:
     }
 
     /* The sprites in range of the line lineRowPick gives, in the order the VDP checks them,
-    ** with why in the caption. A fence at the limit. */
-    void sprDrawLineRow(const VdpDebugState* s, Focus& f, ImVec2 at, float t, float partW)
+    ** with why in the caption: those up to the limit, then those past it under the limit's line. */
+    void sprDrawLineRow(const VdpDebugState* s, Focus& f, ImVec2 at, float sc, float partW)
     {
+        if (sprView.fr == NULL) return;
         const UiTokens& t_ = uiTokens();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
@@ -5688,51 +6000,46 @@ private:
         const VdpSpriteFrame* fr = rowFrame(line);
         bool other = fr == NULL;
         if (fr == NULL) fr = sceneShows(line) ? sceneFrame(line) : NULL;
-        if (fr == NULL) return;
-        int L = (line + fr->vscroll) & 0xff, count = fr->line[L].count;
+        int L = fr != NULL ? (line + fr->vscroll) & 0xff : 0, count = fr != NULL ? fr->line[L].count : 0;
         static const ToolStringId whyText[] = { TS_SPR_TAB_WHY_HOVER, TS_SPR_TAB_WHY_FIXED, TS_SPR_TAB_WHY_HELD, TS_SPR_TAB_WHY_PIN_DROP,
                                                 TS_SPR_TAB_WHY_PIN, TS_SPR_TAB_WHY_OVER, TS_SPR_TAB_WHY_BUSIEST };
-        char cap[256];
-        int at2 = textf(cap, sizeof(cap), ts(TS_SPR_TAB_LINE), line, count);
-        if (why > ROW_NONE && at2 > 0 && at2 < (int)sizeof(cap)) at2 += textf(cap + at2, sizeof(cap) - at2, "%s", ts(whyText[why - 1]));
-        if (other && at2 > 0 && at2 < (int)sizeof(cap)) textf(cap + at2, sizeof(cap) - at2, ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
-        bool overCap = ImGui::ItemAdd(ImRect(at, ImVec2(at.x + partW, at.y + lh)), 0) && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-        ui::TextFit(dl, at, at.x + partW, cap, t_.textSecondary, overCap);
+        char cap[256], table[64] = "";
+        if (other && fr != NULL) textf(table, sizeof(table), ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
+        /* With no sprites there is no busiest line to name. */
+        bool named = line >= 0 && why > ROW_NONE && (count > 0 || why < ROW_OVER);
+        lineRowTitle(dl, at, at.x + partW, line < 0 ? 0 : line, count, named ? ts(whyText[why - 1]) : NULL, table);
+        if (count == 0) return;
+        /* Another table's sprites of the other size, in tiles no larger than the shown table's. */
+        float t = fmaxf(1.0f, floorf(sprTileDots() * sc / fr->size));
         int ids[32];
         for (int k = 0; k < count; k++) ids[k] = fr->line[L].id[k];
-        if (count > 0) sprRenderTiles(s, *fr, ids, count, count, sprLinePic, &sprLineHash);
-        float tile = fr->size * t, cellW = ceilf(fmaxf(tile, ImGui::CalcTextSize("#31").x)) + ui::Px(4), fence = floorf(ui::Px(14));
-        float y = floorf(at.y + lh + ui::Px(4) + lh);
-        dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + partW, y + tile + lh + ui::Px(2)), true);
-        /* Only whole tiles, each hoverable; the rest are counted as "+N" at the end. */
-        float right = at.x + partW;
-        auto tileX = [&](int k) { return at.x + k * cellW + (k >= fr->limit ? fence : 0); };
-        int shown = count;
-        while (shown > 0 && tileX(shown - 1) + tile > right) shown--;
-        char more[16] = "";
-        if (shown < count) {
-            for (;;) {
-                snprintf(more, sizeof(more), "+%d", count - shown);
-                if (shown == 0 || tileX(shown - 1) + cellW + ImGui::CalcTextSize(more).x <= right) break;
-                shown--;
-            }
+        sprRenderTiles(s, *fr, ids, count, count, sprLinePic, &sprLineHash);
+        float tile = fr->size * t, rowTile = sprTileDots() * sc, cellW = lineRowCellW(rowTile);
+        /* Each row shows whole tiles, each hoverable; those that do not fit are counted as "+N" at the end. */
+        int cells = lineRowCells(partW, rowTile), past = count - fr->limit;
+        int shown = past > 0 ? fr->limit + lineRowPastShown(past, cells, rowTile) : count, step = 1;
+        char num[16];
+        for (int k = 0; k < shown; k++) {
+            snprintf(num, sizeof(num), "#%d", ids[k]);
+            step = ImMax(step, cellNumberStep(num, 11, cellW));
         }
         for (int k = 0; k < shown; k++) {
-            int n = ids[k], row = vdpSpriteRow(*fr, n, L);
-            float x = tileX(k);
+            int n = ids[k], row = vdpSpriteRow(*fr, n, L), drop = k >= fr->limit, col = drop ? k - fr->limit : k;
+            float x = at.x + col * cellW, y = at.y + lineRowTileY(drop, rowTile);
             ImVec2 a(x, y), b(x + tile, y + tile);
             drawCheckerRect(dl, a, b);
             if (sprLinePic.tex.id()) ui::ImageNearest(dl, sprLinePic.tex.id(), a, b, ImVec2((float)k / count, 0), ImVec2((float)(k + 1) / count, 1));
             canvasGrid(sprCv, dl, a, b, t, t);
             if (row >= 0) dl->AddLine(ImVec2(a.x, a.y + (row + 0.5f) * t), ImVec2(b.x, a.y + (row + 0.5f) * t), t_.accent, th);
             if (sprPatMark(s, f, *fr, n)) dl->AddRect(ImVec2(a.x - th, a.y - th), ImVec2(b.x + th, b.y + th), t_.accent, 0, th);
-            if (k >= fr->limit) {
+            if (drop) {
                 dl->AddLine(a, b, t_.critical, th * 1.5f);
                 dl->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, a.y), t_.critical, th * 1.5f);
             }
-            char num[16];
             snprintf(num, sizeof(num), "#%d", n);
-            dl->AddText(ImVec2(x, b.y + ui::Px(1)), k >= fr->limit ? t_.critical : t_.textSecondary, num);
+            ui::PushFont(UI_FONT_BODY, 11);
+            if (col % step == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), drop ? t_.critical : t_.textSecondary, num);
+            ui::PopFont();
             ImGui::SetCursorScreenPos(a);
             ImGui::PushID(100 + k);
             ImGui::InvisibleButton("##ltile", ImVec2(tile, tile));
@@ -5748,19 +6055,12 @@ private:
                 ui::StatusText(ts(TS_GUTTER_LINE), line, cap);
             }
         }
-        if (more[0]) {
-            float mx = shown > 0 ? tileX(shown - 1) + cellW : at.x;
-            dl->AddText(ImVec2(mx, floorf(y + (tile - lh) / 2)), count > fr->limit ? t_.critical : t_.textSecondary, more);
+        if (past <= 0) return;
+        if (shown < count) {
+            snprintf(num, sizeof(num), "+%d", count - shown);
+            dl->AddText(ImVec2(at.x + (shown - fr->limit) * cellW, floorf(at.y + lineRowTileY(1, rowTile) + (tile - lh) / 2)), t_.critical, num);
         }
-        if (count > fr->limit && fr->limit < shown) {
-            /* The fence: the VDP stops drawing here. */
-            float fx = at.x + fr->limit * cellW + fence / 2 - ui::Px(2);
-            dl->AddLine(ImVec2(fx, y - lh), ImVec2(fx, y + tile), t_.critical, th * 2);
-            char lim[64];
-            textf(lim, sizeof(lim), ts(TS_SPR_TAB_FENCE), fr->limit);
-            dl->AddText(ImVec2(fx + ui::Px(3), y - lh - ui::Px(2)), t_.critical, lim);
-        }
-        dl->PopClipRect();
+        lineRowLimit(dl, at, rowTile, lineRowCellsW(ImMax(8, shown - fr->limit), rowTile), fr->limit);
     }
 
     /* The line labels' column left of the magnified sprite. */
@@ -5798,7 +6098,7 @@ private:
         else if (dropFrom >= 0) at = textf(out, size, ts(TS_SPR_WHY_DROPPED), dropFrom, dropTo, dropD0, dropD1, fr.limit);
         else if (cc > 0) at = textf(out, size, "%s", ts(TS_SPR_WHY_CC));
         else if (bits == 0) at = textf(out, size, "%s", ts(TS_SPR_WHY_EMPTY));
-        else if (!any) at = textf(out, size, "%s", ts(TS_SPR_WHY_COLOUR0));
+        else if (!any) at = textf(out, size, "%s", ts(vdpIsMsx1(s) ? TS_SPR_WHY_COLOUR0_MSX1 : TS_SPR_WHY_COLOUR0));
         else {
             if (size > 0) out[0] = 0;
             at = 0;
@@ -5843,13 +6143,12 @@ private:
             else if (sprPinKeep != NULL && sprPinKeepAttr == pinnedSpriteAttr(f)) { fr = sprPinKeep; pinAway = (int)(sprSceneSeq - sprPinSeenSeq); }
         }
         if (fr == NULL || n < 0) {
-            ImGui::SetCursorScreenPos(at);
-            ImGui::PushTextWrapPos(at.x + partW);
-            note(ts(TS_SPR_TAB_MAG_HINT));
-            ImGui::PopTextWrapPos();
+            partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE));
+            wrappedText(ImVec2(at.x, at.y + lh), partW, ts(TS_SPR_TAB_MAG_HINT), t.textSecondary);
             return;
         }
         const VdpSprite& sp = fr->spr[n];
+        m = floorf(sprTileDots() * m / fr->size);
         int d0 = -1, d1 = -1;
         for (int r = 0; r < fr->size * fr->mag; r++) {
             int d = vdpSpriteDisplayLine(*fr, (sp.y + 1 + r) & 0xff);
@@ -5857,18 +6156,16 @@ private:
             if (d0 < 0) d0 = d;
             d1 = d;
         }
-        char head[256];
-        int hl = d0 >= 0 ? textf(head, sizeof(head), ts(TS_SPR_TAB_MAG), n, sp.pattern, sp.x, d0, d1) : textf(head, sizeof(head), ts(TS_SPR_TAB_MAG_OFF), n, sp.pattern, sp.x);
-        if (slot >= 0 && slot != sprSlotSel && hl > 0) hl += textf(head + hl, sizeof(head) - hl, ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, head);
-        ui::PopFont();
-        if (slot < 0 && pinAway > SPR_AWAY_SHOWN) {
-            char old[128];
-            textf(old, sizeof(old), ts(TS_SPR_PIN_OLD), SPR_AWAY_SHOWN);
-            dl->AddText(ImVec2(at.x, at.y + lh), t.caution, old);
-        }
-        float y0 = floorf(at.y + lh + ui::Px(6)), gx = floorf(at.x + sprMagLabelW()), size = (float)fr->size;
+        char id[320], head[256];
+        int hl = d0 >= 0 ? textf(head, sizeof(head), ts(TS_SPR_TAB_MAG), sp.pattern, sp.x, d0, d1) : textf(head, sizeof(head), ts(TS_SPR_TAB_MAG_OFF), sp.pattern, sp.x);
+        if (slot >= 0 && slot != sprSlotSel && hl > 0) textf(head + hl, sizeof(head) - hl, ts(TS_SPR_TAB_LINE_TABLE), fr->spr[0].attrAddr);
+        /* The caution takes the second line, so that line's text goes beside the title. */
+        bool old = slot < 0 && pinAway > SPR_AWAY_SHOWN;
+        snprintf(id, sizeof(id), old ? "#%d  %s" : "#%d", n, head);
+        if (old) textf(head, sizeof(head), ts(TS_SPR_PIN_OLD), SPR_AWAY_SHOWN);
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE), id);
+        partLine(dl, ImVec2(at.x, at.y + lh), at.x + partW, head, old ? t.caution : t.textSecondary);
+        float y0 = floorf(at.y + lh + partTitleH()), gx = floorf(at.x + sprMagLabelW()), size = (float)fr->size;
         ImVec2 ga(gx, y0), gb(gx + size * m, y0 + size * m);
         int prevSt = -2;
         for (int r = 0; r < fr->size; r++) {
@@ -5906,11 +6203,7 @@ private:
         char why[512];
         sprWhy(s, *fr, n, slot, why, sizeof(why));
         const char* w = why + strspn(why, " ");
-        if (*w == 0) return;
-        ImGui::SetCursorScreenPos(ImVec2(at.x, gb.y + ui::Px(8)));
-        ImGui::PushTextWrapPos(at.x + partW);
-        ImGui::TextUnformatted(w);
-        ImGui::PopTextWrapPos();
+        if (*w) wrappedText(ImVec2(at.x, gb.y + ui::Px(8)), partW, w);
     }
 
     /* Pattern k in the magnifier: its dots in its owner's colours, and a token per user with its colours
@@ -5934,19 +6227,14 @@ private:
             else textf(who, sizeof(who), ts(TS_SPR_PAT_SPRITES), users);
             textf(head + hl, sizeof(head) - hl, " \xC2\xB7 %s", who);
         }
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, head);
-        ui::PopFont();
-        if (!here) {
-            char why[256];
-            textf(why, sizeof(why), ts(TS_SPR_PAT_OTHER_BASE), sprSel.patBase);
-            dl->PushClipRect(at, ImVec2(at.x + partW, at.y + lh * 2), true);
-            dl->AddText(ImVec2(at.x, at.y + lh), t.caution, why);
-            dl->PopClipRect();
-            return;
-        }
+        char why[256] = "";
+        if (!here) textf(why, sizeof(why), ts(TS_SPR_PAT_OTHER_BASE), sprSel.patBase);
+        /* The caution takes the second line, so the pattern's name goes beside the title. */
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_MAG_TITLE), here ? NULL : head);
+        partLine(dl, ImVec2(at.x, at.y + lh), at.x + partW, here ? head : why, here ? t.textSecondary : t.caution);
+        if (!here) return;
         int o = u.owner[k.p];
-        float y0 = floorf(at.y + lh + ui::Px(6)), gx = floorf(at.x + sprMagLabelW()), size = (float)k.size;
+        float y0 = floorf(at.y + lh + partTitleH()), gx = floorf(at.x + sprMagLabelW()), size = (float)k.size;
         ImVec2 ga(gx, y0), gb(gx + size * m, y0 + size * m);
         ImU32 grey = ui::WithAlpha(t.textTertiary, 0xa0);
         for (int r = 0; r < k.size; r++) {
@@ -6268,12 +6556,7 @@ private:
         float th = fmaxf(1.0f, ui::Px(1)), lh = ImGui::GetTextLineHeight();
         if (sprView.fr == NULL) return;
         const VdpSpriteFrame& fr = *sprView.fr;
-        ui::PushFont(UI_FONT_STRONG);
-        dl->AddText(at, t.text, ts(TS_SPR_TAB_PATS));
-        ui::PopFont();
-        dl->PushClipRect(at, ImVec2(at.x + partW, at.y + lh * 2 + ui::Px(6)), true);
-        dl->AddText(ImVec2(at.x, at.y + lh + ui::Px(2)), t.textSecondary, ts(TS_SPR_TAB_PATS_SUB));
-        dl->PopClipRect();
+        partTitle(dl, at, at.x + partW, ts(TS_SPR_TAB_PATS), ts(TS_SPR_TAB_PATS_SUB));
         /* Users of the selected table and the one owning the colours. */
         SprPatUse u;
         sprPatUse(s, fr, u);
@@ -6288,7 +6571,7 @@ private:
         vdpDecodeSpriteSheetUsers(spr(s), fr, owner, rgb, (t.textTertiary & 0x00ffffffu) | 0xa0000000u, sprPatPic.img, &sprPatPic.w, &sprPatPic.h);
         sprPatPic.uploadChanged(&sprPatHash);
         int step = fr.size == 16 ? 4 : 1, count = 256 / step, rows = (count + cols - 1) / cols;
-        float y0 = floorf(at.y + sprPatTitleH()), tile = fr.size * q, cellW = tile + ui::Px(4), pitch = sprPatPitch(tile);
+        float y0 = floorf(at.y + partTitleH()), tile = fr.size * q, cellW = tile + ui::Px(4), pitch = sprPatPitch(tile);
         uint32_t recent[8] = {};
         for (int i = 0; i < sprPatRingLen; i++) {
             for (int w = 0; w < 8; w++) recent[w] |= sprPatRing[i][w];
@@ -6405,36 +6688,31 @@ private:
         ui::GridToggle(sprCv);
         zoomGroup(sprCv, false);
         ui::EndCommandBar();
+        beginPartHeader();
         sprHeader(s);
+        endPartHeader();
         /* No line shows sprites: only the reason, under the same bar. */
         if (scene.slots.empty()) return;
 
         /* The vertical scrollbar's room is always kept; the layout, not last frame's scrollbars, says
         ** whether they show, the sideways one first as it takes height. */
         ImVec2 avail = ImGui::GetContentRegionAvail(), childAt = ImGui::GetCursorScreenPos();
-        float W = avail.x - ImGui::GetStyle().ScrollbarSize - ui::Px(8);
+        float W = partRoomW(avail.x);
         ui::CanvasZoom& zs = sprCv.z();
         zs.zoom = zs.zoom < 1 ? 1 : zs.zoom > 32 ? 32 : zs.zoom;
         /* Ctrl+wheel keeps the dot under the mouse where it is, or the part's corner in view when it moves. */
-        int z = ui::CanvasWheelZoom(sprCv), anchor = -1, cell = -1;
-        ImVec2 m = ImGui::GetIO().MousePos, dot(0, 0);
+        int z = ui::CanvasWheelZoom(sprCv), anchor = -1;
+        ImVec2 m = ImGui::GetIO().MousePos;
+        CellPoint cell = {};
         if (z > 0) {
             for (int p = 0; p < SPT_COUNT && anchor < 0; p++) {
-                ImVec2 a(sprLastO.x + sprLastL.at[p].x, sprLastO.y + sprLastL.at[p].y);
-                if (sprLastL.scale[p] > 0 && m.x >= a.x && m.y >= a.y && m.x < a.x + sprLastL.size[p].x && m.y < a.y + sprLastL.size[p].y) {
+                ImVec2 a(floorf(sprLastO.x + sprLastL.at[p].x), floorf(sprLastO.y + sprLastL.at[p].y));
+                if (sprLastL.scale[p] > 0 && m.x >= a.x && m.y >= a.y && m.x < a.x + sprPartOwnW(p, sprLastL) && m.y < a.y + sprLastL.size[p].y) {
+                    int cols, rows;
+                    ImVec2 dots;
                     anchor = p;
-                    dot = ImVec2((m.x - a.x) / sprLastL.scale[p], (m.y - a.y) / sprLastL.scale[p]);
-                }
-            }
-            /* The patterns reflow with the zoom: the dot under the mouse is kept by its cell. */
-            if (anchor == SPT_PATS && sprLastL.patCols > 0) {
-                float sc = sprLastL.scale[SPT_PATS], tile = sprTileDots() * sc, pitch = sprPatPitch(tile);
-                float x = m.x - floorf(sprLastO.x + sprLastL.at[SPT_PATS].x);
-                float y = m.y - floorf(sprLastO.y + ui::Px(4) + sprLastL.at[SPT_PATS].y) - sprPatTitleH();
-                int c = (int)floorf(x / (tile + ui::Px(4))), r = (int)floorf(y / pitch);
-                if (y >= 0 && c >= 0 && c < sprLastL.patCols) {
-                    cell = r * sprLastL.patCols + c;
-                    dot = ImVec2((x - c * (tile + ui::Px(4))) / sc, (y - r * pitch - ImGui::GetTextLineHeight()) / sc);
+                    sprPartCells(p, sprLastL, &cols, &rows, &dots);
+                    cell = cellPointAt(ImVec2(m.x - a.x, m.y - a.y), cols, rows, [&](int c, int r) { return sprCellAt(p, sprLastL, c, r); });
                 }
             }
             zs.zoom = z;
@@ -6442,42 +6720,46 @@ private:
         }
         int N = zs.fit ? sprFitZoom(W, avail.y) : zs.zoom;
         SprLayout L = sprLayoutAt(W, N);
-        /* A bar only for what does not fit the child; each bar takes room from the other way. */
-        float bar = ImGui::GetStyle().ScrollbarSize;
-        bool over = L.height + ui::Px(8) > avail.y, overX = false;
-        for (int i = 0; i < 2; i++) {
-            overX = L.width > avail.x - (over ? bar : 0);
-            over = L.height + ui::Px(8) > avail.y - (overX ? bar : 0);
-        }
-        ImVec2 content(fmaxf(W, L.width), L.height + ui::Px(8));
-        ImVec2 scroll(overX ? -1.0f : 0.0f, over ? -1.0f : 0.0f);
+        PartScroll ps = partScroll(ImVec2(L.width, L.height), avail);
+        ImVec2 scroll(ps.x ? -1.0f : 0.0f, ps.y ? -1.0f : 0.0f), org = partOrigin();
         if (anchor >= 0) {
-            ImVec2 a(L.at[anchor].x, L.at[anchor].y + ui::Px(4));
-            bool moved = L.tier != sprLastL.tier && cell < 0;
-            if (cell >= 0 && L.patCols > 0) {
-                float tile = sprTileDots() * L.scale[SPT_PATS];
-                a.x += (cell % L.patCols) * (tile + ui::Px(4));
-                a.y += sprPatTitleH() + (cell / L.patCols) * sprPatPitch(tile) + ImGui::GetTextLineHeight();
+            ImVec2 a(org.x + L.at[anchor].x, org.y + L.at[anchor].y);
+            bool moved = L.tier != sprLastL.tier && anchor != SPT_PLACE && anchor != SPT_PATS;
+            ImVec2 tgt = a;
+            if (!moved) {
+                int cols, rows;
+                ImVec2 dots;
+                sprPartCells(anchor, L, &cols, &rows, &dots);
+                /* The patterns reflow with the zoom: their cell by its number. */
+                if (anchor == SPT_PATS) {
+                    int n = cell.row * sprLastL.patCols + cell.col;
+                    cell.col = n % cols;
+                    cell.row = n / cols;
+                }
+                ImVec2 c = sprCellAt(anchor, L, cell.col, cell.row), in = cellOffsetAt(cell.off, dots, sprLastL.scale[anchor], L.scale[anchor]);
+                tgt = ImVec2(a.x + c.x + in.x, a.y + c.y + in.y);
             }
-            ImVec2 tgt = moved ? a : ImVec2(a.x + dot.x * L.scale[anchor], a.y + dot.y * L.scale[anchor]);
-            ImVec2 off = moved ? ImVec2(0, 0) : ImVec2(m.x - childAt.x, m.y - childAt.y);
-            if (overX) scroll.x = fmaxf(0, tgt.x - off.x);
-            if (over) scroll.y = fmaxf(0, tgt.y - off.y);
-            ImGui::SetNextWindowContentSize(content);
+            ImVec2 off = moved ? org : ImVec2(m.x - childAt.x, m.y - childAt.y);
+            if (ps.x) scroll.x = fmaxf(0, tgt.x - off.x);
+            if (ps.y) scroll.y = fmaxf(0, tgt.y - off.y);
+            ImGui::SetNextWindowContentSize(ps.content);
         }
         if (scroll.x >= 0 || scroll.y >= 0) ImGui::SetNextWindowScroll(scroll);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGuiWindowFlags bars = (over ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
-                                (overX ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
+        ImGuiWindowFlags bars = (ps.y ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
+                                (ps.x ? ImGuiWindowFlags_AlwaysHorizontalScrollbar : 0);
         ImGui::BeginChild("spr", avail, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | bars);
         ImGui::PopStyleVar();
-        ImVec2 o = ImGui::GetCursorScreenPos();
-        o.y += ui::Px(4);
+        ImVec2 corner = ImGui::GetCursorScreenPos(), o(corner.x + org.x, corner.y + org.y);
         sprLastL = L;
-        sprLastO = ImVec2(o.x, o.y - ui::Px(4));
+        sprLastO = o;
         /* Each part from a whole pixel, so its dots come out even. */
         auto partAt = [&](int p) { return ImVec2(floorf(o.x + L.at[p].x), floorf(o.y + L.at[p].y)); };
-        sprDrawPlace(s, f, partAt(SPT_PLACE), L.scale[SPT_PLACE]);
+        sprDrawPlace(s, f, partAt(SPT_PLACE), L.scale[SPT_PLACE], L.size[SPT_PLACE].x);
+        /* After the placement, which says the line under the mouse. */
+        if (L.size[SPT_LINE].x > 0) {
+            sprDrawLineRow(s, f, partAt(SPT_LINE), L.scale[SPT_LINE], L.size[SPT_LINE].x);
+        }
         if (L.size[SPT_ATTRS].x > 0) {
             sprDrawAttrs(s, f, partAt(SPT_ATTRS), L.scale[SPT_ATTRS], L.size[SPT_ATTRS].x);
         }
@@ -6487,8 +6769,8 @@ private:
         if (L.size[SPT_PATS].x > 0) {
             sprDrawPats(s, f, partAt(SPT_PATS), L.scale[SPT_PATS], L.size[SPT_PATS].x, L.patCols);
         }
-        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y - ui::Px(4)));
-        ImGui::Dummy(content);
+        ImGui::SetCursorScreenPos(corner);
+        ImGui::Dummy(ps.content);
         bool hovered = ImGui::IsWindowHovered();
         ImGui::EndChild();
         ui::CanvasShown(sprCv, (float)N, hovered);
@@ -6627,6 +6909,14 @@ private:
         int bank = s->banks > 1 ? self->tabShownBank(s, TAB_BITMAP) : -1;
 
         const VdpBandGroup* rg = self->ovReadGroup >= 0 ? &self->groups[self->ovReadGroup] : NULL;
+        std::vector<WindowPiece> windows;
+        auto at = [&](int page, int col, int row, ImVec2* pos) {
+            if (page < 0 || page >= self->grid.pages) return false;
+            int ox, oy;
+            self->grid.origin(page, &ox, &oy);
+            *pos = xf.toScreen(ox + (float)self->grid.tileW * col / 256, (float)(oy + row));
+            return true;
+        };
         if (rm >= 0 && rg) {
             /* Page labels, and the pages the group's bands show with the pages they alternate with. */
             int pageBytes = rm == 5 || rm == 6 ? 0x8000 : 0x10000;
@@ -6656,11 +6946,9 @@ private:
                 dl->AddText(ImVec2(a.x + ui::Px(4), a.y + ui::Px(2)), t.text, lab);
             }
             /* The rows and columns of its pages the group's bands show. */
-            for (size_t i = 0; gBytes == pageBytes && i < self->raster.bands.size(); i++) {
-                const VdpBand& b = self->raster.bands[i];
-                int seg[12], n = vdpRasterBandCols(b, seg);
-                if (n == 0 || !vdpGroupHasBand(*rg, b) || !bandShowsBank(b, bank)) continue;
-                self->bandFrames(dl, xf, s, b, seg, n, (int)i, th);
+            if (gBytes == pageBytes) {
+                self->windowPieces(s, rg, bank, false, windows);
+                self->drawWindows(dl, windows, -1, at, th, true, true);
             }
         }
         else if (rm >= 0) {
@@ -6687,6 +6975,12 @@ private:
             bool alternates = livePage >= 0 && !flat && ((regs[9] & 0x04) || regs[13] != 0) && (livePage & 1);
             unsigned shown = flat ? vdpShownPageBits(flat, livePage) : livePage >= 0 ? pagesHolding(s, mode, livePage, rm) : 0;
             unsigned pair = alternates ? pagesHolding(s, mode, livePage & ~1, rm) & ~shown : 0;
+            /* Also mark every page the bands show, such as both pages of an SP2 pair. */
+            unsigned gPages = one && vdpIsBitmapMode(mode) ? self->groupShownPages(s, *one, bank) : 0;
+            for (int p = 0; gPages != 0 && p < 32; p++) {
+                if ((gPages >> p) & 1) shown |= pagesHolding(s, mode, p, rm);
+            }
+            pair &= ~shown;
             for (int p = 0; p < self->grid.pages; p++) {
                 int ox, oy;
                 self->grid.origin(p, &ox, &oy);
@@ -6710,12 +7004,8 @@ private:
         int rmBytes = rm == 5 || rm == 6 ? 0x8000 : 0x10000;
         if (rm >= 0 && !rg && vdpIsBitmapMode(liveMode) && liveBytes2 == rmBytes && self->raster.valid) {
             /* The rows and columns of its pages each band shows. */
-            for (size_t i = 0; i < self->raster.bands.size(); i++) {
-                const VdpBand& b = self->raster.bands[i];
-                int seg[12], n = vdpRasterBandCols(b, seg);
-                if (n == 0 || !bandShowsBank(b, bank)) continue;
-                self->bandFrames(dl, xf, s, b, seg, n, (int)i, th);
-            }
+            self->windowPieces(s, NULL, bank, false, windows);
+            self->drawWindows(dl, windows, -1, at, th, true, true);
         }
         if (rm >= 0) {
             CmdPageMap g = { self->grid.pages, self->grid.cols, self->grid.tileW, self->grid.tileH, self->grid.gap };
@@ -7126,7 +7416,7 @@ private:
         }
         int bi = d0 >= 0 && raster.valid && splitBands() > 1 ? vdpRasterBandAt(raster, d0) : -1;
         if (d0 < 0) textf(out, size, "%s \xC2\xB7 %s", ts(TS_SPR_OFF_SCREEN), shortModeName(fr.screenMode));
-        else if (bi >= 0) textf(out, size, ts(TS_SEL_CAPTION_SPRITE_BAND), d0, d1, raster.bands[bi].first, raster.bands[bi].last,
+        else if (bi >= 0) textf(out, size, ts(TS_SEL_CAPTION_SPRITE_BAND), d0, d1, shownBand(bi).first, shownBand(bi).last,
                                 shortModeName(raster.bands[bi].mode));
         else textf(out, size, ts(TS_SEL_CAPTION_SPRITE), d0, d1, shortModeName(fr.screenMode));
     }
@@ -7142,7 +7432,7 @@ private:
         int bi = bandOfFocus(f);
         bool multi = raster.valid && splitBands() > 1;
         if (band) {
-            const VdpBand& b = raster.bands[selBand];
+            const VdpBand b = shownBand(selBand);
             glyph = UI_ICON_BAND;
             textf(head, sizeof(head), ts(TS_SEL_HEAD_BAND), b.first, b.last, shortModeName(b.mode));
             bandText(s, selBand, caption, sizeof(caption));
@@ -7184,7 +7474,7 @@ private:
             }
             const char* mode = shortModeName(bi >= 0 ? raster.bands[bi].mode : L.mode);
             if (bandFocus(f) && bi < 0) textf(caption, sizeof(caption), ts(TS_SEL_BAND_GONE), f.b);
-            else if (bi >= 0 && multi) textf(caption, sizeof(caption), ts(TS_SEL_BAND_HEAD), f.b, raster.bands[bi].first, raster.bands[bi].last, mode);
+            else if (bi >= 0 && multi) textf(caption, sizeof(caption), ts(TS_SEL_BAND_HEAD), f.b, shownBand(bi).first, shownBand(bi).last, mode);
             else if (f.kind == FOCUS_CHAR && group >= 0) groupLabel(group, caption, sizeof(caption));
             else if (f.kind == FOCUS_CHAR) textf(caption, sizeof(caption), "%s", mode);
             else if (bi >= 0 || d < lines) textf(caption, sizeof(caption), ts(TS_SEL_CAPTION_LINE), d, mode);
@@ -7402,7 +7692,9 @@ private:
         if (!p || r[23] != p->regs[23]) add(ts(TS_BAND_VSCROLL), r[23], 0);
         if (p && r[18] != p->regs[18]) add(ts(TS_BAND_ADJUST), r[18], 0);
         if (p && r[25] != p->regs[25]) add("R#25 &H%02X", r[25], 0);
-        if (p && (r[26] != p->regs[26] || r[27] != p->regs[27])) add(ts(TS_BAND_HSCROLL), ((r[26] & 0x3f) << 3) - (r[27] & 7), 0);
+        bool sp2, pSp2 = false;
+        int h = vdpBandHScroll(b, &sp2), ph = p ? vdpBandHScroll(*p, &pSp2) : 0;
+        if (p ? h != ph || sp2 != pSp2 : h != 0 || sp2) add(ts(sp2 ? TS_BAND_HSCROLL_SP2 : TS_BAND_HSCROLL), h, 0);
         /* The other registers the band splits on, by number. */
         static const int tables[] = { 1, 3, 4, 5, 6, 8, 10, 11 };
         for (int reg : tables) {
@@ -7412,7 +7704,8 @@ private:
         /* Writes that split a line of this band part way along it, with the dot they take effect from. */
         for (const VdpRasterMark& m : raster.marks) {
             int d = m.line - raster.firstLine;
-            if (m.splitDot < 0 || m.prev || d < 0 || d >= (int)raster.bandOfLine.size() || raster.bandOfLine[d] != i) continue;
+            if (m.splitDot < 0 || m.prev || d < 0 || d >= (int)raster.bandOfLine.size() ||
+                bandRow(raster.bandOfLine[d]) != bandRow(i)) continue;
             int width = splitWidth(m);
             if (width < 0) width = vdpIsBitmapMode(s->screenMode) ? vdpBitmapWidth(s->screenMode) : 256;
             if (at < size) at += (size_t)textf(out + at, size - at, "%s", at ? ts(TS_SEP_ITEM) : "");
@@ -7425,12 +7718,12 @@ private:
     /* What band i's row does not show: R#7, R#12 or R#13 written part way down it, and TEXT2 blink. */
     void bandNotes(int i, char* out, size_t size) const
     {
-        const VdpBand& b = raster.bands[i];
+        const VdpBand b = shownBand(i);
         bool later = false, blink = b.mode == 13 && b.regs[13] != 0;
         for (const VdpRasterMark& m : raster.marks) {
             int d = m.fromLine - raster.firstLine;
-            if (m.kind == VDP_RASTER_REG && m.prev == b.prev && (m.reg == 7 || m.reg == 12 || m.reg == 13) && m.value != m.aux &&
-                d > b.first && d <= b.last) later = true;
+            if (m.kind == VDP_RASTER_REG && (m.reg == 7 || m.reg == 12 || m.reg == 13) && m.value != m.aux &&
+                d > b.first && d <= b.last && m.prev == raster.bands[raster.bandOfLine[d]].prev) later = true;
         }
         textf(out, size, "%s%s%s", later ? ts(TS_SPLITS_LATER_REGS) : "", later && blink ? "\n" : "", blink ? ts(TS_SPLITS_BLINK) : "");
     }
@@ -7498,7 +7791,7 @@ private:
         else if (!r.endMatches) pill(ts(TS_PILL_MISMATCH), ui::TONE_CRITICAL, ts(TS_SPLITS_MISMATCH));
         if (!r.complete) pill(ts(TS_PILL_INCOMPLETE), ui::TONE_CAUTION, NULL);
         if (r.foreign) pill(ts(TS_PILL_DEBUGGER_EDITS), ui::TONE_CAUTION, NULL);
-        if (!r.ended) pill(ts(TS_PILL_NOT_ENDED), ui::TONE_NEUTRAL, NULL);
+        if (!r.ended) pill(ts(TS_PILL_NOT_ENDED), ui::TONE_NEUTRAL, pausedText(!r.prevUsed));
         if (r.prevUsed && !r.prevComplete) pill(ts(TS_PILL_PREV_INCOMPLETE), ui::TONE_CAUTION, NULL);
         if (r.prevUsed && r.prevForeign && !r.foreign) pill(ts(TS_PILL_DEBUGGER_EDITS), ui::TONE_CAUTION, NULL);
         ui::HoldHeight(pillHold, y0);
@@ -7507,12 +7800,12 @@ private:
         float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetTextLineHeight() + ui::Px(6);
         /* At most SPLITS_ROWS band rows, the picked band always among them; the rest behind a row that lists them. */
         const int SPLITS_ROWS = 8;
-        int n = (int)r.bands.size(), rows = n < SPLITS_ROWS ? n : SPLITS_ROWS;
-        int last = n > SPLITS_ROWS && selBand >= SPLITS_ROWS && selBand < n ? selBand : rows - 1;
+        int n = splitBands(), rows = n < SPLITS_ROWS ? n : SPLITS_ROWS, sel = bandRow(selBand);
+        int last = n > SPLITS_ROWS && sel >= SPLITS_ROWS && sel < n ? sel : rows - 1;
         y0 = ImGui::GetCursorPosY();
         for (int k = 0; k < rows; k++) {
-            int i = k == rows - 1 ? last : k;
-            const VdpBand& b = r.bands[i];
+            int i = rowBand(k == rows - 1 ? last : k);
+            const VdpBand b = shownBand(i);
             char desc[512];
             bandText(s, i, desc, sizeof(desc));
             ImVec2 p = ImGui::GetCursorScreenPos();
@@ -7524,6 +7817,11 @@ private:
             }
             bool hovered = ImGui::IsItemHovered(), tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
             ImGui::PopID();
+            if (hovered) {
+                cardHoverBand = i;
+                cardHoverAt = ImGui::GetFrameCount();
+            }
+            hovered = hovered || (recent(markHoverAt) && markHoverBand == i);
             char notes[512] = "";
             if (tip) bandNotes(i, notes, sizeof(notes));
             ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -7555,9 +7853,10 @@ private:
         if (ImGui::BeginPopup("##morebandlist")) {
             if (n <= rows) ImGui::CloseCurrentPopup();
             float iw = ImGui::GetContentRegionAvail().x;
-            for (int i = rows - 1; i < n && n > rows; i++) {
-                if (i == last) continue;
-                const VdpBand& b = r.bands[i];
+            for (int k = rows - 1; k < n && n > rows; k++) {
+                if (k == last) continue;
+                int i = rowBand(k);
+                const VdpBand b = shownBand(i);
                 char desc[512];
                 bandText(s, i, desc, sizeof(desc));
                 ImVec2 p = ImGui::GetCursorScreenPos();
@@ -7582,6 +7881,10 @@ private:
             ImGui::EndPopup();
         }
         ui::HoldHeight(bandHold, y0);
+        if (!r.ended && recent(beamHoverAt)) {
+            ImVec2 a = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + w, a.y + ImGui::GetTextLineHeight()), t.subtleHover, ui::Px(4));
+        }
         if (!r.ended) ui::TextFitItem(ts(r.prevUsed ? TS_SPLITS_PAUSED_PREV : TS_SPLITS_PAUSED_UNKNOWN), uiTokens().textSecondary);
     }
 

@@ -53,10 +53,10 @@ public:
     void selection(const VdpDebugState* s, Focus& f);
     void summary(const VdpDebugState* s, char* out, size_t size);
 
-    /* The Screen tab's boxes and per-line counts. Before its picture: screenBegin, then
-    ** screenLine for each displayed line with its image row, left edge (in image dots)
-    ** and band, NULL where the picture is not of the frame end. */
-    void screenBegin(const VdpDebugState* s, bool boxes, bool counts);
+    /* The Screen tab's boxes and per-line counts. Before its picture: screenBegin with the
+    ** picture's width, then screenLine for each displayed line with its image row, left edge
+    ** (in image dots) and band, NULL where the picture is not of the frame end. */
+    void screenBegin(const VdpDebugState* s, bool boxes, bool counts, int picW);
     void screenLine(int d, int row, int org, const VdpBand* b);
     void screenOverlay(ImDrawList* dl, const ui::CanvasXf& xf, float marksW) const;
     /* The plane or the line under the mouse on the status line; false for neither. */
@@ -89,11 +89,16 @@ private:
 
     void ensureAtlas(const VdpDebugState* s);
     void atlasImage(ImDrawList* dl, int n, ImVec2 a, float px) const;
-    void swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a) const;
+    void swatchRow(ImDrawList* dl, const VdpDebugState* s, int ps, ImVec2 a, float w) const;
     int  attrRows(int r) const;
     int  tallest() const;
     void header(const VdpDebugState* s);
     ImVec2 partSize(int part, int N) const;
+    /* For Ctrl+wheel: a part's cells, the rows of the line row after the attributes' four; a cell's dots,
+    ** and its first dot from the part's corner. */
+    void   partCells(int part, int* cols, int* rows) const;
+    ImVec2 cellDots(int part, int row) const;
+    ImVec2 cellAt(int part, int N, int col, int row) const;
     Layout layoutAt(float W, int N) const;
     int  fitZoom(float W, float H);
     void drawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, int N);
@@ -120,15 +125,16 @@ private:
     int  placeLine = -1, lineFixed = -1, rowPin = -1;   /* the line row's: hovered, clicked, pin it last saw */
     int  fitN = 0;
     float fitKey[8];
-    parts::SteadyTip notesTip;
+    parts::SteadyTip notesTip, tileTip;
     ui::HeightHold selHold;          /* the pinned plane's card, as rows come and go */
     int            selHoldPin = -1;
     Layout lastL = {};             /* last frame's, for Ctrl+wheel about the mouse */
     ImVec2 lastO = ImVec2(0, 0);
+    int    lastN = 1;
 
     bool scrBoxes = false, scrCounts = false;
     int  scrLimit = SP3_LIMIT;   /* scrLimit: the emulator's, 64 when told to draw them all */
-    int  scrRow[SP3_LINES], scrOrg[SP3_LINES];
+    int  scrRow[SP3_LINES], scrOrg[SP3_LINES], scrPicW;
     uint8_t  scrState[SP3_LINES];                 /* Sp3LineState, SP3_LINE_OFF without a row */
     uint64_t scrDrop[SP3_LINES];                  /* bit n: plane n is past scrLimit on the line */
 };
