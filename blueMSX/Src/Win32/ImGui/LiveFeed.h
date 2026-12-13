@@ -54,7 +54,7 @@ const void* liveFeedLatest(LiveFeed* feed, LiveFeedInfo* info);
 
 /* Runs on the emulator thread at EMU_TAP_FRAME, IDLE, REPLAY, VDP_SHOWN and VDP_SECONDARY_SHOWN (before
 ** that tap's copies), wanted or not, under a lock of its own; with EMU_TAP_STOPPED on the UI thread
-** once the emulator thread is gone. Must not wait for anything. */
+** once the emulator thread is gone. Must not wait for a thread that could wait for the emulator's. */
 typedef void (*LiveFeedDrainFn)(void* ref, int point);
 /* UI thread. Add returns 0 when there is no room; remove waits for a run of it to end. */
 int         liveFeedAddDrain(LiveFeedDrainFn drain, void* ref);

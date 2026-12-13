@@ -794,6 +794,13 @@ TS(DECK_WHILE_HOST_MEDIUM,    "a physical drive is inserted or directory changes
 TS(DECK_RUNNING,              "Running", "実行中")
 TS(DECK_FRAME_N,              "Frame %u", "フレーム" NB "%u")
 
+/* The Audio Viewer */
+TS(AV_CHIPS_TIP,              "Select chips to show", "表示する音源を選択")
+TS(AV_CHIPS_TO_SHOW,          "Chips to show", "表示する音源")
+TS(AV_REORDER,                "Drag to reorder", "ドラッグで並べ替え")
+TS(AV_MOVE_UP,                "Move up", "上へ移動")
+TS(AV_MOVE_DOWN,              "Move down", "下へ移動")
+
 /* The Detailed Mixer */
 TS(MIXER_CLEAR_SOLO,          "Clear Solo", "ソロを解除")
 TS(MIXER_EXPAND_ALL,          "Expand All", "すべて開く")

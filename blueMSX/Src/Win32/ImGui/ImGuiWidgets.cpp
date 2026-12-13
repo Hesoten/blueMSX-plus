@@ -1577,12 +1577,21 @@ static void drawChevronUp(ImDrawList* dl, ImVec2 c, ImU32 col)
 
 static ImVec2 expanderTrail[2];
 
-void FoldChevron(ImDrawList* dl, ImVec2 a, ImVec2 b, bool open, bool hovered, bool held)
+static void drawChevronSideways(ImDrawList* dl, ImVec2 c, bool left, ImU32 col)
+{
+    float w = left ? Px(2) : -Px(2), h = Px(4);
+    ImVec2 pts[3] = { ImVec2(c.x + w, c.y - h), ImVec2(c.x - w, c.y), ImVec2(c.x + w, c.y + h) };
+    dl->AddPolyline(pts, 3, C(col), fmaxf(1.0f, Px(1)));
+}
+
+void FoldChevron(ImDrawList* dl, ImVec2 a, ImVec2 b, bool open, bool hovered, bool held, bool sideways)
 {
     const UiTokens& t = uiTokens();
     if (hovered || held) dl->AddRectFilled(a, b, C(held ? t.subtlePressed : t.subtleHover), Px(4));
     ImVec2 cc(floorf((a.x + b.x) / 2), floorf((a.y + b.y) / 2));
-    if (HasIcons()) DrawIcon(dl, cc, open ? UI_ICON_CHEVRON_UP : UI_ICON_CHEVRON_DOWN, 12, t.text);
+    const char* glyph = sideways ? (open ? UI_ICON_CHEVRON_LEFT : UI_ICON_CHEVRON_RIGHT) : open ? UI_ICON_CHEVRON_UP : UI_ICON_CHEVRON_DOWN;
+    if (HasIcons()) DrawIcon(dl, cc, glyph, 12, t.text);
+    else if (sideways) drawChevronSideways(dl, cc, open, t.text);
     else if (open) drawChevronUp(dl, cc, t.text);
     else drawChevron(dl, cc, t.text);
 }

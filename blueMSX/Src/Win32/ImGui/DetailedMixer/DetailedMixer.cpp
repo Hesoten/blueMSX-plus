@@ -32,6 +32,8 @@
 #include "ImGuiWindow.h"
 #include "DetailedMixer.h"
 #include "ToolText.h"
+#include "Sound/ChipInfo.h"
+#include "Sound/LevelMeter.h"
 extern "C" {
 #include "AudioMixer.h"
 #include "Properties.h"
@@ -43,7 +45,6 @@ extern "C" {
 #endif
 
 /* Sizes are in pixels at 96 DPI and scaled when drawn. */
-#define SEGS        18
 #define TRACK_H     90.0f
 #define STRIP_W     44.0f
 #define STRIP_STEP  46.0f
@@ -79,8 +80,6 @@ extern "C" {
 #define F_BTN       16.0f
 #define F_ALL_BTN   17.0f
 #define F_MARK      15.0f
-
-enum { CLASS_MAIN, CLASS_RHYTHM, CLASS_WAVE, CLASS_ADPCM };
 
 struct Voice {
     char name[16];
@@ -124,6 +123,8 @@ struct Seg {
     std::vector<Piece> pieces;
 };
 
+using namespace sound;
+
 static float                S = 1.0f;
 static std::vector<Chip>    chips;
 static std::map<long, bool> folded;
@@ -136,187 +137,6 @@ template <class T> static inline T minOf(T a, T b) { return a < b ? a : b; }
 static long chipKey(const MixerInstanceInfo& i)
 {
     return ((long)i.type << 24) | ((long)(i.slot & 0xff) << 16) | ((long)(i.sslot & 0xff) << 8) | (i.index & 0xff);
-}
-
-static ImU32 rgb(unsigned int hex, int alpha = 255)
-{
-    return IM_COL32((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff, alpha);
-}
-
-/* ---- names and colours ------------------------------------------------ */
-
-static const char* typeName(int type)
-{
-    switch (type) {
-    case MIXER_CHANNEL_PSG:        return "PSG";
-    case MIXER_CHANNEL_SCC:        return "SCC";
-    case MIXER_CHANNEL_MSXMUSIC:   return "MSX-MUSIC";
-    case MIXER_CHANNEL_MSXAUDIO:   return "MSX-AUDIO";
-    case MIXER_CHANNEL_MOONSOUND:  return "MoonSound";
-    case MIXER_CHANNEL_YAMAHA_SFG: return "SFG";
-    case MIXER_CHANNEL_KEYBOARD:   return "KEYCLICK";
-    case MIXER_CHANNEL_PCM:        return "PCM";
-    case MIXER_CHANNEL_IO:         return "I/O";
-    case MIXER_CHANNEL_MIDI:       return "MIDI";
-    case MIXER_CHANNEL_CASSETTE:   return "CAS";
-    case MIXER_CHANNEL_OPNA_FM:    return "OPNA";
-    case MIXER_CHANNEL_OPNA_SSG:   return "OPNA";
-    case MIXER_CHANNEL_Y8960:      return "Y8960";
-    }
-    return "?";
-}
-
-/* For a panel showing only ALL, too narrow for the full name. */
-static const char* shortName(int type)
-{
-    switch (type) {
-    case MIXER_CHANNEL_MSXMUSIC:  return "MUSIC";
-    case MIXER_CHANNEL_MSXAUDIO:  return "AUDIO";
-    case MIXER_CHANNEL_MOONSOUND: return "MOON";
-    }
-    return typeName(type);
-}
-
-static unsigned int typeColor(int type)
-{
-    switch (type) {
-    case MIXER_CHANNEL_PSG:        return 0x5fe39a;
-    case MIXER_CHANNEL_SCC:        return 0x4cc9ff;
-    case MIXER_CHANNEL_MSXMUSIC:   return 0xff8a65;
-    case MIXER_CHANNEL_MSXAUDIO:   return 0xf2d05a;
-    case MIXER_CHANNEL_MOONSOUND:  return 0xffb547;
-    case MIXER_CHANNEL_YAMAHA_SFG: return 0x7fa8ff;
-    case MIXER_CHANNEL_KEYBOARD:   return 0xc5ccd6;
-    case MIXER_CHANNEL_PCM:        return 0x3fd8c8;
-    case MIXER_CHANNEL_IO:         return 0x9fb4cc;
-    case MIXER_CHANNEL_MIDI:       return 0xe08cff;
-    case MIXER_CHANNEL_CASSETTE:   return 0xd9a066;
-    case MIXER_CHANNEL_OPNA_FM:    return 0xff7a7a;
-    case MIXER_CHANNEL_OPNA_SSG:   return typeColor(MIXER_CHANNEL_PSG);
-    }
-    return 0xc5ccd6;
-}
-
-/* A Y8960 block takes the colours and voice headings of the chip it stands in for. */
-static int lookType(const MixerInstanceInfo& i)
-{
-    static const struct { const char* name; int type; } blocks[] = {
-        { "SCC", MIXER_CHANNEL_SCC }, { "OPLL", MIXER_CHANNEL_MSXMUSIC }, { "OPL2", MIXER_CHANNEL_MSXAUDIO },
-        { "SSG", MIXER_CHANNEL_PSG }, { "OPM", MIXER_CHANNEL_YAMAHA_SFG },
-        { "PCM", MIXER_CHANNEL_PCM }, { "KEYCLICK", MIXER_CHANNEL_KEYBOARD }
-    };
-    for (size_t k = 0; i.type == MIXER_CHANNEL_Y8960 && k < sizeof(blocks) / sizeof(blocks[0]); k++) {
-        if (!strcmp(i.name, blocks[k].name)) {
-            return blocks[k].type;
-        }
-    }
-    return i.type;
-}
-
-static const char* plainShortName(const MixerInstanceInfo& i)
-{
-    return i.name[0] ? i.name : shortName(i.type);
-}
-
-/* A Y8960 block without voices sits beside the machine's own PCM and key
-** click, so its narrow title keeps the chip's name; so does a block named
-** like another chip present, which leaves no room for its own name. */
-static const char* shortChipName(const MixerInstanceInfo* info, int count, int i)
-{
-    if (info[i].type == MIXER_CHANNEL_Y8960) {
-        switch (lookType(info[i])) {
-        case MIXER_CHANNEL_PCM:      return "Y8960 PCM";
-        case MIXER_CHANNEL_KEYBOARD: return "Y8960 KCLK";
-        }
-        for (int k = 0; k < count; k++) {
-            if (info[k].index >= 1 && info[k].type != MIXER_CHANNEL_Y8960 &&
-                !strcmp(plainShortName(info[k]), info[i].name)) {
-                return typeName(MIXER_CHANNEL_Y8960);
-            }
-        }
-    }
-    return plainShortName(info[i]);
-}
-
-static unsigned int chipColor(const MixerInstanceInfo& i)
-{
-    return typeColor(lookType(i));
-}
-
-static const char* engineName(int type)
-{
-    Properties* p = propGetGlobalProperties();
-
-    if (p == NULL) {
-        return "";
-    }
-    if (type == MIXER_CHANNEL_MSXMUSIC) {
-        switch (p->sound.chip.ym2413BackendActive) {
-        case PROP_YM2413_BACKEND_OPENMSX:   return "openMSX";
-        case PROP_YM2413_BACKEND_OPENMSX_2: return "original blueMSX";
-        case PROP_YM2413_BACKEND_EMU2413:   return "emu2413";
-        case PROP_YM2413_BACKEND_NUKED:     return "Nuked OPLL";
-        }
-    }
-    if (type == MIXER_CHANNEL_MSXAUDIO) {
-        switch (p->sound.chip.y8950BackendActive) {
-        case PROP_Y8950_BACKEND_FMOPL:   return "original blueMSX";
-        case PROP_Y8950_BACKEND_EMU8950: return "emu8950";
-        case PROP_Y8950_BACKEND_OPENMSX: return "openMSX";
-        }
-    }
-    return "";
-}
-
-static int voiceClass(const char* n)
-{
-    if (!strcmp(n, "BD") || !strcmp(n, "HH") || !strcmp(n, "SD") || !strcmp(n, "TOM") || !strcmp(n, "CYM")) {
-        return CLASS_RHYTHM;
-    }
-    if (n[0] == 'W' && n[1] >= '0' && n[1] <= '9') {
-        return CLASS_WAVE;
-    }
-    if (!strcmp(n, "ADPCM")) {
-        return CLASS_ADPCM;
-    }
-    return CLASS_MAIN;
-}
-
-/* The chip's own grouping where it gives one, else one read from the name. */
-static int voiceClassOf(const MixerVoiceInfo& v)
-{
-    switch (v.group) {
-    case MIXER_VOICE_RHYTHM: return CLASS_RHYTHM;
-    case MIXER_VOICE_WAVE:   return CLASS_WAVE;
-    case MIXER_VOICE_ADPCM:  return CLASS_ADPCM;
-    case -1:                 return voiceClass(v.name);
-    }
-    return CLASS_MAIN;
-}
-
-static const char* className(int type, int cls)
-{
-    switch (cls) {
-    case CLASS_RHYTHM: return "RHYTHM";
-    case CLASS_WAVE:   return "WAVE";
-    case CLASS_ADPCM:  return "ADPCM";
-    }
-    switch (type) {
-    case MIXER_CHANNEL_PSG:      return "TONE";
-    case MIXER_CHANNEL_OPNA_SSG: return "TONE";
-    case MIXER_CHANNEL_SCC:      return "WAVETABLE";
-    }
-    return "FM";
-}
-
-static unsigned int classColor(int type, int cls)
-{
-    switch (cls) {
-    case CLASS_RHYTHM: return 0xff6fb5;
-    case CLASS_WAVE:   return 0xa990ff;
-    case CLASS_ADPCM:  return 0x3fd8c8;
-    }
-    return typeColor(type);
 }
 
 /* ---- volume scale ----------------------------------------------------- */
@@ -346,119 +166,16 @@ static int volumeForDb(double db)
     return (int)floor(100 + 60 * log10(pow(10.0, db / 20.0) * (1.0 - bottom) + bottom) + 0.5);
 }
 
-/* ---- meter colours ---------------------------------------------------- */
-
-struct Ramp {
-    ImU32 edge[SEGS], core[SEGS], glow[SEGS], off[SEGS];
-};
-
-static ImU32 hsl(float h, float s, float l, int alpha = 255)
-{
-    float c = (1 - fabsf(2 * l - 1)) * s;
-    float hp = fmodf(h, 360.0f) / 60.0f;
-    float x = c * (1 - fabsf(fmodf(hp, 2.0f) - 1));
-    float r = 0, g = 0, b = 0;
-    if      (hp < 1) { r = c; g = x; }
-    else if (hp < 2) { r = x; g = c; }
-    else if (hp < 3) { g = c; b = x; }
-    else if (hp < 4) { g = x; b = c; }
-    else if (hp < 5) { r = x; b = c; }
-    else             { r = c; b = x; }
-    float m = l - c / 2;
-    return IM_COL32((int)((r + m) * 255), (int)((g + m) * 255), (int)((b + m) * 255), alpha);
-}
-
-static float hueOf(unsigned int hex)
-{
-    float r = ((hex >> 16) & 0xff) / 255.0f, g = ((hex >> 8) & 0xff) / 255.0f, b = (hex & 0xff) / 255.0f;
-    float mx = maxOf(r, maxOf(g, b)), mn = minOf(r, minOf(g, b)), d = mx - mn, h = 0;
-    if (d > 0) {
-        h = mx == r ? fmodf((g - b) / d, 6.0f) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
-    }
-    return fmodf(h * 60 + 360, 360.0f);
-}
-
-/* The chip's hue, cooler and darker at the bottom and warmer and brighter
-** at the top like the original skin's LED column; the top one warns red. */
-static const Ramp& rampFor(unsigned int hex)
-{
-    static std::map<unsigned int, Ramp> cache;
-    std::map<unsigned int, Ramp>::iterator it = cache.find(hex);
-    if (it != cache.end()) {
-        return it->second;
-    }
-    Ramp& r = cache[hex];
-    float h = hueOf(hex);
-    for (int k = 0; k < SEGS; k++) {
-        float f = k / (float)(SEGS - 1);
-        float hue = fmodf(h + 40 - 65 * f + 360, 360.0f);
-        float l = 0.46f + 0.28f * f;
-        if (k == SEGS - 1) {
-            hue = 355;
-            l = 0.66f;
-        }
-        r.edge[k] = hsl(hue, 0.9f, l - 0.10f);
-        r.core[k] = hsl(hue, 1.0f, minOf(0.94f, l + 0.22f));
-        r.glow[k] = hsl(hue, 1.0f, l, 70);
-        r.off[k]  = hsl(hue, 0.28f, 0.17f + 0.05f * f);
-    }
-    return r;
-}
-
 static void drawMeter(ImDrawList* dl, ImVec2 p, float w, unsigned int color, int percent)
 {
-    const Ramp& r = rampFor(color);
-    int lit = (percent * SEGS + 50) / 100;
-    float step = px(TRACK_H) / SEGS;
-    float h = step - px(1);
-
-    for (int k = 0; k < SEGS; k++) {
-        float y1 = p.y + px(TRACK_H) - k * step;
-        ImVec2 a(p.x, y1 - h), b(p.x + w, y1);
-        if (k < lit) {
-            float mid = (a.x + b.x) / 2;
-            dl->AddRectFilled(ImVec2(a.x - px(1), a.y - px(1)), ImVec2(b.x + px(1), b.y + px(1)), r.glow[k], px(2));
-            dl->AddRectFilledMultiColor(a, ImVec2(mid, b.y), r.edge[k], r.core[k], r.core[k], r.edge[k]);
-            dl->AddRectFilledMultiColor(ImVec2(mid, a.y), b, r.core[k], r.edge[k], r.edge[k], r.core[k]);
-        }
-        else {
-            dl->AddRectFilled(a, b, r.off[k], px(1));
-        }
-    }
+    drawLevelMeter(dl, p, ImVec2(p.x + w, p.y + px(TRACK_H)), false, px(1), px(1), color, percent);
 }
 
 /* ---- gathering the chips ---------------------------------------------- */
 
-
-/* The music chips in type order, then PCM and the machine's own noises. */
-static int typeRank(int type)
-{
-    switch (type) {
-    case MIXER_CHANNEL_PCM:      return MIXER_CHANNEL_TYPE_COUNT;
-    case MIXER_CHANNEL_KEYBOARD: return MIXER_CHANNEL_TYPE_COUNT + 1;
-    case MIXER_CHANNEL_IO:       return MIXER_CHANNEL_TYPE_COUNT + 2;
-    case MIXER_CHANNEL_CASSETTE: return MIXER_CHANNEL_TYPE_COUNT + 3;
-    default:                     return type;
-    }
-}
-
-/* A Y8960 block that stands in for PCM or key click goes with those; its music blocks stay together. */
-static int chipRank(const MixerInstanceInfo& i)
-{
-    int r = typeRank(lookType(i));
-    return r >= MIXER_CHANNEL_TYPE_COUNT ? r : typeRank(i.type);
-}
-
 static bool chipBefore(const Chip& a, const Chip& b)
 {
-    int ra = chipRank(a.info);
-    int rb = chipRank(b.info);
-
-    if (ra != rb)                     return ra < rb;
-    if (a.info.type != b.info.type)   return a.info.type < b.info.type;
-    if (a.info.slot != b.info.slot)   return a.info.slot < b.info.slot;
-    if (a.info.sslot != b.info.sslot) return a.info.sslot < b.info.sslot;
-    return a.info.index < b.info.index;
+    return instanceBefore(a.info, b.info);
 }
 
 static float textWidth(const char* s, float size);
@@ -471,8 +188,6 @@ static void gather(Mixer* mixer)
 
     contW = textWidth(ts(TS_MIXER_CONTINUED), F_TITLE);
     chips.clear();
-    /* The slot only tells chips of one type apart, so it is left out of
-    ** the title of a type that has just one. */
     int perType[MIXER_CHANNEL_TYPE_COUNT] = { 0 };
     for (int i = 0; i < count && i < MAX_CHANNELS; i++) {
         if (info[i].index >= 1 && info[i].type >= 0 && info[i].type < MIXER_CHANNEL_TYPE_COUNT) {
@@ -488,39 +203,8 @@ static void gather(Mixer* mixer)
         c.engine = engineName(info[i].type);
         c.color  = chipColor(info[i]);
         c.shared = info[i].type >= 0 && info[i].type < MIXER_CHANNEL_TYPE_COUNT && perType[info[i].type] > 1;
-        /* A chip named within its device needs the slot only beside another
-        ** such device; the name tells it from the rest of its own. */
-        const char* name = info[i].name;
-        bool slotted = info[i].slot >= 0 && c.shared;
-        if (name[0]) {
-            slotted = false;
-            for (int k = 0; k < count && k < MAX_CHANNELS; k++) {
-                if (k != i && info[k].type == info[i].type && !strcmp(info[k].name, name)) {
-                    slotted = info[i].slot >= 0;
-                }
-            }
-        }
-        char kind[48];
-        snprintf(kind, sizeof(kind), name[0] ? "%s %s" : "%s", typeName(info[i].type), name);
-        if (slotted) {
-            snprintf(c.title, sizeof(c.title), "%s (Slot %d-%d)", kind, info[i].slot, info[i].sslot);
-        }
-        else {
-            snprintf(c.title, sizeof(c.title), "%s", kind);
-        }
-        if (info[i].index > 1 && !name[0]) {
-            size_t len = strlen(c.title);
-            snprintf(c.title + len, sizeof(c.title) - len, " %d", info[i].index);
-        }
-        snprintf(c.shortTitle, sizeof(c.shortTitle), "%s", shortChipName(info, count < MAX_CHANNELS ? count : MAX_CHANNELS, i));
-        if (slotted) {
-            size_t len = strlen(c.shortTitle);
-            snprintf(c.shortTitle + len, sizeof(c.shortTitle) - len, " %d-%d", info[i].slot, info[i].sslot);
-        }
-        if (info[i].index > 1 && !name[0]) {
-            size_t len = strlen(c.shortTitle);
-            snprintf(c.shortTitle + len, sizeof(c.shortTitle) - len, " %d", info[i].index);
-        }
+        chipTitle(info, count < MAX_CHANNELS ? count : MAX_CHANNELS, i, c.title, sizeof(c.title));
+        chipShortTitle(info, count < MAX_CHANNELS ? count : MAX_CHANNELS, i, c.shortTitle, sizeof(c.shortTitle));
         mixerGetInstanceSetting(mixer, info[i].type, info[i].slot, info[i].sslot, info[i].index, -1,
                                 &c.volume, &c.mute, &c.solo);
         {
@@ -1315,23 +999,10 @@ static void drawMaster(Mixer* mixer, ImDrawList* dl, ImVec2 a, ImVec2 b)
         mixerSetMasterVolume(mixer, vol);
     }
     for (int side = 0; side < 2; side++) {
-        const Ramp& r = rampFor(0x59b7ff);
-        int lit = (mixerMeterGetMasterPercent(mixer, side) * SEGS + 50) / 100;
-        float step = px(TRACK_H) * scale / SEGS;
         float x0 = side == 0 ? mx - px(20) : mx + px(6);
-        for (int k = 0; k < SEGS; k++) {
-            float y1 = wa.y + px(24) + px(TRACK_H) * scale - k * step;
-            ImVec2 p0(x0, y1 - step + px(2)), p1(x0 + px(14), y1);
-            if (k < lit) {
-                float mid = (p0.x + p1.x) / 2;
-                dl->AddRectFilled(ImVec2(p0.x - px(1), p0.y - px(1)), ImVec2(p1.x + px(1), p1.y + px(1)), r.glow[k], px(2));
-                dl->AddRectFilledMultiColor(p0, ImVec2(mid, p1.y), r.edge[k], r.core[k], r.core[k], r.edge[k]);
-                dl->AddRectFilledMultiColor(ImVec2(mid, p0.y), p1, r.core[k], r.edge[k], r.edge[k], r.core[k]);
-            }
-            else {
-                dl->AddRectFilled(p0, p1, r.off[k], px(1));
-            }
-        }
+        ImVec2 p(x0, wa.y + px(24));
+        drawLevelMeter(dl, p, ImVec2(x0 + px(14), p.y + px(TRACK_H) * scale), false, px(2), px(1),
+                       METER_MASTER, mixerMeterGetMasterPercent(mixer, side));
     }
 }
 
@@ -1446,8 +1117,8 @@ extern "C" void detailedMixerShow(void)
     ImGuiToolDesc desc = {};
     desc.id     = "mixer";
     desc.title  = langMenuToolsMixerDetailed();
-    desc.width  = 1480;
-    desc.height = 960;
+    desc.width  = 1332;
+    desc.height = 864;
     desc.flags  = IMGUI_TOOL_ALWAYS_DARK;
     desc.draw   = draw;
     desc.closed = closed;
