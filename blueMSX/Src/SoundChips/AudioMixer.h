@@ -114,6 +114,8 @@ void mixerSetDelayCallback(Mixer* mixer, MixerDelayCallback callback, void* ref)
 ** Channel types leave out the master volume. */
 Int32 mixerMeterGetTypePercent(Mixer* mixer, Int32 channelType, int leftRight);
 Int32 mixerMeterGetMasterPercent(Mixer* mixer, int leftRight);
+/* UI thread: the mixed frame the meters take as playing now. Can step back a little. */
+UInt32 mixerMeterHeardFrame(Mixer* mixer);
 /* The same for one chip, by the handle mixerGetInstances reports. */
 Int32 mixerMeterGetInstancePercent(Mixer* mixer, Int32 handle, int leftRight);
 /* UI thread: measure each chip and voice only while enabled, as these meters
@@ -142,6 +144,29 @@ Int32 mixerRegisterChannel(Mixer* mixer, Int32 audioType, Int32 stereo,
 void mixerSetEnable(Mixer* mixer, int enable);
 void mixerUnregisterChannel(Mixer* mixer, Int32 handle);
 
+/* Fills the parts of dst the chip has and returns them as SOUND_PART_* bits. Runs on any thread
+** with the layout lock held: only reads fields, never calls the mixer. */
+struct SoundChipState;
+typedef UInt32 (*MixerStateCallback)(void* ref, struct SoundChipState* dst);
+/* Chip, after registering: ref is the one it registered with. */
+void mixerSetStateCallback(Mixer* mixer, Int32 handle, MixerStateCallback callback);
+/* Any thread: reads a chip's state; 0 when no chip with that handle reports one. */
+int  mixerReadState(Mixer* mixer, Int32 handle, struct SoundChipState* dst);
+
+typedef struct {
+    UInt32 endFrame;    /* count of mixed frames, the last of this sync included */
+    UInt32 count;       /* frames this sync mixed, all with the registers as they are now */
+    Int32  replay;      /* time already run, mixed again */
+} MixerSyncInfo;
+
+/* synced runs after each sync that mixed frames, on the thread that synced and without
+** the layout lock. The observer is read on that thread, so it must never be freed. */
+typedef struct {
+    void (*synced)(void* ref, const MixerSyncInfo* info);
+    void* ref;
+} MixerObserver;
+void mixerSetObserver(Mixer* mixer, const MixerObserver* observer);
+
 /* Slot of the device whose chips are about to register, so instances of
 ** one chip type can be told apart. slot < 0: a device without a slot.
 ** Chips registered until the next call with a slot form one device. */
@@ -159,6 +184,7 @@ typedef struct {
     Int32 index;    /* 1 for the first of its type at that slot, then 2... */
     char  name[16]; /* "" unless mixerSetCreateName gave one */
     Int32 device;   /* equal for the chips of one device; 0 without a slot */
+    Int32 hasState; /* mixerReadState works for it */
 } MixerInstanceInfo;
 
 /* UI thread: copy up to max registered instances into out and return how
@@ -248,6 +274,7 @@ typedef struct {
     Int32 live;     /* 0: the chip's current engine has no per-voice output */
     Int32 idle;     /* 1: unused in the chip's current mode */
     Int32 group;    /* MIXER_VOICE_*, -1 when the chip gave none */
+    Int32 silenced; /* 1: a mute, a solo elsewhere or a volume of 0 silences it */
 } MixerVoiceInfo;
 
 /* UI thread: the voice names of the chip with that handle; returns the

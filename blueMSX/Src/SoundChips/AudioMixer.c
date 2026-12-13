@@ -29,6 +29,7 @@
 ******************************************************************************
 */
 #include "AudioMixer.h"
+#include "SoundState.h"
 #include "Board.h"
 #include "ArchTimer.h"
 #include "ArchMidi.h"
@@ -170,6 +171,7 @@ typedef struct {
     Int32 voices;       // slot in the voice pool, -1 without voices
     char  name[16];
     Int32 device;
+    MixerStateCallback stateCallback;   // NULL: reports no state
 } MixerChannel;
 
 /* Detailed mixer settings of one chip instance. They live apart from the
@@ -245,6 +247,7 @@ struct Mixer
     ** Null when no tap is registered. */
     MixerWriteCallback tapCallback;
     void*  tapRef;
+    const MixerObserver* volatile observer;
     Int16   tapBuffer[TAP_BUFFER_FRAMES * 2];
     UInt32  tapIndex;
     Int32  fragmentSize;
@@ -1017,6 +1020,12 @@ Int32 mixerMeterGetMasterPercent(Mixer* mixer, int leftRight)
     return meterPercent(meterLevel(mixer, -1, leftRight ? 1 : 0));
 }
 
+UInt32 mixerMeterHeardFrame(Mixer* mixer)
+{
+    meterAdvance(mixer);
+    return mixer->meterHeardFrame;
+}
+
 Int32 mixerMeterGetInstancePercent(Mixer* mixer, Int32 handle, int leftRight)
 {
     meterAdvance(mixer);
@@ -1243,6 +1252,7 @@ static Int32 registerChannel(Mixer* mixer, Int32 audioType, Int32 stereo, MixerU
     channel->sslot          = mixer->createSslot;
     channel->device         = mixer->createDevice;
     channel->voices         = -1;
+    channel->stateCallback  = NULL;
     memcpy(channel->name, mixer->createName, sizeof(channel->name));
     /* The lowest index not taken, so a re-plugged chip gets back the one
     ** it would get on the next machine start. */
@@ -1360,6 +1370,7 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
     int pool;
     UInt32 idle;
     int count;
+    int silenced = 0;
     int i;
 
     for (pool = 0; pool < MAX_CHANNELS && mixer->voiceOwner[pool] != handle; pool++) {
@@ -1369,6 +1380,12 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
     }
     count = mixer->voicePool[pool].count;
     idle  = mixer->voicePool[pool].idle;
+    for (i = 0; i < mixer->channelCount; i++) {
+        MixerChannel* channel = mixer->channels + i;
+        if (channel->handle == handle) {
+            silenced = channel->meterGainLeft == 0 && channel->meterGainRight == 0;
+        }
+    }
     for (i = 0; i < count && i < max; i++) {
         const char* name = mixer->voiceNames[pool] != NULL ? mixer->voiceNames[pool][i] : NULL;
         strncpy(out[i].name, name != NULL ? name : "", sizeof(out[i].name) - 1);
@@ -1376,6 +1393,7 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
         out[i].live = mixer->voicePool[pool].live;
         out[i].idle = i < 32 && ((idle >> i) & 1);
         out[i].group = mixer->voiceGroups[pool] != NULL ? mixer->voiceGroups[pool][i] : -1;
+        out[i].silenced = silenced || mixer->voicePool[pool].gain[i] == 0;
     }
     return count;
 }
@@ -1419,6 +1437,40 @@ void mixerSetVoiceGroups(Mixer* mixer, Int32 handle, const UInt8* groups)
         }
     }
     layoutUnlock(mixer);
+}
+
+void mixerSetStateCallback(Mixer* mixer, Int32 handle, MixerStateCallback callback)
+{
+    int i;
+
+    layoutLock(mixer);
+    for (i = 0; i < mixer->channelCount; i++) {
+        if (handle != 0 && mixer->channels[i].handle == handle) {
+            mixer->channels[i].stateCallback = callback;
+        }
+    }
+    layoutUnlock(mixer);
+}
+
+int mixerReadState(Mixer* mixer, Int32 handle, SoundChipState* dst)
+{
+    int i;
+
+    dst->parts = 0;
+    layoutLock(mixer);
+    for (i = 0; i < mixer->channelCount; i++) {
+        MixerChannel* channel = mixer->channels + i;
+        if (handle != 0 && channel->handle == handle && channel->stateCallback != NULL) {
+            dst->parts = channel->stateCallback(channel->ref, dst);
+        }
+    }
+    layoutUnlock(mixer);
+    return dst->parts != 0;
+}
+
+void mixerSetObserver(Mixer* mixer, const MixerObserver* observer)
+{
+    mixer->observer = observer;
 }
 
 int mixerGetVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
@@ -1470,6 +1522,7 @@ int mixerGetInstances(Mixer* mixer, MixerInstanceInfo* out, int max, UInt32* gen
         out[i].sslot  = channels[i].sslot;
         out[i].index  = channels[i].index;
         out[i].device = channels[i].device;
+        out[i].hasState = channels[i].stateCallback != NULL;
         memcpy(out[i].name, channels[i].name, sizeof(out[i].name));
     }
     if (generation != NULL) {
@@ -1647,7 +1700,9 @@ void mixerSync(Mixer* mixer)
     /* Read once: the UI thread clears it while a recording stops. */
     MixerWriteCallback tap = mixer->tapCallback;
     UInt32 divisor = mixerSampleDivisor();
+    const MixerObserver* observer = mixer->observer;
     UInt32 count;
+    UInt32 mixed;
     UInt64 elapsed;
     int i;
 
@@ -1664,6 +1719,7 @@ void mixerSync(Mixer* mixer)
     if (count == 0 || count > AUDIO_MONO_BUFFER_SIZE) {
         return;
     }
+    mixed = count;
 
     /* Output is always interleaved stereo; mono is dual-mono via
     ** recalculateChannelVolume, so no driver tear-down on toggle. */
@@ -1770,6 +1826,14 @@ void mixerSync(Mixer* mixer)
     }
 
     meterPushVoices(mixer);
+
+    if (observer != NULL) {
+        MixerSyncInfo info;
+        info.endFrame = mixer->meterFrames;
+        info.count    = mixed;
+        info.replay   = mixer->replay;
+        observer->synced(observer->ref, &info);
+    }
 }
 
 void mixerStartLog(Mixer* mixer, char* fileName) 

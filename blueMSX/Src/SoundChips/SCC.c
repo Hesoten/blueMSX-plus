@@ -32,6 +32,7 @@
 #include "Board.h"
 #include "SaveState.h"
 #include "DebugDeviceManager.h"
+#include "SoundState.h"
 #include "Language.h"
 #include <stdlib.h>
 #include <string.h>
@@ -423,6 +424,23 @@ static void getDebugInfo(SCC* scc, DbgDevice* dbgDevice)
     dbgRegisterBankAddRegister(regBank, 11, "DEFORM", 8, scc->deformReg);
 }
 
+static UInt32 sccReadState(void* ref, SoundChipState* dst)
+{
+    SCC* from = (SCC*)ref;
+    SoundSccState* scc = &dst->scc;
+    int channel;
+
+    memcpy(scc->wave, from->wave, sizeof(scc->wave));
+    for (channel = 0; channel < 5; channel++) {
+        scc->period[channel] = (UInt16)from->effPeriod[channel];
+        scc->volume[channel] = (UInt8)from->volume[channel];
+    }
+    scc->enable   = from->enable;
+    scc->ownWave5 = from->mode == SCC_PLUS;
+    scc->sccPlus  = from->mode != SCC_REAL;
+    return SOUND_PART_SCC;
+}
+
 static SCC* sccCreateAs(Mixer* mixer, int stereo, const char* name)
 {
     DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
@@ -447,6 +465,7 @@ static SCC* sccCreateAs(Mixer* mixer, int stereo, const char* name)
         scc->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_SCC, 0, sccSync, NULL, scc);
         /* The FIR after the sum passes the level through unchanged. */
         sccAttachVoices(scc, scc->handle, 1.0f);
+        mixerSetStateCallback(mixer, scc->handle, sccReadState);
     }
 
     sccRestartDeformTicks(scc);

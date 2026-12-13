@@ -1565,6 +1565,7 @@
     <ClInclude Include="..\..\Src\TinyXML\tinyxml.h" />
     <ClInclude Include="..\..\Src\SoundChips\AnalogFilter.h" />
     <ClInclude Include="..\..\Src\SoundChips\AudioMixer.h" />
+    <ClInclude Include="..\..\Src\SoundChips\SoundState.h" />
     <ClInclude Include="..\..\Src\SoundChips\AY8910.h" />
     <ClInclude Include="..\..\Src\SoundChips\BlipBuffer.h" />
     <ClInclude Include="..\..\Src\SoundChips\DAC.h" />
