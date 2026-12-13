@@ -3951,17 +3951,15 @@ static unsigned sprSplitGeneration, sprTabGeneration;
 /* The renderers' sprite break column: SCREEN 5 and up lay a line's sprites out
 ** here; sprite mode 1 and SCREEN 4 at the line's right border. */
 #define SPR_EVAL_COLUMN 24
-/* Sprite tables a frame of the frame buffer keeps; rows past them get none and
-** are marked SPR_TAB_LOST. */
-#define SPR_TAB_PER_FRAME 32
-#define SPR_TAB_LOST      0xfe
+/* Sprite tables a frame of the frame buffer keeps: each row adds at most one. */
+#define SPR_TAB_PER_FRAME VDP_SHOT_ROWS
 
 typedef struct {
     int    gen;             /* SPR_SPLIT_GEN when recorded; 0: never */
     UInt32 owner;
     UInt32 frameStart;
     UInt8  state;           /* VDP_SPR_ROW_* */
-    UInt8  tabIndex;        /* into the plane's tables; 0xff none, SPR_TAB_LOST */
+    UInt8  tabIndex;        /* into the plane's tables; 0xff none */
     UInt8  tabState;
     int    tabGen;          /* SPR_TAB_GEN when recorded; 0: never */
     UInt32 tabOwner;
@@ -4104,7 +4102,14 @@ static void sprTabRead(VDP* vdp, int sprMode, int a, UInt8* dst, int len)
     }
 }
 
-/* The tables as they are now into t; false when the mode draws no sprites. */
+/* Why the registers show no sprites: a blank screen (R#1 BL clear) or R#8 SPD; 0 when they show. */
+static int sprTabOff(const UInt8* regs)
+{
+    return ((~regs[1] & 0x40) | (regs[8] & 0x02));
+}
+
+/* The tables as they are now into t; false when the mode draws no sprites. With sprites
+** off the VDP reads no table, and writes meanwhile make no new one. */
 static int sprTabGather(VDP* vdp, VdpSprTable* t)
 {
     int mode = vdp->screenMode;
@@ -4124,6 +4129,9 @@ static int sprTabGather(VDP* vdp, VdpSprTable* t)
     memcpy(t->regs, vdp->vdpRegs, sizeof(t->regs));
     t->screenMode = mode;
     memset(t->bytes, 0, sizeof(t->bytes));
+    if (sprTabOff(t->regs)) {
+        return 1;
+    }
     if (sprMode == 2) {
         sprTabRead(vdp, 2, t->base, t->bytes, 0x200);
     }
@@ -4131,19 +4139,29 @@ static int sprTabGather(VDP* vdp, VdpSprTable* t)
     return 1;
 }
 
-/* The same layout: the bytes and the registers sprites are laid out with. */
+/* The same layout: the bytes and the register bits sprites are laid out with; with
+** sprites off, only why, the line count and the bank. */
 static int sprTabSame(const VdpSprTable* a, const VdpSprTable* b)
 {
-    static const int regs[] = { 0, 1, 5, 6, 8, 9, 11, 20, 23, 29 };
+    static const UInt8 regs[][2] = {
+        { 1, 0x43 }, { 5, 0xff }, { 6, 0xff }, { 8, 0x22 }, { 9, 0x80 }, { 11, 0xff }, { 20, 0xff }, { 23, 0xff }, { 29, 0xf0 }
+    };
     int attr = (a->regs[5] << 7) & (a->screenMode <= 3 ? 0x380 : 0x200);
+    int off = sprTabOff(a->regs);
     int i;
 
+    if (off != sprTabOff(b->regs)) {
+        return 0;
+    }
+    if (off) {
+        return a->screenMode == b->screenMode && ((a->regs[9] ^ b->regs[9]) & 0x80) == 0 && ((a->regs[29] ^ b->regs[29]) & 0xf0) == 0;
+    }
     /* The attributes first: they are what a game rewrites while lines are drawn. */
     if (memcmp(a->bytes + attr, b->bytes + attr, 128) != 0) {
         return 0;
     }
     for (i = 0; i < (int)(sizeof(regs) / sizeof(regs[0])); i++) {
-        if (a->regs[regs[i]] != b->regs[regs[i]]) {
+        if ((a->regs[regs[i][0]] ^ b->regs[regs[i][0]]) & regs[i][1]) {
             return 0;
         }
     }
@@ -4189,7 +4207,7 @@ static void sprRecordTable(VDP* vdp, SprSplitPlane* plane, int r, int from)
             if (i == plane->tabCount && i < SPR_TAB_PER_FRAME) {
                 plane->tab[plane->tabCount++] = now;
             }
-            nowIndex = i < plane->tabCount ? i : SPR_TAB_LOST;
+            nowIndex = i < plane->tabCount ? i : -1;
         }
     }
     row->tabGen   = gen;
@@ -4197,7 +4215,7 @@ static void sprRecordTable(VDP* vdp, SprSplitPlane* plane, int r, int from)
     row->tabFrame = vdp->frameStartTime;
     row->tabIndex = nowIndex < 0 ? 0xff : (UInt8)nowIndex;
     row->tabState = VDP_SPR_ROW_NONE;
-    /* A displayed line's table, lost or not, unless the last one noted this frame. */
+    /* A displayed line's table, unless the last one noted this frame. */
     if (nowIndex >= 0 && vdp->curLine + 1 - vdp->firstLine >= 0 &&
         vdp->curLine + 1 - vdp->firstLine < (vdpIsScanLines212(vdp->vdpRegs) ? 212 : 192)) {
         VdpSprUse u;
@@ -4214,7 +4232,7 @@ static void sprRecordTable(VDP* vdp, SprSplitPlane* plane, int r, int from)
             sprUseLastSet = 1;
         }
     }
-    if (nowIndex < 0 || nowIndex == SPR_TAB_LOST) {
+    if (nowIndex < 0) {
         return;
     }
     /* Exact when laid out after the line's last access: at its right border (sprite
@@ -4402,9 +4420,6 @@ static void shotSprRow(VdpFrameShot* out, VDP* vdp, int y, FrameBuffer* fb, int 
 
     out->sprTabRow[y] = 0xff;
     out->sprTabState[y] = VDP_SPR_ROW_NONE;
-    if (tabOk && row->tabIndex == SPR_TAB_LOST) {
-        out->sprTabLost++;
-    }
     if (tabOk && row->tabIndex < plane->tabCount) {
         const VdpSprTable* t = &plane->tab[row->tabIndex];
         for (i = 0; i < out->sprTabCount && from[i] != t; i++) {
@@ -4529,7 +4544,6 @@ int vdpDebugCaptureFrame(int index, VdpFrameShot* out, int pixels)
     /* The sprite split and tables are recorded for the machine's VDP only. */
     out->sprSplit = SPR_SPLIT_GEN != 0 && vdp == theVdp;
     out->sprTabCount = 0;
-    out->sprTabLost = 0;
     out->sprUseCount = 0;
     out->sprUseSince = 0;
     if (SPR_TAB_GEN != 0 && sprUseGen == SPR_TAB_GEN && sprUseOwner == (UInt32)vdp->debugHandle + 1) {

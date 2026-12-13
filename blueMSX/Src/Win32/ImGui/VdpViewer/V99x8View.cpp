@@ -677,6 +677,7 @@ public:
             sprPatHotNext.p = -1;
         }
         if (v < 0 || v >= n || strcmp(d[v].key, "geo3d") != 0) g3d.leave();
+        sprTabShown = v >= 0 && v < n && strcmp(d[v].key, "sprites") == 0;
         ensureScene(s);
         sprKeepPin(f);
         stripHold();
@@ -1045,6 +1046,8 @@ public:
         sp3.forget();
         g3d.forget();
         sprRowSeq = 0;
+        sceneKeepable = sceneHeld = false;
+        sprApproxAt = -1;
         sprPinKeepAttr = -1;
         sprPinKeepVer = ~0u;
         sprPlacePic.forget();
@@ -1278,7 +1281,7 @@ private:
     /* The sprites of each display line, one source for Output's boxes, the cards and
     ** the Sprites tab: from the table the line used when recorded, else (FALLBACK) from
     ** its band's registers and VRAM at the frame's end. Frames count with the VDP's limit. */
-    enum { SS_NONE = VDP_SPR_ROW_NONE, SS_EXACT = VDP_SPR_ROW_EXACT, SS_APPROX = VDP_SPR_ROW_APPROX, SS_FALLBACK, SS_LOST };
+    enum { SS_NONE = VDP_SPR_ROW_NONE, SS_EXACT = VDP_SPR_ROW_EXACT, SS_APPROX = VDP_SPR_ROW_APPROX, SS_FALLBACK };
     /* The lines one table lays out, known by its attributes, patterns, sprite mode and size. */
     struct SprSlot {
         int  attr, patBase, mode, sizeKey;
@@ -1293,7 +1296,7 @@ private:
     struct SprAgg { int drawn, dropped, hidden, firstDropped, lastDropped; bool collides; };
     struct SprScene {
         bool recorded = false;
-        int  lines = 0, drawLimit = 0, lost = 0, approx = 0;   /* drawLimit: the emulator's, 0 the VDP's */
+        int  lines = 0, drawLimit = 0, approx = 0;   /* drawLimit: the emulator's, 0 the VDP's */
         std::vector<VdpSpriteFrame> frames;
         std::vector<int16_t> lineFrame;  /* per display line: into frames, or -1 */
         std::vector<uint8_t> lineState;  /* per display line: SS_* */
@@ -1306,6 +1309,12 @@ private:
     };
     SprScene             scene;
     unsigned             sceneKey[9] = { ~0u };
+    /* sceneKeepable: the scene is of this chip, machine and state; sceneHeld: it stands for a newer
+    ** picture without sprites (sceneHolds). sprTabShown: the Sprites tab is the one drawn. */
+    bool                 sprTabShown = false, sceneKeepable = false, sceneHeld = false;
+    /* Lines whose table changed as they were drawn, kept a while for the note while running. */
+    int                  sprApproxHeld = 0;
+    double               sprApproxAt = -1;
     /* The table the Sprites tab shows, picked or the first by line, held while a double buffer swaps
     ** tables: its frame, sprites, row states (sprRowState) and lines as last laid out, and the
     ** picture (emulated frame count) it was last used in. */
@@ -1773,6 +1782,8 @@ private:
                 lineRowReset();
                 sprSelReset();
                 sprPinKeepAttr = -1;
+                sceneKeepable = false;
+                sprApproxAt = -1;
             }
             sprRowSeq = o->seq;
         }
@@ -1782,10 +1793,14 @@ private:
         sprSrcBank = srcBank;
         unsigned key[9] = { ver, shell::pictureVersion(), shell::rasterVersion(), (unsigned)(uintptr_t)ts(TS_SPR_OFF_BLANKED),
                             o != NULL ? 1u + (unsigned)o->sprTabCount + (o->stale ? 0x100u : 0u) : 0u,
-                            (unsigned)vdpGetNoSpritesLimit() | ((unsigned)vdpGetSpritesEnable() << 1), (unsigned)raster.lines,
+                            (unsigned)vdpGetNoSpritesLimit() | ((unsigned)vdpGetSpritesEnable() << 1) | (sceneMayHold() ? 4u : 0u), (unsigned)raster.lines,
                             (unsigned)srcBank | (sprTablesUsable(s) ? 0x100u : 0u), src != s ? banks.version(srcBank) : 0u };
         if (memcmp(key, sceneKey, sizeof(key)) == 0) return;
+        bool sameSource = key[5] == sceneKey[5] && key[6] == sceneKey[6] && key[7] == sceneKey[7];
         memcpy(sceneKey, key, sizeof(key));
+        sceneHeld = sameSource && sceneHolds(s, o);
+        if (sceneHeld) return;
+        sceneKeepable = true;
         if (o != NULL) sprSceneSeq = o->seq;
         sprUseValid = o != NULL && o->sprUseCount > 0;
         sprUseSince = sprUseValid ? o->sprUseSince : 0;
@@ -1805,13 +1820,12 @@ private:
         sc.recorded = o != NULL && o->sprTabCount > 0 && !o->stale && sprTablesUsable(s);
         sc.lines = lines;
         sc.drawLimit = vdpGetNoSpritesLimit() ? 32 : 0;
-        sc.lost = sc.recorded ? o->sprTabLost : 0;
         sc.frames.clear();
         sc.lineFrame.assign(lines, -1);
         sc.lineState.assign(lines, SS_FALLBACK);
         if (sc.recorded) {
-            sc.frames.resize(o->sprTabCount);
-            for (int i = 0; i < o->sprTabCount; i++) vdpEvalSpritesFrom(src, o->sprTab[i], &sc.frames[i]);
+            /* Only the tables display lines use are laid out: a border row's is not seen. */
+            std::vector<int16_t> frameOf(o->sprTabCount, -1);
             int y0 = outFirstLine(s, o) - o->displayOffset, first = -1, last = -1;
             std::vector<bool> otherBank(lines, false);
             for (int d = 0; d < lines; d++) {
@@ -1822,14 +1836,20 @@ private:
                     otherBank[d] = true;
                     continue;
                 }
-                sc.lineFrame[d] = o->sprTabRow[y];
+                int16_t& fi = frameOf[o->sprTabRow[y]];
+                if (fi < 0) {
+                    fi = (int16_t)sc.frames.size();
+                    sc.frames.emplace_back();
+                    vdpEvalSpritesFrom(src, o->sprTab[o->sprTabRow[y]], &sc.frames.back());
+                }
+                sc.lineFrame[d] = fi;
                 sc.lineState[d] = o->sprTabState[y];
                 if (first < 0) first = d;
                 last = d;
             }
             /* Arming came within the frame: the lines before or after it are not missing, only unknown. */
-            for (int d = first; d >= 0 && d < lines; d++) {
-                if (sc.lineFrame[d] < 0 && !otherBank[d] && (d < last || sc.lost > 0)) sc.lineState[d] = sc.lost > 0 ? SS_LOST : SS_NONE;
+            for (int d = first; d >= 0 && d < last; d++) {
+                if (sc.lineFrame[d] < 0 && !otherBank[d]) sc.lineState[d] = SS_NONE;
             }
         }
         sceneFallback(src, srcBank, !sprTablesUsable(s));
@@ -1840,12 +1860,50 @@ private:
             sc.lineOff[d] = fr != NULL && (fr->off != NULL || fr->mode == 0 ||
                                            (sc.lineState[d] == SS_FALLBACK && d < (int)raster.spritesOff.size() && raster.spritesOff[d]));
             /* Lines that show no sprites do not count, but the first after sprites stopped may still have drawn them. */
-            bool prevShows = d > 0 && sc.lineFrame[d - 1] >= 0 && !sc.lineOff[d - 1] && sc.lineState[d - 1] != SS_NONE && sc.lineState[d - 1] != SS_LOST;
+            bool prevShows = d > 0 && sc.lineFrame[d - 1] >= 0 && !sc.lineOff[d - 1] && sc.lineState[d - 1] != SS_NONE;
             sc.approx += sc.lineState[d] == SS_APPROX && (!sc.lineOff[d] || prevShows);
+        }
+        double now = ImGui::GetTime();
+        if (sc.approx > 0 && (sc.approx >= sprApproxHeld || !sprApproxRecent())) {
+            sprApproxHeld = sc.approx;
+            sprApproxAt = now;
         }
         sceneSlots(src);
         sprKeepSel();
         sprHotFind(hotAttr);
+    }
+
+    /* Whether sprApproxHeld still describes the last pictures. */
+    bool sprApproxRecent() const
+    {
+        return sprApproxAt >= 0 && ImGui::GetTime() - sprApproxAt < 1.5;
+    }
+
+    /* Whether the scene may stand for a newer picture: only running, and with the Sprites tab shown. */
+    bool sceneMayHold() const
+    {
+        return sprTabShown && emulatorGetState() == EMU_RUNNING;
+    }
+
+    /* Whether picture o has SPD on every line while lines showed sprites in the last SPR_AWAY_SHOWN
+    ** pictures (by the record, which sees between pictures): the tab then keeps the scene it has. */
+    bool sceneHolds(const VdpDebugState* s, const VdpFrameShot* o) const
+    {
+        if (!sceneMayHold() || !sceneKeepable || !scene.recorded || scene.slots.empty() || scene.lines != raster.lines) return false;
+        if (o == NULL || o->stale || !sprTablesUsable(s)) return false;
+        int y0 = outFirstLine(s, o) - o->displayOffset;
+        for (int d = 0; d < raster.lines; d++) {
+            int y = d + y0;
+            if (y < 0 || y >= o->rows || o->sprTabRow[y] >= o->sprTabCount || !(o->sprTab[o->sprTabRow[y]].regs[8] & 0x02)) return false;
+        }
+        UInt32 last = sprSceneSeq;
+        for (int i = 0; i < o->sprUseCount && i < VDP_SPR_USES; i++) {
+            int attr, patBase, mode, sizeKey;
+            if (!vdpSpriteUseKey(s, o->sprUse[i], &attr, &patBase, &mode, &sizeKey)) continue;
+            UInt32 used = (Int32)(o->sprUse[i].seq - o->seq) > 0 ? o->seq : o->sprUse[i].seq;
+            if ((Int32)(used - last) > 0) last = used;
+        }
+        return o->seq - last <= (UInt32)SPR_AWAY_SHOWN;
     }
 
     /* Frames for the lines no table was recorded for: the band's registers, VRAM at the frame's end; with
@@ -1896,7 +1954,7 @@ private:
         std::vector<int> perFrame;
         for (int d = 0; d < sc.lines; d++) {
             int fi = sc.lineFrame[d];
-            if (fi < 0 || sc.lineOff[d] || sc.lineState[d] == SS_NONE || sc.lineState[d] == SS_LOST) continue;
+            if (fi < 0 || sc.lineOff[d] || sc.lineState[d] == SS_NONE) continue;
             const VdpSpriteFrame& fr = sc.frames[fi];
             SprSlot id = {};
             id.attr = fr.spr[0].attrAddr;
@@ -3400,8 +3458,6 @@ private:
         bool boxed = outBoxes || pinnedSpriteAttr(f) >= 0, boxing = boxed || outCounts;
         if (boxing && (o == NULL || o->sprTabCount == 0))
             ui::StatusText("%s", ts(!outCounts ? TS_OUT_BOXES_WAIT : boxed ? TS_OUT_BOXES_COUNTS_WAIT : TS_OUT_COUNTS_WAIT));
-        else if (boxing && o->sprTabLost > 0)
-            ui::StatusText("%s", ts(!outCounts ? TS_OUT_BOXES_LOST : boxed ? TS_OUT_BOXES_COUNTS_LOST : TS_OUT_COUNTS_LOST));
 
         /* The marks own the gutter's right edge; the sprite counts the rest. */
         char mt[1024];
@@ -3411,6 +3467,7 @@ private:
         int markRow = inMarks ? markRowAt(mouse.y) : -1;
         int d = h.gutterY >= 0 ? displayLineOfRow(h.gutterY) : -1, st;
         const VdpSpriteFrame* gf = d >= 0 && outCounts ? rowFrame(s, o, d, &st) : NULL;
+        if (gf != NULL && gf->off != NULL) gf = NULL;
         outHoverAttr = -1;
         if (beam || markRow >= 0) {
             int at = 0, over[2] = { markRow, beam };
@@ -4199,7 +4256,7 @@ private:
             /* Each line from the table it was laid out from, as Output's boxes. */
             for (int d = 0; d < lines;) {
                 int fi = scene.lineFrame[d], e = d;
-                bool shown = fi >= 0 && !scene.lineOff[d] && scene.lineState[d] != SS_NONE && scene.lineState[d] != SS_LOST;
+                bool shown = fi >= 0 && !scene.lineOff[d] && scene.lineState[d] != SS_NONE;
                 while (e + 1 < lines && scene.lineFrame[e + 1] == fi && scene.lineOff[e + 1] == scene.lineOff[d] &&
                        scene.lineState[e + 1] == scene.lineState[d]) e++;
                 if (!shown) {
@@ -5092,7 +5149,7 @@ private:
     bool sceneShows(int d) const
     {
         if (d < 0 || d >= (int)scene.lineFrame.size() || scene.lineFrame[d] < 0 || scene.lineOff[d]) return false;
-        return scene.lineState[d] != SS_NONE && scene.lineState[d] != SS_LOST;
+        return scene.lineState[d] != SS_NONE;
     }
 
     /* Any displayed line in SCREEN 6 or 7: the placement is 512 dots wide. */
@@ -5301,7 +5358,8 @@ private:
         sprRingSeq = o->seq;
         uint8_t bits[30] = {};
         for (int d = 0; d < scene.lines && d < 240; d++) {
-            const VdpSpriteFrame* fr = sceneShows(d) ? sceneFrame(d) : NULL;
+            /* A held scene's own picture has been counted. */
+            const VdpSpriteFrame* fr = !sceneHeld && sceneShows(d) ? sceneFrame(d) : NULL;
             if (fr != NULL && fr->line[(d + fr->vscroll) & 0xff].count > fr->limit) bits[d >> 3] |= (uint8_t)(1 << (d & 7));
         }
         if (sprRingLen == SPR_RING) {
@@ -5444,7 +5502,7 @@ private:
                 if (c > 0) dl->AddRectFilled(ImVec2(countX, ya), ImVec2(countX + len, yb), c > fr->limit ? t.critical : t.textSecondary);
             }
             /* How the line's table is known, at the band's right edge. */
-            ImU32 mark = st == SS_APPROX ? t.caution : st == SS_FALLBACK ? ui::WithAlpha(t.textTertiary, 140) : st == SS_LOST || st == SS_NONE ?
+            ImU32 mark = st == SS_APPROX ? t.caution : st == SS_FALLBACK ? ui::WithAlpha(t.textTertiary, 140) : st == SS_NONE ?
                          ui::WithAlpha(t.caution, 120) : (d < (int)scene.lineOff.size() && scene.lineOff[d]) ? ui::WithAlpha(t.textTertiary, 90) : 0;
             if (mark && (fr != NULL || st != SS_FALLBACK)) dl->AddRectFilled(ImVec2(countX + countW - ui::Px(2), ya), ImVec2(countX + countW, yb), mark);
             if (linePal.valid && d < (int)linePal.lineState.size() && linePal.lineState[d] == VDP_SPR_ROW_APPROX) {
@@ -5661,8 +5719,9 @@ private:
         char notes[6][384];
         int n = 0;
         if (!scene.slots.empty() && sprSelSet && !sprSelKept && sprView.slot < 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_NOT_KEPT), sprSel.attr);
-        if (scene.approx > 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_APPROX), scene.approx);
-        if (scene.lost > 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_LOST), scene.lost);
+        /* Running, the last count stays as a recent fact, so it does not blink; paused, only this picture's. */
+        int approx = emulatorGetState() == EMU_RUNNING && sprApproxRecent() ? sprApproxHeld : scene.approx;
+        if (approx > 0) textf(notes[n++], sizeof(notes[0]), ts(TS_SPR_TAB_APPROX), approx);
         if (vdpGetNoSpritesLimit()) textf(notes[n++], sizeof(notes[0]), "%s", ts(TS_SPR_TAB_NO_LIMIT));
         if (!vdpGetSpritesEnable()) textf(notes[n++], sizeof(notes[0]), "%s", ts(TS_SPR_NOTE_HIDDEN));
         char line[512] = "", all[2048] = "";
