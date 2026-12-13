@@ -102,6 +102,21 @@ float lineRowTop(bool label);
 float lineRowNumberH();
 /* The fence at x beside tiles at y..y1 and its label: right of it, or left where it would pass right. */
 void lineRowFence(ImDrawList* dl, float x, float y, float y1, float right, int limit, bool label);
+/* A point of a part by its cell, for Ctrl+wheel: off is from the cell's first dot, in px. */
+struct CellPoint { int col, row; ImVec2 off; };
+/* The cell at p of a part of cols x rows cells; start(col, row) is a cell's first dot, its label above it. */
+template <class Start> CellPoint cellPointAt(ImVec2 p, int cols, int rows, Start start)
+{
+    CellPoint c = { cols - 1, rows - 1, ImVec2(0, 0) };
+    float label = ImGui::GetTextLineHeight();
+    while (c.col > 0 && start(c.col, 0).x > p.x) c.col--;
+    while (c.row > 0 && start(0, c.row).y - label > p.y) c.row--;
+    ImVec2 a = start(c.col, c.row);
+    c.off = ImVec2(p.x - a.x, p.y - a.y);
+    return c;
+}
+/* off in a cell dots across and down once its scale went from was to now: what is outside the dots keeps its px. */
+ImVec2 cellOffsetAt(ImVec2 off, ImVec2 dots, float was, float now);
 /* The size for a table's numbers, the longest of them widest, in cells cell px apart: 0 the usual one,
 ** smaller where that does not fit. */
 float cellNumberEm(const char* widest, float cell);

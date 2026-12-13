@@ -311,6 +311,12 @@ float stackRows(std::initializer_list<int> left, std::initializer_list<int> righ
     return under ? stackParts({ pats }, 0, below, size, at) : fmaxf(below, stackParts({ pats }, x, y, size, at));
 }
 
+ImVec2 cellOffsetAt(ImVec2 off, ImVec2 dots, float was, float now)
+{
+    auto at = [&](float v, float n) { return v < 0 ? v : v < n * was ? v * now / was : v + n * (now - was); };
+    return ImVec2(at(off.x, dots.x), at(off.y, dots.y));
+}
+
 float cellNumberEm(const char* widest, float cell)
 {
     return ImGui::CalcTextSize(widest).x + ui::Px(2) > cell ? 11.0f : 0.0f;

@@ -94,6 +94,11 @@ private:
     int  tallest() const;
     void header(const VdpDebugState* s);
     ImVec2 partSize(int part, int N) const;
+    /* For Ctrl+wheel: a part's cells, the rows of the line row after the attributes' four; a cell's dots,
+    ** and its first dot from the part's corner. */
+    void   partCells(int part, int* cols, int* rows) const;
+    ImVec2 cellDots(int part, int row) const;
+    ImVec2 cellAt(int part, int N, int col, int row) const;
     Layout layoutAt(float W, int N) const;
     int  fitZoom(float W, float H);
     void drawPlace(const VdpDebugState* s, Focus& f, ImVec2 at, int N);
@@ -125,6 +130,7 @@ private:
     int            selHoldPin = -1;
     Layout lastL = {};             /* last frame's, for Ctrl+wheel about the mouse */
     ImVec2 lastO = ImVec2(0, 0);
+    int    lastN = 1;
 
     bool scrBoxes = false, scrCounts = false;
     int  scrLimit = SP3_LIMIT;   /* scrLimit: the emulator's, 64 when told to draw them all */

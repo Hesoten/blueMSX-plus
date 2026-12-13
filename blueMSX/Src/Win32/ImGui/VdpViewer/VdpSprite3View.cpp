@@ -79,6 +79,13 @@ float lineRowH(int N)
     return lineRowGap() + lh + parts::partTitleH() + rowH + lh + ui::Px(2) + rowH;
 }
 
+/* Its tiles' top from the end of the attribute rows: those drawn (k 0), the dropped (1). */
+float lineRowTileY(int k, int N)
+{
+    float lh = ImGui::GetTextLineHeight();
+    return lineRowGap() + lh + parts::partTitleH() + k * (16.0f * N + lh + ui::Px(2) + lh + ui::Px(2));
+}
+
 /* Screen px a dot of the magnifier for a plane of rows pattern rows at zoom N. */
 float magScale(int rows, int N)
 {
@@ -488,6 +495,32 @@ ImVec2 Sp3Panel::partSize(int part, int N) const
         return ImVec2(fmaxf(magLabelW() + 16 * magScale(16, N), 16 * ui::Px(14)), lh + title + gh + ui::Px(8) + ui::Px(12));
     }
     return ImVec2(256 * px, title + pageCount * (pageLabelH() + 256 * px));
+}
+
+void Sp3Panel::partCells(int part, int* cols, int* rows) const
+{
+    *cols = part == PART_ATTRS ? 16 : 1;
+    *rows = part == PART_ATTRS ? 6 : part == PART_PATS && pageCount > 0 ? pageCount : 1;
+}
+
+ImVec2 Sp3Panel::cellDots(int part, int row) const
+{
+    if (part == PART_PLACE) return ImVec2(256, (float)fr->lines);
+    if (part == PART_PATS) return ImVec2(256, 256);
+    int magN = hot >= 0 ? hot : pin;
+    return ImVec2(16, part == PART_MAG ? (float)(magN >= 0 ? fr->p[magN].rows : 16) : row < 4 ? (float)attrRows(row) : 16.0f);
+}
+
+ImVec2 Sp3Panel::cellAt(int part, int N, int col, int row) const
+{
+    float lh = ImGui::GetTextLineHeight(), px = (float)N, y = parts::partTitleH();
+    if (part == PART_PLACE) return ImVec2(placeBandW(), y);
+    if (part == PART_MAG) return ImVec2(magLabelW(), y + lh);
+    if (part == PART_PATS) return ImVec2(0, y + row * 256 * px + (row + 1) * pageLabelH());
+    for (int r = 0; r < row && r < 4; r++) y += lh + attrRows(r) * px + ui::Px(6);
+    if (row < 4) y += lh;
+    else y += lineRowTileY(row - 4, N);
+    return ImVec2(col * (16 * px + ui::Px(4)), y);
 }
 
 /* The parts at zoom N in the widest tier that fits W: three columns, two, or one. */
@@ -1018,13 +1051,16 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     zs.zoom = zs.zoom < 1 ? 1 : zs.zoom > 32 ? 32 : zs.zoom;
     /* Ctrl+wheel keeps the dot under the mouse where it is, or the part's corner in view when it moves. */
     int z = ui::CanvasWheelZoom(cv), anchor = -1;
-    ImVec2 m = ImGui::GetIO().MousePos, dot(0, 0);
+    ImVec2 m = ImGui::GetIO().MousePos;
+    parts::CellPoint cell = {};
     if (z > 0) {
         for (int p = 0; p < PART_COUNT && anchor < 0; p++) {
-            ImVec2 a(lastO.x + lastL.at[p].x, lastO.y + lastL.at[p].y);
+            ImVec2 a(floorf(lastO.x + lastL.at[p].x), floorf(lastO.y + lastL.at[p].y));
             if (lastL.scale[p] > 0 && m.x >= a.x && m.y >= a.y && m.x < a.x + lastL.size[p].x && m.y < a.y + lastL.size[p].y) {
+                int cols, rows;
                 anchor = p;
-                dot = ImVec2((m.x - a.x) / lastL.scale[p], (m.y - a.y) / lastL.scale[p]);
+                partCells(p, &cols, &rows);
+                cell = parts::cellPointAt(ImVec2(m.x - a.x, m.y - a.y), cols, rows, [&](int c, int r) { return cellAt(p, lastN, c, r); });
             }
         }
         zs.zoom = z;
@@ -1036,8 +1072,9 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     ImVec2 scroll(ps.x ? -1.0f : 0.0f, ps.y ? -1.0f : 0.0f), org = parts::partOrigin();
     if (anchor >= 0) {
         ImVec2 a(org.x + L.at[anchor].x, org.y + L.at[anchor].y);
-        bool moved = L.tier != lastL.tier;
-        ImVec2 tgt = moved ? a : ImVec2(a.x + dot.x * L.scale[anchor], a.y + dot.y * L.scale[anchor]);
+        bool moved = L.tier != lastL.tier && anchor != PART_PLACE;
+        ImVec2 c = cellAt(anchor, N, cell.col, cell.row), in = parts::cellOffsetAt(cell.off, cellDots(anchor, cell.row), lastL.scale[anchor], L.scale[anchor]);
+        ImVec2 tgt = moved ? a : ImVec2(a.x + c.x + in.x, a.y + c.y + in.y);
         ImVec2 off = moved ? org : ImVec2(m.x - childAt.x, m.y - childAt.y);
         if (ps.x) scroll.x = fmaxf(0, tgt.x - off.x);
         if (ps.y) scroll.y = fmaxf(0, tgt.y - off.y);
@@ -1051,6 +1088,7 @@ void Sp3Panel::drawTab(const VdpDebugState* s, Focus& f)
     ImGui::PopStyleVar();
     ImVec2 corner = ImGui::GetCursorScreenPos(), o(corner.x + org.x, corner.y + org.y);
     lastL = L;
+    lastN = N;
     lastO = o;
     /* Each part from a whole pixel, so its dots come out even. */
     auto partAt = [&](int p) { return ImVec2(floorf(o.x + L.at[p].x), floorf(o.y + L.at[p].y)); };

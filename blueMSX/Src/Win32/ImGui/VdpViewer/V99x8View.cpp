@@ -5160,6 +5160,28 @@ private:
         return ImVec2(cols * (tile + ui::Px(4)) - ui::Px(4), title + rows * sprPatPitch(tile));
     }
 
+    /* A part's cells and the dots of one. */
+    void sprPartCells(int part, const SprLayout& L, int* cols, int* rows, ImVec2* dots) const
+    {
+        int size = sprTileDots();
+        *cols = part == SPT_LINE ? 32 : part == SPT_ATTRS ? 8 : part == SPT_PATS ? L.patCols : 1;
+        *rows = part == SPT_ATTRS ? 4 : part == SPT_PATS ? ((size == 16 ? 64 : 256) + L.patCols - 1) / L.patCols : 1;
+        *dots = part == SPT_PLACE ? ImVec2(256, (float)scene.lines) : ImVec2((float)size, (float)size);
+    }
+
+    /* The first dot of a part's cell, from the part's corner. */
+    ImVec2 sprCellAt(int part, const SprLayout& L, int col, int row) const
+    {
+        float lh = ImGui::GetTextLineHeight(), y = partTitleH() + lh, tile = sprTileDots() * L.scale[part];
+        if (part == SPT_PLACE) return ImVec2(sprBandsW(), partTitleH());
+        if (part == SPT_MAG) return ImVec2(sprMagLabelW(), y);
+        if (part == SPT_LINE) {
+            float x = col * sprLineCellW(tile) + (sprView.fr != NULL && col >= sprView.fr->limit ? sprFenceW() : 0);
+            return ImVec2(x, lineRowTop(sprFenceFits(tile, L.size[part].x)));
+        }
+        return ImVec2(col * (tile + ui::Px(4)), y + floorf(row * (part == SPT_PATS ? sprPatPitch(tile) : lh + tile + ui::Px(6))));
+    }
+
     /* The line row's cell for a tile tile px wide, with its number under it, and the room for the fence. */
     static float sprLineCellW(float tile)
     {
@@ -6661,25 +6683,18 @@ private:
         ui::CanvasZoom& zs = sprCv.z();
         zs.zoom = zs.zoom < 1 ? 1 : zs.zoom > 32 ? 32 : zs.zoom;
         /* Ctrl+wheel keeps the dot under the mouse where it is, or the part's corner in view when it moves. */
-        int z = ui::CanvasWheelZoom(sprCv), anchor = -1, cell = -1;
-        ImVec2 m = ImGui::GetIO().MousePos, dot(0, 0);
+        int z = ui::CanvasWheelZoom(sprCv), anchor = -1;
+        ImVec2 m = ImGui::GetIO().MousePos;
+        CellPoint cell = {};
         if (z > 0) {
             for (int p = 0; p < SPT_COUNT && anchor < 0; p++) {
-                ImVec2 a(sprLastO.x + sprLastL.at[p].x, sprLastO.y + sprLastL.at[p].y);
+                ImVec2 a(floorf(sprLastO.x + sprLastL.at[p].x), floorf(sprLastO.y + sprLastL.at[p].y));
                 if (sprLastL.scale[p] > 0 && m.x >= a.x && m.y >= a.y && m.x < a.x + sprPartOwnW(p, sprLastL) && m.y < a.y + sprLastL.size[p].y) {
+                    int cols, rows;
+                    ImVec2 dots;
                     anchor = p;
-                    dot = ImVec2((m.x - a.x) / sprLastL.scale[p], (m.y - a.y) / sprLastL.scale[p]);
-                }
-            }
-            /* The patterns reflow with the zoom: the dot under the mouse is kept by its cell. */
-            if (anchor == SPT_PATS && sprLastL.patCols > 0) {
-                float sc = sprLastL.scale[SPT_PATS], tile = sprTileDots() * sc, pitch = sprPatPitch(tile);
-                float x = m.x - floorf(sprLastO.x + sprLastL.at[SPT_PATS].x);
-                float y = m.y - floorf(sprLastO.y + sprLastL.at[SPT_PATS].y) - partTitleH();
-                int c = (int)floorf(x / (tile + ui::Px(4))), r = (int)floorf(y / pitch);
-                if (y >= 0 && c >= 0 && c < sprLastL.patCols) {
-                    cell = r * sprLastL.patCols + c;
-                    dot = ImVec2((x - c * (tile + ui::Px(4))) / sc, (y - r * pitch - ImGui::GetTextLineHeight()) / sc);
+                    sprPartCells(p, sprLastL, &cols, &rows, &dots);
+                    cell = cellPointAt(ImVec2(m.x - a.x, m.y - a.y), cols, rows, [&](int c, int r) { return sprCellAt(p, sprLastL, c, r); });
                 }
             }
             zs.zoom = z;
@@ -6691,13 +6706,21 @@ private:
         ImVec2 scroll(ps.x ? -1.0f : 0.0f, ps.y ? -1.0f : 0.0f), org = partOrigin();
         if (anchor >= 0) {
             ImVec2 a(org.x + L.at[anchor].x, org.y + L.at[anchor].y);
-            bool moved = L.tier != sprLastL.tier && cell < 0;
-            if (cell >= 0 && L.patCols > 0) {
-                float tile = sprTileDots() * L.scale[SPT_PATS];
-                a.x += (cell % L.patCols) * (tile + ui::Px(4));
-                a.y += partTitleH() + (cell / L.patCols) * sprPatPitch(tile) + ImGui::GetTextLineHeight();
+            bool moved = L.tier != sprLastL.tier && anchor != SPT_PLACE && anchor != SPT_PATS;
+            ImVec2 tgt = a;
+            if (!moved) {
+                int cols, rows;
+                ImVec2 dots;
+                sprPartCells(anchor, L, &cols, &rows, &dots);
+                /* The patterns reflow with the zoom: their cell by its number. */
+                if (anchor == SPT_PATS) {
+                    int n = cell.row * sprLastL.patCols + cell.col;
+                    cell.col = n % cols;
+                    cell.row = n / cols;
+                }
+                ImVec2 c = sprCellAt(anchor, L, cell.col, cell.row), in = cellOffsetAt(cell.off, dots, sprLastL.scale[anchor], L.scale[anchor]);
+                tgt = ImVec2(a.x + c.x + in.x, a.y + c.y + in.y);
             }
-            ImVec2 tgt = moved ? a : ImVec2(a.x + dot.x * L.scale[anchor], a.y + dot.y * L.scale[anchor]);
             ImVec2 off = moved ? org : ImVec2(m.x - childAt.x, m.y - childAt.y);
             if (ps.x) scroll.x = fmaxf(0, tgt.x - off.x);
             if (ps.y) scroll.y = fmaxf(0, tgt.y - off.y);
