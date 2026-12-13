@@ -56,6 +56,9 @@ void         chipShortTitle(const MixerInstanceInfo* info, int count, int i, cha
 /* Music chips by type, then PCM and the machine's own noises; then by slot. */
 bool         instanceBefore(const MixerInstanceInfo& a, const MixerInstanceInfo& b);
 
+/* The built-in sounds of an OPLL, 1 to 15; 0 is the one a program defines. */
+const char*  opllPatchName(int patch);
+
 enum { CLASS_MAIN, CLASS_RHYTHM, CLASS_WAVE, CLASS_ADPCM };
 int          voiceClassOf(const MixerVoiceInfo& v);
 const char*  className(int type, int cls);

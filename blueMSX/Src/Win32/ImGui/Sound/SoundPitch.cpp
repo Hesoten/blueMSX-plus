@@ -88,6 +88,29 @@ float sccToneHz(const SoundSccState& s, int channel, int& parts)
     return CHIP_CLOCK / 32 * parts / (s.period[channel] + 1);
 }
 
+int oplMultiple(int multi)
+{
+    static const int halves[16] = { 1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30 };
+    return halves[multi & 15];
+}
+
+float opllBaseHz(const SoundOpllState& s, int channel)
+{
+    int fnum = s.regs[0x10 + channel] | (s.regs[0x20 + channel] & 1) << 8;
+    return (fnum << (s.regs[0x20 + channel] >> 1 & 7)) * (CHIP_CLOCK / 72) / (1 << 19);
+}
+
+float fmToneHz(float baseHz, int modulator, int carrier, bool weak)
+{
+    int a = weak ? carrier : modulator, b = carrier;
+
+    while (a != b) {
+        if (a > b) a -= b;
+        else       b -= a;
+    }
+    return baseHz * a / 2;
+}
+
 float noteOfHz(float hz)
 {
     return 69 + 12 * log2f(hz / 440);

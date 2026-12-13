@@ -45,6 +45,13 @@ float psgEnvelopeHz(const SoundPsgState& s);
 ** first; kept so that a wave rewritten a little does not jump between two octaves. */
 float sccToneHz(const SoundSccState& s, int channel, int& parts);
 
+/* What is heard as a channel's note, for operators at multiples of a base tone, given as twice their factor:
+** the highest tone that both are multiples of, or the carrier's while the modulator is too weak to matter. */
+float fmToneHz(float baseHz, int modulator, int carrier, bool weak);
+/* An OPLL channel's tone at a factor of 1, and twice the factor of a MULT setting. */
+float opllBaseHz(const SoundOpllState& s, int channel);
+int   oplMultiple(int multi);
+
 /* Fractional MIDI note number, 69 for 440 Hz. */
 float noteOfHz(float hz);
 /* "C#4"; hz 0: "--". */

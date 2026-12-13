@@ -697,6 +697,10 @@
       <AdditionalIncludeDirectories>..\..\Src\ThirdParty\imgui;..\..\Src\Win32\ImGui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>IMGUI_USER_CONFIG=&quot;imconfig_bluemsx.h&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="..\..\Src\Win32\ImGui\AudioViewer\FmTiles.cpp">
+      <AdditionalIncludeDirectories>..\..\Src\ThirdParty\imgui;..\..\Src\Win32\ImGui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>IMGUI_USER_CONFIG=&quot;imconfig_bluemsx.h&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\..\Src\Win32\ImGui\AudioViewer\PianoKeys.cpp">
       <AdditionalIncludeDirectories>..\..\Src\ThirdParty\imgui;..\..\Src\Win32\ImGui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>IMGUI_USER_CONFIG=&quot;imconfig_bluemsx.h&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -1366,6 +1370,7 @@
     <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\AudioViewer.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\AudioViewerLook.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\ChannelTile.h" />
+    <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\FmTiles.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\PianoKeys.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\WaveTrail.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\AudioViewer\PsgSccTiles.h" />

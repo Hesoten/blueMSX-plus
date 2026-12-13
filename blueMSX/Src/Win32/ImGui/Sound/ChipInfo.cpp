@@ -181,6 +181,15 @@ const char* engineNameOf(int type, int engine)
     return "";
 }
 
+const char* opllPatchName(int patch)
+{
+    static const char* const names[16] = {
+        "User", "Violin", "Guitar", "Piano", "Flute", "Clarinet", "Oboe", "Trumpet", "Organ", "Horn", "Synth",
+        "Harpsichord", "Vibraphone", "Synth bass", "Acoustic bass", "Electric guitar"
+    };
+    return names[patch & 15];
+}
+
 static int voiceClass(const char* n)
 {
     if (!strcmp(n, "BD") || !strcmp(n, "HH") || !strcmp(n, "SD") || !strcmp(n, "TOM") || !strcmp(n, "CYM")) {

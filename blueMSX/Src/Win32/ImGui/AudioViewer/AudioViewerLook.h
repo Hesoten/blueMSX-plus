@@ -87,6 +87,18 @@ constexpr float KEY_REPEAT_DIP = 0.04f, KEY_REPEAT_FROM = 0.35f;    /* it then s
 constexpr float KEYS_STAY = 3;          /* narrow keyboards moved up for a note go back this long after the last such one */
 constexpr float KEY_DETUNE_CENTS = 10;  /* from here on a tick shows the offset */
 
+/* ---- FM ---- */
+constexpr float FM_DIAGRAM_WIDTH = 100, FM_DIAGRAM_HEIGHT = 32, FM_ENVELOPE_HEIGHT = 26, FM_WAVE_MIN = 40;
+constexpr float FM_BOX_WIDTH = 36, FM_BOX_HEIGHT = 16, FM_METER_WIDTH = 4;
+constexpr float FM_FEEDBACK_THIN = 0.6f, FM_FEEDBACK_STEP = 0.3f;   /* width of the feedback's loop, and more for each step */
+constexpr float FM_SPAN = 1.2f, FM_KEY_OFF = 0.6f;  /* an envelope's curve: its whole length, and where the key is let go */
+constexpr float FM_ATTACK = 0.12f, FM_DECAY = 0.4f, FM_RELEASE = 0.5f;  /* its parts at the slowest rate */
+constexpr float FM_FLASH = 0.08f;       /* a struck pad shines this long, however short the sound */
+constexpr float FM_QUIET_DB = 40;       /* a modulator this weak does not change the note */
+constexpr float FM_RESTING = 0.45f;     /* strength of a silent channel's picture */
+constexpr float FM_DOT_RADIUS = 2.8f, FM_SILENT = 0.004f;   /* the last is an amplitude */
+constexpr float GROUP_LABEL = 16, PAD_HEIGHT = 26, PAD_STRENGTH = 0.85f;
+
 /* ---- the output, and the waves of chips shown as a whole ---- */
 constexpr float OUTPUT_HEIGHT = 41, OUTPUT_GAP = 1.5f, OUTPUT_METER = 84, OUTPUT_LAMP_HEIGHT = 8;
 constexpr float OUTPUT_FULL = 0.25f;    /* of full scale: drawn at full height, as music seldom goes higher */

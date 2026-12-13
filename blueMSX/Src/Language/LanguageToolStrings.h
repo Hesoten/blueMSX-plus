@@ -811,6 +811,11 @@ TS(AV_REPEAT_FREQUENCY,       "Repeat frequency: %s", "繰り返し周波数: %s
 TS(AV_SHAPE_REGISTER,         "Shape register: %d", "形状レジスタ: %d")
 TS(AV_PERIOD_REGISTER,        "Period register: %d", "周期レジスタ: %d")
 TS(AV_VOLUME,                 "Volume: %d", "音量: %d")
+TS(AV_PATCH,                  "Instrument: %s", "音色: %s")
+TS(AV_VOLUME_DB,              "Volume: %d dB", "音量: %d dB")
+TS(AV_FEEDBACK,               "Feedback: %d", "フィードバック: %d")
+TS(AV_FNUM,                   "F-Number: %d", "F-Number: %d")
+TS(AV_BLOCK,                  "Block: %d", "ブロック: %d")
 TS(AV_VOLUME_ENVELOPE,        "Volume: envelope", "音量: エンベロープ")
 
 /* The Detailed Mixer */

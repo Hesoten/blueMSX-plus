@@ -30,6 +30,7 @@
 #include "AudioViewer.h"
 #include "AudioViewerLook.h"
 #include "ChannelTile.h"
+#include "FmTiles.h"
 #include "PianoKeys.h"
 #include "PsgSccTiles.h"
 #include "Spectrum.h"
@@ -55,6 +56,7 @@ using namespace sound;
 struct PanelMemory {
     Int32        handle = 0;        /* the chip the rest belongs to */
     PsgSccMemory waves;
+    FmMemory     fm;
     int          marked = ITEM_NONE;
 };
 
@@ -74,6 +76,7 @@ static float px(float v)
 
 static const char* partName(const SoundChipState& s)
 {
+    if (s.parts & SOUND_PART_OPLL) return "YM2413";
     if (s.parts & SOUND_PART_SCC) return s.scc.sccPlus ? "K052539" : "K051649";
     return "";
 }
@@ -191,6 +194,7 @@ static float panelHeight(const ListedChip& chip, float scale, float w)
     }
     switch (lookType(chip.info)) {
     case MIXER_CHANNEL_SCC:      return h + sccPanelHeight(scale, inner);
+    case MIXER_CHANNEL_MSXMUSIC: return h + opllPanelHeight(scale, inner);
     }
     return h + psgPanelHeight(scale, inner);
 }
@@ -252,11 +256,15 @@ static void drawPanel(const ListedChip& chip, const SoundChipState* s, PanelCont
     if (own.handle != chip.info.handle) {
         own.handle = chip.info.handle;
         own.waves  = PsgSccMemory();
+        own.fm     = FmMemory();
     }
     MixerVoiceInfo voices[MIXER_MAX_VOICES];
     int    count = mixerGetVoices(mixerGetGlobalMixer(), chip.info.handle, voices, MIXER_MAX_VOICES);
     if (s->parts & SOUND_PART_PSG) {
         drawPsgPanel(k, inner, w - 2 * pad, s->psg, s->voiceFull, voices, count, own.waves);
+    }
+    if (s->parts & SOUND_PART_OPLL) {
+        drawOpllPanel(k, inner, w - 2 * pad, s->opll, s->voiceFull, voices, count, own.fm);
     }
     if (s->parts & SOUND_PART_SCC) {
         drawSccPanel(k, inner, w - 2 * pad, s->scc, s->voiceFull, voices, count, own.waves);
@@ -384,6 +392,7 @@ static void closed(void*)
     hoveredItem = ITEM_NONE;
     for (auto& m : memory) {
         m.second.waves = PsgSccMemory();
+        m.second.fm    = FmMemory();
     }
 }
 
