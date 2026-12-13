@@ -60,6 +60,7 @@ enum { SOUND_PART_PSG = 1, SOUND_PART_SCC = 2 };
 
 typedef struct SoundChipState {
     UInt32 parts;       /* SOUND_PART_*: which of the following are filled */
+    float  voiceFull;   /* half the swing of a voice at full volume, in the samples it gives the mixer */
     SoundPsgState psg;
     SoundSccState scc;
 } SoundChipState;

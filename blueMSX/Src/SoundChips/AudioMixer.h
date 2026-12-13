@@ -153,10 +153,20 @@ void mixerSetStateCallback(Mixer* mixer, Int32 handle, MixerStateCallback callba
 /* Any thread: reads a chip's state; 0 when no chip with that handle reports one. */
 int  mixerReadState(Mixer* mixer, Int32 handle, struct SoundChipState* dst);
 
+/* What one chip gave a sync. */
+typedef struct {
+    Int32  handle;
+    Int32  stereo;          /* samples are L/R pairs */
+    const Int32* samples;   /* before the mixer's volume; NULL: none */
+    struct MixerVoices* voices;     /* NULL without voices */
+} MixerSyncChannel;
+
 typedef struct {
     UInt32 endFrame;    /* count of mixed frames, the last of this sync included */
     UInt32 count;       /* frames this sync mixed, all with the registers as they are now */
     Int32  replay;      /* time already run, mixed again */
+    Int32  channelCount;
+    const MixerSyncChannel* channels;   /* only while the observer wants samples */
 } MixerSyncInfo;
 
 /* synced runs after each sync that mixed frames, on the thread that synced and without
@@ -164,6 +174,10 @@ typedef struct {
 typedef struct {
     void (*synced)(void* ref, const MixerSyncInfo* info);
     void* ref;
+    volatile Int32 wantsSamples;    /* fill master and MixerSyncInfo's channels */
+    /* Room for AUDIO_STEREO_BUFFER_SIZE values: gets the L/R pairs of each sync before
+    ** the master mute and the clipping; silent during the turboR PCM mute. */
+    Int32* master;
 } MixerObserver;
 void mixerSetObserver(Mixer* mixer, const MixerObserver* observer);
 
@@ -225,7 +239,18 @@ typedef struct MixerVoices {
     Int64  sum[MIXER_MAX_VOICES];
     UInt64 sumSq[MIXER_MAX_VOICES];
     UInt32 samples;
+    /* While set, each voice's samples also go to its MIXER_CAPTURE places here; who set it takes them
+    ** after some syncs and clears captured and due. */
+    Int32* capture;
+    UInt32 captured[MIXER_MAX_VOICES];
+    UInt32 due;         /* made for a voice that never paused; a silent one may have put fewer there */
 } MixerVoices;
+
+/* More samples than a chip makes for one voice until they are taken. */
+#define MIXER_CAPTURE 8192
+
+/* The thread that syncs: hands the voice samples of a chip over through buffer, NULL ends it. */
+void mixerCaptureVoices(Mixer* mixer, Int32 handle, Int32* buffer);
 
 /* Chip, once per update: whether gains or levels need the voices apart. */
 #define mixerVoicesWanted(v) ((v) != NULL && ((v)->active || (v)->metering))
@@ -234,6 +259,9 @@ static __inline void mixerMeterVoice(MixerVoices* voices, int voice, Int64 sampl
 {
     voices->sum[voice]   += sample;
     voices->sumSq[voice] += (UInt64)(sample * sample);
+    if (voices->capture && voices->captured[voice] < MIXER_CAPTURE) {
+        voices->capture[voice * MIXER_CAPTURE + voices->captured[voice]++] = (Int32)sample;
+    }
 }
 
 /* A float voice sample with its gain while active, metered times amp while metering. */
@@ -275,6 +303,7 @@ typedef struct {
     Int32 idle;     /* 1: unused in the chip's current mode */
     Int32 group;    /* MIXER_VOICE_*, -1 when the chip gave none */
     Int32 silenced; /* 1: a mute, a solo elsewhere or a volume of 0 silences it */
+    float scale;    /* its samples to the chip's output units */
 } MixerVoiceInfo;
 
 /* UI thread: the voice names of the chip with that handle; returns the

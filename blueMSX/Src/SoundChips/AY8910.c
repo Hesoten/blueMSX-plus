@@ -276,6 +276,7 @@ static UInt32 ay8910ReadState(void* ref, SoundChipState* dst)
     psg->envPhase  = ay8910->envPhaseBefore;
     psg->envStep   = ay8910->envStep;
     memcpy(psg->amplitude, ay8910->voltEnvTable, sizeof(psg->amplitude));
+    dst->voiceFull = psg->amplitude[31] / 2.0f;
     psg->stereo    = ay8910->stereo != 0;
     psg->noise      = ay8910->noiseBefore;
     psg->noise.step = ay8910->noise.step;

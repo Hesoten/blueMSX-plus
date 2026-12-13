@@ -1137,7 +1137,7 @@ void mixerEnableDetailMeters(Mixer* mixer, Int32 enable)
     mixer->detail = detail;
     mixer->detailFresh = detail != NULL;
     for (i = 0; i < MAX_CHANNELS; i++) {
-        mixer->voicePool[i].metering = detail != NULL;
+        mixer->voicePool[i].metering = detail != NULL || mixer->voicePool[i].capture != NULL;
     }
     layoutUnlock(mixer);
     free(old);
@@ -1394,6 +1394,7 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
         out[i].idle = i < 32 && ((idle >> i) & 1);
         out[i].group = mixer->voiceGroups[pool] != NULL ? mixer->voiceGroups[pool][i] : -1;
         out[i].silenced = silenced || mixer->voicePool[pool].gain[i] == 0;
+        out[i].scale = mixer->voicePool[pool].scale;
     }
     return count;
 }
@@ -1466,6 +1467,23 @@ int mixerReadState(Mixer* mixer, Int32 handle, SoundChipState* dst)
     }
     layoutUnlock(mixer);
     return dst->parts != 0;
+}
+
+void mixerCaptureVoices(Mixer* mixer, Int32 handle, Int32* buffer)
+{
+    int pool;
+
+    layoutLock(mixer);
+    for (pool = 0; pool < MAX_CHANNELS; pool++) {
+        if (handle != 0 && mixer->voiceOwner[pool] == handle) {
+            MixerVoices* voices = mixer->voicePool + pool;
+            memset(voices->captured, 0, sizeof(voices->captured));
+            voices->due      = 0;
+            voices->capture  = buffer;
+            voices->metering = mixer->detail != NULL || buffer != NULL;
+        }
+    }
+    layoutUnlock(mixer);
 }
 
 void mixerSetObserver(Mixer* mixer, const MixerObserver* observer)
@@ -1697,10 +1715,13 @@ void mixerSync(Mixer* mixer)
     UInt32 systemTime = boardSystemTime();
     Int16* buffer   = mixer->buffer;
     Int32* chBuff[MAX_CHANNELS];
+    MixerSyncChannel made[MAX_CHANNELS];
+    const MixerObserver* observer = mixer->observer;
+    Int32 sampled = observer != NULL && observer->wantsSamples;
+    Int32* master = sampled ? observer->master : NULL;
     /* Read once: the UI thread clears it while a recording stops. */
     MixerWriteCallback tap = mixer->tapCallback;
     UInt32 divisor = mixerSampleDivisor();
-    const MixerObserver* observer = mixer->observer;
     UInt32 count;
     UInt32 mixed;
     UInt64 elapsed;
@@ -1724,11 +1745,22 @@ void mixerSync(Mixer* mixer)
     /* Output is always interleaved stereo; mono is dual-mono via
     ** recalculateChannelVolume, so no driver tear-down on toggle. */
     for (i = 0; i < mixer->channelCount; i++) {
+        MixerVoices* voices = mixer->channels[i].voices >= 0 ? mixer->voicePool + mixer->channels[i].voices : NULL;
+        UInt32 samples = voices != NULL ? voices->samples : 0;
         if (mixer->channels[i].updateCallback != NULL) {
             chBuff[i] = mixer->channels[i].updateCallback(mixer->channels[i].ref, count);
         }
         else {
             chBuff[i] = NULL;
+        }
+        if (sampled) {
+            made[i].handle  = mixer->channels[i].handle;
+            made[i].stereo  = mixer->channels[i].stereo;
+            made[i].samples = chBuff[i];
+            made[i].voices  = voices;
+        }
+        if (voices != NULL && voices->capture != NULL) {
+            voices->due += voices->samples - samples;
         }
     }
 
@@ -1773,6 +1805,11 @@ void mixerSync(Mixer* mixer)
         mixer->meterEnergy[1] += (UInt64)((Int64)right * right);
         mixer->meterSum[0]    += left;
         mixer->meterSum[1]    += right;
+
+        if (master != NULL) {
+            *master++ = mixer->enable ? left : 0;
+            *master++ = mixer->enable ? right : 0;
+        }
 
         /* The turboR PCM mute silences the output; the chips run on. */
         if (!mixer->masterEnable || !mixer->enable) {
@@ -1832,6 +1869,8 @@ void mixerSync(Mixer* mixer)
         info.endFrame = mixer->meterFrames;
         info.count    = mixed;
         info.replay   = mixer->replay;
+        info.channelCount = sampled ? mixer->channelCount : 0;
+        info.channels     = made;
         observer->synced(observer->ref, &info);
     }
 }

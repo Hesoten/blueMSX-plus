@@ -90,6 +90,7 @@ static const char* const sccVoiceNames[5] = { "1", "2", "3", "4", "5" };
 
 #define SCC_TICK (boardFrequency() / 3579545)
 #define SCC_PAN_ONE 4096
+#define SCC_LEVEL 400
 
 static UInt32 sccEffectivePeriod(UInt32 period, UInt8 deformReg)
 {
@@ -438,6 +439,7 @@ static UInt32 sccReadState(void* ref, SoundChipState* dst)
     scc->enable   = from->enable;
     scc->ownWave5 = from->mode == SCC_PLUS;
     scc->sccPlus  = from->mode != SCC_REAL;
+    dst->voiceFull = SCC_LEVEL * 120.0f;    /* 128 * 15 / 16 */
     return SOUND_PART_SCC;
 }
 
@@ -816,8 +818,8 @@ static Int32* sccRender(SCC* scc, UInt32 count, int stereo)
                 }
 
                 /* The chip drops the low 4 bits of each product before the sum;
-                ** 400 = 25 * 16 keeps the output level the mixer is balanced for. */
-                term = 400 * ((scc->curWave[channel] * scc->volume[channel]) >> 4);
+                ** SCC_LEVEL = 25 * 16 keeps the output level the mixer is balanced for. */
+                term = SCC_LEVEL * ((scc->curWave[channel] * scc->volume[channel]) >> 4);
                 if (voicesActive) {
                     term = (Int32)(((Int64)term * voices->gain[channel]) >> 12);
                 }
