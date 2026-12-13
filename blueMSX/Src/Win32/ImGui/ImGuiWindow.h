@@ -50,17 +50,17 @@ typedef void (*ImGuiToolDrawFn)(ImGuiToolWindow* w, void* ref);
 typedef void (*ImGuiToolClosedFn)(void* ref);
 
 enum {
-    /* Keep ImGui's own dark style whatever the Windows theme is. */
-    IMGUI_TOOL_ALWAYS_DARK = 1 << 0,
     /* Never takes activation or focus: clicks reach it while the main window
     ** keeps the keyboard. No minimise box, as it has no taskbar button. */
-    IMGUI_TOOL_NO_ACTIVATE = 1 << 1,
+    IMGUI_TOOL_NO_ACTIVATE = 1 << 0,
     /* The client follows what draw submits, at any zoom; the user cannot
     ** size it. Draw must not size items from the space available. */
-    IMGUI_TOOL_FIT_CONTENT = 1 << 2,
+    IMGUI_TOOL_FIT_CONTENT = 1 << 1,
     /* Tooltips open below their item in a window of their own, for a client
     ** too small to hold them beside the other items. */
-    IMGUI_TOOL_TIPS_OUTSIDE = 1 << 3
+    IMGUI_TOOL_TIPS_OUTSIDE = 1 << 2,
+    /* A themed window whose UI_FONT_STRONG is the bold face. */
+    IMGUI_TOOL_BOLD_STRONG = 1 << 3
 };
 
 typedef struct {

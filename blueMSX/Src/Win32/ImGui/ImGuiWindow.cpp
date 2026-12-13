@@ -333,7 +333,7 @@ static float emRatio(const FontFile* f, float fallback)
     return upem && asc > desc ? (float)(asc - desc) / upem : fallback;
 }
 
-/* f with face jpNo of jp merged in for Japanese. */
+/* f with face jpNo of jp merged in for Japanese, in the current context's atlas, which only borrows the bytes. */
 static ImFont* addThemedFont(const FontFile* f, const char* name, float size, const FontFile* jp, int jpNo,
                              const char* jpName)
 {
@@ -356,13 +356,15 @@ static ImFont* addThemedFont(const FontFile* f, const char* name, float size, co
     return font;
 }
 
-/* Segoe UI for text, Semibold for headings and Cascadia Mono for numbers,
+/* Segoe UI for text, Semibold or Bold for headings and Cascadia Mono for numbers,
 ** each with Japanese of the same weight merged in. The body comes first: ImGui's default. */
 static void loadThemedFonts(ImGuiToolWindow* w)
 {
     readThemedFonts();
+    bool bold = (w->desc.flags & IMGUI_TOOL_BOLD_STRONG) && fontMain.data;
+    const FontFile* strong = bold ? &fontMain : fontStrong.data ? &fontStrong : &fontBody;
     w->fontEm[UI_FONT_BODY]   = emRatio(&fontBody, 1.33f);
-    w->fontEm[UI_FONT_STRONG] = emRatio(fontStrong.data ? &fontStrong : &fontBody, 1.33f);
+    w->fontEm[UI_FONT_STRONG] = emRatio(strong, 1.33f);
     w->fontEm[UI_FONT_MONO]   = emRatio(&fontMono, 1.17f);
     w->fonts[UI_FONT_BODY]   = addThemedFont(&fontBody, "segoeui.ttf", 14 * w->fontEm[UI_FONT_BODY], &fontJpBody, fontJpBodyNo,
                                              fontJpBodyName);
@@ -370,8 +372,8 @@ static void loadThemedFonts(ImGuiToolWindow* w)
         w->fonts[UI_FONT_BODY] = ImGui::GetIO().Fonts->AddFontDefault();
         w->fontEm[UI_FONT_BODY] = w->fontEm[UI_FONT_STRONG] = 13.0f / 14;
     }
-    w->fonts[UI_FONT_STRONG] = addThemedFont(&fontStrong, "seguisb.ttf", 14 * w->fontEm[UI_FONT_STRONG], &fontJp, fontJpStrongNo,
-                                             fontJpName);
+    w->fonts[UI_FONT_STRONG] = addThemedFont(bold ? &fontMain : &fontStrong, bold ? fontMainName : "seguisb.ttf",
+                                             14 * w->fontEm[UI_FONT_STRONG], &fontJp, bold ? fontJpNo : fontJpStrongNo, fontJpName);
     w->fonts[UI_FONT_MONO]   = addThemedFont(&fontMono, fontMonoName, 13 * w->fontEm[UI_FONT_MONO], &fontJpBody, fontJpBodyNo,
                                              fontJpBodyName);
     if (w->fonts[UI_FONT_STRONG] == NULL) {
@@ -386,32 +388,6 @@ static void loadThemedFonts(ImGuiToolWindow* w)
     static const FontFile none = { NULL, 0 };
     w->fontEm[UI_FONT_ICON] = emRatio(&fontIcon, 1.0f);
     w->fonts[UI_FONT_ICON]  = addThemedFont(&fontIcon, fontIconName, 16 * w->fontEm[UI_FONT_ICON], &none, 0, "");
-}
-
-/* Into the current context's atlas, which only borrows the bytes. */
-static void loadFonts()
-{
-    ImGuiIO& io = ImGui::GetIO();
-    readFonts();
-
-    ImFont* font = NULL;
-    if (fontMain.data) {
-        ImFontConfig cfg;
-        cfg.FontDataOwnedByAtlas = false;
-        lstrcpynA(cfg.Name, fontMainName, IM_COUNTOF(cfg.Name));
-        font = io.Fonts->AddFontFromMemoryTTF(fontMain.data, fontMain.size, 15.0f, &cfg);
-    }
-    if (font == NULL) {
-        io.Fonts->AddFontDefault();
-    }
-    if (fontJp.data) {
-        ImFontConfig jp;
-        jp.MergeMode = true;
-        jp.FontNo    = fontJpNo;
-        jp.FontDataOwnedByAtlas = false;
-        lstrcpynA(jp.Name, fontJpName, IM_COUNTOF(jp.Name));
-        io.Fonts->AddFontFromMemoryTTF(fontJp.data, fontJp.size, 15.0f, &jp);
-    }
 }
 
 static bool createDevice()
@@ -538,30 +514,20 @@ static void applyDpi(ImGuiToolWindow* w, float scale)
     style = w->baseStyle;
     style.ScaleAllSizes(scale * w->zoom);
     style.FontScaleDpi = scale * w->zoom;
-    if (!(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK)) {
-        /* ScaleAllSizes truncates and ImGui rounds the font size; controls
-        ** must be Px(24) high exactly, so an odd remainder keeps its half. */
-        float s = scale * w->zoom;
-        float font = floorf(14 * w->fontEm[UI_FONT_BODY] * s + 0.5f);
-        style.FramePadding.y = (floorf(24 * s + 0.5f) - font) / 2;
-    }
+    /* ScaleAllSizes truncates and ImGui rounds the font size; controls
+    ** must be Px(24) high exactly, so an odd remainder keeps its half. */
+    float s = scale * w->zoom;
+    float font = floorf(14 * w->fontEm[UI_FONT_BODY] * s + 0.5f);
+    style.FramePadding.y = (floorf(24 * s + 0.5f) - font) / 2;
 }
 
 /* Runs with the window's context current, whose style starts as ImGui's dark one. */
 static void buildBaseStyle(ImGuiToolWindow* w)
 {
     w->themeDirty = false;
-    if (w->desc.flags & IMGUI_TOOL_ALWAYS_DARK) {
-        ImGuiStyle style;
-        w->dark = true;
-        ImGui::StyleColorsDark(&style);
-        w->baseStyle = style;
-    }
-    else {
-        w->dark = imguiThemeIsDark();
-        imguiThemeBuildTokens(&w->tokens, w->dark, imguiThemeReadAccent(w->dark));
-        imguiThemeBuildStyle(&w->baseStyle, w->tokens, 14 * w->fontEm[UI_FONT_BODY]);
-    }
+    w->dark = imguiThemeIsDark();
+    imguiThemeBuildTokens(&w->tokens, w->dark, imguiThemeReadAccent(w->dark));
+    imguiThemeBuildStyle(&w->baseStyle, w->tokens, 14 * w->fontEm[UI_FONT_BODY]);
 }
 
 /* A window opens again at the zoom it was closed with, for the process lifetime. */
@@ -1001,10 +967,7 @@ static void updateTip(ImGuiToolWindow* w)
         }
     }
     float depth = 0, drop = 0;
-    bool  framed = !(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK);
-    if (framed) {
-        imguiThemePopupShadow(want.scale, &depth, &drop);
-    }
+    imguiThemePopupShadow(want.scale, &depth, &drop);
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
     float room = GetMonitorInfoW(MonitorFromWindow(w->hwnd, MONITOR_DEFAULTTONEAREST), &mi)
@@ -1028,9 +991,7 @@ static void updateTip(ImGuiToolWindow* w)
     dl->PushClipRect(ImVec2(0, 0), ImVec2((float)w->tipW, (float)w->tipH), false);
     dl->AddRectFilled(a, b, want.bg, style.WindowRounding);
     dl->AddText(want.font, want.size, ImVec2(floorf(a.x + style.WindowPadding.x), floorf(a.y + style.WindowPadding.y)), want.fg, want.text, NULL, wrap);
-    if (framed) {
-        imguiThemeDrawPopupFrame(dl, a, b, style.WindowRounding, w->dark, want.scale);
-    }
+    imguiThemeDrawPopupFrame(dl, a, b, style.WindowRounding, w->dark, want.scale);
     w->tipList = dl;
     w->tipPend = want;
     w->tipPending = false;
@@ -1643,9 +1604,7 @@ static LRESULT CALLBACK wndProc(HWND wnd, UINT msg, WPARAM wParam, LPARAM lParam
         if (lParam && lstrcmpW((const wchar_t*)lParam, L"ImmersiveColorSet") == 0) {
             win32InvalidateDarkModeCache();
             win32CommonApplyDarkTitle(wnd);
-            if (!(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK)) {
-                w->themeDirty = true;
-            }
+            w->themeDirty = true;
         }
         break;
 
@@ -1768,7 +1727,7 @@ bool imguiHostIsDark(ImGuiToolWindow* w)
 
 const UiTokens* imguiHostTokens(ImGuiToolWindow* w)
 {
-    return w && !(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK) ? &w->tokens : NULL;
+    return w ? &w->tokens : NULL;
 }
 
 ImFont* imguiHostFont(ImGuiToolWindow* w, UiFont role)
@@ -1803,7 +1762,7 @@ static bool registerClass()
 static void decoratePopups(ImGuiContext* ctx, ImGuiContextHook* hook)
 {
     ImGuiToolWindow* w = (ImGuiToolWindow*)hook->UserData;
-    if (!(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK)) imguiThemeDecoratePopups(ctx, w->dark, w->dpiScale * w->appliedZoom);
+    imguiThemeDecoratePopups(ctx, w->dark, w->dpiScale * w->appliedZoom);
 }
 
 /* Undoes a window that failed to open, without telling its owner. */
@@ -1982,19 +1941,9 @@ extern "C" ImGuiToolWindow* imguiToolOpen(const ImGuiToolDesc* desc)
     hook.Callback = decoratePopups;
     hook.UserData = w;
     ImGui::AddContextHook(w->ctx, &hook);
-    if (w->desc.flags & IMGUI_TOOL_ALWAYS_DARK) {
-        buildBaseStyle(w);
-        loadFonts();
-        for (int i = 0; i < UI_FONT_COUNT; i++) {
-            w->fonts[i] = i == UI_FONT_ICON ? NULL : io.Fonts->Fonts[0];
-            w->fontEm[i] = 1.0f;
-        }
-    }
-    else {
-        /* The style's control height follows the body font's. */
-        loadThemedFonts(w);
-        buildBaseStyle(w);
-    }
+    /* The style's control height follows the body font's. */
+    loadThemedFonts(w);
+    buildBaseStyle(w);
     ImGui_ImplWin32_Init(wnd);
     ImGui_ImplDX11_Init(device, deviceContext);
     applyDpi(w, ImGui_ImplWin32_GetDpiScaleForHwnd(wnd));

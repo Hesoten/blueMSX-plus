@@ -944,7 +944,7 @@ extern "C" void detailedMixerShow(void)
     desc.title  = langMenuToolsMixerDetailed();
     desc.width  = 1332;
     desc.height = 864;
-    desc.flags  = IMGUI_TOOL_ALWAYS_DARK;
+    desc.flags  = IMGUI_TOOL_BOLD_STRONG;
     desc.draw   = draw;
     desc.closed = closed;
     desc.placement = &kept.window;
