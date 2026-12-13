@@ -84,6 +84,7 @@ static const char* partName(const MixerInstanceInfo& i, const SoundChipState& s)
     case MIXER_CHANNEL_OPNA_FM:
     case MIXER_CHANNEL_OPNA_SSG:   return "YM2608";
     }
+    if (s.parts & SOUND_PART_DCSG) return "SN76489";
     if (s.parts & SOUND_PART_OPLL) return "YM2413";
     if (s.parts & SOUND_PART_SCC) return s.scc.sccPlus ? "K052539" : "K051649";
     return "";
@@ -274,6 +275,9 @@ static void drawPanel(const ListedChip& chip, const SoundChipState* s, PanelCont
     if (s->parts & SOUND_PART_PSG) {
         const SoundPsgState* psg[2] = { &s->psg, &s->psg2 };
         drawPsgPanel(k, inner, w - 2 * pad, psg, s->parts & SOUND_PART_PSG2 ? 2 : 1, s->voiceFull, voices, count, own.waves);
+    }
+    if (s->parts & SOUND_PART_DCSG) {
+        drawDcsgPanel(k, inner, w - 2 * pad, s->dcsg, s->voiceFull, voices, count, own.waves);
     }
     if ((s->parts & (SOUND_PART_OPLL | SOUND_PART_FM)) && hasFm(lookType(chip.info))) {
         drawFmPanel(k, inner, w - 2 * pad, lookType(chip.info), *s, voices, count, own.fm);

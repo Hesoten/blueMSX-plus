@@ -57,6 +57,9 @@ float sccPanelHeight(float scale, float w);
 ** Called every frame of an unfolded panel, so that the memory keeps up; out of view it draws nothing. */
 void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState* const* psg, int cores, float full,
                   const MixerVoiceInfo* voices, int count, PsgSccMemory& m);
+/* As high as a panel of one PSG. */
+void drawDcsgPanel(PanelContext& k, ImVec2 at, float w, const SoundDcsgState& s, float full, const MixerVoiceInfo* voices, int count,
+                   PsgSccMemory& m);
 void drawSccPanel(PanelContext& k, ImVec2 at, float w, const SoundSccState& s, float full, const MixerVoiceInfo* voices, int count,
                   PsgSccMemory& m);
 }

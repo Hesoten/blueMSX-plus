@@ -435,6 +435,79 @@ void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState* cons
     drawPianoKeys(k, keysBox(k, at, w, height), views, 3 * cores, m.keys);
 }
 
+/* ---- three tones and a noise with volumes of their own ----------------- */
+
+static Tip dcsgTip(const SoundDcsgState& s, const ChannelView& v, int i)
+{
+    Tip tip;
+    if (i < 3) {
+        return channelTip(v, s.period[i], 15 - s.attenuation[i], false);
+    }
+    tip.addHz(TS_AV_CLOCK_FREQUENCY, s.noise.step / (float)(1 << 28) * AUDIO_SAMPLERATE);
+    tip.add(s.control & 4 ? TS_AV_NOISE_WHITE : TS_AV_NOISE_PERIODIC, 0);
+    tip.add(TS_AV_VOLUME, 15 - s.attenuation[3]);
+    return tip;
+}
+
+void drawDcsgPanel(PanelContext& k, ImVec2 at, float w, const SoundDcsgState& s, float full, const MixerVoiceInfo* voices, int count,
+                   PsgSccMemory& m)
+{
+    PsgChannel  ch[4] = {};
+    ChannelView views[4];
+    bool        tick = nextTick(k, m), slim = narrow(k.scale, w);
+    int         noiseTick = (int)(k.now * look::NOISE_RATE);
+
+    for (int i = 0; i < 4; i++) {
+        ChannelView& v = ch[i].view;
+        float height = scopeHeight((float)s.amplitude[s.attenuation[i]] / s.amplitude[0]);
+        float hz     = i < 3 && s.period[i] > 0 ? (float)SOUND_MSX_TONE_CLOCK / s.period[i] : 0;
+
+        v.name     = i < count ? voices[i].name : "";
+        v.silenced = i < count && voices[i].silenced;
+        v.level    = height;
+        v.noNote   = i == 3;
+        if (i < 3 && (hz == 0 || hz > AUDIBLE_HZ)) {
+            /* A tone that stands still is how a program plays samples through the volume. */
+            ch[i].sample = captured(k, m, i, full);
+            v.sounding   = ch[i].sample.peak > 0;
+            v.level      = scopeHeight(ch[i].sample.peak);
+        }
+        else {
+            m.sampledFrom[i] = -1;
+            v.sounding = height > 0;
+            if (v.sounding) {
+                WaveShape& wave = ch[i].wave;
+                wave.colour   = k.colour;
+                wave.steps    = true;
+                wave.noise    = i == 3;
+                wave.count    = i == 3 ? 1 : 2;
+                wave.value[0] = height;
+                wave.value[1] = -height;
+                v.pitches     = i < 3;
+                v.pitch[0].hz = hz;
+                v.pitch[0].colour = k.colour;
+            }
+        }
+        views[i] = v;
+        keepPast(k, m.trail[i], ch[i].wave, tick);
+    }
+    if (noiseTick != m.noiseTick) {
+        m.noiseTick = noiseTick;
+        m.noiseAt[0].noise = s.noise;
+    }
+    countKeys(k, views, 4);
+    if (!inView(k, at, w, psgPanelHeight(k.scale, w, 1), m)) {
+        return;
+    }
+    for (int i = 0; i < 4; i++) {
+        Tip tip  = dcsgTip(s, ch[i].view, i);
+        Box tile = slim ? gridTile(k, at, w, TILE_HEIGHT, 3, i % 3, i / 3) : gridTile(k, at, w, TILE_HEIGHT, 4, i, 0);
+        Box well = drawTile(k, tile, i, ch[i].view.name, &ch[i].view, NULL, false, false, tip.text);
+        drawPsgWave(k, well, ch[i], full, m.trail[i], m.noiseAt[0], 0);
+    }
+    drawPianoKeys(k, keysBox(k, at, w, psgPanelHeight(k.scale, w, 1)), views, 4, m.keys);
+}
+
 /* ---- SCC --------------------------------------------------------------- */
 
 /* Rewritten steps light up, then cool down; one rewritten all the time stays dim. */

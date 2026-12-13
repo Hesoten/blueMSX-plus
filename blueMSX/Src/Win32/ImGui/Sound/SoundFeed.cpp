@@ -123,6 +123,7 @@ static void advanceGenerators(SoundChipState& s, UInt32 frames)
 {
     if (s.parts & SOUND_PART_PSG)  soundPsgAdvance(&s.psg, frames);
     if (s.parts & SOUND_PART_PSG2) soundPsgAdvance(&s.psg2, frames);
+    if (s.parts & SOUND_PART_DCSG) soundPsgNoiseAdvance(&s.dcsg.noise, frames);
 }
 
 /* With the lock held. frame: where the state starts; mixed: frames mixed so far. */

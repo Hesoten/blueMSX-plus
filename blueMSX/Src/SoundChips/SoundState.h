@@ -25,8 +25,8 @@
 
 #include "MsxTypes.h"
 
-/* How a noise's shift register moves on: as in the AY-3-8910 or the YM2608. */
-enum { SOUND_NOISE_AY, SOUND_NOISE_OPN };
+/* How a noise's shift register moves on: as in the AY-3-8910, the YM2608 or the SN76489. */
+enum { SOUND_NOISE_AY, SOUND_NOISE_OPN, SOUND_NOISE_SN };
 #define SOUND_MSX_TONE_CLOCK 111861     /* 3.58 MHz / 32 */
 
 /* The PSG's noise: a shift register that moves on each time phase passes 1 << 28. */
@@ -35,6 +35,8 @@ typedef struct {
     UInt32 step;        /* added for each frame */
     UInt32 shift;
     UInt32 bit;         /* what it puts out, 0 or 1 */
+    UInt16 taps;        /* SOUND_NOISE_SN: the bits fed back, and the register's width */
+    UInt8  width;
     UInt8  rule;        /* SOUND_NOISE_* */
 } SoundPsgNoise;
 
@@ -67,7 +69,7 @@ typedef struct {
 
 enum {
     SOUND_PART_PSG = 1, SOUND_PART_SCC = 2, SOUND_PART_OPLL = 4, SOUND_PART_FM = 8, SOUND_PART_ADPCM = 16, SOUND_PART_WAVE = 32,
-    SOUND_PART_PSG2 = 64
+    SOUND_PART_PSG2 = 64, SOUND_PART_DCSG = 128
 };
 
 enum { SOUND_OFF, SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE };
@@ -177,6 +179,15 @@ typedef struct SoundWaveState {
     UInt32 table;               /* where the headers of the tones from 384 on are; 0: after the others in the ROM */
 } SoundWaveState;
 
+/* A PSG of three tones and a noise channel with volumes of their own. */
+typedef struct {
+    UInt16 period[3];
+    UInt8  attenuation[4];      /* of the tones and the noise */
+    UInt8  control;             /* the noise's register */
+    SoundPsgNoise noise;        /* as it was before the first frame of the last update */
+    Int16  amplitude[16];       /* at each attenuation */
+} SoundDcsgState;
+
 typedef struct SoundChipState {
     UInt32 parts;       /* SOUND_PART_*: which of the following are filled */
     float  voiceFull;   /* half the swing of a voice at full volume, in the samples it gives the mixer */
@@ -184,6 +195,7 @@ typedef struct SoundChipState {
     SoundSccState scc;
     SoundOpllState opll;
     SoundPsgState psg2;     /* the second of two PSGs in one chip */
+    SoundDcsgState dcsg;
     SoundAdpcmState adpcm;
     SoundFmState fm;
     SoundWaveState wave;
@@ -200,7 +212,16 @@ static __inline void soundPsgNoiseNext(SoundPsgNoise* noise)
 /* For pictures: by the chip's own rule. */
 static __inline void soundPsgNoiseMove(SoundPsgNoise* noise)
 {
-    if (noise->rule == SOUND_NOISE_OPN) {
+    if (noise->rule == SOUND_NOISE_SN) {
+        UInt32 back = noise->shift & noise->taps;
+        back ^= back >> 8;
+        back ^= back >> 4;
+        back ^= back >> 2;
+        back ^= back >> 1;
+        noise->shift = noise->shift >> 1 | (back & 1) << (noise->width - 1);
+        noise->bit   = noise->shift & 1;
+    }
+    else if (noise->rule == SOUND_NOISE_OPN) {
         noise->shift = (noise->shift ^ (((noise->shift ^ (noise->shift >> 3)) & 1) << 17)) >> 1;
         noise->bit   = noise->shift & 1;
     }
