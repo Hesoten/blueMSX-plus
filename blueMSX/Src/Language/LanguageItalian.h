@@ -307,6 +307,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->menuToolsCtrlEditor             = "Periferiche di ingresso...";               
     ls->menuToolsMixer                  = "Mixer audio...";
     ls->menuToolsMixerDetailed          = "Mixer dettagliato";
+    ls->menuToolsAudioViewer            = "Visualizzatore audio";
     ls->menuToolsVdpViewer              = "Visualizzatore VDP...";
     ls->menuToolsControlDeck            = "Comandi di emulazione";
     ls->menuToolsLoadMemory             = "Carico di memoria";

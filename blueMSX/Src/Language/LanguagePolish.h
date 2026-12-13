@@ -306,6 +306,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuToolsKeyboard       = "Edytor klawiatury";
     ls->menuToolsMixer          = "Mikser";
     ls->menuToolsMixerDetailed  = "Mikser szczegółowy";
+    ls->menuToolsAudioViewer    = "Podgląd dźwięku";
     ls->menuToolsVdpViewer      = "Podgląd VDP";
     ls->menuToolsControlDeck    = "Sterowanie emulacją";
     ls->menuToolsLoadMemory     = "Wczytaj do pamięci";

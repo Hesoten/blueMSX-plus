@@ -307,6 +307,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Kontrollers / Tangenbordseditor"; 
     ls->menuToolsMixer          = "Mixer";
     ls->menuToolsMixerDetailed  = "Detaljerad mixer";
+    ls->menuToolsAudioViewer    = "Ljudvisare";
     ls->menuToolsVdpViewer      = "VDP-visare";
     ls->menuToolsControlDeck    = "Emuleringskontroller";
     ls->menuToolsLoadMemory     = "Ladda Minne";

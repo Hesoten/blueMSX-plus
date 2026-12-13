@@ -330,6 +330,7 @@ char* langMenuToolsShortcuts();
 char* langMenuToolsCtrlEditor();
 char* langMenuToolsMixer();
 char* langMenuToolsMixerDetailed();
+char* langMenuToolsAudioViewer();
 char* langMenuToolsVdpViewer();
 char* langMenuToolsControlDeck();
 char* langMenuToolsLoadMemory();

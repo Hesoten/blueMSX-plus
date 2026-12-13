@@ -306,6 +306,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "控制器 / 鍵盤編輯器"; 
     ls->menuToolsMixer          = "混合器";
     ls->menuToolsMixerDetailed  = "詳細混合器";
+    ls->menuToolsAudioViewer    = "音訊檢視器";
     ls->menuToolsVdpViewer      = "VDP 檢視器";
     ls->menuToolsControlDeck    = "模擬控制列";
     ls->menuToolsLoadMemory     = "載入記憶體";

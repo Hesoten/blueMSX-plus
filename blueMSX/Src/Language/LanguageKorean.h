@@ -314,6 +314,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->menuWindow              = "윈도우";
     ls->menuToolsMixer          = "믹서";
     ls->menuToolsMixerDetailed  = "상세 믹서";
+    ls->menuToolsAudioViewer    = "오디오 뷰어";
     ls->menuToolsVdpViewer      = "VDP 뷰어";
     ls->menuToolsControlDeck    = "컨트롤 데크";
     ls->menuToolsLoadMemory     = "메모리 불러오기";

@@ -34,15 +34,32 @@ float labelWidth(float em, const char* s)
     return w;
 }
 
+static const float CAPS_BELOW = 0.048f;    /* capitals stand that much below the middle of their line, in its heights */
+
 float drawLabel(ImDrawList* dl, float x, float cy, float em, ImU32 colour, const char* s)
 {
-    const float CAPS_BELOW = 0.048f;    /* capitals stand that much below the middle of their line, in its heights */
-
     ui::PushFont(UI_FONT_STRONG, em);
     ImVec2 extent = ImGui::CalcTextSize(s);
     dl->AddText(ImVec2(floorf(x + 0.5f), floorf(cy - extent.y * (0.5f + CAPS_BELOW) + 0.5f)), colour, s);
     ui::PopFont();
     return extent.x;
+}
+
+float labelBaseline(float cy, float em)
+{
+    ui::PushFont(UI_FONT_STRONG, em);
+    float base = floorf(cy - ImGui::GetTextLineHeight() * (0.5f + CAPS_BELOW) + 0.5f) + ImGui::GetFontBaked()->Ascent;
+    ui::PopFont();
+    return base;
+}
+
+float drawLabelOn(ImDrawList* dl, float x, float base, float em, ImU32 colour, const char* s)
+{
+    ui::PushFont(UI_FONT_STRONG, em);
+    float w = ImGui::CalcTextSize(s).x;
+    dl->AddText(ImVec2(floorf(x + 0.5f), floorf(base - ImGui::GetFontBaked()->Ascent + 0.5f)), colour, s);
+    ui::PopFont();
+    return w;
 }
 
 }

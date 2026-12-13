@@ -306,6 +306,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Controladors / editor de teclat"; 
     ls->menuToolsMixer          = "Mesclador";
     ls->menuToolsMixerDetailed  = "Mesclador detallat";
+    ls->menuToolsAudioViewer    = "Visor d'àudio";
     ls->menuToolsVdpViewer      = "Visor VDP";
     ls->menuToolsControlDeck    = "Controls d'emulació";
     ls->menuToolsLoadMemory     = "Carrega de memòria";

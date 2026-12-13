@@ -305,6 +305,7 @@ typedef struct {
     char* menuToolsCtrlEditor;
     char* menuToolsMixer;
     char* menuToolsMixerDetailed;
+    char* menuToolsAudioViewer;
     char* menuToolsVdpViewer;
     char* menuToolsControlDeck;
     char* menuToolsLoadMemory;

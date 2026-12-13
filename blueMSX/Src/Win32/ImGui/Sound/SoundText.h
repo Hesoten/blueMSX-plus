@@ -39,6 +39,10 @@ constexpr float HEADING_HEIGHT = 25, HEADING_PAD = 8, HEADING_MARK = 8, HEADING_
 float labelWidth(float em, const char* s);
 /* From x on, with its capitals centred on cy. Returns its width. */
 float drawLabel(ImDrawList* dl, float x, float cy, float em, ImU32 colour, const char* s);
+/* Where drawLabel puts the foot of its capitals, so that labels of other sizes can stand on it. */
+float labelBaseline(float cy, float em);
+/* From x on, the foot of its capitals at base. Returns its width. */
+float drawLabelOn(ImDrawList* dl, float x, float base, float em, ImU32 colour, const char* s);
 
 }
 

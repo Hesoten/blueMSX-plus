@@ -522,6 +522,7 @@ char* langMenuToolsShortcuts() { return ls->menuToolsShortcuts; }
 char* langMenuToolsCtrlEditor() { return ls->menuToolsCtrlEditor; }
 char* langMenuToolsMixer() { return ls->menuToolsMixer; }
 char* langMenuToolsMixerDetailed() { return ls->menuToolsMixerDetailed; }
+char* langMenuToolsAudioViewer() { return ls->menuToolsAudioViewer; }
 char* langMenuToolsVdpViewer() { return ls->menuToolsVdpViewer; }
 char* langMenuToolsControlDeck() { return ls->menuToolsControlDeck; }
 char* langMenuToolsLoadMemory() { return ls->menuToolsLoadMemory; }

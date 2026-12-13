@@ -306,6 +306,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Editor de controladores/teclado";  
     ls->menuToolsMixer          = "Mezclador de Audio"; 
     ls->menuToolsMixerDetailed  = "Mezclador detallado";
+    ls->menuToolsAudioViewer    = "Visor de audio";
     ls->menuToolsVdpViewer      = "Visor VDP";
     ls->menuToolsControlDeck    = "Controles de emulación";
     ls->menuToolsLoadMemory     = "Carga de Memoria";

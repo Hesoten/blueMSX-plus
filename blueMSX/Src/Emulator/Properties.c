@@ -592,6 +592,16 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->detailedMixer.chips[0] = 0;
     properties->detailedMixer.folded[0] = 0;
 
+    properties->audioViewer.window.dpi = 96;
+    properties->audioViewer.window.x = 0;
+    properties->audioViewer.window.y = 0;
+    properties->audioViewer.window.width = 0;
+    properties->audioViewer.window.height = 0;
+    properties->audioViewer.window.zoomPct = 100;
+    properties->audioViewer.chips[0] = 0;
+    properties->audioViewer.folded[0] = 0;
+    properties->audioViewer.outputOverlay = 0;
+
     for (i = 0; i < PROP_MAX_CARTS; i++) {
         properties->media.carts[i].fileName[0] = 0;
         properties->media.carts[i].fileNameInZip[0] = 0;
@@ -1057,6 +1067,16 @@ static void propLoad(Properties* properties)
     GET_STR_VALUE_2(propFile, detailedMixer, chips);
     GET_STR_VALUE_2(propFile, detailedMixer, folded);
 
+    GET_INT_VALUE_3(propFile, audioViewer, window, dpi);
+    GET_INT_VALUE_3(propFile, audioViewer, window, x);
+    GET_INT_VALUE_3(propFile, audioViewer, window, y);
+    GET_INT_VALUE_3(propFile, audioViewer, window, width);
+    GET_INT_VALUE_3(propFile, audioViewer, window, height);
+    GET_INT_VALUE_3(propFile, audioViewer, window, zoomPct);
+    GET_STR_VALUE_2(propFile, audioViewer, chips);
+    GET_STR_VALUE_2(propFile, audioViewer, folded);
+    GET_ENUM_VALUE_2(propFile, audioViewer, outputOverlay, YesNoPair);
+
     GET_STR_VALUE_2(propFile,  capture, audioDir);
     GET_STR_VALUE_2(propFile,  capture, videoDir);
     GET_STR_VALUE_2(propFile,  capture, screenshotDir);
@@ -1497,6 +1517,16 @@ void propSave(Properties* properties)
     SET_STR_VALUE_2(propFile, detailedMixer, view);
     SET_STR_VALUE_2(propFile, detailedMixer, chips);
     SET_STR_VALUE_2(propFile, detailedMixer, folded);
+
+    SET_INT_VALUE_3(propFile, audioViewer, window, dpi);
+    SET_INT_VALUE_3(propFile, audioViewer, window, x);
+    SET_INT_VALUE_3(propFile, audioViewer, window, y);
+    SET_INT_VALUE_3(propFile, audioViewer, window, width);
+    SET_INT_VALUE_3(propFile, audioViewer, window, height);
+    SET_INT_VALUE_3(propFile, audioViewer, window, zoomPct);
+    SET_STR_VALUE_2(propFile, audioViewer, chips);
+    SET_STR_VALUE_2(propFile, audioViewer, folded);
+    SET_ENUM_VALUE_2(propFile, audioViewer, outputOverlay, YesNoPair);
 
     SET_STR_VALUE_2(propFile,  capture, audioDir);
     SET_STR_VALUE_2(propFile,  capture, videoDir);

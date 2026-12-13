@@ -307,6 +307,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Peliohjaimet / Näppäimistökartta"; 
     ls->menuToolsMixer          = "Mikseri";
     ls->menuToolsMixerDetailed  = "Yksityiskohtainen mikseri";
+    ls->menuToolsAudioViewer    = "Äänikatselin";
     ls->menuToolsVdpViewer      = "VDP-katselin";
     ls->menuToolsControlDeck    = "Emuloinnin ohjaimet";
     ls->menuToolsLoadMemory     = "Lataa muisti";
