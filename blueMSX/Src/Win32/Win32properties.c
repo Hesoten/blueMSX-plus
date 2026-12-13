@@ -3481,6 +3481,7 @@ int showProperties(Properties* pProperties, HWND hwndOwner, PropPage desiredStar
     ** is neither a change made here nor undone by Cancel. */
     oldProp.vdpViewer = pProperties->vdpViewer;
     oldProp.controlDeck = pProperties->controlDeck;
+    oldProp.detailedMixer = pProperties->detailedMixer;
     if (propModified) {
         /* The sheet is always centered on the main window, so its saved
         ** position follows the window size and is not a change made here. */
