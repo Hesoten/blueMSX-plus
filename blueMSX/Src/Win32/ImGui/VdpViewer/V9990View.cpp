@@ -1865,13 +1865,18 @@ private:
         int pinN = sprPinned(f);
         float y0 = floorf(at.y + partTitleH()), em = cellNumberEm("124", cellW), rowH = floorf(lh + tile + ui::Px(6));
         bool words = tile >= ImGui::CalcTextSize("PR0").x + ui::Px(6);
+        int step = 1;
         for (int n = 0; n < V9_SPRITES; n++) {
             float x = at.x + (n % 16) * cellW, y = y0 + (n / 16) * rowH;
             ImVec2 a(x, y + lh), b(x + tile, y + lh + tile);
             bool lit = n == sprHot || n == pinN;
             char num[8];
+            if (n % 16 == 0) {
+                snprintf(num, sizeof(num), "%d", n + 15 < V9_SPRITES ? n + 15 : V9_SPRITES - 1);
+                step = cellNumberStep(num, em, cellW);
+            }
             snprintf(num, sizeof(num), "%d", n);
-            cellNumber(dl, ImVec2(x, y), em, lit ? t.accent : t.textSecondary, num);
+            if (n % step == 0) cellNumber(dl, ImVec2(x, y), em, lit ? t.accent : t.textSecondary, num);
             sprTile(dl, n, a, b, sc, words);
             int w = n == pinN ? 2 : n == sprHot || (sprPatHot >= 0 && spr.spr[n].pattern == sprPatHot) ? 1 : 0;
             if (w) dl->AddRect(ImVec2(a.x - th * w, a.y - th * w), ImVec2(b.x + th * w, b.y + th * w), t.accent, 0, th * w);
@@ -1929,7 +1934,8 @@ private:
         bool over = false;
         for (int k = ln.places; k < ln.count; k++) over = over || !spr.spr[ln.id[k]].pr0;
         float y = floorf(at.y + lineRowTop(true));
-        dl->PushClipRect(at, ImVec2(at.x + partW, y + tile + lh + ui::Px(2)), true);
+        /* The last number may be wider than its tile. */
+        dl->PushClipRect(at, ImVec2(at.x + partW + partGap().x / 2, y + tile + lh + ui::Px(2)), true);
         float right = at.x + partW;
         auto tileX = [&](int k) { return at.x + k * cellW + (k >= ln.places ? fence : 0); };
         int shown = ln.count;
@@ -1941,6 +1947,12 @@ private:
                 if (shown == 0 || tileX(shown - 1) + cellW + ImGui::CalcTextSize(more).x <= right) break;
                 shown--;
             }
+        }
+        int step = 1;
+        for (int k = 0; k < shown; k++) {
+            char num[16];
+            snprintf(num, sizeof(num), "#%d", ln.id[k]);
+            step = ImMax(step, cellNumberStep(num, 11, cellW));
         }
         for (int k = 0; k < shown; k++) {
             int n = ln.id[k], row = (line - spr.spr[n].y - 1) & 0xff;
@@ -1957,9 +1969,7 @@ private:
             char num[16];
             snprintf(num, sizeof(num), "#%d", n);
             ui::PushFont(UI_FONT_BODY, 11);
-            dl->PushClipRect(ImVec2(x, b.y), ImVec2(x + cellW, b.y + lh + ui::Px(2)), true);
-            dl->AddText(ImVec2(x, b.y + ui::Px(1)), past ? t.critical : spr.spr[n].pr0 ? t.textTertiary : t.textSecondary, num);
-            dl->PopClipRect();
+            if (k % step == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), past ? t.critical : spr.spr[n].pr0 ? t.textTertiary : t.textSecondary, num);
             ui::PopFont();
             ImGui::SetCursorScreenPos(a);
             ImGui::PushID(1000 + k);
@@ -2126,6 +2136,7 @@ private:
         uint32_t pal[64];
         v9990PaletteRgba(ovState, pal);
         float y0 = floorf(at.y + partTitleH()), pitch = sprPatPitch(tile), em = cellNumberEm("255", tile + ui::Px(4));
+        int step = 1;
         ui::PushFont(UI_FONT_BODY, 11);
         float tagLh = ImGui::GetTextLineHeight();
         ui::PopFont();
@@ -2133,8 +2144,12 @@ private:
             float x = at.x + (p % cols) * (tile + ui::Px(4)), y = y0 + (p / cols) * pitch;
             ImVec2 a(x, y + lh), b(x + tile, y + lh + tile);
             char num[8];
+            if (p % cols == 0) {
+                snprintf(num, sizeof(num), "%d", p + cols - 1);
+                step = cellNumberStep(num, em, tile + ui::Px(4));
+            }
             snprintf(num, sizeof(num), "%d", p);
-            cellNumber(dl, ImVec2(x, y), em, p == sprPatHot ? t.accent : t.textSecondary, num);
+            if (p % cols % step == 0) cellNumber(dl, ImVec2(x, y), em, p == sprPatHot ? t.accent : t.textSecondary, num);
             drawCheckerRect(dl, a, b);
             if (sprPatPic.tex.id()) {
                 ImVec2 uv0((float)(p % 16) / 16, (float)(p / 16) / 16), uv1((float)(p % 16 + 1) / 16, (float)(p / 16 + 1) / 16);

@@ -838,8 +838,14 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
         dropShown = SP3_LIMIT - 1;
         snprintf(more, sizeof(more), "+%d", count - SP3_LIMIT - dropShown);
     }
+    int shown = count < SP3_LIMIT ? count : SP3_LIMIT + dropShown, step[2] = { 1, 1 };
+    for (int k = 0; k < shown; k++) {
+        char num[16];
+        snprintf(num, sizeof(num), "#%d", fm.id[line][k]);
+        step[k / SP3_LIMIT] = ImMax(step[k / SP3_LIMIT], parts::cellNumberStep(num, 10, cellW));
+    }
     ui::PushFont(UI_FONT_BODY, 10);
-    for (int k = 0; k < count && k < SP3_LIMIT + (dropShown > 0 ? dropShown : 0); k++) {
+    for (int k = 0; k < shown; k++) {
         int n = fm.id[line][k];
         const Sp3Plane& p = fm.p[n];
         bool drop = k >= SP3_LIMIT;
@@ -864,7 +870,7 @@ void Sp3Panel::drawLineRow(Focus& f, ImVec2 at, int N, float partW)
         }
         char num[16];
         snprintf(num, sizeof(num), "#%d", n);
-        if (ImGui::CalcTextSize(num).x <= cellW) dl->AddText(ImVec2(x, b.y + ui::Px(1)), drop ? t.critical : t.textSecondary, num);
+        if (k % SP3_LIMIT % step[drop] == 0) dl->AddText(ImVec2(x, b.y + ui::Px(1)), drop ? t.critical : t.textSecondary, num);
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(100 + k);
         ImGui::InvisibleButton("##sp3ltile", ImVec2(tile, tile));

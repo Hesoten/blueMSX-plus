@@ -322,6 +322,14 @@ float cellNumberEm(const char* widest, float cell)
     return ImGui::CalcTextSize(widest).x + ui::Px(2) > cell ? 11.0f : 0.0f;
 }
 
+int cellNumberStep(const char* widest, float em, float cell)
+{
+    ui::PushFont(UI_FONT_BODY, em);
+    float w = ImGui::CalcTextSize(widest).x;
+    ui::PopFont();
+    return w + ui::Px(2) > cell ? 2 : 1;
+}
+
 void cellNumber(ImDrawList* dl, ImVec2 at, float em, ImU32 col, const char* num)
 {
     float lh = ImGui::GetTextLineHeight();

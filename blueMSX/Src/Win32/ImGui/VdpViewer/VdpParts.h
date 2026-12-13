@@ -120,6 +120,8 @@ ImVec2 cellOffsetAt(ImVec2 off, ImVec2 dots, float was, float now);
 /* The size for a table's numbers, the longest of them widest, in cells cell px apart: 0 the usual one,
 ** smaller where that does not fit. */
 float cellNumberEm(const char* widest, float cell);
+/* How many cells apart a row of numbers of that size is shown: 2 where widest, its longest, does not fit cell px. */
+int cellNumberStep(const char* widest, float em, float cell);
 /* A number over a cell at at, on the bottom of a text line. */
 void cellNumber(ImDrawList* dl, ImVec2 at, float em, ImU32 col, const char* num);
 /* The line row's two heading lines: the title, then the line, how many sprites it has, why it was picked
