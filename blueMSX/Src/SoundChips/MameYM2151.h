@@ -56,6 +56,11 @@ void YM2151UpdateOne(MameYm2151* chip,Int16* bufL, Int16* bufR, int length);
 /* Detailed mixer: lend the eight channels to the mixer channel handle, named
 ** 1-8; returns NULL when none is left. */
 MixerVoices* YM2151AttachVoices(MameYm2151* chip, Mixer* mixer, Int32 handle, float scale);
+/* For the tool windows. */
+struct SoundFmState;
+void YM2151ReadState(const MameYm2151* chip, struct SoundFmState* fm);
+/* Half the swing of a channel at full volume, in its voice's samples. */
+#define YM2151_VOICE_FULL 8168
 /* Once per update, before the samples: read whether gains or levels are wanted. */
 void YM2151SyncVoices(MameYm2151* chip);
 void YM2151WriteReg(MameYm2151* chip, int r, int v);

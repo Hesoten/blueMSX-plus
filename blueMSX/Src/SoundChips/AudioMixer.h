@@ -153,6 +153,15 @@ void mixerSetStateCallback(Mixer* mixer, Int32 handle, MixerStateCallback callba
 /* Any thread: reads a chip's state; 0 when no chip with that handle reports one. */
 int  mixerReadState(Mixer* mixer, Int32 handle, struct SoundChipState* dst);
 
+/* Copies up to count bytes of a chip's sample memory, as the chip addresses it; returns how many there are.
+** Runs as the state callback does. */
+typedef UInt32 (*MixerMemoryCallback)(void* ref, UInt32 address, UInt8* dst, UInt32 count);
+void mixerSetMemoryCallback(Mixer* mixer, Int32 handle, MixerMemoryCallback callback);
+/* For such a callback: from a memory in one piece. */
+UInt32 mixerCopyMemory(const UInt8* memory, UInt32 size, UInt32 address, UInt8* dst, UInt32 count);
+/* Any thread. */
+UInt32 mixerReadMemory(Mixer* mixer, Int32 handle, UInt32 address, UInt8* dst, UInt32 count);
+
 /* What one chip gave a sync. */
 typedef struct {
     Int32  handle;

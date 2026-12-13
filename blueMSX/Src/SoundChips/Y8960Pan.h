@@ -3,6 +3,7 @@
 ** Y8960 cartridge - the pan and volume laws its registers share.
 **
 ** Copyright (C) 2026 madscient
+** Modified 2026 by Hesoten for blueMSX+ fork.
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -59,6 +60,12 @@ static void y8960PanGain(UInt8 pan, Int32 gain[2])
     }
     gain[0] = l;
     gain[1] = r;
+}
+
+/* For a picture: -100 left to 100 right. */
+static Int8 y8960PanShown(UInt8 pan)
+{
+    return (Int8)(pan == 0 ? 0 : ((int)pan - Y8960_PAN_CENTER) * 100 / 127);
 }
 
 /* The gain of a volume register (the mixer's 7FF7h-7FFAh and 7FFEh, the

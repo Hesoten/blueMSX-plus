@@ -47,6 +47,7 @@
 #include "Y8960Opl2Core.h"
 
 extern "C" {
+#include "SoundState.h"
 #include "../Utils/SaveState.h"
 }
 
@@ -122,6 +123,14 @@ void Y8950Adpcm::reset(EmuTime time)
     restart(aud);
 
     y8950.setStatus(Y8950::STATUS_BUF_RDY);
+}
+
+/* Of the part that is heard, in half bytes as it counts them. */
+void Y8950Adpcm::readState(SoundAdpcmState& out) const
+{
+    out.size     = (UInt32)ram.size();
+    out.position = aud.memPtr / 2;
+    out.playing  = isPlaying() && !isMuted() && (reg7 & 0x20);
 }
 
 bool Y8950Adpcm::isPlaying() const

@@ -89,7 +89,9 @@ constexpr float KEY_DETUNE_CENTS = 10;  /* from here on a tick shows the offset 
 
 /* ---- FM ---- */
 constexpr float FM_DIAGRAM_WIDTH = 100, FM_DIAGRAM_HEIGHT = 32, FM_ENVELOPE_HEIGHT = 26, FM_WAVE_MIN = 40;
-constexpr float FM_BOX_WIDTH = 36, FM_BOX_HEIGHT = 16, FM_METER_WIDTH = 4;
+constexpr float FM_BOX_WIDTH = 36, FM_BOX_NARROW = 21, FM_BOX_HEIGHT = 16, FM_METER_WIDTH = 4;
+constexpr float FM_LINK = 10, FM_LINK_MIN = 5;      /* between two boxes, less only where four stand in a row without the room */
+constexpr float FM_BOX_LETTERED = 26;   /* a box this wide has its name beside the wave */
 constexpr float FM_FEEDBACK_THIN = 0.6f, FM_FEEDBACK_STEP = 0.3f;   /* width of the feedback's loop, and more for each step */
 constexpr float FM_SPAN = 1.2f, FM_KEY_OFF = 0.6f;  /* an envelope's curve: its whole length, and where the key is let go */
 constexpr float FM_ATTACK = 0.12f, FM_DECAY = 0.4f, FM_RELEASE = 0.5f;  /* its parts at the slowest rate */
@@ -97,7 +99,16 @@ constexpr float FM_FLASH = 0.08f;       /* a struck pad shines this long, howeve
 constexpr float FM_QUIET_DB = 40;       /* a modulator this weak does not change the note */
 constexpr float FM_RESTING = 0.45f;     /* strength of a silent channel's picture */
 constexpr float FM_DOT_RADIUS = 2.8f, FM_SILENT = 0.004f;   /* the last is an amplitude */
+/* Box fill: a heard operator's at silence, what full level adds to it, and a modulator's at full strength. */
+constexpr float FM_HEARD_FILL = 0.12f, FM_HEARD_LEVEL = 0.5f, FM_MODULATOR_FILL = 0.3f;
+constexpr float FOUR_DIAGRAM_HEIGHT = 52, FOUR_WAVE_HEIGHT = 34;    /* tiles of four operators */
 constexpr float GROUP_LABEL = 16, PAD_HEIGHT = 26, PAD_STRENGTH = 0.85f;
+
+/* ---- samples ---- */
+constexpr float MEMORY_ROW = 17, MEMORY_BAR = 10, MEMORY_GAP = 3, MEMORY_NAME = 32;
+constexpr float SAMPLE_HEIGHT = 34;
+constexpr float SAMPLE_AGAIN = 0.25f;   /* a sample struck again is read again after this, as its memory may have changed */
+constexpr unsigned SAMPLE_LONG = 32768; /* bytes; a longer one waits that long after the last one read too */
 
 /* ---- the output, and the waves of chips shown as a whole ---- */
 constexpr float OUTPUT_HEIGHT = 41, OUTPUT_GAP = 1.5f, OUTPUT_METER = 84, OUTPUT_LAMP_HEIGHT = 8;

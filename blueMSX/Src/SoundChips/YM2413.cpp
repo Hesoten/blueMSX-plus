@@ -39,7 +39,7 @@ extern "C" {
 #include "DeviceManager.h"
 #include "Language.h"
 #include "AnalogFilter.h"
-#include "SoundState.h"
+#include "SoundOpl.h"
 #include "Properties.h"
 }
 
@@ -112,22 +112,6 @@ struct YM_2413 {
 static UInt8 registerAt(UInt8 address)
 {
     return address >= 0x19 && (address & 0x0f) >= 9 ? address - 9 : address;
-}
-
-/* Counts the keys that go down with this write. */
-static void countKeys(YM_2413* ym2413, UInt8 address, UInt8 data)
-{
-    static const UInt8 drumBit[5] = { 0x10, 0x01, 0x08, 0x04, 0x02 };   /* BD, HH, SD, TOM, CYM */
-    UInt8 pressed = data & ~ym2413->registers[address];
-
-    if (address >= 0x20 && address <= 0x28 && (pressed & 0x10)) {
-        ym2413->keyOns[address - 0x20]++;
-    }
-    for (int i = 0; address == 0x0e && i < 5; i++) {
-        if ((data & 0x20) && (pressed & drumBit[i])) {
-            ym2413->keyOns[9 + i]++;
-        }
-    }
 }
 
 static UInt32 ym2413ReadState(void* ref, SoundChipState* dst)
@@ -206,10 +190,11 @@ void ym2413WriteAddress(YM_2413* ym2413, UInt8 address)
 void ym2413WriteData(YM_2413* ym2413, UInt8 data)
 {
     UInt32 systemTime = boardSystemTime();
+    UInt8  reg = registerAt(ym2413->address);
     mixerSync(ym2413->mixer);
-    countKeys(ym2413, registerAt(ym2413->address), data);
+    soundOpllKeyOns(ym2413->keyOns, reg, ym2413->registers[reg], data);
     ym2413->registers[ym2413->address] = data;
-    ym2413->registers[registerAt(ym2413->address)] = data;
+    ym2413->registers[reg] = data;
     ym2413->ym2413->writeReg(ym2413->address, data, systemTime);
 }
 

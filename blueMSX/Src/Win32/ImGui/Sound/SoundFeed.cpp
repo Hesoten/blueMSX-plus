@@ -118,6 +118,13 @@ static UInt32    sampleFrame;   /* the same for samples; stays during reverse pl
 static unsigned  jumpsSeen[FEED_USERS];
 static bool      jumped[FEED_USERS];
 
+/* Tone, noise and envelope generators whose states were read as they were before an update. */
+static void advanceGenerators(SoundChipState& s, UInt32 frames)
+{
+    if (s.parts & SOUND_PART_PSG)  soundPsgAdvance(&s.psg, frames);
+    if (s.parts & SOUND_PART_PSG2) soundPsgAdvance(&s.psg2, frames);
+}
+
 /* With the lock held. frame: where the state starts; mixed: frames mixed so far. */
 static void take(Mixer* mixer, ChipQueue& c, UInt32 frame, UInt32 mixed)
 {
@@ -131,7 +138,7 @@ static void take(Mixer* mixer, ChipQueue& c, UInt32 frame, UInt32 mixed)
     c.takenAt = mixed;
     if (last && frame - last->frame < LONGEST_SAME) {
         SoundChipState same = last->state;
-        soundPsgAdvance(&same.psg, frame - last->frame);
+        advanceGenerators(same, frame - last->frame);
         if (memcmp(&same, &next.state, sizeof(same)) == 0) {
             return;
         }
@@ -561,6 +568,29 @@ static void advanceOpll(SoundOpllState& s, float part)
     }
 }
 
+/* An attenuation on its way from the state before to its end. Louder at the end, yet past the attack, or struck
+** anew: that came right at the start. */
+static void advanceLevel(UInt16& level, UInt16 before, int stage, bool struck, float part)
+{
+    if (!struck && stage != SOUND_OFF && (level >= before || stage == SOUND_ATTACK)) {
+        level = (UInt16)(before + (level - before) * part + 0.5f);
+    }
+}
+
+/* Chips that report their envelopes only as they are after an update. */
+static void advanceLevels(SoundChipState& s, const SoundChipState& before, float part)
+{
+    for (int i = 0; i < 18 && (s.parts & before.parts & SOUND_PART_FM); i++) {
+        for (int n = 0; n < s.fm.ch[i].operators; n++) {
+            advanceLevel(s.fm.ch[i].op[n].envelope, before.fm.ch[i].op[n].envelope, s.fm.ch[i].op[n].stage,
+                         s.fm.ch[i].keyOns != before.fm.ch[i].keyOns, part);
+        }
+    }
+    if ((s.parts & before.parts & SOUND_PART_ADPCM) && s.adpcm.keyOns == before.adpcm.keyOns && s.adpcm.position > before.adpcm.position) {
+        s.adpcm.position = before.adpcm.position + (UInt32)((s.adpcm.position - before.adpcm.position) * part);
+    }
+}
+
 void feedFrame(FeedUser user, const FeedWish* wishes, int wishCount)
 {
     FeedWish all[CHIPS];
@@ -644,8 +674,12 @@ void feedFrame(FeedUser user, const FeedWish* wishes, int wishCount)
             const QueuedState& q = c.ring[(c.pushed - back) & (QUEUE - 1)];
             c.heard = q.state;
             UInt32 since = newerOf(shownFrame, q.frame) - q.frame;
-            soundPsgAdvance(&c.heard.psg, since < 4 * LONGEST_SAME ? since : 4 * LONGEST_SAME);
-            advanceOpll(c.heard.opll, since < q.count ? (float)since / q.count : 1);
+            advanceGenerators(c.heard, since < 4 * LONGEST_SAME ? since : 4 * LONGEST_SAME);
+            float part = since < q.count ? (float)since / q.count : 1;
+            advanceOpll(c.heard.opll, part);
+            if (part < 1 && back < c.pushed) {
+                advanceLevels(c.heard, c.ring[(c.pushed - back - 1) & (QUEUE - 1)].state, part);
+            }
         }
     }
     ReleaseSRWLockExclusive(&lock);

@@ -1,6 +1,6 @@
 /*****************************************************************************
 **
-** The OPLL in the Audio Viewer: operators, envelopes, waves and the rhythm.
+** FM channels in the Audio Viewer: connection, envelopes, waves, and the rhythm.
 ** Copyright (C) 2026 Hesoten
 ** See https://github.com/Hesoten/blueMSX-plus for change history.
 **
@@ -30,11 +30,12 @@
 #include "Sound/SampleScope.h"
 #include "Sound/SoundFeed.h"
 #include "Sound/SoundPitch.h"
+extern "C" {
+#include "SoundOpl.h"
+}
 
 namespace sound {
 
-static const float TILE_HEIGHT = look::TILE_PAD_TOP + look::TILE_HEAD + look::FM_DIAGRAM_HEIGHT + look::TILE_PAD + 2 +
-                                 look::FM_ENVELOPE_HEIGHT;
 static const float STEP_DB = 0.375f, SILENT_DB = 48;
 static const int   PAD_ITEM = 200;
 
@@ -44,19 +45,30 @@ struct FmOperator {
     float sustainDb;
     float envelopeDb, totalDb;              /* the envelope now, and what its settings add to it */
     int   stage;                            /* SOUND_OFF to SOUND_RELEASE */
-    int   wave;                             /* 0: sine, 1: its upper half */
+    int   wave;                             /* as SoundFmOperator has it */
+    int   raised;                           /* the same */
 };
 
-/* A channel of two operators. */
+/* How the operators of a channel are connected, in boxes: at counts columns from the left and rows from the middle. */
+struct Connection {
+    int operators;
+    struct { float x, y; } at[4];
+    struct { int from, to; } link[3];
+    int links;
+    int heard;              /* bit n: operator n goes out */
+};
+
 struct FmChannel {
-    FmOperator  op[2];
-    float       hz;         /* what is heard as its note */
+    FmOperator  op[4];
+    const Connection* connection;
+    float       hz;         /* what is heard as its note; 0: no such channel now */
     int         feedback;   /* 0 to 7 */
-    bool        additive;   /* both are heard, neither modulates */
     bool        idle;       /* not used in the chip's current mode */
     int         keyOns;     /* changes with each key-on */
     int         patch;      /* a built-in sound's number, 0 for the program's own; -1: the chip has none */
     const char* patchName;
+    bool        panned;
+    int         pan;
 };
 
 static float amplitudeOf(float db)
@@ -70,13 +82,61 @@ static float outputOf(const FmOperator& op)
     return op.stage == SOUND_OFF ? 0 : amplitudeOf(op.envelopeDb + op.totalDb);
 }
 
+/* How much a modulator changes the sound, 0 to 1: none from FM_QUIET_DB down, as the note shows. */
+static float modulationOf(const FmOperator& op)
+{
+    return op.stage == SOUND_OFF ? 0 : fmaxf(0, 1 - (op.envelopeDb + op.totalDb) / look::FM_QUIET_DB);
+}
+
 static float outputOf(const FmChannel& c)
 {
-    float carrier = outputOf(c.op[1]), other = c.additive ? outputOf(c.op[0]) : 0;
-    return carrier > other ? carrier : other;
+    float loudest = 0;
+    for (int i = 0; i < c.connection->operators; i++) {
+        if (c.connection->heard >> i & 1) loudest = fmaxf(loudest, outputOf(c.op[i]));
+    }
+    return loudest;
 }
 
 /* ---- from the chips' states -------------------------------------------- */
+
+static const Connection twoOperators[2] = {
+    { 2, { { 0, 0 }, { 1, 0 } }, { { 0, 1 } }, 1, 2 },
+    { 2, { { 0, -0.5f }, { 0, 0.5f } }, {}, 0, 3 }
+};
+static const Connection opmFour[8] = {
+    { 4, { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 } }, { { 0, 1 }, { 1, 2 }, { 2, 3 } }, 3, 8 },
+    { 4, { { 0, -0.5f }, { 0, 0.5f }, { 1, 0 }, { 2, 0 } }, { { 0, 2 }, { 1, 2 }, { 2, 3 } }, 3, 8 },
+    { 4, { { 1, -0.5f }, { 0, 0.5f }, { 1, 0.5f }, { 2, 0 } }, { { 1, 2 }, { 2, 3 }, { 0, 3 } }, 3, 8 },
+    { 4, { { 0, -0.5f }, { 1, -0.5f }, { 1, 0.5f }, { 2, 0 } }, { { 0, 1 }, { 1, 3 }, { 2, 3 } }, 3, 8 },
+    { 4, { { 0, -0.5f }, { 1, -0.5f }, { 0, 0.5f }, { 1, 0.5f } }, { { 0, 1 }, { 2, 3 } }, 2, 10 },
+    { 4, { { 0, 0 }, { 1, -1 }, { 1, 0 }, { 1, 1 } }, { { 0, 1 }, { 0, 2 }, { 0, 3 } }, 3, 14 },
+    { 4, { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 } }, { { 0, 1 } }, 1, 14 },
+    { 4, { { 0, -1.5f }, { 0, -0.5f }, { 0, 0.5f }, { 0, 1.5f } }, {}, 0, 15 }
+};
+
+/* The tone of what is loud enough to count, from the base tone and twice each operator's multiple. One raised by
+** another amount than the loudest that is heard has no common tone with it. */
+static float toneOf(const FmChannel& c, float baseHz, const int* twice)
+{
+    const Connection& d = *c.connection;
+    int   used = 0, some[4], n = 0, lead = 0;
+    float loudest = -1;
+
+    for (int i = 0; i < d.operators; i++) {
+        if (c.op[i].stage != SOUND_OFF && c.op[i].envelopeDb + c.op[i].totalDb <= look::FM_QUIET_DB) used |= 1 << i;
+    }
+    used |= used & d.heard ? 0 : d.heard;
+    for (int i = 0; i < d.operators; i++) {
+        if ((used & d.heard) >> i & 1 && outputOf(c.op[i]) > loudest) {
+            loudest = outputOf(c.op[i]);
+            lead    = i;
+        }
+    }
+    for (int i = 0; i < d.operators; i++) {
+        if (used >> i & 1 && c.op[i].raised == c.op[lead].raised) some[n++] = twice[i];
+    }
+    return fmToneHz(baseHz, some, n) * powf(2, c.op[lead].raised / 768.0f);
+}
 
 /* keyed: letting the key go releases it. held: the note's sustain is switched on. */
 static FmOperator operatorOf(const SoundOperator& s, bool keyed, bool held)
@@ -91,6 +151,7 @@ static FmOperator operatorOf(const SoundOperator& s, bool keyed, bool held)
     op.totalDb    = s.total * STEP_DB;
     op.stage      = s.stage;
     op.wave       = s.wave;
+    op.raised     = 0;
     return op;
 }
 
@@ -98,66 +159,161 @@ static FmChannel channelOf(const SoundOpllState& s, int i)
 {
     FmChannel c = {};
     bool held = (s.regs[0x20 + i] & 0x20) != 0;
+    int  twice[2] = { soundOplTwice(s.op[i][0].multi), soundOplTwice(s.op[i][1].multi) };
 
+    c.connection = &twoOperators[0];
     c.op[0]     = operatorOf(s.op[i][0], false, held);
     c.op[1]     = operatorOf(s.op[i][1], true, held);
     c.feedback  = s.feedback[i];
     c.idle      = i >= 6 && (s.regs[0x0e] & 0x20) != 0;
     c.keyOns    = s.keyOns[i];
     c.patch     = s.regs[0x30 + i] >> 4;
-    c.patchName = opllPatchName(c.patch);
-    c.hz        = fmToneHz(opllBaseHz(s, i), oplMultiple(s.op[i][0].multi), oplMultiple(s.op[i][1].multi),
-                           c.op[0].stage == SOUND_OFF || c.op[0].envelopeDb + c.op[0].totalDb > look::FM_QUIET_DB);
+    c.patchName = s.bank[i] == 0 || c.patch == 0 ? opllPatchName(c.patch) : "";
+    c.hz        = toneOf(c, opllBaseHz(s, i), twice);
+    c.panned    = s.panned != 0;
+    c.pan       = s.pan[i];
+    return c;
+}
+
+static FmOperator operatorOf(const SoundFmOperator& s)
+{
+    FmOperator op;
+    op.attack     = s.attack / 63.0f;
+    op.decay      = s.decay / 63.0f;
+    op.fall       = s.fall / 63.0f;
+    op.release    = s.release / 63.0f;
+    op.sustainDb  = s.sustainDb;
+    op.envelopeDb = s.envelope / 32.0f;
+    op.totalDb    = s.total / 32.0f;
+    op.stage      = s.stage;
+    op.wave       = s.wave;
+    op.raised     = s.raised;
+    return op;
+}
+
+static FmChannel channelOf(const SoundFmState& s, int i)
+{
+    const SoundFmChannel& from = s.ch[i];
+    FmChannel c = {};
+    int  twice[4];
+
+    c.connection = s.opm ? &opmFour[from.connection & 7] : &twoOperators[from.connection & 1];
+    for (int n = 0; n < 4; n++) {
+        c.op[n]  = operatorOf(from.op[n]);
+        twice[n] = from.op[n].twice;
+    }
+    c.feedback  = from.feedback;
+    c.idle      = from.idle != 0;
+    c.keyOns    = from.keyOns;
+    c.patch     = -1;
+    c.hz        = toneOf(c, from.hz, twice);
+    c.panned    = s.panned != 0;
+    c.pan       = from.pan;
     return c;
 }
 
 /* ---- operators --------------------------------------------------------- */
 
-static void drawOperatorWave(const PanelContext& k, ImVec2 at, float w, float half, int wave, ImU32 colour)
+/* One period of an operator's wave, x 0 to 1; those of the OPL3 in its order. */
+static float waveAt(int wave, float x)
 {
-    ImVec2 p[25];
-    for (int i = 0; i < 25; i++) {
-        float v = sinf(i / 24.0f * 2 * 3.14159265f);
-        p[i] = ImVec2(at.x + w * i / 24, at.y - (wave && v < 0 ? 0 : v) * half);
+    const float turn = 2 * 3.14159265f;
+    float sine = sinf(x * turn);
+
+    switch (wave) {
+    case 1: return sine > 0 ? sine : 0;
+    case 2: return fabsf(sine);
+    case 3: return fmodf(x, 0.5f) < 0.25f ? fabsf(sine) : 0;
+    case 4: return x < 0.5f ? sinf(2 * x * turn) : 0;
+    case 5: return x < 0.5f ? fabsf(sinf(2 * x * turn)) : 0;
+    case 6: return x < 0.5f ? 1.0f : -1.0f;
+    case 7: return x < 0.5f ? expf(-11 * x) : -expf(-11 * (1 - x));
+    case SOUND_WAVE_NOISE: return sinf(x * 91) * cosf(x * 37);
     }
-    k.dl->AddPolyline(p, thinLine(p, 25), colour, k.thin());
+    return sine;
 }
 
-/* The modulator driving the carrier, or the two side by side; the feedback as a loop that is wider the
-** stronger it is, and how loud the channel is now. */
-static void drawDiagram(const PanelContext& k, const Box& box, const FmChannel& c, float level, ImU32 colour)
+static void drawOperatorWave(const PanelContext& k, ImVec2 at, float w, float half, int wave, ImU32 colour)
 {
-    float w = k.snap(k.px(look::FM_BOX_WIDTH)), h = k.snap(k.px(look::FM_BOX_HEIGHT)), t = k.thin();
-    float meter = k.snap(box.b.x - k.px(look::FM_METER_WIDTH)), half = h / 2;
-    float middle = k.snap((box.a.y + box.b.y - h) / 2 + k.px(1));
-    float x[2] = { k.snap(box.a.x + k.px(6)), k.snap(meter - k.px(6) - w) }, y[2] = { middle, middle };
+    static float shapes[SOUND_WAVE_NOISE + 1][33];
+    static bool  known[SOUND_WAVE_NOISE + 1];
+    ImVec2 p[33];
+
+    wave = wave < 0 || wave > SOUND_WAVE_NOISE ? 0 : wave;
+    for (int i = 0; i < 33 && !known[wave]; i++) {
+        shapes[wave][i] = waveAt(wave, fminf(i / 32.0f, 0.999f));
+    }
+    known[wave] = true;
+    for (int i = 0; i < 33; i++) {
+        p[i] = ImVec2(at.x + w * i / 32, at.y - shapes[wave][i] * half);
+    }
+    k.dl->AddPolyline(p, thinLine(p, 33), colour, k.thin());
+}
+
+/* How a chip's tiles are laid out. */
+enum TileKind {
+    TILE_TWO,       /* diagram and envelopes to the left, the wave to the right */
+    TILE_FOUR       /* below each other, for four operators */
+};
+
+/* Modulators drive what stands to their right; the feedback is a loop that is wider the stronger it is. What is
+** heard goes out to a lamp as high as the channel is loud. A modulator's box is filled as far as it changes the sound. */
+static void drawDiagram(const PanelContext& k, const Box& box, const FmChannel& c, const char* const* names, bool icons, float level,
+                        ImU32 colour)
+{
+    const Connection& d = *c.connection;
+    float columns = 1, rows = 1, t = k.thin();
+    for (int i = 0; i < d.operators; i++) {
+        columns = fmaxf(columns, d.at[i].x + 1);
+        rows    = fmaxf(rows, 2 * d.at[i].y + 1);
+    }
+    float room = box.w() - k.px(6 + look::FM_METER_WIDTH + 6), gap = k.px(2);
+    float most = k.px(icons && d.operators == 2 ? look::FM_BOX_WIDTH : look::FM_BOX_NARROW), top = k.px(5);   /* room for the feedback's loop */
+    if (d.operators == 4 && names) most = k.px(look::FM_BOX_WIDTH);
+    float link = columns < 4 ? k.px(look::FM_LINK) : fmaxf(k.px(look::FM_LINK_MIN), fminf(k.px(look::FM_LINK), (room - most * 4) / 3));
+    link = k.snap(link);
+    float w = floorf(fminf(most, (room - link * (columns - 1)) / columns));
+    float h = k.snap(fminf(k.px(look::FM_BOX_HEIGHT), (box.h() - top - gap * (rows - 1)) / rows));
+    float meter = k.snap(box.b.x - k.px(look::FM_METER_WIDTH)), right = k.snap(meter - k.px(6) - w);
+    float middle = (box.a.y + top + box.b.y) / 2, half = h / 2;
+    ImVec2 at[4];
     ImU32 dim = ui::WithAlpha(k.c.dim, c.idle ? (int)(255 * look::IDLE_ALPHA) : 255), text = c.idle ? dim : k.c.text;
 
-    if (c.additive) {
-        x[0] = x[1] = k.snap((x[0] + x[1]) / 2);
-        h    = k.snap(k.px(look::FM_BOX_HEIGHT - 2));
-        half = h / 2;
-        y[1] = k.snap(box.b.y - h);
-        y[0] = y[1] - h - k.px(2);
+    /* The operators stand in the middle of the room. */
+    float block = columns * w + (columns - 1) * link, left = box.a.x + k.px(6);
+    for (int i = 0; i < d.operators; i++) {
+        at[i].x = k.snap(left + (right + w - left - block) / 2 + d.at[i].x * (w + link));
+        at[i].y = k.snap(middle + d.at[i].y * (h + gap) - half);
     }
-    for (int i = 0; i < 2; i++) {
-        bool  heard = i == 1 || c.additive;
-        float mid = k.snap(y[i] + half);
-        k.dl->AddRectFilled(ImVec2(x[i] + w, mid), ImVec2(heard ? meter : x[1], mid + t), heard && !c.idle ? colour : dim);
+    for (int i = 0; i < d.links; i++) {
+        ImVec2 a = at[d.link[i].from], b = at[d.link[i].to];
+        float  ya = k.snap(a.y + half), yb = k.snap(b.y + half);
+        if (ya == yb) k.dl->AddRectFilled(ImVec2(a.x + w, ya), ImVec2(b.x, ya + t), dim);
+        else          k.dl->AddLine(ImVec2(a.x + w, ya + t / 2), ImVec2(b.x, yb + t / 2), dim, t);
     }
     if (c.feedback > 0) {
-        float  f = t / 2, up = y[0] - k.px(3), left = x[0] - k.px(4), mid = k.snap(y[0] + half) + f;
-        ImVec2 loop[5] = { ImVec2(x[0] + k.px(8), y[0]), ImVec2(x[0] + k.px(8), up), ImVec2(left, up), ImVec2(left, mid), ImVec2(x[0], mid) };
+        float  up = at[0].y - k.px(3), out = at[0].x - k.px(4), mid = k.snap(at[0].y + half) + t / 2;
+        ImVec2 loop[5] = { ImVec2(at[0].x + k.px(8), at[0].y), ImVec2(at[0].x + k.px(8), up), ImVec2(out, up), ImVec2(out, mid), ImVec2(at[0].x, mid) };
         k.dl->AddPolyline(loop, 5, dim, k.px(look::FM_FEEDBACK_THIN + c.feedback * look::FM_FEEDBACK_STEP));
     }
-    for (int i = 0; i < 2; i++) {
-        bool   heard = i == 1 || c.additive;
-        float  mid = k.snap(y[i] + half);
-        ImVec2 a(x[i], y[i]), b(x[i] + w, y[i] + h);
-        if (heard && !c.idle) k.dl->AddRectFilled(a, b, ui::WithAlpha(colour, (int)(255 * (0.12f + 0.5f * level))));
-        k.dl->AddRect(a, b, heard && !c.idle ? colour : dim, 0, t);
-        drawText(k, ImVec2(a.x + k.px(3), mid), TEXT_MARK, text, i == 0 ? "M" : "C");
-        drawOperatorWave(k, ImVec2(a.x + k.px(14), mid + t / 2), k.px(18), half - k.px(3), c.op[i].wave, heard ? text : dim);
+    for (int i = 0; i < d.operators; i++) {
+        bool   heard = (d.heard >> i & 1) != 0, lit = heard && !c.idle;
+        float  mid = k.snap(at[i].y + half);
+        ImVec2 b(at[i].x + w, at[i].y + h);
+        if (heard) k.dl->AddRectFilled(ImVec2(b.x, mid), ImVec2(meter, mid + t), lit ? colour : dim);
+        float  fill = heard ? look::FM_HEARD_FILL + look::FM_HEARD_LEVEL * level : look::FM_MODULATOR_FILL * modulationOf(c.op[i]);
+        if (!c.idle && fill > 0) k.dl->AddRectFilled(at[i], b, ui::WithAlpha(colour, (int)(255 * fill)));
+        k.dl->AddRect(at[i], b, lit ? colour : dim, 0, t);
+        bool  icon = icons || c.op[i].wave == SOUND_WAVE_NOISE;
+        float from = at[i].x + k.px(2);
+        if (names && (icons ? w >= k.px(look::FM_BOX_LETTERED) : !icon)) {
+            float wide = textWidth(TEXT_MARK, names[i]);
+            drawText(k, ImVec2(icons ? at[i].x + k.px(3) : at[i].x + (w - wide) / 2, mid), TEXT_MARK, text, names[i]);
+            from = at[i].x + k.px(14);
+        }
+        if (icon && half > k.px(3)) {
+            drawOperatorWave(k, ImVec2(from, mid + t / 2), b.x - k.px(3) - from, half - k.px(3), c.op[i].wave, heard ? text : dim);
+        }
     }
     Box lamp = { ImVec2(meter, box.a.y), box.b };
     k.dl->AddRectFilled(lamp.a, lamp.b, k.c.well);
@@ -342,19 +498,55 @@ static void drawFmWave(const PanelContext& k, const Box& well, const WaveShape& 
     k.dl->PopClipRect();
 }
 
-/* ---- the panel --------------------------------------------------------- */
+/* ---- tiles ------------------------------------------------------------- */
 
-/* As many as leave each tile room for its diagram. */
-static int columnsOf(float scale, float w)
+/* What a type of chip has, and how it is laid out. */
+struct FmKind {
+    int      type;
+    TileKind tile;
+    int      channels, columns, drums;
+    bool     headed;        /* FM stands above its channels */
+    bool     adpcm;
+    const char* const* names;   /* of its operators */
+};
+
+static const char* const opNames[2]  = { "M", "C" };
+static const char* const opmNames[4] = { "M1", "C1", "M2", "C2" };
+static const FmKind kinds[] = {
+    { MIXER_CHANNEL_MSXMUSIC,   TILE_TWO,   9,  3, 5, true,  false, opNames },
+    { MIXER_CHANNEL_MSXAUDIO,   TILE_TWO,   9,  3, 5, true,  true,  opNames },
+    { MIXER_CHANNEL_YAMAHA_SFG, TILE_FOUR,  8,  4, 0, false, false, opmNames }
+};
+
+static const FmKind* kindOf(int type)
 {
-    const float least = look::FM_DIAGRAM_WIDTH + 2 * look::TILE_PAD;
-    return !narrow(scale, w) ? 3 : w >= (2 * least + look::TILE_GAP) * scale ? 2 : 1;
+    for (const FmKind& f : kinds) {
+        if (f.type == type) return &f;
+    }
+    return NULL;
 }
 
-static int rowsOf(float scale, float w, int channels)
+static float tileHeight(TileKind kind)
 {
-    int columns = columnsOf(scale, w);
-    return (channels + columns - 1) / columns;
+    const float frame = look::TILE_PAD_TOP + look::TILE_HEAD + look::TILE_PAD;
+    switch (kind) {
+    case TILE_FOUR:  return frame + look::FOUR_DIAGRAM_HEIGHT + 2 + look::FM_ENVELOPE_HEIGHT + 3 + look::FOUR_WAVE_HEIGHT;
+    }
+    return frame + look::FM_DIAGRAM_HEIGHT + 2 + look::FM_ENVELOPE_HEIGHT;
+}
+
+/* As many as leave each tile room for its diagram. */
+static int columnsOf(const FmKind& f, float scale, float w)
+{
+    const float least = look::FM_DIAGRAM_WIDTH + 2 * look::TILE_PAD;
+    if (!narrow(scale, w)) return f.columns;
+    return w >= (2 * least + look::TILE_GAP) * scale ? 2 : 1;
+}
+
+static int rowsOf(const FmKind& f, float scale, float w)
+{
+    int columns = columnsOf(f, scale, w);
+    return (f.channels + columns - 1) / columns;
 }
 
 static ChannelView viewOf(const PanelContext& k, const FmChannel& c, const MixerVoiceInfo* voices, int count, int i)
@@ -367,6 +559,8 @@ static ChannelView viewOf(const PanelContext& k, const FmChannel& c, const Mixer
     v.sounding = amplitude > look::FM_SILENT && c.hz > 0;
     v.level    = v.sounding ? scopeHeight(amplitude) : 0;
     v.strikes  = c.keyOns;
+    v.hasPan   = c.panned;
+    v.pan      = c.pan;
     if (v.sounding && c.hz <= AUDIBLE_HZ) {
         v.pitches = 1;
         v.pitch[0].hz = c.hz;
@@ -413,44 +607,49 @@ static void drawPatch(const PanelContext& k, const Box& tile, const FmChannel& c
     }
 }
 
-static void drawChannel(PanelContext& k, const Box& tile, int i, const FmChannel& c, const ChannelView& v, const WaveShape& wave,
-                        const Trail& trail, EnvelopeShape* shapes, const Tip& tip)
+static void drawEnvelopes(const PanelContext& k, const Box& box, const FmChannel& c, EnvelopeShape* shapes, ImU32 colour, bool sounding)
+{
+    int   n = c.connection->operators;
+    float gap = k.px(n > 2 ? 3.0f : 4.0f), each = (box.w() - gap * (n - 1)) / n;
+
+    for (int i = 0; i < n && each > k.px(8); i++) {
+        float x = k.snap(box.a.x + i * (each + gap));
+        Box one = { ImVec2(x, box.a.y), ImVec2(k.snap(x + each), box.b.y) };
+        drawEnvelope(k, one, c.op[i], shapes[i], (c.connection->heard >> i & 1) != 0, colour, sounding, c.idle);
+    }
+}
+
+static void drawChannel(PanelContext& k, const Box& tile, const FmKind& f, int i, const FmChannel& c, const ChannelView& v,
+                        const WaveShape& wave, const Trail& trail, EnvelopeShape* shapes, const Tip& tip)
 {
     ImU32 colour = ui::WithAlpha(v.silenced ? k.c.dim : k.colour, v.sounding ? 255 : (int)(255 * look::FM_RESTING));
     Box   room   = drawTileFrame(k, tile, i, v.name, &v, NULL, false, c.idle, tip.text);
+    Box   diagram = room, envelopes = room, well = room;
 
     if (!c.idle && c.patch >= 0) {
         drawPatch(k, tile, c, tile.a.x + k.px(64));
     }
-    Box diagram   = { room.a, ImVec2(room.a.x + k.snap(k.px(look::FM_DIAGRAM_WIDTH)), room.a.y + k.snap(k.px(look::FM_DIAGRAM_HEIGHT))) };
-    Box envelopes = { ImVec2(room.a.x, diagram.b.y + k.px(2)), ImVec2(diagram.b.x, 0) };
-    envelopes.b.y = envelopes.a.y + k.snap(k.px(look::FM_ENVELOPE_HEIGHT));
-    Box well      = { ImVec2(diagram.b.x + k.px(6), room.a.y), ImVec2(room.b.x, envelopes.b.y) };
-    drawDiagram(k, diagram, c, v.level, colour);
-    float gap = k.px(4), each = (envelopes.w() - gap) / 2;
-    for (int n = 0; n < 2 && each > k.px(12); n++) {
-        float x = k.snap(envelopes.a.x + n * (each + gap));
-        Box one = { ImVec2(x, envelopes.a.y), ImVec2(k.snap(x + each), envelopes.b.y) };
-        drawEnvelope(k, one, c.op[n], shapes[n], n == 1 || c.additive, colour, v.sounding, c.idle);
+    if (f.tile == TILE_TWO) {
+        diagram.b   = ImVec2(room.a.x + k.snap(k.px(look::FM_DIAGRAM_WIDTH)), room.a.y + k.snap(k.px(look::FM_DIAGRAM_HEIGHT)));
+        envelopes.a = ImVec2(room.a.x, diagram.b.y + k.px(2));
+        envelopes.b = ImVec2(diagram.b.x, envelopes.a.y + k.snap(k.px(look::FM_ENVELOPE_HEIGHT)));
+        well        = { ImVec2(diagram.b.x + k.px(6), room.a.y), ImVec2(room.b.x, envelopes.b.y) };
     }
+    else {
+        diagram.b.y   = room.a.y + k.snap(k.px(look::FOUR_DIAGRAM_HEIGHT));
+        envelopes.a.y = diagram.b.y + k.px(2);
+        envelopes.b.y = k.snap(envelopes.a.y + k.px(look::FM_ENVELOPE_HEIGHT));
+        well.a.y      = k.snap(envelopes.b.y + k.px(3));
+        well.b.y      = k.snap(well.a.y + k.px(look::FOUR_WAVE_HEIGHT));
+    }
+    drawDiagram(k, diagram, c, f.names, f.tile != TILE_FOUR, v.level, colour);
+    drawEnvelopes(k, envelopes, c, shapes, colour, v.sounding);
     if (well.w() >= k.px(look::FM_WAVE_MIN)) {
         drawFmWave(k, well, wave, trail, v.silenced);
     }
 }
 
-/* The tiles of count channels and their keyboard from y on. Returns where they end; tips: one per channel. */
-static float drawChannels(PanelContext& k, ImVec2 at, float w, const FmChannel* c, const ChannelView* views, const WaveShape* waves,
-                          const Tip* tips, int count, FmMemory& m)
-{
-    int columns = columnsOf(k.scale, w);
-    for (int i = 0; i < count; i++) {
-        Box tile = gridTile(k, at, w, TILE_HEIGHT, columns, i % columns, i / columns);
-        drawChannel(k, tile, i, c[i], views[i], waves[i], m.trail[i], m.envelopes[i], tips[i]);
-    }
-    float y = at.y + rowsOf(k.scale, w, count) * k.px(TILE_HEIGHT + look::TILE_GAP);
-    drawPianoKeys(k, keysBox(k, ImVec2(at.x, y), w, k.px(look::KEYS_HEIGHT)), views, count, m.keys);
-    return y + k.px(look::KEYS_HEIGHT);
-}
+/* ---- rhythm ------------------------------------------------------------ */
 
 /* level: 0 to 1 as drawn. */
 static void drawPad(PanelContext& k, const Box& pad, int i, const char* name, float level, bool silenced, bool idle, const Tip& tip)
@@ -480,11 +679,43 @@ static float flash(FmMemory& m, int i, int keyOns, float loudest)
     return loudest * m.padFlash[i] / look::FM_FLASH;
 }
 
-/* ---- MSX-MUSIC --------------------------------------------------------- */
-
-float opllPanelHeight(float scale, float w)
+/* The volume of the operator that is heard, and 0 to 1 as drawn. */
+static float drumLevel(const SoundOpllState& s, int i, FmMemory& m, Tip& tip)
 {
-    return (2 * look::GROUP_LABEL + rowsOf(scale, w, 9) * (TILE_HEIGHT + look::TILE_GAP) + look::KEYS_HEIGHT + look::PAD_HEIGHT) * scale;
+    /* BD, HH, SD, TOM, CYM: the operator heard, and which half of the volume register is its own. */
+    static const struct { UInt8 channel, carrier, high; } drums[5] = { { 6, 1, 0 }, { 7, 0, 1 }, { 7, 1, 0 }, { 8, 0, 1 }, { 8, 1, 0 } };
+    FmOperator op = operatorOf(s.op[drums[i].channel][drums[i].carrier], true, false);
+
+    tip.add(TS_AV_VOLUME_DB, -3 * (s.regs[0x30 + drums[i].channel] >> (drums[i].high ? 4 : 0) & 15));
+    return fmaxf(scopeHeight(outputOf(op)), flash(m, i, s.keyOns[9 + i], scopeHeight(amplitudeOf(op.totalDb))));
+}
+
+static float drumLevel(const SoundFmState& s, int i, FmMemory& m, Tip& tip)
+{
+    const SoundDrum& d = s.drum[i];
+    float at = scopeHeight(amplitudeOf(d.total / 32.0f));
+
+    char text[16];
+    snprintf(text, sizeof(text), "%.1f", -d.total / 32.0f);
+    tip.add(TS_AV_VOLUME_DB_PART, (const char*)text);
+    return fmaxf(d.stage == SOUND_OFF ? 0 : scopeHeight(amplitudeOf((d.envelope + d.total) / 32.0f)), flash(m, i, d.keyOns, at));
+}
+
+/* ---- the panel --------------------------------------------------------- */
+
+bool hasFm(int type)
+{
+    return kindOf(type) != NULL;
+}
+
+float fmPanelHeight(int type, float scale, float w)
+{
+    const FmKind& f = *kindOf(type);
+    float h = (f.headed ? look::GROUP_LABEL : 0) + rowsOf(f, scale, w) * (tileHeight(f.tile) + look::TILE_GAP) + look::KEYS_HEIGHT;
+
+    if (f.drums) h += look::GROUP_LABEL + look::PAD_HEIGHT;
+    if (f.adpcm) h += look::TILE_GAP + adpcmHeight();
+    return h * scale;
 }
 
 /* The first line of a channel's tooltip. */
@@ -502,6 +733,7 @@ static Tip opllTip(const SoundOpllState& s, const FmChannel& c, const ChannelVie
     patchText(c, name, sizeof(name));
     addTone(tip, c.idle != 0, v);
     tip.add(TS_AV_PATCH, (const char*)name);
+    if (s.panned) tip.add(TS_AV_BANK, (int)s.bank[i]);      /* that chip has the banks too */
     tip.add(TS_AV_VOLUME_DB, -3 * (s.regs[0x30 + i] & 15));
     tip.add(TS_AV_FEEDBACK, c.feedback);
     tip.add(TS_AV_FNUM, s.regs[0x10 + i] | (s.regs[0x20 + i] & 1) << 8);
@@ -509,29 +741,40 @@ static Tip opllTip(const SoundOpllState& s, const FmChannel& c, const ChannelVie
     return tip;
 }
 
-/* Returns 0 to 1 as drawn; tip gets its volume. */
-static float drumLevel(const SoundOpllState& s, int i, FmMemory& m, Tip& tip)
+static Tip fmTip(const SoundFmState& s, const FmKind& f, const ChannelView& v, int i)
 {
-    /* BD, HH, SD, TOM, CYM: the operator heard, and which half of the volume register is its own. */
-    static const struct { UInt8 channel, carrier, high; } drums[5] = { { 6, 1, 0 }, { 7, 0, 1 }, { 7, 1, 0 }, { 8, 0, 1 }, { 8, 1, 0 } };
-    FmOperator op = operatorOf(s.op[drums[i].channel][drums[i].carrier], true, false);
+    const SoundFmChannel& c = s.ch[i];
+    Tip tip;
 
-    tip.add(TS_AV_VOLUME_DB, -3 * (s.regs[0x30 + drums[i].channel] >> (drums[i].high ? 4 : 0) & 15));
-    return fmaxf(scopeHeight(outputOf(op)), flash(m, i, s.keyOns[9 + i], scopeHeight(amplitudeOf(op.totalDb))));
+    addTone(tip, c.idle != 0, v);
+    tip.add(TS_AV_CONNECTION, (int)c.connection);
+    tip.add(TS_AV_FEEDBACK, (int)c.feedback);
+    if (f.type == MIXER_CHANNEL_YAMAHA_SFG) {
+        tip.add(TS_AV_KEY_CODE, (int)c.fnum);
+    }
+    else {
+        tip.add(TS_AV_FNUM, (int)c.fnum);
+        tip.add(TS_AV_BLOCK, (int)c.block);
+    }
+    return tip;
 }
 
-void drawOpllPanel(PanelContext& k, ImVec2 at, float w, const SoundOpllState& s, float full, const MixerVoiceInfo* voices,
-                   int count, FmMemory& m)
+void drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipState& s, const MixerVoiceInfo* voices,
+                 int count, FmMemory& m)
 {
-    FmChannel   channels[9];
-    ChannelView views[9];
-    WaveShape   waves[9];
-    Tip         tips[9], drumTips[5];
-    float       drums[5];
-    bool  rhythm = (s.regs[0x0e] & 0x20) != 0;
+    const FmKind& f = *kindOf(type);
+    FmChannel   channels[FM_CHANNELS];
+    ChannelView views[FM_CHANNELS];
+    WaveShape   waves[FM_CHANNELS];
+    Tip         tips[FM_CHANNELS], drumTips[FM_DRUMS];
+    float       drums[FM_DRUMS];
+    bool  opll = (s.parts & SOUND_PART_OPLL) != 0;
+    bool  rhythm = opll ? (s.opll.regs[0x0e] & 0x20) != 0 : s.fm.rhythm != 0;
+    bool  seen = ImGui::IsRectVisible(at, ImVec2(at.x + w, at.y + fmPanelHeight(type, k.scale, w)));
     int   t = (int)(k.now * look::TRAIL_RATE);
     bool  tick = t != m.tick;
     float label = k.px(look::GROUP_LABEL);
+    int   columns = columnsOf(f, k.scale, w);
 
     m.tick = t;
     if (m.frame != ImGui::GetFrameCount() - 1) {
@@ -539,29 +782,45 @@ void drawOpllPanel(PanelContext& k, ImVec2 at, float w, const SoundOpllState& s,
         for (float& shine : m.padFlash) shine = 0;
         m.keys = PianoKeys();
     }
-    for (int i = 0; i < 9; i++) {
-        channels[i] = channelOf(s, i);
+    for (int i = 0; i < f.channels; i++) {
+        channels[i] = opll ? channelOf(s.opll, i) : channelOf(s.fm, i);
         views[i]    = viewOf(k, channels[i], voices, count, i);
-        waves[i]    = !channels[i].idle ? captureWave(k, i, channels[i].hz, full) : WaveShape();
-        tips[i]     = opllTip(s, channels[i], views[i], i);
+        waves[i]    = views[i].sounding ? captureWave(k, i, channels[i].hz, s.voiceFull) : WaveShape();
         keepPast(k, m.trail[i], waves[i], tick);
     }
-    for (int i = 0; i < 5; i++) {
-        drums[i] = drumLevel(s, i, m, drumTips[i]);
+    for (int i = 0; i < f.drums; i++) {
+        drums[i] = opll ? drumLevel(s.opll, i, m, drumTips[i]) : drumLevel(s.fm, i, m, drumTips[i]);
     }
     m.frame = ImGui::GetFrameCount();
-    countKeys(k, views, 9);
-    if (!ImGui::IsRectVisible(at, ImVec2(at.x + w, at.y + opllPanelHeight(k.scale, w)))) {
+    countKeys(k, views, f.channels);
+    if (!seen) {
         m.keys.fadingCount = 0;
         return;
     }
-    drawText(k, ImVec2(at.x + k.px(2), at.y + label / 2 - k.px(2)), TEXT_NAME, k.colour, className(MIXER_CHANNEL_MSXMUSIC, CLASS_MAIN));
-    float y = drawChannels(k, ImVec2(at.x, at.y + label), w, channels, views, waves, tips, 9, m);
-    drawText(k, ImVec2(at.x + k.px(2), y + label / 2), TEXT_NAME, k.c.rhythm, className(MIXER_CHANNEL_MSXMUSIC, CLASS_RHYTHM));
-    for (int i = 0; i < 5; i++) {
-        bool known = 9 + i < count;
-        drawPad(k, gridTile(k, ImVec2(at.x, y + label), w, look::PAD_HEIGHT, 5, i, 0), i, known ? voices[9 + i].name : "",
-                rhythm ? drums[i] : 0, known && voices[9 + i].silenced, !rhythm, drumTips[i]);
+    float y = at.y;
+    if (f.headed) {
+        drawText(k, ImVec2(at.x + k.px(2), y + label / 2 - k.px(2)), TEXT_NAME, k.colour, className(type, CLASS_MAIN));
+        y += label;
+    }
+    for (int i = 0; i < f.channels; i++) {
+        tips[i] = opll ? opllTip(s.opll, channels[i], views[i], i) : fmTip(s.fm, f, views[i], i);
+        drawChannel(k, gridTile(k, ImVec2(at.x, y), w, tileHeight(f.tile), columns, i % columns, i / columns), f, i, channels[i], views[i], waves[i], m.trail[i], m.envelopes[i], tips[i]);
+    }
+    y += rowsOf(f, k.scale, w) * k.px(tileHeight(f.tile) + look::TILE_GAP);
+    drawPianoKeys(k, keysBox(k, ImVec2(at.x, y), w, k.px(look::KEYS_HEIGHT)), views, f.channels, m.keys);
+    y += k.px(look::KEYS_HEIGHT);
+    if (f.drums > 0) {
+        drawText(k, ImVec2(at.x + k.px(2), y + label / 2), TEXT_NAME, k.c.rhythm, className(type, CLASS_RHYTHM));
+        for (int i = 0; i < f.drums; i++) {
+            bool known = f.channels + i < count;
+            drawPad(k, gridTile(k, ImVec2(at.x, y + label), w, look::PAD_HEIGHT, f.drums, i, 0), i, known ? voices[f.channels + i].name : "",
+                    rhythm ? drums[i] : 0, known && voices[f.channels + i].silenced, !rhythm, drumTips[i]);
+        }
+        y += label + k.px(look::PAD_HEIGHT);
+    }
+    if (f.adpcm && (s.parts & SOUND_PART_ADPCM)) {
+        int line = f.channels + f.drums;
+        drawAdpcm(k, ImVec2(at.x, y + k.px(look::TILE_GAP)), w, s.adpcm, line < count ? &voices[line] : NULL, line, m.samples);
     }
 }
 

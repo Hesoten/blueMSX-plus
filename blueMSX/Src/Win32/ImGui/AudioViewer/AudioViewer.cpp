@@ -74,8 +74,9 @@ static float px(float v)
     return ui::Px(v * look::SIZE);
 }
 
-static const char* partName(const SoundChipState& s)
+static const char* partName(const MixerInstanceInfo& i, const SoundChipState& s)
 {
+    if (i.type == MIXER_CHANNEL_Y8960) return "";
     if (s.parts & SOUND_PART_OPLL) return "YM2413";
     if (s.parts & SOUND_PART_SCC) return s.scc.sccPlus ? "K052539" : "K051649";
     return "";
@@ -192,11 +193,14 @@ static float panelHeight(const ListedChip& chip, float scale, float w)
     if (!chip.info.hasState) {
         return h + look::CHIP_WAVE_HEIGHT * scale;
     }
-    switch (lookType(chip.info)) {
-    case MIXER_CHANNEL_SCC:      return h + sccPanelHeight(scale, inner);
-    case MIXER_CHANNEL_MSXMUSIC: return h + opllPanelHeight(scale, inner);
+    int type = lookType(chip.info);
+    if (hasFm(type)) {
+        return h + fmPanelHeight(type, scale, inner);
     }
-    return h + psgPanelHeight(scale, inner);
+    if (type == MIXER_CHANNEL_SCC) {
+        return h + sccPanelHeight(scale, inner);
+    }
+    return h + psgPanelHeight(scale, inner, chip.info.type == MIXER_CHANNEL_Y8960 ? 2 : 1);
 }
 
 /* The wave of all it plays together. */
@@ -215,7 +219,7 @@ static void drawPanel(const ListedChip& chip, const SoundChipState* s, PanelCont
 {
     ImVec2 end(at.x + w, at.y + h);
     float  head = k.px(look::PANEL_HEAD), round = k.px(look::PANEL_ROUND), cy = at.y + head / 2;
-    const char* part = s ? partName(*s) : "";
+    const char* part = s ? partName(chip.info, *s) : "";
 
     k.dl->AddRectFilled(at, end, k.c.card, round);
     k.dl->AddRectFilled(at, ImVec2(end.x, at.y + head), k.c.plate, round,
@@ -261,10 +265,11 @@ static void drawPanel(const ListedChip& chip, const SoundChipState* s, PanelCont
     MixerVoiceInfo voices[MIXER_MAX_VOICES];
     int    count = mixerGetVoices(mixerGetGlobalMixer(), chip.info.handle, voices, MIXER_MAX_VOICES);
     if (s->parts & SOUND_PART_PSG) {
-        drawPsgPanel(k, inner, w - 2 * pad, s->psg, s->voiceFull, voices, count, own.waves);
+        const SoundPsgState* psg[2] = { &s->psg, &s->psg2 };
+        drawPsgPanel(k, inner, w - 2 * pad, psg, s->parts & SOUND_PART_PSG2 ? 2 : 1, s->voiceFull, voices, count, own.waves);
     }
-    if (s->parts & SOUND_PART_OPLL) {
-        drawOpllPanel(k, inner, w - 2 * pad, s->opll, s->voiceFull, voices, count, own.fm);
+    if ((s->parts & (SOUND_PART_OPLL | SOUND_PART_FM)) && hasFm(lookType(chip.info))) {
+        drawFmPanel(k, inner, w - 2 * pad, lookType(chip.info), *s, voices, count, own.fm);
     }
     if (s->parts & SOUND_PART_SCC) {
         drawSccPanel(k, inner, w - 2 * pad, s->scc, s->voiceFull, voices, count, own.waves);

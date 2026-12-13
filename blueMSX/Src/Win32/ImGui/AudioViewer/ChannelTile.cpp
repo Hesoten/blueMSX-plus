@@ -71,11 +71,17 @@ static void drawPan(PanelContext& k, const Box& tile, const ChannelView& channel
     float t = k.thin();
 
     k.dl->AddRectFilled(ImVec2(x0, k.snap(y - t / 2)), ImVec2(x1, k.snap(y - t / 2) + t), ui::WithAlpha(k.c.dim, 150));
-    k.dl->AddCircleFilled(ImVec2(x, k.snap(y - t / 2) + t / 2), k.px(look::PAN_DOT_RADIUS), k.c.text);
+    if (channel.pan != SOUND_PAN_NONE) {
+        k.dl->AddCircleFilled(ImVec2(x, k.snap(y - t / 2) + t / 2), k.px(look::PAN_DOT_RADIUS), k.c.text);
+    }
 }
 
-static void panTip(int pan, char* out, size_t size)
+void panText(int pan, char* out, size_t size)
 {
+    if (pan == SOUND_PAN_NONE) {
+        snprintf(out, size, "PAN --");
+        return;
+    }
     if (pan == 0) {
         snprintf(out, size, "PAN C");
     }
@@ -98,7 +104,7 @@ Box drawTileFrame(PanelContext& k, const Box& tile, int item, const char* name, 
     char text[sizeof(Tip().text) + 24] = "";
     if (channel != NULL && channel->hasPan) {
         char pan[24];
-        panTip(channel->pan, pan, sizeof(pan));
+        panText(channel->pan, pan, sizeof(pan));
         textf(text, sizeof(text), tip && *tip ? "%s\n%s" : "%s%s", tip ? tip : "", pan);
     }
     itemTip(text[0] ? text : tip);
@@ -130,7 +136,7 @@ Box drawTileFrame(PanelContext& k, const Box& tile, int item, const char* name, 
     x += drawHeadText(k, x, cy, TEXT_NAME, idle ? dim : k.c.text, name) + k.px(6);
     if (channel != NULL) {
         char note[16] = "";
-        if (channel->pitches > 0 || !channel->sounding) {
+        if (!channel->noNote && (channel->pitches > 0 || !channel->sounding)) {
             noteName(channel->pitches > 0 ? channel->pitch[0].hz : 0, note, sizeof(note));
         }
         if (x + textWidth(TEXT_HEADING, note) <= x1) {

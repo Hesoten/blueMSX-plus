@@ -816,6 +816,13 @@ TS(AV_VOLUME_DB,              "Volume: %d dB", "音量: %d dB")
 TS(AV_FEEDBACK,               "Feedback: %d", "フィードバック: %d")
 TS(AV_FNUM,                   "F-Number: %d", "F-Number: %d")
 TS(AV_BLOCK,                  "Block: %d", "ブロック: %d")
+TS(AV_VOLUME_DB_PART,         "Volume: %s dB", "音量: %s dB")
+TS(AV_BANK,                   "Bank: %d", "バンク: %d")
+TS(AV_CONNECTION,             "Connection: %d", "接続: %d")
+TS(AV_KEY_CODE,               "Key code: $%02X", "キーコード: $%02X")
+TS(AV_SAMPLE_RATE,            "Sampling rate: %s", "サンプリング周波数: %s")
+TS(AV_START_ADDRESS,          "Start address: %s", "開始アドレス: %s")
+TS(AV_STOP_ADDRESS,           "Stop address: %s", "終了アドレス: %s")
 TS(AV_VOLUME_ENVELOPE,        "Volume: envelope", "音量: エンベロープ")
 
 /* The Detailed Mixer */

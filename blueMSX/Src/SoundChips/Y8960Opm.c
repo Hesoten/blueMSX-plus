@@ -36,6 +36,7 @@
 #include "romMapperY8960.h"
 #include "Board.h"
 #include "SaveState.h"
+#include "SoundState.h"
 #include "DebugDeviceManager.h"
 #include <stdlib.h>
 #include <string.h>
@@ -196,6 +197,13 @@ void y8960OpmWriteData(Y8960OpmChip* chip, UInt8 data)
     YM2151WriteReg(chip->opm, chip->latch, data);
 }
 
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    YM2151ReadState(((Y8960OpmChip*)ref)->opm, &dst->fm);
+    dst->voiceFull = YM2151_VOICE_FULL;
+    return SOUND_PART_FM;
+}
+
 static Int32* y8960OpmSync(void* ref, UInt32 count)
 {
     Y8960OpmChip* chip = (Y8960OpmChip*)ref;
@@ -323,6 +331,7 @@ Y8960OpmChip* y8960OpmCreate(Mixer* mixer)
     chip->rate = mixerGetSampleRate(mixer);
     /* The core scales each channel before the pan; the sync keeps scale on the block's gain. */
     chip->voices = YM2151AttachVoices(chip->opm, mixer, chip->handle, Y8960_OPM_VOLUME);
+    mixerSetStateCallback(mixer, chip->handle, readState);
     chip->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, "Y8960 OPM", &dbgCallbacks, chip);
 
     y8960OpmReset(chip);

@@ -41,11 +41,13 @@ private:
     float wanted[128] = {};     /* seconds each note still counts */
 };
 
+const int KEYS_CHANNELS = 18;     /* also the most keys lit at once */
+
 /* What one keyboard remembers between frames. */
 struct PianoKeys {
-    struct Lit { int key; float strength; ImU32 colour; } fading[16] = {};  /* strength 1 as released, down to 0 */
+    struct Lit { int key; float strength; ImU32 colour; } fading[KEYS_CHANNELS] = {};  /* strength 1 as released, down to 0 */
     int    fadingCount = 0;
-    struct Held { int key = -1, strikes = 0; float level = 0, since = 1; } held[16];     /* by channel; since: seconds since it was struck again */
+    struct Held { int key = -1, strikes = 0; float level = 0, since = 1; } held[KEYS_CHANNELS];     /* by channel; since: seconds since it was struck again */
 };
 
 /* Tells the range about the notes of a chip, also of one scrolled out of view. */

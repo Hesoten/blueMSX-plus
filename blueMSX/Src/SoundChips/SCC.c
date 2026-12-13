@@ -425,7 +425,7 @@ static void getDebugInfo(SCC* scc, DbgDevice* dbgDevice)
     dbgRegisterBankAddRegister(regBank, 11, "DEFORM", 8, scc->deformReg);
 }
 
-static UInt32 sccReadState(void* ref, SoundChipState* dst)
+UInt32 sccReadState(void* ref, SoundChipState* dst)
 {
     SCC* from = (SCC*)ref;
     SoundSccState* scc = &dst->scc;

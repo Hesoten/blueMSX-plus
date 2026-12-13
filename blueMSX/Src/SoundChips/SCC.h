@@ -44,6 +44,10 @@ typedef struct SCC SCC;
 typedef enum { SCC_NONE = 0, SCC_REAL, SCC_COMPATIBLE, SCC_PLUS } SccMode;
 
 /* Constructor and destructor */
+struct SoundChipState;
+/* A MixerStateCallback; ref is the SCC. */
+UInt32 sccReadState(void* ref, struct SoundChipState* dst);
+
 SCC* sccCreate(Mixer* mixer);
 /* A pan per channel and a left/right output; the owner registers it with the
 ** mixer and renders it with sccSyncStereo. Every pan gain starts at 0. */

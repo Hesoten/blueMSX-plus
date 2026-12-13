@@ -172,6 +172,7 @@ typedef struct {
     char  name[16];
     Int32 device;
     MixerStateCallback stateCallback;   // NULL: reports no state
+    MixerMemoryCallback memoryCallback; // NULL: has no sample memory to show
 } MixerChannel;
 
 /* Detailed mixer settings of one chip instance. They live apart from the
@@ -1253,6 +1254,7 @@ static Int32 registerChannel(Mixer* mixer, Int32 audioType, Int32 stereo, MixerU
     channel->device         = mixer->createDevice;
     channel->voices         = -1;
     channel->stateCallback  = NULL;
+    channel->memoryCallback = NULL;
     memcpy(channel->name, mixer->createName, sizeof(channel->name));
     /* The lowest index not taken, so a re-plugged chip gets back the one
     ** it would get on the next machine start. */
@@ -1451,6 +1453,45 @@ void mixerSetStateCallback(Mixer* mixer, Int32 handle, MixerStateCallback callba
         }
     }
     layoutUnlock(mixer);
+}
+
+void mixerSetMemoryCallback(Mixer* mixer, Int32 handle, MixerMemoryCallback callback)
+{
+    int i;
+
+    layoutLock(mixer);
+    for (i = 0; i < mixer->channelCount; i++) {
+        if (handle != 0 && mixer->channels[i].handle == handle) {
+            mixer->channels[i].memoryCallback = callback;
+        }
+    }
+    layoutUnlock(mixer);
+}
+
+UInt32 mixerCopyMemory(const UInt8* memory, UInt32 size, UInt32 address, UInt8* dst, UInt32 count)
+{
+    if (memory == NULL || address >= size) {
+        return 0;
+    }
+    count = MIN(count, size - address);
+    memcpy(dst, memory + address, count);
+    return count;
+}
+
+UInt32 mixerReadMemory(Mixer* mixer, Int32 handle, UInt32 address, UInt8* dst, UInt32 count)
+{
+    UInt32 copied = 0;
+    int i;
+
+    layoutLock(mixer);
+    for (i = 0; i < mixer->channelCount; i++) {
+        MixerChannel* channel = mixer->channels + i;
+        if (handle != 0 && channel->handle == handle && channel->memoryCallback != NULL) {
+            copied = channel->memoryCallback(channel->ref, address, dst, count);
+        }
+    }
+    layoutUnlock(mixer);
+    return copied;
 }
 
 int mixerReadState(Mixer* mixer, Int32 handle, SoundChipState* dst)

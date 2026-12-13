@@ -151,10 +151,10 @@ static void drawMarks(const PanelContext& k, const Box& box, const Keyboard& boa
                       const ChannelView* channels)
 {
     float y = box.a.y + k.px(5);
-    float used[16][2];
+    float used[KEYS_CHANNELS][2];
     int   usedCount = 0;
 
-    for (int i = 0; i < litCount && usedCount < 16; i++) {
+    for (int i = 0; i < litCount && usedCount < KEYS_CHANNELS; i++) {
         const Press& p = lit[i];
         bool marked = p.channel != ITEM_NONE && p.channel == *k.marked;
         if (p.channel == ITEM_NONE || p.key < board.low || p.key > board.high || (!marked && p.channel != k.hovered)) {
@@ -183,7 +183,7 @@ static void drawMarks(const PanelContext& k, const Box& box, const Keyboard& boa
         if (lit[i].channel == ITEM_NONE || (!below && lit[i].key <= board.high)) continue;
         float x = below ? box.a.x + k.px(1) : box.b.x - k.px(1), s = below ? k.px(5) : -k.px(5);
         k.dl->AddTriangleFilled(ImVec2(x, y), ImVec2(x + s, y - k.px(3.5f)), ImVec2(x + s, y + k.px(3.5f)), lit[i].colour);
-        if (usedCount < 16) {
+        if (usedCount < KEYS_CHANNELS) {
             used[usedCount][0] = below ? x : x + s;
             used[usedCount++][1] = below ? x + s : x;
         }
@@ -235,15 +235,15 @@ void countKeys(PanelContext& k, const ChannelView* channels, int count)
 
 void drawPianoKeys(PanelContext& k, const Box& box, const ChannelView* channels, int count, PianoKeys& keys)
 {
-    Press lit[32];
+    Press lit[2 * KEYS_CHANNELS];
     int   n = 0;
 
     for (int c = 0; c < count; c++) {
         const ChannelView& ch = channels[c];
-        if (c < 16 && (!ch.sounding || ch.pitches == 0)) {
+        if (c < KEYS_CHANNELS && (!ch.sounding || ch.pitches == 0)) {
             keys.held[c].key = -1;
         }
-        for (int i = 0; isHeard(ch) && i < ch.pitches && n < 16; i++) {
+        for (int i = 0; isHeard(ch) && i < ch.pitches && n < KEYS_CHANNELS; i++) {
             float note = noteOfHz(ch.pitch[i].hz);
             int   key  = (int)floorf(note + 0.5f);
             if (key < 0 || key > 127) continue;
@@ -252,7 +252,7 @@ void drawPianoKeys(PanelContext& k, const Box& box, const ChannelView* channels,
             lit[n].key      = key;
             lit[n].cents    = (note - key) * 100;
             lit[n].strength = look::KEY_LEVEL_MIN + (1 - look::KEY_LEVEL_MIN) * sqrtf(full < 1 ? full : 1);
-            if (i == 0 && c < 16) lit[n].strength *= followHeld(keys.held[c], key, ch.level, ch.strikes);
+            if (i == 0 && c < KEYS_CHANNELS) lit[n].strength *= followHeld(keys.held[c], key, ch.level, ch.strikes);
             lit[n++].colour = ch.pitch[i].colour;
         }
     }
@@ -264,7 +264,7 @@ void drawPianoKeys(PanelContext& k, const Box& box, const ChannelView* channels,
         float left = keys.fading[i].strength - ImGui::GetIO().DeltaTime / look::KEY_RELEASE;
         bool  again = false;
         for (int j = 0; j < playing; j++) again |= lit[j].key == keys.fading[i].key;
-        if (left > 0 && !again && n < 32) {
+        if (left > 0 && !again && n < 2 * KEYS_CHANNELS) {
             lit[n].channel  = ITEM_NONE;
             lit[n].key      = keys.fading[i].key;
             lit[n].cents    = 0;
@@ -273,7 +273,7 @@ void drawPianoKeys(PanelContext& k, const Box& box, const ChannelView* channels,
         }
     }
     keys.fadingCount = 0;
-    for (int i = 0; i < n && keys.fadingCount < 16; i++) {
+    for (int i = 0; i < n && keys.fadingCount < KEYS_CHANNELS; i++) {
         PianoKeys::Lit& f = keys.fading[keys.fadingCount++];
         f.key      = lit[i].key;
         f.strength = i < playing ? 1 : lit[i].strength / look::KEY_RELEASE_FROM;

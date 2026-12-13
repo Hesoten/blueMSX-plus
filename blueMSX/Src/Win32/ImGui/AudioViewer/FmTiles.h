@@ -1,6 +1,6 @@
 /*****************************************************************************
 **
-** The OPLL in the Audio Viewer: operators, envelopes, waves and the rhythm.
+** FM channels in the Audio Viewer: connection, envelopes, waves, and the rhythm.
 ** Copyright (C) 2026 Hesoten
 ** See https://github.com/Hesoten/blueMSX-plus for change history.
 **
@@ -25,6 +25,7 @@
 
 #include "ChannelTile.h"
 #include "PianoKeys.h"
+#include "SampleTiles.h"
 #include "WaveTrail.h"
 extern "C" {
 #include "AudioMixer.h"
@@ -33,7 +34,7 @@ extern "C" {
 
 namespace sound {
 
-const int FM_CHANNELS = 9;
+const int FM_CHANNELS = 9, FM_DRUMS = 5;
 
 /* An envelope's curve, worked out anew only when its rates or its sustain level change. */
 struct EnvelopeShape {
@@ -44,22 +45,25 @@ struct EnvelopeShape {
 
 /* What the pictures of one chip remember between frames. */
 struct FmMemory {
-    EnvelopeShape envelopes[FM_CHANNELS][2];
+    EnvelopeShape envelopes[FM_CHANNELS][4];
     Trail     trail[FM_CHANNELS];
     int       tick = -1;
-    int       padOns[5] = {};
-    float     padFlash[5] = {};     /* seconds it still shines */
-    int       frame = -2;           /* the ImGui frame the pads were last looked at in */
+    int       padOns[FM_DRUMS] = {};
+    float     padFlash[FM_DRUMS] = {};  /* seconds it still shines */
+    int       frame = -2;               /* the ImGui frame the pads were last looked at in */
     PianoKeys keys;
+    SampleMemory samples;
 };
 
+/* A chip whose lookType is type is drawn with its FM channels, its rhythm and its samples. */
+bool  hasFm(int type);
 /* The height of the panel's contents w screen px wide. */
-float opllPanelHeight(float scale, float w);
+float fmPanelHeight(int type, float scale, float w);
 
-/* full: SoundChipState's voiceFull. voices: the mixer's names and settings, the 9 channels and then the
-** rhythm. at: the top left corner. Called every frame of an unfolded panel, in view or not. */
-void  drawOpllPanel(PanelContext& k, ImVec2 at, float w, const SoundOpllState& s, float full, const MixerVoiceInfo* voices,
-                    int count, FmMemory& m);
+/* s has SOUND_PART_OPLL or SOUND_PART_FM. voices: the mixer's names and settings of the chip's channels. at: the
+** top left corner. Called every frame of an unfolded panel, in view or not. */
+void  drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipState& s, const MixerVoiceInfo* voices,
+                  int count, FmMemory& m);
 
 }
 

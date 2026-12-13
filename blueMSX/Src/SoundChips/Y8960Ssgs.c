@@ -37,6 +37,7 @@
 #include "Y8960Pan.h"
 #include "romMapperY8960.h"
 #include "SaveState.h"
+#include "SoundState.h"
 #include "DebugDeviceManager.h"
 #include "Language.h"
 #include <stdlib.h>
@@ -135,6 +136,7 @@ struct Y8960SsgsChip {
     UInt8  address;
 
     Y8960SsgCore core[Y8960_SSGS_CORES];
+    Y8960SsgCore before[Y8960_SSGS_CORES];      /* as the last update began, for the tool windows */
 
     /* Per mixing channel: core 0's A, B, C, then core 1's. */
     UInt8  volume[Y8960_SSGS_MIX_CHANNELS];
@@ -152,7 +154,9 @@ struct Y8960SsgsChip {
     Int32  buffer[AUDIO_STEREO_BUFFER_SIZE];
 };
 
+struct SoundChipState;
 static Int32* y8960SsgsSync(void* ref, UInt32 count);
+static UInt32 readState(void* ref, struct SoundChipState* dst);
 
 static void buildVoltTables(void)
 {
@@ -563,6 +567,7 @@ Y8960SsgsChip* y8960SsgsCreate(Mixer* mixer, const char* name)
     chip->handle      = mixerRegisterChannel(mixer, MIXER_CHANNEL_Y8960, 1, y8960SsgsSync, NULL, chip);
     /* The voices take their gain before the pans; sync keeps scale on the block's gain. */
     chip->voices      = mixerAttachVoices(mixer, chip->handle, Y8960_SSGS_MIX_CHANNELS, voiceNames, 9.0f);
+    mixerSetStateCallback(mixer, chip->handle, readState);
     chip->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, name, &dbgCallbacks, chip);
 
     y8960SsgsReset(chip);
@@ -576,6 +581,44 @@ void y8960SsgsDestroy(Y8960SsgsChip* chip)
     mixerUnregisterChannel(chip->mixer, chip->handle);
 
     free(chip);
+}
+
+/* The registers are what the last update used, the generators as they were before it. */
+static void readCore(const Y8960SsgsChip* chip, int core, SoundPsgState* psg)
+{
+    const Y8960SsgCore* c = &chip->core[core];
+    const Y8960SsgCore* b = &chip->before[core];
+    int i;
+
+    memcpy(psg->regs, c->regs, sizeof(psg->regs));
+    memcpy(psg->amplitude, voltEnvTable, sizeof(psg->amplitude));
+    psg->envShape    = c->envShape;
+    psg->stereo      = 1;
+    psg->envPhase    = b->envPhase;
+    psg->envStep     = c->envStep;
+    psg->clock       = SOUND_MSX_TONE_CLOCK;
+    psg->noise.phase = b->noisePhase;
+    psg->noise.step  = c->noiseStep;
+    psg->noise.shift = b->noiseRand;
+    psg->noise.bit   = b->noiseVolume & 1;
+    for (i = 0; i < Y8960_SSGS_CHANNELS; i++) {
+        UInt8 volume = chip->volume[core * Y8960_SSGS_CHANNELS + i];
+        /* Sixteen steps a frame, as the chip is oversampled. */
+        psg->tonePhase[i] = b->tonePhase[i];
+        psg->toneStep[i]  = (c->enable >> i) & 1 ? 0 : 16 * c->toneStep[i];
+        psg->gain[i]      = volume & 0x80 ? 128 : volume;
+        psg->pan[i]       = y8960PanShown(chip->pan[core * Y8960_SSGS_CHANNELS + i]);
+    }
+}
+
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    Y8960SsgsChip* chip = (Y8960SsgsChip*)ref;
+
+    readCore(chip, 0, &dst->psg);
+    readCore(chip, 1, &dst->psg2);
+    dst->voiceFull = voltEnvTable[31] / 2.0f;
+    return SOUND_PART_PSG | SOUND_PART_PSG2;
 }
 
 static Int32* y8960SsgsSync(void* ref, UInt32 count)
@@ -593,6 +636,7 @@ static Int32* y8960SsgsSync(void* ref, UInt32 count)
     if (voices != NULL) {
         voices->scale = 9.0f * blockGain / Y8960_GAIN_ONE;
     }
+    memcpy(chip->before, chip->core, sizeof(chip->before));
     for (index = 0; index < count; index++) {
         Int32 sampleVolumeL = 0;
         Int32 sampleVolumeR = 0;

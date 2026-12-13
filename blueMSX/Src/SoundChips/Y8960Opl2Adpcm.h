@@ -70,6 +70,7 @@ public:
     int  calcSample();
     void sync(EmuTime time);
     void resetStatus();
+    void readState(struct SoundAdpcmState& out) const;
     
     /* The sample RAM is not saved here; it belongs to the block. */
     void blueMsxSaveStateImpl(::SaveState* state);

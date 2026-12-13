@@ -31,18 +31,18 @@ static const float CHIP_CLOCK = 3579545.0f;
 float psgToneHz(const SoundPsgState& s, int channel)
 {
     int period = s.regs[2 * channel] | s.regs[2 * channel + 1] << 8;
-    return period > 0 ? CHIP_CLOCK / 32 / period : 0;
+    return period > 0 ? (float)s.clock / period : 0;
 }
 
 float psgNoiseHz(const SoundPsgState& s)
 {
-    return CHIP_CLOCK / 32 / (s.regs[6] > 0 ? s.regs[6] : 1);
+    return s.clock / (float)(s.regs[6] > 0 ? s.regs[6] : 1);
 }
 
 float psgSweepHz(const SoundPsgState& s)
 {
     int period = s.regs[11] | s.regs[12] << 8;
-    return CHIP_CLOCK / 512 / (period > 0 ? (float)period : 0.5f);
+    return s.clock / 16.0f / (period > 0 ? (float)period : 0.5f);
 }
 
 float psgEnvelopeHz(const SoundPsgState& s)
@@ -88,27 +88,26 @@ float sccToneHz(const SoundSccState& s, int channel, int& parts)
     return CHIP_CLOCK / 32 * parts / (s.period[channel] + 1);
 }
 
-int oplMultiple(int multi)
-{
-    static const int halves[16] = { 1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30 };
-    return halves[multi & 15];
-}
-
 float opllBaseHz(const SoundOpllState& s, int channel)
 {
     int fnum = s.regs[0x10 + channel] | (s.regs[0x20 + channel] & 1) << 8;
     return (fnum << (s.regs[0x20 + channel] >> 1 & 7)) * (CHIP_CLOCK / 72) / (1 << 19);
 }
 
-float fmToneHz(float baseHz, int modulator, int carrier, bool weak)
+float fmToneHz(float baseHz, const int* twice, int count)
 {
-    int a = weak ? carrier : modulator, b = carrier;
+    int common = 0;
 
-    while (a != b) {
-        if (a > b) a -= b;
-        else       b -= a;
+    for (int i = 0; i < count; i++) {
+        int a = twice[i];
+        while (common > 0 && a % common != 0) {
+            int rest = a % common;
+            a = common;
+            common = rest;
+        }
+        common = common > 0 ? common : a;
     }
-    return baseHz * a / 2;
+    return baseHz * common / 2;
 }
 
 float noteOfHz(float hz)

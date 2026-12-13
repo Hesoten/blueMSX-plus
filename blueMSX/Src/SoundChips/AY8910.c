@@ -278,12 +278,14 @@ static UInt32 ay8910ReadState(void* ref, SoundChipState* dst)
     memcpy(psg->amplitude, ay8910->voltEnvTable, sizeof(psg->amplitude));
     dst->voiceFull = psg->amplitude[31] / 2.0f;
     psg->stereo    = ay8910->stereo != 0;
+    psg->clock      = SOUND_MSX_TONE_CLOCK;
     psg->noise      = ay8910->noiseBefore;
     psg->noise.step = ay8910->noise.step;
     for (i = 0; i < 3; i++) {
         /* Sixteen steps a frame, as the chip is oversampled. */
         psg->tonePhase[i] = ay8910->tonePhaseBefore[i];
         psg->toneStep[i]  = (ay8910->enable >> i) & 1 ? 0 : 16 * ay8910->toneStep[i];
+        psg->gain[i] = 128;
         psg->pan[i] = ay8910->pan[i] < 0 ? -100 : ay8910->pan[i] > 0 ? 100 : 0;
     }
     return SOUND_PART_PSG;

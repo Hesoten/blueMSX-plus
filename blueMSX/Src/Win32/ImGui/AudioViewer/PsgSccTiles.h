@@ -35,10 +35,10 @@ namespace sound {
 
 /* What the pictures of one chip remember between frames. */
 struct PsgSccMemory {
-    Trail     trail[5];
+    Trail     trail[6];
     int       tick = -1;
-    double    sampledFrom[5] = { -1, -1, -1, -1, -1 };  /* since when the registers describe no sound; -1: they do */
-    SoundPsgState noiseAt = {};         /* the moment the noise is shown of */
+    double    sampledFrom[6] = { -1, -1, -1, -1, -1, -1 };  /* since when the registers describe no sound; -1: they do */
+    SoundPsgState noiseAt[2] = {};      /* the moment the noise is shown of, for each PSG */
     int       noiseTick = -1;
     bool      waveKnown = false;
     int       waveParts[5] = {};    /* sccToneHz's */
@@ -50,13 +50,13 @@ struct PsgSccMemory {
 };
 
 /* The height of a panel's contents w screen px wide. */
-float psgPanelHeight(float scale, float w);
+float psgPanelHeight(float scale, float w, int cores);
 float sccPanelHeight(float scale, float w);
 
 /* full: SoundChipState's voiceFull. voices: the mixer's names and settings of the chip's channels. at: the top left corner.
 ** Called every frame of an unfolded panel, so that the memory keeps up; out of view it draws nothing. */
-void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState& s, float full, const MixerVoiceInfo* voices, int count,
-                  PsgSccMemory& m);
+void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState* const* psg, int cores, float full,
+                  const MixerVoiceInfo* voices, int count, PsgSccMemory& m);
 void drawSccPanel(PanelContext& k, ImVec2 at, float w, const SoundSccState& s, float full, const MixerVoiceInfo* voices, int count,
                   PsgSccMemory& m);
 }

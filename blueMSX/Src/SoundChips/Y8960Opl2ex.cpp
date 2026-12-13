@@ -32,6 +32,7 @@ extern "C" {
 #include "Board.h"
 #include "romMapperY8960.h"
 #include "SaveState.h"
+#include "SoundOpl.h"
 #include "DebugDeviceManager.h"
 #include "Language.h"
 }
@@ -70,6 +71,7 @@ struct Y8960Opl2ex {
     Int32                           off, o1[2], o2[2];
     UInt8                           latchedAddr;
     UInt8                           regCache[256];
+    UInt8                           keyOns[9], drumOns[5], pcmOns;  /* for the tool windows */
     Int32                           buffer[AUDIO_STEREO_BUFFER_SIZE];
 
     Y8960Opl2ex(Mixer* mixer_, const std::string& name, y8960opl2::EmuTime time)
@@ -80,6 +82,9 @@ struct Y8960Opl2ex {
     {
         memset(regCache, 0, sizeof(regCache));
         memset(buffer,   0, sizeof(buffer));
+        memset(keyOns,   0, sizeof(keyOns));
+        memset(drumOns,  0, sizeof(drumOns));
+        pcmOns = 0;
     }
 };
 
@@ -157,6 +162,34 @@ static Int32* sync(void* ref, UInt32 count)
     return c.buffer;
 }
 
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    const Y8960Opl2ex& c = *(const Y8960Opl2ex*)ref;
+    SoundFmState& fm = dst->fm;
+
+    dst->voiceFull = c.chip.readState(fm, dst->adpcm);
+    for (int i = 0; i < 9; i++) {
+        soundOplChannel(&fm.ch[i], c.regCache, i, c.regCache[0x01] & 0x20 ? 4 : 0);
+        fm.ch[i].keyOns = c.keyOns[i];
+        fm.ch[i].pan    = y8960PanShown(c.regCache[0xf6 + i]);
+    }
+    soundOplDrums(&fm, c.regCache, c.drumOns);
+    soundOplAdpcm(&dst->adpcm, c.regCache);
+    dst->adpcm.keyOns = c.pcmOns;
+    dst->adpcm.full   = dst->voiceFull;
+    dst->adpcm.pan    = y8960PanShown(c.regCache[0xff]);
+    dst->adpcm.panned = 1;
+    fm.channels = 9;
+    fm.panned   = 1;
+    return SOUND_PART_FM | SOUND_PART_ADPCM;
+}
+
+static UInt32 readMemory(void* ref, UInt32 address, UInt8* dst, UInt32 count)
+{
+    Y8960Opl2ex& c = *(Y8960Opl2ex*)ref;
+    return mixerCopyMemory(c.ram.raw(), c.ram.size(), address, dst, count);
+}
+
 static void setRate(void* ref, UInt32 rate)
 {
     Y8960Opl2ex& c = *(Y8960Opl2ex*)ref;
@@ -198,6 +231,8 @@ void y8960Opl2exWrite(Y8960Opl2ex* c, int port, UInt8 value)
         c->latchedAddr = value;
     }
     else {
+        soundOplKeyOns(c->keyOns, c->drumOns, c->latchedAddr, c->regCache[c->latchedAddr], value);
+        c->pcmOns += c->latchedAddr == 0x07 && (value & 0x81) == 0x80;    /* each START restarts it */
         c->regCache[c->latchedAddr] = value;
         c->chip.writeReg(c->latchedAddr, value, (y8960opl2::EmuTime)boardSystemTime());
     }
@@ -275,6 +310,8 @@ Y8960Opl2ex* y8960Opl2exCreate(Mixer* mixer)
     c->handle      = mixerRegisterChannel(mixer, MIXER_CHANNEL_Y8960, 1, sync, setRate, c);
     /* The chip scales each channel before the pans; sync keeps scale on the block's gain. */
     c->voices      = mixerAttachVoices(mixer, c->handle, 15, voiceNames, 1 << Y8960_OPL2EX_GAIN_SHIFT);
+    mixerSetStateCallback(mixer, c->handle, readState);
+    mixerSetMemoryCallback(mixer, c->handle, readMemory);
     c->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, name, &dbgCallbacks, c);
 
     y8960Opl2exReset(c);

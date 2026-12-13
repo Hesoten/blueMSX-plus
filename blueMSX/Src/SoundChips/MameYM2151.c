@@ -10,6 +10,7 @@
 #include <math.h>
 
 #include "MameYM2151.h"
+#include "SoundState.h"
 #include "SaveState.h"
 #include "Language.h"
 
@@ -144,6 +145,7 @@ struct MameYm2151
     /* Detailed mixer: lent by the mixer; NULL leaves chanout alone. */
     MixerVoices* voices;
     int voicesWanted, voicesActive, voicesMetered;  /* read once per update */
+    UInt8 keyOns[8];        /* for the tool windows */
 };
 
 #define FREQ_SH			16  /* 16.16 fixed point (frequency calculations) */
@@ -878,6 +880,18 @@ static void refresh_EG(YM2151Operator * op)
 }
 
 
+/* Register 08h: a channel counts once when any of its operators is struck. */
+static void count_keys(MameYm2151 *chip, int v)
+{
+	static const UInt8 bit[4] = { 0x08, 0x20, 0x10, 0x40 };		/* M1, M2, C1, C2 */
+	int i, pressed = 0;
+
+	for (i = 0; i < 4; i++) {
+		pressed |= (v & bit[i]) && !(chip->oper[(v & 7) * 4 + i].key & 1);
+	}
+	chip->keyOns[v & 7] += pressed;
+}
+
 /* write a register on YM2151 chip number 'n' */
 void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 {
@@ -899,6 +913,7 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 
 		case 0x08:
 			PSG = chip; /* PSG is used in KEY_ON macro */
+			count_keys(chip, v);
 			envelope_KONKOFF(&chip->oper[ (v&7)*4 ], v );
 			break;
 
@@ -2311,4 +2326,47 @@ void YM2151SyncVoices(MameYm2151* chip)
     chip->voicesWanted  = mixerVoicesWanted(chip->voices);
     chip->voicesActive  = chip->voicesWanted && chip->voices->active;
     chip->voicesMetered = chip->voicesWanted && chip->voices->metering;
+}
+
+void YM2151ReadState(const MameYm2151* chip, SoundFmState* fm)
+{
+    static const UInt8 order[4]  = { 0, 2, 1, 3 };      /* M1, C1, M2, C2 as oper and the registers have them */
+    static const UInt8 stages[5] = { SOUND_OFF, SOUND_RELEASE, SOUND_SUSTAIN, SOUND_DECAY, SOUND_ATTACK };
+    int i, n;
+
+    fm->channels = 8;
+    fm->panned   = 1;
+    fm->opm      = 1;
+    for (i = 0; i < 8; i++) {
+        SoundFmChannel* c = &fm->ch[i];
+        int kc   = chip->regs[0x28 + i] & 0x7f;
+        int side = chip->regs[0x20 + i] >> 6;       /* bit 0 left, bit 1 right */
+        int cent = ((kc & 15) - ((kc & 15) >> 2) - 8) * 64 + (chip->regs[0x30 + i] >> 2);
+
+        c->operators  = 4;
+        c->fnum       = (UInt16)kc;
+        c->hz         = (float)(440 * pow(2, (kc >> 4) - 4 + cent / 768.0) * chip->clock / 3579545);
+        c->connection = chip->connect[i];
+        c->feedback   = chip->regs[0x20 + i] >> 3 & 7;
+        c->keyOns     = chip->keyOns[i];
+        c->pan        = side == 1 ? -100 : side == 2 ? 100 : side == 0 ? SOUND_PAN_NONE : 0;
+        for (n = 0; n < 4; n++) {
+            const YM2151Operator* from = &chip->oper[i * 4 + order[n]];
+            const UInt8* r = &chip->regs[i + order[n] * 8];
+            SoundFmOperator* op = &c->op[n];
+
+            /* 0.09375 dB a step, 3 dB a step of D1L. */
+            op->attack    = (r[0x80] & 31) * 63 / 31;
+            op->decay     = (r[0xa0] & 31) * 63 / 31;
+            op->fall      = (r[0xc0] & 31) * 63 / 31;
+            op->release   = 4 * (r[0xe0] & 15) + 2;
+            op->sustainDb = r[0xe0] >> 4 == 15 ? 93 : 3 * (r[0xe0] >> 4);
+            op->twice     = r[0x40] & 15 ? 2 * (r[0x40] & 15) : 1;
+            op->wave      = i == 7 && n == 3 && (chip->noise & 0x80) ? SOUND_WAVE_NOISE : 0;
+            op->stage     = from->volume < MAX_ATT_INDEX ? stages[from->state] : SOUND_OFF;
+            op->envelope  = (UInt16)(from->volume * 3);
+            op->total     = (UInt16)(from->tl * 3);
+            op->raised    = (UInt16)from->dt2;
+        }
+    }
 }

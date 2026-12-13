@@ -25,6 +25,8 @@
 
 #include "MsxTypes.h"
 
+#define SOUND_MSX_TONE_CLOCK 111861     /* 3.58 MHz / 32 */
+
 /* The PSG's noise: a shift register that moves on each time phase passes 1 << 28. */
 typedef struct {
     UInt32 phase;
@@ -45,6 +47,8 @@ typedef struct {
     UInt32 envPhase;    /* 1 << 28 a sweep */
     UInt32 envStep;     /* added for each frame */
     Int16  amplitude[32];   /* at each envelope level; a fixed volume n has that of 2n + 1, but 0 is silent */
+    UInt8  gain[3];     /* a volume of its own after that, 128 for none */
+    UInt32 clock;       /* a tone's frequency in Hz at a period of 1 */
 } SoundPsgState;
 
 typedef struct {
@@ -54,9 +58,14 @@ typedef struct {
     UInt8  enable;      /* bit n: channel n */
     UInt8  ownWave5;    /* channel 5 has a wave of its own, else it plays channel 4's */
     UInt8  sccPlus;     /* 0: K051649, 1: K052539 */
+    UInt8  stereo;      /* pan is used */
+    Int8   pan[5];
 } SoundSccState;
 
-enum { SOUND_PART_PSG = 1, SOUND_PART_SCC = 2, SOUND_PART_OPLL = 4 };
+enum {
+    SOUND_PART_PSG = 1, SOUND_PART_SCC = 2, SOUND_PART_OPLL = 4, SOUND_PART_FM = 8, SOUND_PART_ADPCM = 16,
+    SOUND_PART_PSG2 = 64
+};
 
 enum { SOUND_OFF, SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE };
 
@@ -77,9 +86,72 @@ typedef struct {
 typedef struct SoundOpllState {
     UInt8 regs[0x40];
     UInt8 feedback[9];
+    UInt8 panned;       /* pan is used */
+    Int8  pan[9];
+    UInt8 bank[9];      /* of the built-in sounds, for a chip with several sets */
     UInt8 keyOns[14];   /* counts each key pressed: the 9 channels, then BD, HH, SD, TOM, CYM */
     SoundOperator op[9][2];     /* modulator, carrier */
 } SoundOpllState;
+
+/* As a pan: to neither side. */
+#define SOUND_PAN_NONE 127
+/* As an operator's wave: the chip's noise in its place. */
+#define SOUND_WAVE_NOISE 8
+
+/* An operator of any other FM chip. Attenuations are in 1/32 dB. */
+typedef struct {
+    UInt8  attack, decay, fall, release;    /* 0, never, to 63, the fastest; fall: while held after the decay */
+    UInt8  sustainDb;
+    UInt8  wave;        /* as the OPL3 numbers them */
+    UInt8  twice;       /* twice the multiple */
+    UInt8  stage;       /* SOUND_OFF to SOUND_RELEASE */
+    UInt16 envelope;    /* after the last update */
+    UInt16 total;       /* added by total level and key scaling */
+    UInt16 raised;      /* tuned higher by this many 768ths of an octave */
+} SoundFmOperator;
+
+typedef struct {
+    SoundFmOperator op[4];
+    float  hz;          /* at a multiple of 1 */
+    UInt16 fnum;        /* F-Number, or the key code of an OPM */
+    UInt8  block;
+    UInt8  operators;   /* 2 or 4; 0 while its operators belong to another channel */
+    UInt8  connection;
+    UInt8  feedback;
+    UInt8  keyOns;      /* counts each key pressed */
+    UInt8  idle;        /* the rhythm has its operators */
+    Int8   pan;         /* or SOUND_PAN_NONE */
+} SoundFmChannel;
+
+typedef struct {
+    UInt8  keyOns;
+    UInt8  stage;
+    UInt16 envelope, total;
+} SoundDrum;
+
+typedef struct SoundFmState {
+    SoundFmChannel ch[18];
+    SoundDrum drum[5];  /* in the order of the chip's voices */
+    UInt8  channels, drums;
+    UInt8  rhythm;      /* the drums are in use */
+    UInt8  panned;      /* pan is used */
+    UInt8  opm;         /* 4 operators in the order and connections of the OPM */
+} SoundFmState;
+
+/* A delta-T ADPCM channel; addresses in bytes. */
+typedef struct SoundAdpcmState {
+    UInt32 size;        /* of the sample memory */
+    UInt32 start, stop; /* stop: its last byte */
+    UInt32 position;
+    UInt16 hz;          /* samples a second */
+    float  full;        /* as voiceFull, with its volume at the highest */
+    UInt8  volume;
+    UInt8  playing;     /* from memory */
+    UInt8  fed;         /* by the CPU */
+    UInt8  keyOns;
+    Int8   pan;
+    UInt8  panned;
+} SoundAdpcmState;
 
 typedef struct SoundChipState {
     UInt32 parts;       /* SOUND_PART_*: which of the following are filled */
@@ -87,6 +159,9 @@ typedef struct SoundChipState {
     SoundPsgState psg;
     SoundSccState scc;
     SoundOpllState opll;
+    SoundPsgState psg2;     /* the second of two PSGs in one chip */
+    SoundAdpcmState adpcm;
+    SoundFmState fm;
 } SoundChipState;
 
 static __inline void soundPsgNoiseNext(SoundPsgNoise* noise)
@@ -97,18 +172,24 @@ static __inline void soundPsgNoiseNext(SoundPsgNoise* noise)
     noise->shift = (noise->shift ^ (0x24000 * (noise->shift & 1))) >> 1;
 }
 
+static __inline void soundPsgNoiseAdvance(SoundPsgNoise* noise, UInt32 frames)
+{
+    UInt64 phase = noise->phase + (UInt64)noise->step * frames;
+
+    for (; phase >> 28; phase -= 0x10000000) {
+        soundPsgNoiseNext(noise);
+    }
+    noise->phase = (UInt32)phase;
+}
+
 /* Moves the generators on by some frames. An envelope shape that holds stays at one sweep. */
 static __inline void soundPsgAdvance(SoundPsgState* psg, UInt32 frames)
 {
-    UInt64 env   = psg->envPhase + (UInt64)psg->envStep * frames;
-    UInt64 noise = psg->noise.phase + (UInt64)psg->noise.step * frames;
+    UInt64 env = psg->envPhase + (UInt64)psg->envStep * frames;
     int i;
 
     psg->envPhase = (psg->envShape & 1) && (env >> 28) ? 0x10000000 : (UInt32)env;
-    for (; noise >> 28; noise -= 0x10000000) {
-        soundPsgNoiseNext(&psg->noise);
-    }
-    psg->noise.phase = (UInt32)noise;
+    soundPsgNoiseAdvance(&psg->noise, frames);
     for (i = 0; i < 3; i++) {
         psg->tonePhase[i] += psg->toneStep[i] * frames;
     }
@@ -131,7 +212,7 @@ static __inline float soundPsgAmplitude(const SoundPsgState* psg, int channel)
     int volume = psg->regs[8 + channel];
     int level  = volume & 0x10 ? soundPsgEnvelope(psg->envPhase, psg->envShape) : 2 * (volume & 15) + 1;
 
-    return level == 1 && !(volume & 0x10) ? 0 : (float)psg->amplitude[level] / psg->amplitude[31];
+    return level == 1 && !(volume & 0x10) ? 0 : (float)psg->amplitude[level] / psg->amplitude[31] * psg->gain[channel] / 128;
 }
 
 #endif

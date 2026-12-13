@@ -30,6 +30,9 @@
 #include "MsxTypes.h"
 #include "Sound/SoundText.h"
 #include "ToolText.h"
+extern "C" {
+#include "SoundState.h"
+}
 
 namespace sound {
 
@@ -48,8 +51,9 @@ struct ChannelView {
     Pitch pitch[2];     /* the first one is named */
     int   pitches;
     bool  hasPan;
-    int   pan;          /* -100 to 100 */
+    int   pan;          /* -100 to 100, or SOUND_PAN_NONE */
     int   strikes;      /* changes with each key-on, where the chip has those */
+    bool  noNote;       /* it plays something without one */
 };
 
 /* A part of a panel the mouse is over or a click has marked: a channel's index, or one of these. */
@@ -118,6 +122,8 @@ void itemTip(const char* text);
 
 /* A panel's contents w screen px wide are narrow: fewer tiles go in a row. */
 bool narrow(float scale, float w);
+/* "PAN L50", "PAN C". */
+void panText(int pan, char* out, size_t size);
 /* Tile i of a row of count, height px of the look high; with extra screen px before the tile extraAt. */
 Box  gridTile(const PanelContext& k, ImVec2 at, float w, float height, int count, int i, int row, int extraAt = -1, float extra = 0);
 /* Where the keyboard goes: at the foot of a panel's contents. */

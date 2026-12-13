@@ -68,32 +68,28 @@ static bool inView(const PanelContext& k, ImVec2 at, float w, float h, PsgSccMem
 
 /* ---- noise ------------------------------------------------------------- */
 
-/* The noise from s on as a line between bottom and top, left to right over some frames. tone: the
-** channel whose tone it is combined with, starting where that goes high; -1 for none. */
-static void drawNoise(const PanelContext& k, float x0, float x1, float top, float bottom, SoundPsgState s, int tone, ImU32 colour)
+/* The noise from its state on as a line between bottom and top, left to right over some frames. gated: it is heard
+** in the first half of them only. */
+static void drawNoise(const PanelContext& k, float x0, float x1, float top, float bottom, SoundPsgNoise noise, double frames, bool gated,
+                      ImU32 colour)
 {
-    float  cell   = k.thin();
-    int    cells  = (int)((x1 - x0) / cell);
-    double frames = look::NOISE_TIME * AUDIO_SAMPLERATE;
+    float  cell  = k.thin();
+    int    cells = (int)((x1 - x0) / cell);
 
-    if (tone >= 0) {
-        frames = 4294967296.0 / s.toneStep[tone];
-        soundPsgAdvance(&s, (UInt32)(0x80000000u - s.tonePhase[tone]) / s.toneStep[tone]);
-    }
-    if (s.noise.step == 0 || cells <= 0) {
+    if (noise.step == 0 || cells <= 0) {
         return;
     }
-    double half = tone >= 0 ? frames / 2 : frames;      /* the chip puts out noise AND tone */
-    double next = (0x10000000 - s.noise.phase) / (double)s.noise.step;
+    double half = gated ? frames / 2 : frames;      /* the chip puts out noise AND tone */
+    double next = (0x10000000 - noise.phase) / (double)noise.step;
     int    from = 0, last = -1;
     for (int i = 0; i <= cells; i++) {
         double start = frames * i / cells, end = frames * (i + 1) / cells;
         int    seen = 0;        /* 1: low, 2: high, 3: both within the cell */
         if (i < cells) {
-            if (start < half) seen |= s.noise.bit ? 2 : 1;
-            for (; next < end; next += 0x10000000 / (double)s.noise.step) {
-                soundPsgNoiseNext(&s.noise);
-                if (next < half) seen |= s.noise.bit ? 2 : 1;
+            if (start < half) seen |= noise.bit ? 2 : 1;
+            for (; next < end; next += 0x10000000 / (double)noise.step) {
+                soundPsgNoiseNext(&noise);
+                if (next < half) seen |= noise.bit ? 2 : 1;
             }
             if (end > half) seen |= 1;
         }
@@ -110,6 +106,17 @@ static void drawNoise(const PanelContext& k, float x0, float x1, float top, floa
         from = i;
         last = seen;
     }
+}
+
+static const double NOISE_FRAMES = look::NOISE_TIME * AUDIO_SAMPLERATE;
+
+/* With a tone, one period of that from where it goes high. */
+static void drawPsgNoise(const PanelContext& k, float x0, float x1, float top, float bottom, SoundPsgState s, int tone, ImU32 colour)
+{
+    if (tone >= 0) {
+        soundPsgAdvance(&s, (UInt32)(0x80000000u - s.tonePhase[tone]) / s.toneStep[tone]);
+    }
+    drawNoise(k, x0, x1, top, bottom, s.noise, tone >= 0 ? 4294967296.0 / s.toneStep[tone] : NOISE_FRAMES, tone >= 0, colour);
 }
 
 /* ---- sound the registers do not describe ------------------------------- */
@@ -157,8 +164,9 @@ struct PsgChannel {
     CapturedWave sample;    /* with a peak: played through the volume register or an inaudible tone */
 };
 
+/* i: the channel of the PSG; line: the same among all of the chip. */
 static PsgChannel readPsgChannel(const PanelContext& k, const SoundPsgState& s, float full, const MixerVoiceInfo* voices, int count,
-                                 PsgSccMemory& m, int i)
+                                 PsgSccMemory& m, int i, int line)
 {
     PsgChannel c = {};
     ChannelView& v = c.view;
@@ -171,20 +179,20 @@ static PsgChannel readPsgChannel(const PanelContext& k, const SoundPsgState& s, 
     bool envWave = c.envelope && envHz >= look::ENVELOPE_WAVE_HZ && envHz <= AUDIBLE_HZ;
     float height = envWave ? 1 : scopeHeight(soundPsgAmplitude(&s, i));
 
-    v.name     = i < count ? voices[i].name : "";
-    v.silenced = i < count && voices[i].silenced;
+    v.name     = line < count ? voices[line].name : "";
+    v.silenced = line < count && voices[line].silenced;
     v.sounding = height > 0 && (tone || c.noise || envWave);
     v.level    = height;
     v.hasPan   = s.stereo != 0;
     v.pan      = s.pan[i];
     ImU32 colour = c.envelope ? k.c.envelope : k.colour;
     if (!tone && !c.noise && !envWave) {
-        c.sample = captured(k, m, i, full);
+        c.sample = captured(k, m, line, full);
         v.sounding = c.sample.peak > 0;
         v.level    = scopeHeight(c.sample.peak);
         return c;
     }
-    m.sampledFrom[i] = -1;
+    m.sampledFrom[line] = -1;
     if (v.sounding && envWave) {
         v.pitch[v.pitches].hz = envHz;
         v.pitch[v.pitches++].colour = colour;
@@ -213,7 +221,9 @@ static PsgChannel readPsgChannel(const PanelContext& k, const SoundPsgState& s, 
     return c;
 }
 
-static void drawPsgWave(const PanelContext& k, const Box& well, const PsgChannel& c, float full, const PsgSccMemory& m, int channel)
+/* noise: the moment its noise is shown of, with the channel there. */
+static void drawPsgWave(const PanelContext& k, const Box& well, const PsgChannel& c, float full, const Trail& trail,
+                        const SoundPsgState& noise, int channel)
 {
     ImVec2 at[2 * WAVE_POINTS];
     Plane  p(k, well, 0);
@@ -221,7 +231,7 @@ static void drawPsgWave(const PanelContext& k, const Box& well, const PsgChannel
 
     k.dl->PushClipRect(well.a, well.b, true);
     if (!c.view.silenced) {
-        drawTrail(k, well, m.trail[channel]);
+        drawTrail(k, well, trail);
     }
     if (c.sample.peak > 0) {
         drawCaptured(k, p, c.sample, full, c.view.silenced ? k.c.dim : k.colour);
@@ -233,7 +243,7 @@ static void drawPsgWave(const PanelContext& k, const Box& well, const PsgChannel
         float high = fabsf(c.wave.value[0]);
         float top = k.snap(p.y(high)), bottom = k.snap(p.y(-high));
         k.dl->AddRectFilled(ImVec2(p.x(0), top), ImVec2(p.x(1), bottom + k.thin()), k.c.well);
-        drawNoise(k, p.x(0), p.x(1), top, bottom, m.noiseAt, c.wave.count > 1 && m.noiseAt.toneStep[channel] ? channel : -1, colour);
+        drawPsgNoise(k, p.x(0), p.x(1), top, bottom, noise, c.wave.count > 1 && noise.toneStep[channel] ? channel : -1, colour);
     }
     else {
         int n = wavePoints(k, c.wave, p, at);
@@ -326,10 +336,10 @@ static Tip envelopeTip(const SoundPsgState& s)
 
 /* ---- panels ------------------------------------------------------------ */
 
-float psgPanelHeight(float scale, float w)
+float psgPanelHeight(float scale, float w, int cores)
 {
     float tiles = narrow(scale, w) ? 2 * TILE_HEIGHT + look::TILE_GAP : TILE_HEIGHT;
-    return (tiles + 4 + look::KEYS_HEIGHT) * scale;
+    return (cores * (tiles + look::TILE_GAP) - look::TILE_GAP + 4 + look::KEYS_HEIGHT) * scale;
 }
 
 float sccPanelHeight(float scale, float w)
@@ -338,51 +348,36 @@ float sccPanelHeight(float scale, float w)
     return (tiles + 4 + look::KEYS_HEIGHT) * scale;
 }
 
-void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState& s, float full, const MixerVoiceInfo* voices, int count,
-                  PsgSccMemory& m)
+struct PsgCore {
+    PsgChannel ch[3];
+    char       users[2][4];     /* of the noise and of the envelope, by the first letter of their names */
+    bool       heard[2];
+};
+
+/* Below each other two PSGs have names that end in their number. */
+static void drawPsgCore(PanelContext& k, ImVec2 at, float w, const SoundPsgState& s, const PsgCore& c, float full, const PsgSccMemory& m,
+                        int core, int cores)
 {
-    PsgChannel  ch[3];
-    ChannelView views[3];
-    char        users[2][4] = {};
-    bool        heard[2] = {};
-    bool        tick = nextTick(k, m);
-    bool        slim = narrow(k.scale, w);
+    bool slim = narrow(k.scale, w);
+    int  first = 3 * core, noiseItem = ITEM_NOISE + 2 * core, envelopeItem = ITEM_ENVELOPE + 2 * core;
 
     for (int i = 0; i < 3; i++) {
-        ch[i]    = readPsgChannel(k, s, full, voices, count, m, i);
-        views[i] = ch[i].view;
-        keepPast(k, m.trail[i], ch[i].wave, tick);
-        bool uses[2] = { ch[i].noise, ch[i].envelope };
-        for (int n = 0; n < 2; n++) {
-            if (!uses[n]) continue;
-            users[n][strlen(users[n])] = ch[i].view.name[0];
-            heard[n] |= ch[i].view.sounding && !ch[i].view.silenced;
-        }
-    }
-    countKeys(k, views, 3);
-    /* With no channel taking it, the last picture stays. */
-    int noiseTick = (int)(k.now * look::NOISE_RATE);
-    if (m.noiseTick < 0 || (users[0][0] && noiseTick != m.noiseTick)) {
-        m.noiseTick = noiseTick;
-        m.noiseAt   = s;
-    }
-    if (!inView(k, at, w, psgPanelHeight(k.scale, w), m)) {
-        return;
-    }
-    for (int i = 0; i < 3; i++) {
-        Tip  tip = channelTip(ch[i].view, s.regs[2 * i] | s.regs[2 * i + 1] << 8, s.regs[8 + i] & 15, ch[i].envelope);
-        bool linked = (k.hovered == ITEM_NOISE && ch[i].noise) || (k.hovered == ITEM_ENVELOPE && ch[i].envelope);
+        const PsgChannel& ch = c.ch[i];
+        Tip  tip = channelTip(ch.view, s.regs[2 * i] | s.regs[2 * i + 1] << 8, s.regs[8 + i] & 15, ch.envelope);
+        bool linked = (k.hovered == noiseItem && ch.noise) || (k.hovered == envelopeItem && ch.envelope);
         Box  tile = gridTile(k, at, w, TILE_HEIGHT, slim ? 3 : 5, i, 0, slim ? -1 : 3, k.px(look::SOURCES_GAP));
-        Box  well = drawTile(k, tile, i, ch[i].view.name, &ch[i].view, NULL, linked, false, tip.text);
-        drawPsgWave(k, well, ch[i], full, m, i);
+        Box  well = drawTile(k, tile, first + i, ch.view.name, &ch.view, NULL, linked, false, tip.text);
+        drawPsgWave(k, well, ch, full, m.trail[first + i], m.noiseAt[core], i);
     }
     for (int n = 0; n < 2; n++) {
-        int  item = n == 0 ? ITEM_NOISE : ITEM_ENVELOPE;
-        bool linked = k.hovered >= 0 && k.hovered < 3 && (n == 0 ? ch[k.hovered].noise : ch[k.hovered].envelope);
-        bool unused = users[n][0] == 0;
+        int  over = k.hovered - first;
+        bool linked = over >= 0 && over < 3 && (n == 0 ? c.ch[over].noise : c.ch[over].envelope);
+        bool unused = c.users[n][0] == 0;
+        char name[12];
         Tip  tip = n == 0 ? noiseTip(s) : envelopeTip(s);
         Box tile = slim ? gridTile(k, at, w, TILE_HEIGHT, 3, n, 1) : gridTile(k, at, w, TILE_HEIGHT, 5, 3 + n, 0, 3, k.px(look::SOURCES_GAP));
-        Box well = drawTile(k, tile, item, n == 0 ? "NOISE" : "ENV", NULL, users[n], linked, unused, tip.text);
+        snprintf(name, sizeof(name), cores > 1 ? "%s%d" : "%s", n == 0 ? "NOISE" : "ENV", core + 1);
+        Box well = drawTile(k, tile, n == 0 ? noiseItem : envelopeItem, name, NULL, c.users[n], linked, unused, tip.text);
         if (n == 0) {
             float top, bottom;
             scaleLines(k, well, &top, &bottom);
@@ -390,14 +385,54 @@ void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState& s, f
                 float y = k.snap((top + bottom) / 2);
                 k.dl->AddRectFilled(ImVec2(well.a.x + k.px(3), y), ImVec2(well.b.x - k.px(3), y + 1), ui::WithAlpha(k.c.dim, 128));
             }
-            else drawNoise(k, well.a.x, well.b.x, top + k.px(3), bottom - k.px(3) - k.thin(), m.noiseAt, -1,
-                      heard[0] ? k.colour : k.c.dim);
+            else drawPsgNoise(k, well.a.x, well.b.x, top + k.px(3), bottom - k.px(3) - k.thin(), m.noiseAt[core], -1,
+                              c.heard[0] ? k.colour : k.c.dim);
         }
         else {
-            drawEnvelope(k, well, s, heard[1], heard[1] ? k.c.envelope : unused ? k.c.faint : k.c.dim);
+            drawEnvelope(k, well, s, c.heard[1], c.heard[1] ? k.c.envelope : unused ? k.c.faint : k.c.dim);
         }
     }
-    drawPianoKeys(k, keysBox(k, at, w, psgPanelHeight(k.scale, w)), views, 3, m.keys);
+}
+
+void drawPsgPanel(PanelContext& k, ImVec2 at, float w, const SoundPsgState* const* psg, int cores, float full,
+                  const MixerVoiceInfo* voices, int count, PsgSccMemory& m)
+{
+    PsgCore     core[2] = {};
+    ChannelView views[6];
+    bool        tick = nextTick(k, m);
+    int         noiseTick = (int)(k.now * look::NOISE_RATE);
+    bool        noiseMoves = noiseTick != m.noiseTick;
+    float       height = psgPanelHeight(k.scale, w, cores), keys = psgPanelHeight(k.scale, w, 1);
+
+    for (int c = 0; c < cores; c++) {
+        PsgCore& p = core[c];
+        for (int i = 0; i < 3; i++) {
+            int line = 3 * c + i;
+            p.ch[i]     = readPsgChannel(k, *psg[c], full, voices, count, m, i, line);
+            views[line] = p.ch[i].view;
+            keepPast(k, m.trail[line], p.ch[i].wave, tick);
+            bool uses[2] = { p.ch[i].noise, p.ch[i].envelope };
+            for (int n = 0; n < 2; n++) {
+                if (!uses[n]) continue;
+                p.users[n][strlen(p.users[n])] = p.ch[i].view.name[0];
+                p.heard[n] |= p.ch[i].view.sounding && !p.ch[i].view.silenced;
+            }
+        }
+        /* With no channel taking it, the last picture stays. */
+        if (m.noiseTick < 0 || (p.users[0][0] && noiseMoves)) {
+            m.noiseAt[c] = *psg[c];
+        }
+    }
+    m.noiseTick = noiseTick;
+    countKeys(k, views, 3 * cores);
+    if (!inView(k, at, w, height, m)) {
+        return;
+    }
+    for (int c = 0; c < cores; c++) {
+        float y = at.y + c * (keys - k.px(4 + look::KEYS_HEIGHT) + k.px(look::TILE_GAP));
+        drawPsgCore(k, ImVec2(at.x, y), w, *psg[c], core[c], full, m, c, cores);
+    }
+    drawPianoKeys(k, keysBox(k, at, w, height), views, 3 * cores, m.keys);
 }
 
 /* ---- SCC --------------------------------------------------------------- */
@@ -485,6 +520,8 @@ void drawSccPanel(PanelContext& k, ImVec2 at, float w, const SoundSccState& s, f
         v.off      = !(s.enable >> i & 1);
         v.sounding = !v.off && height > 0 && hz > 0;
         v.level    = height;
+        v.hasPan   = s.stereo != 0;
+        v.pan      = s.pan[i];
         if (v.sounding && hz <= AUDIBLE_HZ) {
             v.pitches = 1;
             v.pitch[0].hz = hz;
