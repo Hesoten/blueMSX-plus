@@ -852,7 +852,7 @@ private:
             int l = o->windowTopLine + o->drawnRow;
             if (o->drawnRow > 0) textf(line, sizeof(line), ts(TS_LINE_NAME), l, l - o->displayStartLine);
             textf(tip, sizeof(tip), "%s%s%s", line, line[0] ? "\n" : "", pausedText(o->restMissing != 0));
-            steadyTooltip(beamTip, ImGui::GetID("##beam"), tip);
+            ui::SteadyTooltip(beamTip, ImGui::GetID("##beam"), tip);
             beamHoverAt = ImGui::GetFrameCount();
         }
         /* Hovering the beam line shows only its tooltip; a click still pins what is under it. */
@@ -1887,7 +1887,7 @@ private:
             if (ImGui::IsItemHovered()) {
                 char text[512];
                 sprStateText(n, text, sizeof(text));
-                steadyTooltip(sprTip, ImGui::GetItemID(), text);
+                ui::SteadyTooltip(sprTip, ImGui::GetItemID(), text);
                 sprPoint(s, f, n, ImGui::IsItemClicked(ImGuiMouseButton_Left));
             }
         }
@@ -2295,7 +2295,7 @@ private:
         ImGui::PushStyleColor(ImGuiCol_Text, n > 0 ? t.caution : t.textSecondary);
         ImGui::TextUnformatted(line);
         ImGui::PopStyleColor();
-        if (n > 1 && ImGui::IsItemHovered()) steadyTooltip(sprNotesTip, ImGui::GetID("##notes"), all);
+        if (n > 1 && ImGui::IsItemHovered()) ui::SteadyTooltip(sprNotesTip, ImGui::GetID("##notes"), all);
     }
 
     void drawSprites(const V9990DebugState* s, Focus& f)

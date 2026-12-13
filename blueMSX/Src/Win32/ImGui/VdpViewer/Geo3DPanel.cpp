@@ -1095,7 +1095,7 @@ void Geo3DPanel::notes(char item[][512], int n, ImVec2 at, float right)
         char all[2048] = "";
         size_t al = 0;
         for (int k = 0; k < n && al < sizeof(all); k++) al += (size_t)textf(all + al, sizeof(all) - al, "%s%s", k ? "\n" : "", item[k]);
-        parts::steadyTooltip(notesTip, ImGui::GetID("##g3dnotes"), all);
+        ui::SteadyTooltip(notesTip, ImGui::GetID("##g3dnotes"), all);
     }
 }
 

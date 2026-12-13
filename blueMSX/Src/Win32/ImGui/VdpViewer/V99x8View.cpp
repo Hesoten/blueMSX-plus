@@ -3479,7 +3479,7 @@ private:
                 beamHoverAt = ImGui::GetFrameCount();
             }
             if (markRow >= 0) marksAtRow(markRow, "\n", mt + at, sizeof(mt) - at, &markHoverBand);
-            steadyTooltip(markTip, ImHashData(over, sizeof(over), ImGui::GetID("##marks")), mt);
+            ui::SteadyTooltip(markTip, ImHashData(over, sizeof(over), ImGui::GetID("##marks")), mt);
         }
         if (markRow >= 0) {
             marksAtRow(markRow, "  |  ", mt, sizeof(mt), &markHoverBand);
@@ -5706,7 +5706,7 @@ private:
         ImGui::PushStyleColor(ImGuiCol_Text, t.caution);
         ImGui::TextUnformatted(line[0] ? line : " ");
         ImGui::PopStyleColor();
-        if (n > 1 && ImGui::IsItemHovered()) steadyTooltip(sprNotesTip, ImHashData(&sprSel.attr, sizeof(sprSel.attr), ImGui::GetID("##notes")), all);
+        if (n > 1 && ImGui::IsItemHovered()) ui::SteadyTooltip(sprNotesTip, ImHashData(&sprSel.attr, sizeof(sprSel.attr), ImGui::GetID("##notes")), all);
     }
 
     /* The colours of sprite n's rows in frame fr, each from the line it is drawn on (P1). */
@@ -5896,7 +5896,7 @@ private:
                 at2 = (int)strlen(text);
                 if (((sprPatChanged >> n) & 1) && at2 < (int)sizeof(text)) at2 += textf(text + at2, sizeof(text) - at2, "%s", ts(TS_SPR_TAB_CHANGED));
                 if (versions && at2 < (int)sizeof(text)) textf(text + at2, sizeof(text) - at2, "%s", ts(TS_SPR_TAB_VERSIONS));
-                steadyTooltip(sprTileTip, ImHashData(&sprSel.attr, sizeof(sprSel.attr), ImGui::GetItemID()), text);
+                ui::SteadyTooltip(sprTileTip, ImHashData(&sprSel.attr, sizeof(sprSel.attr), ImGui::GetItemID()), text);
                 int d0 = -1;
                 for (int r = 0; r < fr.size * fr.mag && d0 < 0; r++) {
                     int d = vdpSpriteDisplayLine(fr, (sp.y + 1 + r) & 0xff);
@@ -6482,7 +6482,7 @@ private:
         SprPatShown& m = sprPatShown;
         int base = vdpSpritePatternAddr(s, fr, 0);
         int key[4] = { base, p, fr.size, fr.mode };
-        if (steadyTipBegin(sprPatHeld, ImHashData(key, sizeof(key), (ImGuiID)sprSel.attr))) {
+        if (ui::SteadyTipBegin(sprPatHeld, ImHashData(key, sizeof(key), (ImGuiID)sprSel.attr))) {
             char lab[16], a1[64], a2[64];
             int nc = 0, listed = 0;
             for (unsigned c = codes; c; c &= c - 1) nc++;
@@ -6544,7 +6544,7 @@ private:
         }
         if (m.more[0]) ImGui::TextUnformatted(m.more);
         if (m.others[0]) ImGui::TextUnformatted(m.others);
-        steadyTipEnd(sprPatHeld);
+        ui::SteadyTipEnd(sprPatHeld);
     }
 
     /* The selected table's patterns, each as large as an attribute tile (q px a dot), cols a row, in the

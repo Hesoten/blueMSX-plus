@@ -261,6 +261,18 @@ void ItemTip(const char* text);
 /* A tooltip for the last item, disabled or not, unwrapped. NULL or "" shows none. */
 void ItemTooltip(const char* tip);
 
+/* A tooltip held still while the mouse rests on one item: new content on a new item, else at most
+** twice a second, and never narrower than it has been on that item. */
+struct SteadyTip { ImGuiID id = 0; int frame = -2; double at = 0; float w = 0; char text[2048] = ""; };
+/* Begins t's tooltip for item id; true when it takes new content now. text: that content when it is
+** plain text, kept in t.text, so the window is wide enough in the same frame. */
+bool SteadyTipBegin(SteadyTip& t, ImGuiID id, const char* text = NULL);
+/* Ends t's tooltip, noting its width as the auto-fit counts it. */
+void SteadyTipEnd(SteadyTip& t);
+void SteadyTooltip(SteadyTip& t, ImGuiID id, const char* text);
+/* ItemTooltip held still as its text changes. */
+void ItemSteadyTooltip(SteadyTip& t, const char* tip);
+
 /* A two-column table of names and values, each value on one line, cut with an ellipsis.
 ** Call EndKeyValue only when BeginKeyValue returned true. */
 bool BeginKeyValue(const char* id);
