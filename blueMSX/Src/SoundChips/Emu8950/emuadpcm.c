@@ -86,6 +86,7 @@ void OPL_ADPCM_reset(OPL_ADPCM *_this) {
     _this->reg[i] = 0;
 
   _this->play_start = 0;
+  _this->latch_start = 0;
   _this->status = 0;
   _this->play_addr = 0;
   _this->start_addr = 0;
@@ -202,6 +203,7 @@ void OPL_ADPCM_writeReg(OPL_ADPCM *_this, uint32_t adr, uint32_t data) {
       _this->play_start = 0;
       break;
     }
+    _this->latch_start = (data & (R07_START | R07_REC | R07_MEMORY_DATA)) == (R07_REC | R07_MEMORY_DATA);
     if (data & R07_START) {
       _this->play_start = 1;
       _this->play_addr = _this->start_addr & _this->play_addr_mask;
@@ -245,6 +247,10 @@ void OPL_ADPCM_writeReg(OPL_ADPCM *_this, uint32_t adr, uint32_t data) {
     _this->reg[0x0F] = data;
 
     if ((_this->reg[0x07] & R07_REC) && (_this->reg[0x07] & R07_MEMORY_DATA)) {
+      if (_this->latch_start) {
+        _this->play_addr = _this->start_addr & _this->play_addr_mask;
+        _this->latch_start = 0;
+      }
       _this->wave[_this->play_addr >> 1] = data;
       _this->play_addr = (_this->play_addr + 2) & (_this->play_addr_mask);
       if (_this->play_addr >= (_this->stop_addr & _this->play_addr_mask)) {

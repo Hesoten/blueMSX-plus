@@ -253,7 +253,8 @@ void Emu8950Backend::writeIo(int port, UInt8 value)
         /* Any write here without START stops the sample. */
         if (reg == 0x07) restartCursor();
         if (reg == 0x0f && (a->reg[0x07] & 0x60) == 0x60) {
-            curPlay = (curPlay + 2) & a->play_addr_mask;
+            /* Without START the sound side stays where the write left it. */
+            curPlay = a->reg[0x07] & 0x80 ? (curPlay + 2) & a->play_addr_mask : a->play_addr;
         }
         armEos();
     }
@@ -405,6 +406,7 @@ void Emu8950Backend::saveState()
         saveStateSet      (s, "a_dn",     a->delta_n);
         saveStateSet      (s, "a_pamask", a->play_addr_mask);
         saveStateSet      (s, "a_pstart", curStart);
+        saveStateSet      (s, "a_latch",  a->latch_start);
         saveStateSet      (s, "au_valid",  1);
         saveStateSet      (s, "au_play",   a->play_addr);
         saveStateSet      (s, "au_delta",  a->delta_addr);
@@ -531,6 +533,7 @@ void Emu8950Backend::loadState()
         a->delta_n        = saveStateGet(s, "a_dn",     a->delta_n);
         a->play_addr_mask = saveStateGet(s, "a_pamask", a->play_addr_mask);
         a->play_start     = (uint8_t)saveStateGet(s, "a_pstart", a->play_start);
+        a->latch_start    = (uint8_t)saveStateGet(s, "a_latch", 0);
         a->output[0]      = (int32_t)saveStateGet(s, "a_out0",   (UInt32)a->output[0]);
         a->output[1]      = (int32_t)saveStateGet(s, "a_out1",   (UInt32)a->output[1]);
         a->diff           = saveStateGet(s, "a_diff",   a->diff);

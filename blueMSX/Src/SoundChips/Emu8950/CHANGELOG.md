@@ -5,6 +5,10 @@ This copy is upstream v1.1.4 with only the following upstream fixes from later r
 - [v1.2.4] Fixed PCM BSY (status bit 0) to follow the START bit of $07, as on a real Y8950. It no longer drops at the end of a sample and is now cleared when START is cleared. (Issue[#16](https://github.com/digital-sound-antiques/emu8950/issues/16))
 - [v1.2.5] Fixed the bass drum in rhythm mode with CON = 1 to output the carrier alone, as on a real Y8950. (Issue[#18](https://github.com/digital-sound-antiques/emu8950/issues/18))
 
+# Local changes
+Not from upstream.
+- Fixed ADPCM data written through $0F to start at the address in $09/$0A after $07 selects the memory write mode. It went on from where the last access had ended.
+
 # v1.1.3 (2024 06-15)
 - Fixed the issue where key-on could fail when the attack envelope rate is around 14. (Issue[#3](https://github.com/digital-sound-antiques/emu8950/issues/3)).
 
