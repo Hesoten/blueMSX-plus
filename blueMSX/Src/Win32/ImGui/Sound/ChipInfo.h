@@ -46,6 +46,8 @@ inline ImU32 rgb(unsigned int hex, int alpha = 255)
 }
 /* The engine playing a type that has several, else "". */
 const char*  engineName(int type);
+/* The name of one of the engines of a type: a PROP_YM2413_BACKEND_* or PROP_Y8950_BACKEND_*. */
+const char*  engineNameOf(int type, int engine);
 
 /* info holds all count chips present, as one's title depends on the others. */
 void         chipTitle(const MixerInstanceInfo* info, int count, int i, char* out, size_t size);

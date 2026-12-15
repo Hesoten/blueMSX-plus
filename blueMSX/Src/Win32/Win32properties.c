@@ -90,6 +90,8 @@ static HWND hDlgGdi = NULL;
 static HWND hDlgVideoSoftware = NULL;
 static HWND hDlgVideo = NULL;
 static HWND hDlgSound = NULL;
+static HWND hDlgSoundChips = NULL;   /* the page with the backends, while open */
+static Properties* dialogStart = NULL; /* what Cancel restores, while the dialog is open */
 static int propModified = 0;
 static Mixer* theMixer;
 static Video* theVideo;
@@ -2022,6 +2024,25 @@ static void soundChipsReadEnabled(HWND hDlg, int* ymEnabled, int* yEnabled)
     yEnabled[PROP_Y8950_BACKEND_OPENMSX] = getButtonCheck(hDlg, IDC_SNDCHIPS_Y8950_OPENMSX_EN);
 }
 
+void propertiesShowSoundBackends(void)
+{
+    int ymEnabled[PROP_YM2413_BACKEND_COUNT];
+    int yEnabled[PROP_Y8950_BACKEND_COUNT];
+    if (dialogStart != NULL) {
+        dialogStart->sound.chip.ym2413BackendActive = ym2413BackendActiveGet();
+        dialogStart->sound.chip.y8950BackendActive  = y8950BackendActiveGet();
+    }
+    if (hDlgSoundChips == NULL || !IsWindow(hDlgSoundChips)) {
+        return;
+    }
+    soundChipsReadEnabled(hDlgSoundChips, ymEnabled, yEnabled);
+    soundChipsComboFill(GetDlgItem(hDlgSoundChips, IDC_SNDCHIPS_YM2413_ACTIVE), ym2413BackendDisplayOrder, ym2413BackendDisplayCount,
+                        sndChipsYm2413DisplayName, ymEnabled, ym2413BackendActiveGet());
+    soundChipsComboFill(GetDlgItem(hDlgSoundChips, IDC_SNDCHIPS_Y8950_ACTIVE), y8950BackendDisplayOrder, y8950BackendDisplayCount,
+                        sndChipsY8950DisplayName, yEnabled, y8950BackendActiveGet());
+    soundChipsUpdateOpllFilterEnable(hDlgSoundChips, ym2413BackendActiveGet());
+}
+
 static int soundChipsClampActive(int active, const int* enabled, const int* order, int orderCount, int fallbackSlot)
 {
     int i;
@@ -2048,6 +2069,7 @@ static BOOL_DLG_RET CALLBACK soundDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
             centered = 1;
         }
         hDlgSound = hDlg;
+        hDlgSoundChips = hDlg;
 
         pProperties = (Properties*)((PROPSHEETPAGE*)lParam)->lParam;
 
@@ -3475,7 +3497,10 @@ int showProperties(Properties* pProperties, HWND hwndOwner, PropPage desiredStar
 
     propModified = 0;
 
+    dialogStart = &oldProp;
     PropertySheetW(&psh);
+    dialogStart = NULL;
+    hDlgSoundChips = NULL;
 
     /* The tool windows keep drawing while the dialog is up: what they changed meanwhile
     ** is neither a change made here nor undone by Cancel. */

@@ -25,6 +25,8 @@
 #include "ChipInfo.h"
 extern "C" {
 #include "Properties.h"
+#include "Y8950.h"
+#include "YM2413.h"
 }
 
 namespace sound {
@@ -156,13 +158,13 @@ unsigned int chipColor(const MixerInstanceInfo& i, bool dark)
 
 const char* engineName(int type)
 {
-    Properties* p = propGetGlobalProperties();
+    return engineNameOf(type, type == MIXER_CHANNEL_MSXMUSIC ? ym2413BackendActiveGet() : y8950BackendActiveGet());
+}
 
-    if (p == NULL) {
-        return "";
-    }
+const char* engineNameOf(int type, int engine)
+{
     if (type == MIXER_CHANNEL_MSXMUSIC) {
-        switch (p->sound.chip.ym2413BackendActive) {
+        switch (engine) {
         case PROP_YM2413_BACKEND_OPENMSX:   return "openMSX";
         case PROP_YM2413_BACKEND_OPENMSX_2: return "original blueMSX";
         case PROP_YM2413_BACKEND_EMU2413:   return "emu2413";
@@ -170,7 +172,7 @@ const char* engineName(int type)
         }
     }
     if (type == MIXER_CHANNEL_MSXAUDIO) {
-        switch (p->sound.chip.y8950BackendActive) {
+        switch (engine) {
         case PROP_Y8950_BACKEND_FMOPL:   return "original blueMSX";
         case PROP_Y8950_BACKEND_EMU8950: return "emu8950";
         case PROP_Y8950_BACKEND_OPENMSX: return "openMSX";

@@ -45,6 +45,11 @@ extern "C" {
 #include "Emulator.h"
 #include "Properties.h"
 #include "Language.h"
+#include "Actions.h"
+#include "YM2413.h"
+#include "Y8950.h"
+/* From the Properties dialog, which needs the Win32 headers. */
+void propertiesShowSoundBackends(void);
 }
 
 #ifndef BLUEMSX_IMGUI_CONFIG
@@ -342,7 +347,60 @@ static void drawPan(const Pen& k, Mixer* mixer, Chip& c, float cx, float cy)
     }
 }
 
-/* The engine's name after the title where it has room, else both in a tooltip. brief: the short title. */
+/* The width the names of the backends that can play a type take at most, 0 when there are not two of them. */
+static float backendsWidth(const Pen& k, int type)
+{
+    int   n = 0;
+    float most = 0;
+    bool  music = type == MIXER_CHANNEL_MSXMUSIC;
+    if (!music && type != MIXER_CHANNEL_MSXAUDIO) {
+        return 0;
+    }
+    for (int i = 0; i < (music ? ym2413BackendDisplayCount : y8950BackendDisplayCount); i++) {
+        int engine = music ? ym2413BackendDisplayOrder[i] : y8950BackendDisplayOrder[i];
+        if (music ? ym2413BackendIsEnabled(engine) : y8950BackendIsEnabled(engine)) {
+            most = fmaxf(most, k.width(TEXT_SMALL, engineNameOf(type, engine)));
+            n++;
+        }
+    }
+    return n > 1 ? most : 0;
+}
+
+#define UI_ICON_SWITCH        "\xEE\xA2\xAB"  /* U+E8AB Switch */
+
+/* Two arrows over each other, to the right above and to the left below: the icon font's, as thin as the fold
+** chevron beside it, or drawn with lines without that font. */
+static void drawSwitchArrows(ImDrawList* dl, ImVec2 c, float, ImU32 col)
+{
+    if (ui::HasIcons()) {
+        ui::PushFont(UI_FONT_ICON, 12);
+        float size = ImGui::GetFontSize();
+        dl->AddText(ImGui::GetFont(), size, ImVec2(floorf(c.x - size / 2), floorf(c.y - size / 2)), col, UI_ICON_SWITCH);
+        ui::PopFont();
+        return;
+    }
+    float half = ui::Px(5.5f), head = ui::Px(3), t = fmaxf(1.0f, floorf(ui::Px(1.2f)));
+    for (int i = -1; i <= 1; i += 2) {
+        float  y = floorf(c.y + i * ui::Px(2.5f)) + (fmodf(t, 2) == 1 ? 0.5f : 0), tip = c.x - i * half;
+        ImVec2 arrow[3] = { ImVec2(tip + i * head, y - head), ImVec2(tip, y), ImVec2(tip + i * head, y + head) };
+        dl->AddLine(ImVec2(c.x - half, y), ImVec2(c.x + half, y), col, t);
+        dl->AddPolyline(arrow, 3, col, t);
+    }
+}
+
+/* Next to the fold button: steps to the next backend the Properties dialog allows, round to the first. */
+static void engineButton(int type, ImVec2 p)
+{
+    ImGui::SetCursorScreenPos(ImVec2(floorf(p.x), floorf(p.y)));
+    if (ui::DrawnIconButton("engine", drawSwitchArrows, ts(TS_MIXER_SWITCH_BACKEND), false, ImVec2(FOLD_WIDTH, FOLD_HEIGHT))) {
+        if (type == MIXER_CHANNEL_MSXMUSIC) actionYm2413BackendCycle();
+        else                                actionY8950BackendCycle();
+        propertiesShowSoundBackends();
+    }
+}
+
+/* The engine's name after the title where it has room, with a button to switch it, else both in a tooltip. brief: the
+** short title. */
 static void drawHead(const Pen& k, Chip& c, ImVec2 a, ImVec2 b, bool brief, bool sideways)
 {
     char  text[96], tip[128];
@@ -358,9 +416,14 @@ static void drawHead(const Pen& k, Chip& c, ImVec2 a, ImVec2 b, bool brief, bool
     snprintf(text, sizeof(text), "%s", brief ? c.shortTitle : c.title);
     float size = fitText(k, text, sizeof(text), TEXT_HEADING, right - left);
     float end  = left + k.text(left, cy, size, k.c.text, text) + k.px(8);
-    bool  room = size == TEXT_HEADING && end + k.width(TEXT_SMALL, c.engine) <= right;
+    /* Room for the widest name, so that switching does not hide the name and the button. */
+    float names = brief ? 0 : backendsWidth(k, c.info.type), button = names > 0 ? k.px(FOLD_W + 2) : 0;
+    bool  room = size == TEXT_HEADING && end + fmaxf(names, k.width(TEXT_SMALL, c.engine)) <= right - button;
     if (room) {
         k.text(end, cy, TEXT_SMALL, k.c.dim, c.engine);
+    }
+    if (room && names > 0) {
+        engineButton(c.info.type, ImVec2(right - button + k.px(4), a.y + k.px((HEAD - FOLD_H) / 2)));
     }
     if ((brief || !room) && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, ImVec2(right, a.y + k.px(HEAD)))) {
         snprintf(tip, sizeof(tip), c.engine[0] ? "%s\n%s" : "%s", c.title, c.engine);
