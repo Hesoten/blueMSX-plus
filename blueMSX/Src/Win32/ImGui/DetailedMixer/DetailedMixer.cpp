@@ -691,7 +691,6 @@ static bool fader(ImDrawList* dl, const char* id, ImVec2 p, float w, float h, fl
         resetHeld = 0;
     }
     if (enabled) {
-        bool ownWheel = ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
         if (ImGui::IsItemActive() && resetHeld != item) {
             float y = ImGui::GetIO().MousePos.y - p.y - thumbH / 2;
             *value = (int)floorf(100.0f * (1.0f - y / (h - thumbH)) + 0.5f);
@@ -700,10 +699,6 @@ static bool fader(ImDrawList* dl, const char* id, ImVec2 p, float w, float h, fl
             if (ImGui::IsMouseDoubleClicked(0)) {
                 *value = reset;
                 resetHeld = item;
-            }
-            float wheel = ImGui::GetIO().MouseWheel;
-            if (ownWheel && wheel != 0) {
-                *value += wheel > 0 ? 3 : -3;
             }
         }
         *value = maxOf(0, minOf(100, *value));
@@ -727,8 +722,8 @@ static bool fader(ImDrawList* dl, const char* id, ImVec2 p, float w, float h, fl
     return *value != old;
 }
 
-/* A pan knob over 0..100, 50 in the middle; drag sideways or up and down,
-** or use the wheel. Returns 1 when turned and 2 on a double click. */
+/* A pan knob over 0..100, 50 in the middle; drag sideways or up and down.
+** Returns 1 when turned and 2 on a double click. */
 static int knob(ImDrawList* dl, const char* id, ImVec2 c, float r, int* value, ImU32 mark)
 {
     static float dragged;
@@ -738,7 +733,6 @@ static int knob(ImDrawList* dl, const char* id, ImVec2 c, float r, int* value, I
 
     ImGui::SetCursorScreenPos(ImVec2(c.x - r, c.y - r));
     ImGui::InvisibleButton(id, ImVec2(2 * r, 2 * r));
-    bool ownWheel = ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
     /* After a double click resets the knob, the held button must not turn
     ** it back. */
     static ImGuiID resetHeld = 0;
@@ -755,9 +749,6 @@ static int knob(ImDrawList* dl, const char* id, ImVec2 c, float r, int* value, I
         *value = (int)floorf(dragged + 0.5f);
     }
     if (ImGui::IsItemHovered()) {
-        if (ownWheel && io.MouseWheel != 0) {
-            *value = maxOf(0, minOf(100, *value + (io.MouseWheel > 0 ? 2 : -2)));
-        }
         if (ImGui::IsMouseDoubleClicked(0)) {
             result = 2;
             resetHeld = item;
