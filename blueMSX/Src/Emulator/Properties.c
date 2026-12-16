@@ -588,6 +588,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->detailedMixer.window.width = 0;
     properties->detailedMixer.window.height = 0;
     properties->detailedMixer.window.zoomPct = 100;
+    properties->detailedMixer.open = 0;
     strcpy(properties->detailedMixer.view, "strips");
     properties->detailedMixer.chips[0] = 0;
     properties->detailedMixer.folded[0] = 0;
@@ -598,6 +599,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->audioViewer.window.width = 0;
     properties->audioViewer.window.height = 0;
     properties->audioViewer.window.zoomPct = 100;
+    properties->audioViewer.open = 0;
     properties->audioViewer.chips[0] = 0;
     properties->audioViewer.folded[0] = 0;
     properties->audioViewer.outputOverlay = 0;
@@ -1063,6 +1065,7 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_3(propFile, detailedMixer, window, width);
     GET_INT_VALUE_3(propFile, detailedMixer, window, height);
     GET_INT_VALUE_3(propFile, detailedMixer, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, detailedMixer, open, YesNoPair);
     GET_STR_VALUE_2(propFile, detailedMixer, view);
     GET_STR_VALUE_2(propFile, detailedMixer, chips);
     GET_STR_VALUE_2(propFile, detailedMixer, folded);
@@ -1073,6 +1076,7 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_3(propFile, audioViewer, window, width);
     GET_INT_VALUE_3(propFile, audioViewer, window, height);
     GET_INT_VALUE_3(propFile, audioViewer, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, audioViewer, open, YesNoPair);
     GET_STR_VALUE_2(propFile, audioViewer, chips);
     GET_STR_VALUE_2(propFile, audioViewer, folded);
     GET_ENUM_VALUE_2(propFile, audioViewer, outputOverlay, YesNoPair);
@@ -1514,6 +1518,7 @@ void propSave(Properties* properties)
     SET_INT_VALUE_3(propFile, detailedMixer, window, width);
     SET_INT_VALUE_3(propFile, detailedMixer, window, height);
     SET_INT_VALUE_3(propFile, detailedMixer, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, detailedMixer, open, YesNoPair);
     SET_STR_VALUE_2(propFile, detailedMixer, view);
     SET_STR_VALUE_2(propFile, detailedMixer, chips);
     SET_STR_VALUE_2(propFile, detailedMixer, folded);
@@ -1524,6 +1529,7 @@ void propSave(Properties* properties)
     SET_INT_VALUE_3(propFile, audioViewer, window, width);
     SET_INT_VALUE_3(propFile, audioViewer, window, height);
     SET_INT_VALUE_3(propFile, audioViewer, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, audioViewer, open, YesNoPair);
     SET_STR_VALUE_2(propFile, audioViewer, chips);
     SET_STR_VALUE_2(propFile, audioViewer, folded);
     SET_ENUM_VALUE_2(propFile, audioViewer, outputOverlay, YesNoPair);

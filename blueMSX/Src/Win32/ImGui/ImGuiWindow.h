@@ -91,6 +91,10 @@ void  imguiToolMainMinimized(int minimized);
 /* In its closed callback: 1 when the window went with a lost device rather than
 ** by the user's choice. */
 int   imguiToolLostDevice(ImGuiToolWindow* w);
+/* In its closed callback: 1 when the user closed it, not a lost device or the program's exit. */
+int   imguiToolClosedByUser(ImGuiToolWindow* w);
+/* The program is quitting: windows closed from now on were not closed by the user. */
+void  imguiToolAppExit(void);
 /* DPI scale times the user's zoom. */
 float imguiToolScale(ImGuiToolWindow* w);
 /* Inside a TIPS_OUTSIDE window's draw: shows text as the last item's tooltip,

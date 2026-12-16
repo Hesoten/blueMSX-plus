@@ -1646,9 +1646,17 @@ extern "C" void imguiToolClose(ImGuiToolWindow* w)
     }
 }
 
+static bool appExiting;     /* never cleared */
+
+extern "C" void imguiToolAppExit(void)
+{
+    appExiting = true;
+}
+
 extern "C" void imguiToolCloseAll(void)
 {
     ImGuiToolWindow* w;
+    appExiting = true;
     for (;;) {
         for (w = windows; w; w = w->next) {
             if (!w->destroyed && !w->closing && !w->closePending) {
@@ -1685,6 +1693,11 @@ extern "C" void imguiToolMainMinimized(int minimized)
 extern "C" int imguiToolLostDevice(ImGuiToolWindow* w)
 {
     return w != NULL && w->lostDevice;
+}
+
+extern "C" int imguiToolClosedByUser(ImGuiToolWindow* w)
+{
+    return w != NULL && !w->lostDevice && !appExiting;
 }
 
 extern "C" float imguiToolScale(ImGuiToolWindow* w)

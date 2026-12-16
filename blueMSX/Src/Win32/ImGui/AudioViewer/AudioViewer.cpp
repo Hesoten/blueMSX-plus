@@ -68,6 +68,7 @@ static std::string                 hoveredChip;
 static int                         hoveredItem = ITEM_NONE;
 static double                      lastSeconds;
 static bool                        feeding;         /* feedOpen without its feedClose */
+static ImGuiToolWindow*            window;          /* while open */
 
 static float px(float v)
 {
@@ -402,6 +403,12 @@ static void stopFeed()
 
 static void closed(void*)
 {
+    /* Closing for a lost device or at the program's exit keeps the open setting, so the window opens again at the
+    ** next start. */
+    if (imguiToolClosedByUser(window)) {
+        propGetGlobalProperties()->audioViewer.open = 0;
+    }
+    window = NULL;
     stopFeed();
     hoveredChip.clear();
     spectrum = SpectrumMemory();
@@ -437,7 +444,12 @@ extern "C" void audioViewerShow(void)
     desc.draw   = draw;
     desc.closed = closed;
     desc.placement = &propGetGlobalProperties()->audioViewer.window;
-    if (imguiToolOpen(&desc) == NULL && !open) {
+    ImGuiToolWindow* w = imguiToolOpen(&desc);
+    if (w != NULL) {
+        window = w;
+        propGetGlobalProperties()->audioViewer.open = 1;
+    }
+    else if (!open) {
         stopFeed();
     }
 }

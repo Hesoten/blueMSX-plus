@@ -116,6 +116,7 @@ struct Chip {
 static ChipList          list(LIST_FOLD_VOICES);
 static std::vector<Chip> chips;     /* all present, hidden ones too, in the order of the list */
 static bool              feeding;   /* feedOpen without its feedClose */
+static ImGuiToolWindow*  window;    /* while open */
 
 /* ---- gathering the chips ---------------------------------------------- */
 
@@ -981,6 +982,12 @@ static void stopFeed()
 
 static void closed(void*)
 {
+    /* Closing for a lost device or at the program's exit keeps the open setting, so the window opens again at the
+    ** next start. */
+    if (imguiToolClosedByUser(window)) {
+        propGetGlobalProperties()->detailedMixer.open = 0;
+    }
+    window = NULL;
     stopFeed();
 }
 
@@ -1011,7 +1018,12 @@ extern "C" void detailedMixerShow(void)
     desc.draw   = draw;
     desc.closed = closed;
     desc.placement = &kept.window;
-    if (imguiToolOpen(&desc) == NULL && !open) {
+    ImGuiToolWindow* w = imguiToolOpen(&desc);
+    if (w != NULL) {
+        window    = w;
+        kept.open = 1;
+    }
+    else if (!open) {
         stopFeed();
     }
 }
