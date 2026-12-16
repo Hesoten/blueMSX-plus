@@ -40,6 +40,7 @@
 #include "Y8960Pan.h"
 #include "romMapperY8960.h"
 #include "SaveState.h"
+#include "SoundState.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -81,6 +82,19 @@ static Int32* y8960SccSync(void* ref, UInt32 count)
     return buffer;
 }
 
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    Y8960SccChip* chip = (Y8960SccChip*)ref;
+    UInt32 parts = sccReadState(chip->scc, dst);
+    int i;
+
+    dst->scc.stereo = 1;
+    for (i = 0; i < 5; i++) {
+        dst->scc.pan[i] = y8960PanShown(chip->pan[i]);
+    }
+    return parts;
+}
+
 Y8960SccChip* y8960SccCreate(Mixer* mixer)
 {
     Y8960SccChip* chip = (Y8960SccChip*)calloc(1, sizeof(Y8960SccChip));
@@ -89,6 +103,7 @@ Y8960SccChip* y8960SccCreate(Mixer* mixer)
     chip->scc    = sccCreateStereo(mixer, "Y8960 SCC");
     chip->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_Y8960, 1, y8960SccSync, NULL, chip);
     chip->voices = sccAttachVoices(chip->scc, chip->handle, 1.0f);
+    mixerSetStateCallback(mixer, chip->handle, readState);
 
     y8960SccReset(chip);
 

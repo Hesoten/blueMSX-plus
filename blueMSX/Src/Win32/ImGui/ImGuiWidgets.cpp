@@ -756,6 +756,46 @@ void ItemTooltip(const char* tip)
     }
 }
 
+bool SteadyTipBegin(SteadyTip& t, ImGuiID id, const char* text)
+{
+    int frame = ImGui::GetFrameCount();
+    double now = ImGui::GetTime();
+    bool item = id != t.id || t.frame != frame - 1, fresh = item || now - t.at >= 0.5;
+    if (item) t.w = 0;
+    if (fresh) t.at = now;
+    if (fresh && text) {
+        snprintf(t.text, sizeof(t.text), "%s", text);
+        t.w = fmaxf(t.w, ImGui::CalcTextSize(t.text).x + ImGui::GetStyle().WindowPadding.x * 2);
+    }
+    t.id = id;
+    t.frame = frame;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(t.w, 0), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_None);
+    return fresh;
+}
+
+void SteadyTipEnd(SteadyTip& t)
+{
+    ImGuiWindow* w = ImGui::GetCurrentWindow();
+    t.w = fmaxf(t.w, fmaxf(w->DC.CursorMaxPos.x, w->DC.IdealMaxPos.x) - w->DC.CursorStartPos.x + w->WindowPadding.x * 2);
+    ImGui::EndTooltip();
+}
+
+void SteadyTooltip(SteadyTip& t, ImGuiID id, const char* text)
+{
+    SteadyTipBegin(t, id, text);
+    ImGui::TextUnformatted(t.text);
+    SteadyTipEnd(t);
+}
+
+void ItemSteadyTooltip(SteadyTip& t, const char* tip)
+{
+    if (tip && *tip && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) &&
+        !imguiToolTipOutside(tip)) {
+        SteadyTooltip(t, ImGui::GetItemID(), tip);
+    }
+}
+
 float IconButtonWidth(const char* glyph, const char* fallback, float w)
 {
     bool icon = glyph && HasIcons();
@@ -1537,12 +1577,21 @@ static void drawChevronUp(ImDrawList* dl, ImVec2 c, ImU32 col)
 
 static ImVec2 expanderTrail[2];
 
-void FoldChevron(ImDrawList* dl, ImVec2 a, ImVec2 b, bool open, bool hovered, bool held)
+static void drawChevronSideways(ImDrawList* dl, ImVec2 c, bool left, ImU32 col)
+{
+    float w = left ? Px(2) : -Px(2), h = Px(4);
+    ImVec2 pts[3] = { ImVec2(c.x + w, c.y - h), ImVec2(c.x - w, c.y), ImVec2(c.x + w, c.y + h) };
+    dl->AddPolyline(pts, 3, C(col), fmaxf(1.0f, Px(1)));
+}
+
+void FoldChevron(ImDrawList* dl, ImVec2 a, ImVec2 b, bool open, bool hovered, bool held, bool sideways)
 {
     const UiTokens& t = uiTokens();
     if (hovered || held) dl->AddRectFilled(a, b, C(held ? t.subtlePressed : t.subtleHover), Px(4));
     ImVec2 cc(floorf((a.x + b.x) / 2), floorf((a.y + b.y) / 2));
-    if (HasIcons()) DrawIcon(dl, cc, open ? UI_ICON_CHEVRON_UP : UI_ICON_CHEVRON_DOWN, 12, t.text);
+    const char* glyph = sideways ? (open ? UI_ICON_CHEVRON_LEFT : UI_ICON_CHEVRON_RIGHT) : open ? UI_ICON_CHEVRON_UP : UI_ICON_CHEVRON_DOWN;
+    if (HasIcons()) DrawIcon(dl, cc, glyph, 12, t.text);
+    else if (sideways) drawChevronSideways(dl, cc, open, t.text);
     else if (open) drawChevronUp(dl, cc, t.text);
     else drawChevron(dl, cc, t.text);
 }

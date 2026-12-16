@@ -26,6 +26,7 @@ extern "C" {
 #include "Emu2413/emu2413.h"  /* borrowing OPLL_RateConv */
 #include "../Utils/SaveState.h"
 #include "AudioMixer.h"
+#include "SoundState.h"
 }
 #include <cstring>
 #include <cstdlib>
@@ -104,6 +105,35 @@ bool NukedOpllBackend::setVoices(struct MixerVoices* v, bool active)
     }
     voices = next;
     return true;
+}
+
+float NukedOpllBackend::readOperators(SoundOpllState& out) const
+{
+    /* In the engine's order. */
+    static const UInt8 stages[4] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE };
+    const opll_t* chip = (const opll_t*)chipMem;
+
+    for (int i = 0; i < 18; i++) {
+        const opll_patch_t* patch;
+        uint32_t       total;
+        int            m    = i % 2;
+        uint32_t       slot = OPLL_GetOperator(chip, i / 2, m, &patch, &total);
+        SoundOperator& op   = out.op[i / 2][m];
+        op.ar = patch->ar[m];
+        op.dr = patch->dr[m];
+        op.sl = patch->sl[m];
+        op.rr = patch->rr[m];
+        op.multi     = patch->multi[m];
+        op.wave      = m ? patch->dc : patch->dm;
+        op.sustained = patch->et[m];
+        op.envelope  = chip->eg_level[slot];
+        op.total     = total < 255 ? (UInt8)total : 255;
+        op.stage     = op.envelope < 124 ? stages[chip->eg_state[slot] & 3] : SOUND_OFF;
+        if (m == 0) {
+            out.feedback[i / 2] = patch->fb;
+        }
+    }
+    return 255;
 }
 
 /* Run one chip cycle and on every 18th push the frame sample.

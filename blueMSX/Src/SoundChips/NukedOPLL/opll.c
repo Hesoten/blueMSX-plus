@@ -1,5 +1,7 @@
 /*
  * Copyright (C) 2019-2023 Nuke.YKT
+ * Modified 2026 by Hesoten for blueMSX+ fork.
+ * See https://github.com/Hesoten/blueMSX-plus for change history.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -559,23 +561,27 @@ static void OPLL_PhaseCalcIncrement(opll_t *chip) {
     chip->pg_inc = (freq * pg_multi[chip->c_multi]) >> 1;
 }
 
-static void OPLL_EnvelopeKSLTL(opll_t *chip) {
+static int32_t OPLL_KeyScale(uint32_t freq, uint32_t block, uint32_t shift) {
     int32_t ksl;
 
-    ksl = eg_ksltable[chip->c_ksl_freq]-((8-chip->c_ksl_block)<<3);
+    ksl = eg_ksltable[freq]-((8-block)<<3);
     if (ksl < 0) {
         ksl = 0;
     }
 
     ksl <<= 1;
 
-    if (chip->c_ksl) {
-        ksl = ksl >> (3-chip->c_ksl);
+    if (shift) {
+        ksl = ksl >> (3-shift);
     } else {
         ksl = 0;
     }
 
-    chip->eg_ksltl = ksl + (chip->c_tl<<1);
+    return ksl;
+}
+
+static void OPLL_EnvelopeKSLTL(opll_t *chip) {
+    chip->eg_ksltl = OPLL_KeyScale(chip->c_ksl_freq, chip->c_ksl_block, chip->c_ksl) + (chip->c_tl<<1);
 }
 
 static void OPLL_EnvelopeOutput(opll_t *chip) {
@@ -1107,4 +1113,26 @@ void OPLL_Write(opll_t *chip, uint32_t port, uint8_t data) {
         /* Address */
         chip->write_a |= 1;
     }
+}
+
+uint32_t OPLL_GetOperator(const opll_t *chip, uint32_t ch, uint32_t carrier, const opll_patch_t **patch, uint32_t *ksltl) {
+    /* Where each channel's modulator and carrier of the rhythm part find their patch. */
+    static const uint8_t drums[3][2] = {
+        { opll_patch_drum_0 + rm_num_bd0, opll_patch_drum_0 + rm_num_bd1 },
+        { opll_patch_drum_0 + rm_num_hh,  opll_patch_drum_0 + rm_num_sd },
+        { opll_patch_drum_0 + rm_num_tom, opll_patch_drum_0 + rm_num_tc }
+    };
+    uint32_t tl, i;
+    uint32_t drum = (chip->rhythm & 0x20) && ch >= 6;
+
+    if (drum) {
+        *patch = &chip->patchrom[drums[ch-6][carrier]];
+    } else {
+        *patch = chip->inst[ch] ? &chip->patchrom[opll_patch_1 + chip->inst[ch] - 1] : &chip->patch;
+    }
+    tl = carrier ? chip->vol[ch]<<2 : drum && ch > 6 ? chip->inst[ch]<<2 : (*patch)->tl;
+    *ksltl = OPLL_KeyScale(chip->fnum[ch]>>5, chip->block[ch], (*patch)->ksl[carrier]) + (tl<<1);
+    for (i = 0; i < 17 && (ch_offset[i] != ch || ((i+1)/3 & 1) != carrier); i++) {
+    }
+    return i;
 }

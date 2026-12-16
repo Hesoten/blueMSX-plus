@@ -24,6 +24,7 @@
 #ifndef Y8950_BACKEND_BASE_H
 #define Y8950_BACKEND_BASE_H
 
+#include <string.h>
 #include "../Common/MsxTypes.h"
 
 class Y8950BackendBase
@@ -49,6 +50,22 @@ public:
     /* Detailed mixer: per-voice gain and levels, taken only by the engine
     ** that is heard (active). Returns false if this engine cannot. */
     virtual bool   setVoices(struct MixerVoices*, bool) { return false; }
+
+    /* For the tool windows: envelopes and key scaling of the 18 operators, and where the ADPCM plays. Returns
+    ** half the swing of an FM channel at full volume, in the samples given to the mixer. */
+    virtual float  readOperators(struct SoundFmState&, struct SoundAdpcmState&) const { return 0; }
+
+    /* Copies up to count bytes of the sample memory; returns how many there are. */
+    virtual UInt32 readSamples(UInt32 address, UInt8* dst, UInt32 count)
+    {
+        UInt32 size = 0;
+        const UInt8* ram = getAdpcmRam(&size);
+        count = ram == NULL || address >= size ? 0 : count < size - address ? count : size - address;
+        if (count > 0) {
+            memcpy(dst, ram + address, count);
+        }
+        return count;
+    }
 
     /* True iff loadState() found this backend's own chip-dump section. */
     bool lastLoadHadOwnState() const { return loadHadOwnState_; }

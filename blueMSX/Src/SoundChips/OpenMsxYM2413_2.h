@@ -67,6 +67,10 @@ public:
     ** that is heard (active). Returns false if this engine cannot. */
     virtual bool setVoices(struct MixerVoices*, bool) { return false; }
 
+    /* For the tool windows: fills the operators and the feedback. Returns half the swing of an FM
+    ** channel at full volume, in the samples given to the mixer. */
+    virtual float readOperators(struct SoundOpllState&) const { return 0; }
+
     /* False when the last loadState() found no section of this engine's own. */
     bool lastLoadHadOwnState() const { return loadHadOwnState_; }
 
@@ -254,6 +258,7 @@ public:
     virtual void saveState();
 
     virtual bool setVoices(struct MixerVoices* voices, bool active);
+    virtual float readOperators(struct SoundOpllState& out) const;
 
 private:
 	inline int calcSample();

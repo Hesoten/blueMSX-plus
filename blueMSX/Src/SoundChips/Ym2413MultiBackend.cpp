@@ -231,6 +231,12 @@ bool Ym2413MultiBackend::setVoices(struct MixerVoices* v, bool /*active*/)
     return true;
 }
 
+float Ym2413MultiBackend::readOperators(SoundOpllState& out) const
+{
+    const OpenYM2413Base* heard = backends[g_ym2413Active];
+    return heard ? heard->readOperators(out) : 0;
+}
+
 void Ym2413MultiBackend::setSampleRate(int sampleRate, int oversampling)
 {
     for (int i = 0; i < YM2413_BACKEND_COUNT; i++) {

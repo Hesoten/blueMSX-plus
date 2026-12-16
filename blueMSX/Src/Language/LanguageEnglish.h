@@ -306,6 +306,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Input Editor"; 
     ls->menuToolsMixer          = "Sound Mixer";
     ls->menuToolsMixerDetailed  = "Detailed Mixer";
+    ls->menuToolsAudioViewer    = "Audio Viewer";
     ls->menuToolsVdpViewer      = "VDP Viewer";
     ls->menuToolsControlDeck    = "Control Deck";
     ls->menuToolsLoadMemory     = "Load Memory";

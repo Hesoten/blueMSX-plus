@@ -54,12 +54,15 @@ public:
     int  calcSample();
     void sync(EmuTime time);
     void resetStatus();
+    void readState(struct SoundAdpcmState& out) const;
     
     /* blueMSX addition: see OpenMsxY8950Latest.h for the savestate scheme. */
     void blueMsxSaveStateImpl(::SaveState* state);
     void blueMsxLoadStateImpl(::SaveState* state);
     void blueMsxCopyRamFrom(const uint8_t* src, unsigned len);
     void blueMsxCopyRamTo(uint8_t* dst, unsigned len) const;
+    /* Copies up to count bytes; returns how many there are. */
+    UInt32 blueMsxRead(UInt32 address, UInt8* dst, UInt32 count) const;
     unsigned blueMsxRamSize() const;
 
 private:

@@ -468,7 +468,7 @@ void Sp3Panel::header(const VdpDebugState* s)
     size_t al = 0;
     for (int i = 0; i < n && al < sizeof(all); i++) al += (size_t)textf(all + al, sizeof(all) - al, "%s%s", i ? "\n" : "", notes[i]);
     ui::TextFitItem(line, t.caution, n == 1);
-    if (n > 1 && ImGui::IsItemHovered()) parts::steadyTooltip(notesTip, ImGui::GetID("##sp3notes"), all);
+    if (n > 1 && ImGui::IsItemHovered()) ui::SteadyTooltip(notesTip, ImGui::GetID("##sp3notes"), all);
 }
 
 /* A part's size at zoom N, its title included. */
@@ -761,7 +761,7 @@ void Sp3Panel::drawAttrs(Focus& f, ImVec2 at, int N, float partW)
             if (ImGui::IsItemHovered()) {
                 char tip[256];
                 stateText(n, tip, sizeof(tip));
-                parts::steadyTooltip(tileTip, ImGui::GetItemID(), tip);
+                ui::SteadyTooltip(tileTip, ImGui::GetItemID(), tip);
                 hotNext = n;
                 spriteStatus(n, false);
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) pinPlane(n, f);

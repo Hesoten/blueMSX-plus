@@ -29,6 +29,7 @@
 #include "Y8960Pan.h"
 #include "romMapperY8960.h"
 #include "SaveState.h"
+#include "SoundOpl.h"
 #include "DebugDeviceManager.h"
 #include "Language.h"
 #include <stdlib.h>
@@ -60,6 +61,7 @@ struct Y8960OpllexChip {
     MixerVoices*  voices;           /* lent by the mixer; NULL leaves the channels alone */
     Int32         voicesActive;     /* gains to apply, read once per update */
     Int32         voicesMetered;    /* levels to sum, likewise */
+    UInt8         keyOns[14];       /* for the tool windows */
     Int32         buffer[AUDIO_STEREO_BUFFER_SIZE];
 };
 
@@ -102,6 +104,10 @@ static Int32* y8960OpllexSync(void* ref, UInt32 count)
         chip->voices->scale = (float)gain / (Y8960_OPLLEX_VOLUME_DIV * Y8960_GAIN_ONE);
         /* Rhythm mode takes FM 7-9; without it the rhythm voices are idle. */
         chip->voices->idle  = chip->opll->rhythm_mode ? 0x1C0u : 0x3E00u;
+        for (i = 0; i < 14; i++) {
+            mixerVoiceSides(chip->voices, (int)i, chip->opll->pan[i] & 2 ? chip->opll->pan_fine[i][0] : 0,
+                            chip->opll->pan[i] & 1 ? chip->opll->pan_fine[i][1] : 0);
+        }
     }
     Y8960OPLL_setVoiceHook(chip->opll, mixerVoicesWanted(chip->voices) ? voiceHook : NULL, chip);
     for (i = 0; i < count; i++) {
@@ -121,6 +127,52 @@ static void y8960OpllexSetSampleRate(void* ref, UInt32 rate)
     Y8960OPLL_setRate(chip->opll, rate);
 }
 
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    /* In the engine's order: attack, decay, sustain, release, the damping before an attack. */
+    static const UInt8 stages[5] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE, SOUND_RELEASE };
+    Y8960OpllexChip* chip = (Y8960OpllexChip*)ref;
+    SoundOpllState* out = &dst->opll;
+    int i;
+
+    memcpy(out->regs, chip->opll->reg, sizeof(out->regs));
+    memcpy(out->keyOns, chip->keyOns, sizeof(out->keyOns));
+    out->panned = 1;
+    for (i = 0; i < 18; i++) {
+        const Y8960OPLL_SLOT*  slot  = &chip->opll->slot[i];
+        const Y8960OPLL_PATCH* patch = slot->patch;
+        SoundOperator* op = &out->op[i / 2][i % 2];
+        op->ar = (UInt8)patch->AR;
+        op->dr = (UInt8)patch->DR;
+        op->sl = (UInt8)patch->SL;
+        op->rr = (UInt8)patch->RR;
+        op->multi     = (UInt8)patch->ML;
+        op->wave      = (UInt8)patch->WS;
+        op->sustained = (UInt8)patch->EG;
+        op->envelope  = slot->eg_out < 127 ? (UInt8)slot->eg_out : 127;
+        op->total     = slot->tll < 255 ? (UInt8)slot->tll : 255;
+        op->stage     = slot->eg_state < 5 && slot->eg_out < 124 ? stages[slot->eg_state] : SOUND_OFF;
+        op->envelopeEnd = op->envelope;
+        op->stageEnd    = op->stage;
+        if (i % 2 == 0) {
+            out->feedback[i / 2] = (UInt8)patch->FB;
+            out->pan[i / 2]      = y8960PanShown(chip->opll->reg[Y8960OPLL_PAN_REG_BASE + i / 2]);
+            out->bank[i / 2]     = chip->opll->reg[Y8960OPLL_BANK_REG_BASE + i / 2] & 3;
+        }
+    }
+    dst->voiceFull = 2042;
+    return SOUND_PART_OPLL;
+}
+
+/* Counts the keys that go down with this write, also through a mirror address. */
+static void countKeys(Y8960OpllexChip* chip, UInt8 address, UInt8 data)
+{
+    if (address >= 0x10 && address < 0x40 && (address & 0x0f) >= 9) address -= 9;
+    if (address < Y8960OPLL_REG_COUNT) {
+        soundOpllKeyOns(chip->keyOns, address, chip->opll->reg[address], data);
+    }
+}
+
 void y8960OpllexReset(Y8960OpllexChip* chip)
 {
     Y8960OPLL_reset(chip->opll);
@@ -136,6 +188,7 @@ void y8960OpllexWriteData(Y8960OpllexChip* chip, UInt8 data)
 {
     mixerSync(chip->mixer);
 
+    countKeys(chip, chip->address, data);
     Y8960OPLL_writeReg(chip->opll, chip->address, data);
 }
 
@@ -406,6 +459,7 @@ Y8960OpllexChip* y8960OpllexCreate(Mixer* mixer, const char* name,
     chip->handle      = mixerRegisterChannel(mixer, MIXER_CHANNEL_Y8960, 1,
                                              y8960OpllexSync, y8960OpllexSetSampleRate, chip);
     chip->voices      = mixerAttachVoices(mixer, chip->handle, 14, voiceNames, 1.0f);
+    mixerSetStateCallback(mixer, chip->handle, readState);
     chip->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, name, &dbgCallbacks, chip);
 
     y8960OpllexReset(chip);

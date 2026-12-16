@@ -33,6 +33,7 @@
 ******************************************************************************
 */
 #include <windows.h>
+#include <windowsx.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <math.h>
@@ -63,7 +64,19 @@ extern "C" {
 ** 16 ms timer fires every other tick. Ask for the shortest timer and skip
 ** ticks that come sooner than this instead. */
 #define FRAME_MIN_MS    14
+/* While sizing, frames come as fast as the display shows them, but may take no more than one part in
+** SIZING_SHARE of the time, down to a frame every SIZING_MIN_MS. */
 #define SIZING_MIN_MS   50
+#define SIZING_SHARE    2
+
+static double nowMs()
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    return now.QuadPart * 1000.0 / freq.QuadPart;
+}
 
 /* All that decides how a tooltip outside the window looks. */
 struct TipLook {
@@ -93,7 +106,9 @@ struct ImGuiToolWindow {
     ID3D11RenderTargetView* targetView;
     UINT                    bufferW, bufferH;
     bool                    resizePending; /* check the buffers against the client at the next frame */
-    bool                    sizing;        /* inside the move/size loop */
+    bool                    inLoop;        /* inside the move/size loop */
+    bool                    sizing;        /* and moved or sized in it */
+    double                  frameMs;       /* ms the last frames took; after a long one it falls back gradually */
     bool                    inFrame;       /* a modal loop inside draw must not start another */
     bool                    closePending;  /* closing inside draw waits for the frame to end */
     bool                    closing;       /* DestroyWindow has been asked for */
@@ -108,7 +123,10 @@ struct ImGuiToolWindow {
     bool                    placing;       /* opened: moves and sizes go to desc.placement */
     int                     fitW, fitH;    /* FIT_CONTENT: client size the last frame asked for */
     bool                    hiddenWithMain; /* NO_ACTIVATE: hidden while the main window is minimised */
-    ULONGLONG               lastFrame;
+    ULONGLONG               lastTick;      /* GetTickCount64 as the last frame began */
+    double                  lastFrame;     /* the same as nowMs */
+    HMONITOR                sizingOn;      /* while sizing: the display it is on, and the time between two of its pictures */
+    double                  displayMs;
     /* TIPS_OUTSIDE: the tooltip window, what this frame asked it to show, what the copy
     ** read back from the GPU holds and what is on screen. */
     HWND                    tipHwnd;
@@ -315,7 +333,7 @@ static float emRatio(const FontFile* f, float fallback)
     return upem && asc > desc ? (float)(asc - desc) / upem : fallback;
 }
 
-/* f with face jpNo of jp merged in for Japanese. */
+/* f with face jpNo of jp merged in for Japanese, in the current context's atlas, which only borrows the bytes. */
 static ImFont* addThemedFont(const FontFile* f, const char* name, float size, const FontFile* jp, int jpNo,
                              const char* jpName)
 {
@@ -338,13 +356,15 @@ static ImFont* addThemedFont(const FontFile* f, const char* name, float size, co
     return font;
 }
 
-/* Segoe UI for text, Semibold for headings and Cascadia Mono for numbers,
+/* Segoe UI for text, Semibold or Bold for headings and Cascadia Mono for numbers,
 ** each with Japanese of the same weight merged in. The body comes first: ImGui's default. */
 static void loadThemedFonts(ImGuiToolWindow* w)
 {
     readThemedFonts();
+    bool bold = (w->desc.flags & IMGUI_TOOL_BOLD_STRONG) && fontMain.data;
+    const FontFile* strong = bold ? &fontMain : fontStrong.data ? &fontStrong : &fontBody;
     w->fontEm[UI_FONT_BODY]   = emRatio(&fontBody, 1.33f);
-    w->fontEm[UI_FONT_STRONG] = emRatio(fontStrong.data ? &fontStrong : &fontBody, 1.33f);
+    w->fontEm[UI_FONT_STRONG] = emRatio(strong, 1.33f);
     w->fontEm[UI_FONT_MONO]   = emRatio(&fontMono, 1.17f);
     w->fonts[UI_FONT_BODY]   = addThemedFont(&fontBody, "segoeui.ttf", 14 * w->fontEm[UI_FONT_BODY], &fontJpBody, fontJpBodyNo,
                                              fontJpBodyName);
@@ -352,8 +372,8 @@ static void loadThemedFonts(ImGuiToolWindow* w)
         w->fonts[UI_FONT_BODY] = ImGui::GetIO().Fonts->AddFontDefault();
         w->fontEm[UI_FONT_BODY] = w->fontEm[UI_FONT_STRONG] = 13.0f / 14;
     }
-    w->fonts[UI_FONT_STRONG] = addThemedFont(&fontStrong, "seguisb.ttf", 14 * w->fontEm[UI_FONT_STRONG], &fontJp, fontJpStrongNo,
-                                             fontJpName);
+    w->fonts[UI_FONT_STRONG] = addThemedFont(bold ? &fontMain : &fontStrong, bold ? fontMainName : "seguisb.ttf",
+                                             14 * w->fontEm[UI_FONT_STRONG], &fontJp, bold ? fontJpNo : fontJpStrongNo, fontJpName);
     w->fonts[UI_FONT_MONO]   = addThemedFont(&fontMono, fontMonoName, 13 * w->fontEm[UI_FONT_MONO], &fontJpBody, fontJpBodyNo,
                                              fontJpBodyName);
     if (w->fonts[UI_FONT_STRONG] == NULL) {
@@ -368,32 +388,6 @@ static void loadThemedFonts(ImGuiToolWindow* w)
     static const FontFile none = { NULL, 0 };
     w->fontEm[UI_FONT_ICON] = emRatio(&fontIcon, 1.0f);
     w->fonts[UI_FONT_ICON]  = addThemedFont(&fontIcon, fontIconName, 16 * w->fontEm[UI_FONT_ICON], &none, 0, "");
-}
-
-/* Into the current context's atlas, which only borrows the bytes. */
-static void loadFonts()
-{
-    ImGuiIO& io = ImGui::GetIO();
-    readFonts();
-
-    ImFont* font = NULL;
-    if (fontMain.data) {
-        ImFontConfig cfg;
-        cfg.FontDataOwnedByAtlas = false;
-        lstrcpynA(cfg.Name, fontMainName, IM_COUNTOF(cfg.Name));
-        font = io.Fonts->AddFontFromMemoryTTF(fontMain.data, fontMain.size, 15.0f, &cfg);
-    }
-    if (font == NULL) {
-        io.Fonts->AddFontDefault();
-    }
-    if (fontJp.data) {
-        ImFontConfig jp;
-        jp.MergeMode = true;
-        jp.FontNo    = fontJpNo;
-        jp.FontDataOwnedByAtlas = false;
-        lstrcpynA(jp.Name, fontJpName, IM_COUNTOF(jp.Name));
-        io.Fonts->AddFontFromMemoryTTF(fontJp.data, fontJp.size, 15.0f, &jp);
-    }
 }
 
 static bool createDevice()
@@ -451,6 +445,21 @@ static void releaseSwapChain(ImGuiToolWindow* w)
     if (w->swapChain)  { w->swapChain->Release();  w->swapChain = NULL; }
 }
 
+/* While the window is sized, the buffers are made larger than it and kept, as growing them stalls. The part outside
+** the window is not shown. */
+static void roomAhead(const ImGuiToolWindow* w, UINT* bw, UINT* bh)
+{
+    const UINT MOST = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+    if (*bw <= w->bufferW && *bh <= w->bufferH) {
+        *bw = w->bufferW;
+        *bh = w->bufferH;
+        return;
+    }
+    UINT aheadW = *bw + *bw / 4, aheadH = *bh + *bh / 4;
+    *bw = max(w->bufferW, min(aheadW, MOST));
+    *bh = max(w->bufferH, min(aheadH, MOST));
+}
+
 static void bufferSizeFor(HWND wnd, UINT* w, UINT* h)
 {
     RECT client = { 0, 0, 0, 0 };
@@ -505,30 +514,20 @@ static void applyDpi(ImGuiToolWindow* w, float scale)
     style = w->baseStyle;
     style.ScaleAllSizes(scale * w->zoom);
     style.FontScaleDpi = scale * w->zoom;
-    if (!(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK)) {
-        /* ScaleAllSizes truncates and ImGui rounds the font size; controls
-        ** must be Px(24) high exactly, so an odd remainder keeps its half. */
-        float s = scale * w->zoom;
-        float font = floorf(14 * w->fontEm[UI_FONT_BODY] * s + 0.5f);
-        style.FramePadding.y = (floorf(24 * s + 0.5f) - font) / 2;
-    }
+    /* ScaleAllSizes truncates and ImGui rounds the font size; controls
+    ** must be Px(24) high exactly, so an odd remainder keeps its half. */
+    float s = scale * w->zoom;
+    float font = floorf(14 * w->fontEm[UI_FONT_BODY] * s + 0.5f);
+    style.FramePadding.y = (floorf(24 * s + 0.5f) - font) / 2;
 }
 
 /* Runs with the window's context current, whose style starts as ImGui's dark one. */
 static void buildBaseStyle(ImGuiToolWindow* w)
 {
     w->themeDirty = false;
-    if (w->desc.flags & IMGUI_TOOL_ALWAYS_DARK) {
-        ImGuiStyle style;
-        w->dark = true;
-        ImGui::StyleColorsDark(&style);
-        w->baseStyle = style;
-    }
-    else {
-        w->dark = imguiThemeIsDark();
-        imguiThemeBuildTokens(&w->tokens, w->dark, imguiThemeReadAccent(w->dark));
-        imguiThemeBuildStyle(&w->baseStyle, w->tokens, 14 * w->fontEm[UI_FONT_BODY]);
-    }
+    w->dark = imguiThemeIsDark();
+    imguiThemeBuildTokens(&w->tokens, w->dark, imguiThemeReadAccent(w->dark));
+    imguiThemeBuildStyle(&w->baseStyle, w->tokens, 14 * w->fontEm[UI_FONT_BODY]);
 }
 
 /* A window opens again at the zoom it was closed with, for the process lifetime. */
@@ -968,10 +967,7 @@ static void updateTip(ImGuiToolWindow* w)
         }
     }
     float depth = 0, drop = 0;
-    bool  framed = !(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK);
-    if (framed) {
-        imguiThemePopupShadow(want.scale, &depth, &drop);
-    }
+    imguiThemePopupShadow(want.scale, &depth, &drop);
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
     float room = GetMonitorInfoW(MonitorFromWindow(w->hwnd, MONITOR_DEFAULTTONEAREST), &mi)
@@ -995,9 +991,7 @@ static void updateTip(ImGuiToolWindow* w)
     dl->PushClipRect(ImVec2(0, 0), ImVec2((float)w->tipW, (float)w->tipH), false);
     dl->AddRectFilled(a, b, want.bg, style.WindowRounding);
     dl->AddText(want.font, want.size, ImVec2(floorf(a.x + style.WindowPadding.x), floorf(a.y + style.WindowPadding.y)), want.fg, want.text, NULL, wrap);
-    if (framed) {
-        imguiThemeDrawPopupFrame(dl, a, b, style.WindowRounding, w->dark, want.scale);
-    }
+    imguiThemeDrawPopupFrame(dl, a, b, style.WindowRounding, w->dark, want.scale);
     w->tipList = dl;
     w->tipPend = want;
     w->tipPending = false;
@@ -1181,10 +1175,18 @@ static void renderFrame(ImGuiToolWindow* w)
         UINT bw, bh;
         w->resizePending = false;
         bufferSizeFor(w->hwnd, &bw, &bh);
+        if (w->sizing) {
+            roomAhead(w, &bw, &bh);
+        }
         if (bw != w->bufferW || bh != w->bufferH) {
             deviceContext->OMSetRenderTargets(0, NULL, NULL);
             if (w->targetView) { w->targetView->Release(); w->targetView = NULL; }
             HRESULT hr = w->swapChain->ResizeBuffers(0, bw, bh, DXGI_FORMAT_UNKNOWN, 0);
+            if (FAILED(hr) && !deviceLost(hr) && w->sizing) {
+                /* The larger buffers could not be made: use the window's own size. */
+                bufferSizeFor(w->hwnd, &bw, &bh);
+                hr = w->swapChain->ResizeBuffers(0, bw, bh, DXGI_FORMAT_UNKNOWN, 0);
+            }
             if (FAILED(hr)) {
                 hideTip(w);
                 if (deviceLost(hr)) onDeviceLost();
@@ -1207,7 +1209,8 @@ static void renderFrame(ImGuiToolWindow* w)
         hideTip(w);
         return;
     }
-    w->lastFrame = GetTickCount64();
+    w->lastTick  = GetTickCount64();
+    w->lastFrame = nowMs();
     /* A covered window still costs a frame; ask first and skip it. */
     HRESULT hr = w->swapChain->Present(0, DXGI_PRESENT_TEST);
     if (deviceLost(hr)) {
@@ -1309,12 +1312,64 @@ static void renderFrame(ImGuiToolWindow* w)
     }
 }
 
-/* A frame unless the last one was too recent; the timer catches up. While
-** the window is being sized, fewer: each frame there resizes the buffers. */
+/* How long until the next frame may begin. Other than while sizing it counts the ticks the timer comes with: by a finer
+** clock, a frame that began late would make the next tick come too soon and be skipped. */
+static double untilFrame(const ImGuiToolWindow* w)
+{
+    if (!w->sizing) {
+        return FRAME_MIN_MS - (double)(GetTickCount64() - w->lastTick);
+    }
+    return w->lastFrame + fmin(fmax(w->frameMs * SIZING_SHARE, w->displayMs), SIZING_MIN_MS) - nowMs();
+}
+
+static void noteDisplay(ImGuiToolWindow* w)
+{
+    HMONITOR on = MonitorFromWindow(w->hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW mon = {};
+    DEVMODEW mode = {};
+    if (on == w->sizingOn) {
+        return;
+    }
+    mon.cbSize   = sizeof(mon);
+    mode.dmSize  = sizeof(mode);
+    w->sizingOn  = on;
+    w->displayMs = 1000.0 / 60;
+    if (GetMonitorInfoW(on, &mon) && EnumDisplaySettingsW(mon.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency >= 30) {
+        w->displayMs = 1000.0 / mode.dmDisplayFrequency;
+    }
+}
+
+static void drawNow(ImGuiToolWindow* w)
+{
+    double start = nowMs();
+    HWND   wnd = w->hwnd;
+    renderFrame(w);
+    /* The frame may have closed the window and freed w. */
+    w = (ImGuiToolWindow*)(IsWindow(wnd) ? GetWindowLongPtrW(wnd, GWLP_USERDATA) : 0);
+    if (w != NULL) {
+        w->frameMs = fmax(nowMs() - start, w->frameMs * 0.6);
+    }
+}
+
+/* A frame unless the last one was too recent; the timer, or while sizing WM_PAINT, catches up. */
 static void drawSoon(ImGuiToolWindow* w)
 {
-    if (GetTickCount64() - w->lastFrame >= (w->sizing ? SIZING_MIN_MS : FRAME_MIN_MS)) {
-        renderFrame(w);
+    if (untilFrame(w) <= 0) {
+        drawNow(w);
+    }
+}
+
+/* The size loop keeps this thread from acking the emulator's frames, so let it run unsynchronised meanwhile, as a modal
+** dialog does. Only from the first real step on: a press on the title bar enters the loop too. */
+static void beginSizing(ImGuiToolWindow* w)
+{
+    if (w->inLoop && !w->sizing) {
+        w->sizing   = true;
+        w->sizingOn = NULL;
+        enterModalLoop();
+    }
+    if (w->sizing) {
+        noteDisplay(w);
     }
 }
 
@@ -1433,38 +1488,62 @@ static LRESULT CALLBACK wndProc(HWND wnd, UINT msg, WPARAM wParam, LPARAM lParam
 
     switch (msg) {
     case WM_MOVE:
-        if (w->sizing) archPumpEmuDisplay();
         notePlacement(w);
+        beginSizing(w);
+        if (w->sizing) archPumpEmuDisplay();
         break;
 
     case WM_SIZE:
-        if (w->sizing) archPumpEmuDisplay();
         notePlacement(w);
+        beginSizing(w);
         if (w->swapChain && wParam != SIZE_MINIMIZED) {
             /* Draw soon: until then the old frame shows at its own size. */
             w->resizePending = true;
             drawSoon(w);
+            if (IsWindow(wnd) && w->sizing) {
+                if (w->resizePending) InvalidateRect(wnd, NULL, FALSE);
+                archPumpEmuDisplay();
+            }
         }
         return 0;
 
     case WM_PAINT:
-        drawSoon(w);
+        if (w->sizing && w->resizePending) {
+            /* With no other message waiting, the old size stays until the next frame is due, and then it is drawn; a
+            ** message that arrives first ends the wait, and this runs again. */
+            double left = untilFrame(w);
+            if (left > 0 && MsgWaitForMultipleObjectsEx(0, NULL, (DWORD)ceil(left), QS_INPUT | QS_POSTMESSAGE | QS_SENDMESSAGE,
+                                                        MWMO_INPUTAVAILABLE) != WAIT_TIMEOUT) {
+                return 0;
+            }
+            /* The wait can end a little early. */
+            drawNow(w);
+        }
+        else {
+            drawSoon(w);
+        }
         ValidateRect(wnd, NULL);
         return 0;
 
-    /* The size loop keeps this thread from acking the emulator's frames, so let it
-    ** run unsynchronised meanwhile, as a modal dialog does. The main window's timer
-    ** starves behind the drag, so each move, size and frame tick here draws its frame. */
+    /* The main window's timer starves behind the drag, so each move, size and frame tick in the loop draws its frame. */
     case WM_ENTERSIZEMOVE:
-        if (!w->sizing) {
-            w->sizing = true;
-            enterModalLoop();
+        w->inLoop = true;
+        break;
+
+    case WM_NCLBUTTONDOWN:
+        if (wParam == HTCAPTION) {
+            /* The system waits for a move before it starts the loop, up to half a second with nothing drawn. */
+            POINT p = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScreenToClient(wnd, &p);
+            PostMessageW(wnd, WM_MOUSEMOVE, 0, MAKELPARAM(p.x, p.y));
         }
         break;
 
     case WM_EXITSIZEMOVE:
+        w->inLoop = false;
         if (w->sizing) {
             w->sizing = false;
+            w->resizePending = true;    /* the buffers back to the size */
             exitDialogShow();
         }
         renderFrame(w);
@@ -1487,7 +1566,7 @@ static LRESULT CALLBACK wndProc(HWND wnd, UINT msg, WPARAM wParam, LPARAM lParam
 
     case WM_TIMER:
         if (wParam == FRAME_TIMER_ID) {
-            if (w->sizing) archPumpEmuDisplay();
+            if (w->inLoop) archPumpEmuDisplay();
             drawSoon(w);
         }
         return 0;
@@ -1525,9 +1604,7 @@ static LRESULT CALLBACK wndProc(HWND wnd, UINT msg, WPARAM wParam, LPARAM lParam
         if (lParam && lstrcmpW((const wchar_t*)lParam, L"ImmersiveColorSet") == 0) {
             win32InvalidateDarkModeCache();
             win32CommonApplyDarkTitle(wnd);
-            if (!(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK)) {
-                w->themeDirty = true;
-            }
+            w->themeDirty = true;
         }
         break;
 
@@ -1569,9 +1646,17 @@ extern "C" void imguiToolClose(ImGuiToolWindow* w)
     }
 }
 
+static bool appExiting;     /* never cleared */
+
+extern "C" void imguiToolAppExit(void)
+{
+    appExiting = true;
+}
+
 extern "C" void imguiToolCloseAll(void)
 {
     ImGuiToolWindow* w;
+    appExiting = true;
     for (;;) {
         for (w = windows; w; w = w->next) {
             if (!w->destroyed && !w->closing && !w->closePending) {
@@ -1608,6 +1693,11 @@ extern "C" void imguiToolMainMinimized(int minimized)
 extern "C" int imguiToolLostDevice(ImGuiToolWindow* w)
 {
     return w != NULL && w->lostDevice;
+}
+
+extern "C" int imguiToolClosedByUser(ImGuiToolWindow* w)
+{
+    return w != NULL && !w->lostDevice && !appExiting;
 }
 
 extern "C" float imguiToolScale(ImGuiToolWindow* w)
@@ -1650,7 +1740,7 @@ bool imguiHostIsDark(ImGuiToolWindow* w)
 
 const UiTokens* imguiHostTokens(ImGuiToolWindow* w)
 {
-    return w && !(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK) ? &w->tokens : NULL;
+    return w ? &w->tokens : NULL;
 }
 
 ImFont* imguiHostFont(ImGuiToolWindow* w, UiFont role)
@@ -1685,7 +1775,7 @@ static bool registerClass()
 static void decoratePopups(ImGuiContext* ctx, ImGuiContextHook* hook)
 {
     ImGuiToolWindow* w = (ImGuiToolWindow*)hook->UserData;
-    if (!(w->desc.flags & IMGUI_TOOL_ALWAYS_DARK)) imguiThemeDecoratePopups(ctx, w->dark, w->dpiScale * w->appliedZoom);
+    imguiThemeDecoratePopups(ctx, w->dark, w->dpiScale * w->appliedZoom);
 }
 
 /* Undoes a window that failed to open, without telling its owner. */
@@ -1864,19 +1954,9 @@ extern "C" ImGuiToolWindow* imguiToolOpen(const ImGuiToolDesc* desc)
     hook.Callback = decoratePopups;
     hook.UserData = w;
     ImGui::AddContextHook(w->ctx, &hook);
-    if (w->desc.flags & IMGUI_TOOL_ALWAYS_DARK) {
-        buildBaseStyle(w);
-        loadFonts();
-        for (int i = 0; i < UI_FONT_COUNT; i++) {
-            w->fonts[i] = i == UI_FONT_ICON ? NULL : io.Fonts->Fonts[0];
-            w->fontEm[i] = 1.0f;
-        }
-    }
-    else {
-        /* The style's control height follows the body font's. */
-        loadThemedFonts(w);
-        buildBaseStyle(w);
-    }
+    /* The style's control height follows the body font's. */
+    loadThemedFonts(w);
+    buildBaseStyle(w);
     ImGui_ImplWin32_Init(wnd);
     ImGui_ImplDX11_Init(device, deviceContext);
     applyDpi(w, ImGui_ImplWin32_GetDpiScaleForHwnd(wnd));

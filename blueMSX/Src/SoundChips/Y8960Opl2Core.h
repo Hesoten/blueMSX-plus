@@ -66,6 +66,8 @@ extern "C" {
 ** member-function signatures below resolve to ::SaveState rather than
 ** openmsx::SaveState (which would otherwise be an unrelated type). */
 struct SaveState;
+struct SoundFmState;
+struct SoundAdpcmState;
 
 namespace y8960opl2 {
 
@@ -376,6 +378,10 @@ public:
     ** by its pan register (F6h-FEh, FFh for the ADPCM); with voices, apply
     ** their gains before the pans and meter each channel as well. */
     void generateStereo(int32_t* out, unsigned num, struct MixerVoices* voices = NULL);
+
+    /* For the tool windows: envelopes and key scaling of the 18 operators, and where the ADPCM plays. Returns half
+    ** the swing of a channel at full volume. */
+    float readState(struct SoundFmState& fm, struct SoundAdpcmState& pcm) const;
 
     using ResampledSoundDevice::setVolume;
     using ResampledSoundDevice::getName;

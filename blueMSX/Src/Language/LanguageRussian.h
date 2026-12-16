@@ -306,6 +306,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Настройка контроллеров / клавиатуры"; 
     ls->menuToolsMixer          = "Эквалайзер";
     ls->menuToolsMixerDetailed  = "Подробный микшер";
+    ls->menuToolsAudioViewer    = "Просмотр звука";
     ls->menuToolsVdpViewer      = "Просмотр VDP";
     ls->menuToolsControlDeck    = "Управление эмуляцией";
     ls->menuToolsLoadMemory     = "Загрузить память";

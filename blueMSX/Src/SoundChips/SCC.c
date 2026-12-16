@@ -32,6 +32,7 @@
 #include "Board.h"
 #include "SaveState.h"
 #include "DebugDeviceManager.h"
+#include "SoundState.h"
 #include "Language.h"
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +90,7 @@ static const char* const sccVoiceNames[5] = { "1", "2", "3", "4", "5" };
 
 #define SCC_TICK (boardFrequency() / 3579545)
 #define SCC_PAN_ONE 4096
+#define SCC_LEVEL 400
 
 static UInt32 sccEffectivePeriod(UInt32 period, UInt8 deformReg)
 {
@@ -423,6 +425,24 @@ static void getDebugInfo(SCC* scc, DbgDevice* dbgDevice)
     dbgRegisterBankAddRegister(regBank, 11, "DEFORM", 8, scc->deformReg);
 }
 
+UInt32 sccReadState(void* ref, SoundChipState* dst)
+{
+    SCC* from = (SCC*)ref;
+    SoundSccState* scc = &dst->scc;
+    int channel;
+
+    memcpy(scc->wave, from->wave, sizeof(scc->wave));
+    for (channel = 0; channel < 5; channel++) {
+        scc->period[channel] = (UInt16)from->effPeriod[channel];
+        scc->volume[channel] = (UInt8)from->volume[channel];
+    }
+    scc->enable   = from->enable;
+    scc->ownWave5 = from->mode == SCC_PLUS;
+    scc->sccPlus  = from->mode != SCC_REAL;
+    dst->voiceFull = SCC_LEVEL * 120.0f;    /* 128 * 15 / 16 */
+    return SOUND_PART_SCC;
+}
+
 static SCC* sccCreateAs(Mixer* mixer, int stereo, const char* name)
 {
     DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
@@ -447,6 +467,7 @@ static SCC* sccCreateAs(Mixer* mixer, int stereo, const char* name)
         scc->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_SCC, 0, sccSync, NULL, scc);
         /* The FIR after the sum passes the level through unchanged. */
         sccAttachVoices(scc, scc->handle, 1.0f);
+        mixerSetStateCallback(mixer, scc->handle, sccReadState);
     }
 
     sccRestartDeformTicks(scc);
@@ -759,6 +780,9 @@ static Int32* sccRender(SCC* scc, UInt32 count, int stereo)
     Int32  channel;
     UInt32 index;
 
+    for (channel = 0; voices != NULL && channel < 5; channel++) {
+        mixerVoiceSides(voices, channel, stereo ? scc->panGain[channel][0] : SCC_PAN_ONE, stereo ? scc->panGain[channel][1] : SCC_PAN_ONE);
+    }
     for (index = 0; index < count; index++) {
         Int32 masterVolume[4] = {0, 0, 0, 0};
         Int32 masterVolumeR[4] = {0, 0, 0, 0};
@@ -797,8 +821,8 @@ static Int32* sccRender(SCC* scc, UInt32 count, int stereo)
                 }
 
                 /* The chip drops the low 4 bits of each product before the sum;
-                ** 400 = 25 * 16 keeps the output level the mixer is balanced for. */
-                term = 400 * ((scc->curWave[channel] * scc->volume[channel]) >> 4);
+                ** SCC_LEVEL = 25 * 16 keeps the output level the mixer is balanced for. */
+                term = SCC_LEVEL * ((scc->curWave[channel] * scc->volume[channel]) >> 4);
                 if (voicesActive) {
                     term = (Int32)(((Int64)term * voices->gain[channel]) >> 12);
                 }

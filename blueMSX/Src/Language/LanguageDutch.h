@@ -306,6 +306,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Besturing";
     ls->menuToolsMixer          = "Geluidsmixer";
     ls->menuToolsMixerDetailed  = "Gedetailleerde geluidsmixer";
+    ls->menuToolsAudioViewer    = "Audioviewer";
     ls->menuToolsVdpViewer      = "VDP-viewer";
     ls->menuToolsControlDeck    = "Emulatiebediening";
     ls->menuToolsLoadMemory     = "Laden Geheugen";

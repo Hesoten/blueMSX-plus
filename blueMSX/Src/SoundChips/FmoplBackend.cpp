@@ -23,6 +23,7 @@
 #include "FmoplBackend.h"
 extern "C" {
 #include "SaveState.h"
+#include "SoundState.h"
 extern void* cur_chip;  /* Fmopl.c global: cached active chip pointer */
 void OPL_STATUS_SET(FM_OPL* OPL, int flag);
 }
@@ -150,6 +151,12 @@ void FmoplBackend::setSampleRate(UInt32 newRate)
     syncAdpcm();
     rate = newRate;
     armEos();
+}
+
+float FmoplBackend::readOperators(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    pcm.size = (UInt32)opl->deltat->memory_size;
+    return OPLReadState(opl, &fm, &pcm);
 }
 
 bool FmoplBackend::setVoices(struct MixerVoices* v, bool active)

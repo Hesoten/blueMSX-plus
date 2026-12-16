@@ -206,6 +206,13 @@ class YMF262 : public SoundDevice, public TimerCallback
 		// first channel), 18-22 BD, HH, SD, TOM, CYM; NULL leaves them alone.
 		void setVoices(MixerVoices* v) { voices = v; }
 
+		// For the tool windows: all but the counted keys. Returns half the swing of a
+		// channel at full volume.
+		float readState(struct SoundFmState& fm, const UInt8* drumOns) const;
+		// The output bits a channel is heard through; for a 4-op pair's first channel, those of the halves
+		// whose output is heard.
+		void outputBits(int ch, bool& left, bool& right) const;
+
 		void callback(byte flag);
 
         void loadState();

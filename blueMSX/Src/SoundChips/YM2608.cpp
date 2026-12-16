@@ -34,6 +34,7 @@
 extern "C" {
 #include "Board.h"
 #include "SaveState.h"
+#include "SoundState.h"
 }
 
 #define RHYTHM_ROM_SIZE 0x2000
@@ -132,6 +133,19 @@ public:
         }
     }
 
+    /* The sides FM 1-6, ADPCM-A 1-6 and ADPCM-B go out on, from their output bits. */
+    void voiceSides(MixerVoices* voices)
+    {
+        int v;
+
+        for (v = 0; v < 6; v++) {
+            uint32_t fm = m_fm.regs().channel_offset(v), a = ymfm::adpcm_a_registers::channel_offset(v);
+            mixerVoiceSides(voices, v, m_fm.regs().ch_output_0(fm) ? 4096 : 0, m_fm.regs().ch_output_1(fm) ? 4096 : 0);
+            mixerVoiceSides(voices, 6 + v, m_adpcm_a.regs().ch_pan_left(a) ? 4096 : 0, m_adpcm_a.regs().ch_pan_right(a) ? 4096 : 0);
+        }
+        mixerVoiceSides(voices, 12, heard.regs().pan_left() ? 4096 : 0, heard.regs().pan_right() ? 4096 : 0);
+    }
+
     /* The same sum one voice at a time, each with its gain: FM 1-6, ADPCM-A
     ** 1-6, ADPCM-B. Every part only adds into the output and a channel
     ** clamps only itself, so at unity gain the total is unchanged. */
@@ -167,6 +181,79 @@ public:
         if (metered) {
             voices->samples++;
         }
+    }
+
+    /* For the tool windows: all but the counted keys. sampleHz: FM samples a second. */
+    void readFm(SoundFmState& out, double sampleHz)
+    {
+        static const UInt8 stages[8] = { SOUND_DECAY, SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE, SOUND_RELEASE };
+        const auto& regs = m_fm.regs();
+
+        out.channels     = 6;
+        out.drums        = 6;
+        out.panned       = 1;
+        out.opm          = 1;
+        out.rhythm       = 1;
+        out.sampledDrums = 1;
+        for (int i = 0; i < 6; i++) {
+            auto*           from = m_fm.debug_channel(i);
+            SoundFmChannel& c    = out.ch[i];
+            uint32_t at = from->choffs(), freq = regs.ch_block_freq(at);
+            bool     left = regs.ch_output_0(at) != 0, right = regs.ch_output_1(at) != 0;
+
+            c.operators  = 4;
+            c.fnum       = freq & 0x7ff;
+            c.block      = (UInt8)(freq >> 11);
+            c.hz         = (float)((double)(c.fnum << c.block) / 2 * sampleHz / (1 << 20));
+            c.connection = (UInt8)regs.ch_algorithm(at);
+            c.feedback   = (UInt8)regs.ch_feedback(at);
+            c.pan        = left && right ? 0 : left ? -100 : right ? 100 : SOUND_PAN_NONE;
+            c.idle       = i >= 3 && !sixFmChannels();
+            for (int n = 0; n < 4; n++) {
+                auto*            slot  = from->debug_operator(n);
+                SoundFmOperator& op    = c.op[n];
+                uint32_t         r     = slot->opoffs(), level = slot->debug_eg_attenuation();
+
+                if (slot->debug_ssg_inverted()) level = (0x200 - level) & 0x3ff;
+                /* 0.09375 dB a step, 3 dB a step of the sustain level. */
+                op.attack    = (UInt8)(regs.op_attack_rate(r) * 63 / 31);
+                op.decay     = (UInt8)(regs.op_decay_rate(r) * 63 / 31);
+                op.fall      = (UInt8)(regs.op_sustain_rate(r) * 63 / 31);
+                op.release   = (UInt8)(regs.op_release_rate(r) * 4 + 2);
+                op.sustainDb = regs.op_sustain_level(r) == 15 ? 93 : (UInt8)(3 * regs.op_sustain_level(r));
+                op.twice     = regs.op_multiple(r) ? (UInt8)(2 * regs.op_multiple(r)) : 1;
+                op.stage     = level < 0x3ff ? stages[slot->debug_eg_state() & 7] : SOUND_OFF;
+                op.envelope  = (UInt16)(level * 3);
+                op.total     = (UInt16)(regs.op_total_level(r) * 24);
+            }
+        }
+    }
+
+    /* ymfm keeps the position to itself; its saved state has it after the registers and four other values. */
+    void readAdpcmB(SoundAdpcmState& out, double sampleHz)
+    {
+        const ymfm::adpcm_b_registers& regs = heard.regs();
+        const size_t status = ymfm::adpcm_b_registers::REGISTERS, address = status + 16;
+        int  shift = regs.rom_ram() || regs.dram_8bit() ? 5 : 2;
+        bool left = regs.pan_left() != 0, right = regs.pan_right() != 0;
+
+        saveAdpcmB(heard, heardState);
+        out.start    = regs.start() << shift;
+        out.stop     = (regs.end() << shift) + (1 << shift) - 1;
+        out.position = heardState[address] | heardState[address + 1] << 8 | heardState[address + 2] << 16;
+        out.hz       = (UInt16)(regs.delta_n() * sampleHz / 65536);
+        out.volume   = (UInt8)regs.level();
+        out.playing  = regs.execute() && !regs.record() && regs.external() && (heardState[status] & 0x10);
+        out.fed      = regs.execute() && !regs.record() && !regs.external();
+        out.pan      = left && right ? 0 : left ? -100 : right ? 100 : SOUND_PAN_NONE;
+        out.panned   = 1;
+    }
+
+    void saveSsg(std::vector<uint8_t>& to)
+    {
+        ymfm::ymfm_saved_state saver(to, true);
+
+        m_ssg.save_restore(saver);
     }
 
     bool sixFmChannels() const { return ymfm::bitfield(m_irq_enable, 7) != 0; }
@@ -420,6 +507,7 @@ private:
     ymfm::adpcm_b_engine probe;
     std::vector<uint8_t> adpcmBCopy;
     std::vector<uint8_t> probeOnce;
+    std::vector<uint8_t> heardState;        /* for readAdpcmB */
     uint8_t heardBytes[HEARD_BYTES];
     UInt32  heardFirst;
     UInt32  heardCount;
@@ -601,7 +689,7 @@ public:
 };
 
 struct YM2608 {
-    YM2608() : fmVoices(NULL), ssgVoices(NULL), fm(2), ssg(1) {}
+    YM2608() : fmVoices(NULL), ssgVoices(NULL), fm(2), ssg(1), keysDown(), keyOns(), drumOns(), pcmOns(0) {}
 
     Mixer*      mixer;
     Int32       fmHandle;
@@ -650,6 +738,10 @@ struct YM2608 {
 
     UInt8       address[2];
     UInt8       regs[2][256];
+
+    /* For the tool windows: the SSG as the last update began, and presses of each key. */
+    std::vector<uint8_t> ssgBefore;
+    UInt8       keysDown[6], keyOns[6], drumOns[6], pcmOns;
 
     Int32       fmBuffer[AUDIO_STEREO_BUFFER_SIZE];
     Int32       ssgBuffer[AUDIO_MONO_BUFFER_SIZE];
@@ -843,6 +935,7 @@ static Int32* ym2608FmSync(void* ref, UInt32 count)
 
     if (voices != NULL) {
         voices->idle = chip.sixFmChannels() ? 0 : 0x38;     /* FM 4-6 */
+        chip.voiceSides(voices);
     }
     for (i = 0; i < count; i++) {
         Int16 sample[2];
@@ -867,6 +960,104 @@ static Int32* ym2608FmSync(void* ref, UInt32 count)
     return ym2608->fmBuffer;
 }
 
+static UInt32 readFmState(void* ref, SoundChipState* dst)
+{
+    YM2608* ym2608 = (YM2608*)ref;
+    double sampleHz = (double)ym2608->clock / ym2608->fmClocks;
+    int i;
+
+    ym2608->host->chip.readFm(dst->fm, sampleHz);
+    ym2608->host->chip.readAdpcmB(dst->adpcm, sampleHz);
+    for (i = 0; i < 6; i++) {
+        dst->fm.ch[i].keyOns   = ym2608->keyOns[i];
+        dst->fm.drum[i].keyOns = ym2608->drumOns[i];
+    }
+    dst->adpcm.size   = ym2608->adpcmRamSize;
+    dst->adpcm.keyOns = ym2608->pcmOns;
+    dst->adpcm.full   = 16384;
+    dst->voiceFull    = 4084;
+    return SOUND_PART_FM | SOUND_PART_ADPCM;
+}
+
+static UInt32 readMemory(void* ref, UInt32 address, UInt8* dst, UInt32 count)
+{
+    YM2608* ym2608 = (YM2608*)ref;
+    return mixerCopyMemory(ym2608->adpcmRam, ym2608->adpcmRamSize, address, dst, count);
+}
+
+/* A value of 32 bits in a saved state of ymfm. */
+static UInt32 savedAt(const std::vector<uint8_t>& saved, size_t at)
+{
+    return at + 4 <= saved.size() ? saved[at] | saved[at + 1] << 8 | saved[at + 2] << 16 | (UInt32)saved[at + 3] << 24 : 0;
+}
+
+/* The registers are what the last update used, the generators as they were before it. */
+static UInt32 readSsgState(void* ref, SoundChipState* dst)
+{
+    /* The chip's outputs at each level, as ymfm has them. */
+    static const Int16 amplitude[32] = {
+        0, 32, 78, 141, 178, 222, 262, 306, 369, 441, 509, 585, 701, 836, 965, 1112,
+        1334, 1595, 1853, 2146, 2576, 3081, 3576, 4135, 5000, 6006, 7023, 8155, 9963, 11976, 14132, 16382
+    };
+    YM2608* ym2608 = (YM2608*)ref;
+    SoundPsgState* psg = &dst->psg;
+    const std::vector<uint8_t>& saved = ym2608->ssgBefore;
+    const size_t counts = ymfm::ssg_registers::REGISTERS;       /* 3 of the tones, then their 3 states */
+    double perFrame = (double)ym2608->clock / ym2608->ssgClocks / ym2608->sampleRate;
+    int i, noise, env;
+    UInt32 step;
+
+    memcpy(psg->regs, ym2608->regs[0], sizeof(psg->regs));
+    for (i = 0; i < 3; i++) {
+        psg->regs[2 * i + 1] &= 15;
+    }
+    psg->regs[6] &= 31;
+    memcpy(psg->amplitude, amplitude, sizeof(psg->amplitude));
+    psg->envShape   = psg->regs[13] & 8 ? psg->regs[13] & 15 : psg->regs[13] & 4 ? 15 : 9;
+    psg->clock      = ym2608->clock / (2 * ym2608->ssgClocks);
+    psg->noise.rule = SOUND_NOISE_OPN;
+    for (i = 0; i < 3; i++) {
+        int period = psg->regs[2 * i] | psg->regs[2 * i + 1] << 8;
+        UInt32 count = savedAt(saved, counts + 4 * i);
+        period = period > 0 ? period : 1;
+        psg->tonePhase[i] = (savedAt(saved, counts + 12 + 4 * i) & 1) << 31;
+        psg->tonePhase[i] += (UInt32)((count < (UInt32)period ? (double)count / period : 0) * 0x80000000u);
+        psg->toneStep[i]  = (psg->regs[7] >> i) & 1 ? 0 : (UInt32)(Int64)(perFrame / period * 0x80000000u);
+        psg->gain[i]      = 128;
+    }
+    noise = psg->regs[6] > 0 ? 2 * psg->regs[6] : 2;
+    env   = psg->regs[11] | psg->regs[12] << 8;
+    env   = env > 0 ? env : 1;
+    step  = savedAt(saved, counts + 28);
+    /* A shape that holds has done its one sweep from step 32 on. */
+    psg->envPhase    = (psg->envShape & 1) && step >= 32 ? 0x10000000 : step << 23;
+    psg->envStep     = (UInt32)(perFrame / env * (1 << 23));
+    psg->noise.step  = (UInt32)(perFrame / noise * 0x10000000);
+    psg->noise.phase = (UInt32)((double)(savedAt(saved, counts + 32) % noise) / noise * 0x10000000);
+    psg->noise.shift = savedAt(saved, counts + 36);
+    psg->noise.bit   = psg->noise.shift & 1;
+    dst->voiceFull   = amplitude[31] / 2.0f;
+    return SOUND_PART_PSG;
+}
+
+/* Counts the keys that go down with this write. */
+static void countKeys(YM2608* ym2608, int hi, UInt8 reg, UInt8 value)
+{
+    int i;
+
+    if (hi == 0 && reg == 0x28 && (value & 3) != 3) {
+        i = (value & 3) + (value & 4 ? 3 : 0);
+        if (value >> 4 & ~ym2608->keysDown[i]) ym2608->keyOns[i]++;
+        ym2608->keysDown[i] = value >> 4;
+    }
+    for (i = 0; hi == 0 && reg == 0x10 && !(value & 0x80) && i < 6; i++) {
+        ym2608->drumOns[i] += value >> i & 1;
+    }
+    if (hi == 1 && reg == 0x00 && (value & 0x81) == 0x80) {    /* each start plays it over */
+        ym2608->pcmOns++;
+    }
+}
+
 static Int32* ym2608SsgSync(void* ref, UInt32 count)
 {
     YM2608* ym2608 = (YM2608*)ref;
@@ -877,6 +1068,9 @@ static Int32* ym2608SsgSync(void* ref, UInt32 count)
     bool metered = voices != NULL && voices->metering;
     UInt32 i;
 
+    if (metered) {
+        chip.saveSsg(ym2608->ssgBefore);
+    }
     for (i = 0; i < count; i++) {
         Int16 sample;
         Int32 ssg;
@@ -946,6 +1140,9 @@ YM2608* ym2608Create(Mixer* mixer, UInt32 clock, UInt32 adpcmRamSize,
     ym2608->ssgVoices = mixerAttachVoices(mixer, ym2608->ssgHandle, 3, ssgVoiceNames, SSG_GAIN * 2 / 3.0f);
     mixerSetVoiceGroups(mixer, ym2608->fmHandle, fmVoiceGroups);
     mixerSetVoiceGroups(mixer, ym2608->ssgHandle, ssgVoiceGroups);
+    mixerSetStateCallback(mixer, ym2608->fmHandle, readFmState);
+    mixerSetMemoryCallback(mixer, ym2608->fmHandle, readMemory);
+    mixerSetStateCallback(mixer, ym2608->ssgHandle, readSsgState);
 
     ym2608Reset(ym2608);
 
@@ -989,6 +1186,7 @@ void ym2608Reset(YM2608* ym2608)
     ym2608->address[0]  = 0;
     ym2608->address[1]  = 0;
     memset(ym2608->regs, 0, sizeof(ym2608->regs));
+    memset(ym2608->keysDown, 0, sizeof(ym2608->keysDown));
 
     ym2608->host->chip.resetChip();
     setRates(ym2608);
@@ -1039,6 +1237,7 @@ void ym2608Write(YM2608* ym2608, int offset, UInt8 value)
 
     if (offset & 1) {
         if (ym2608->host->chip.upperAddress() == (hi != 0)) {
+            countKeys(ym2608, hi, ym2608->host->chip.addressInHalf(), value);
             ym2608->regs[hi][ym2608->host->chip.addressInHalf()] = value;
         }
     }

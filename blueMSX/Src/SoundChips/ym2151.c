@@ -32,6 +32,7 @@
 #include "MameYM2151.h"
 #include "Board.h"
 #include "SaveState.h"
+#include "SoundState.h"
 #include "IoPort.h"
 #include "MediaDb.h"
 #include "DeviceManager.h"
@@ -202,6 +203,13 @@ void ym2151GetDebugInfo(YM2151* ym2151, DbgDevice* dbgDevice)
     YM2151GetDebugInfo(ym2151->opl, dbgDevice);
 }
     
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    YM2151ReadState(((YM2151*)ref)->opl, &dst->fm);
+    dst->voiceFull = YM2151_VOICE_FULL;
+    return SOUND_PART_FM;
+}
+
 static Int32* ym2151Sync(void* ref, UInt32 count) 
 {
     YM2151* ym2151 = (YM2151*)ref;
@@ -344,6 +352,7 @@ YM2151* ym2151Create(Mixer* mixer)
 
     /* A channel sample reaches the mixer 11 times larger. */
     YM2151AttachVoices(ym2151->opl, mixer, ym2151->handle, 11.0f);
+    mixerSetStateCallback(mixer, ym2151->handle, readState);
 
     ym2151->rate = mixerGetSampleRate(mixer);
 

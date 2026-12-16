@@ -48,6 +48,7 @@ public:
     virtual void saveState();
 
     virtual bool setVoices(struct MixerVoices* voices, bool active);
+    virtual float readOperators(struct SoundOpllState& out) const;
 
 private:
     static void voiceHook(void* ref, short* chOut, int count);

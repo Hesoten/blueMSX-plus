@@ -41,6 +41,10 @@
 
 int showProperties(Properties* pProperties, HWND hwndOwner, PropPage startPage, Mixer* mixer, Video* video);
 
+/* The Properties dialog, while open, shows the MSX-MUSIC and MSX-AUDIO backends now active
+** and keeps them on Cancel, as they were changed outside it. */
+void propertiesShowSoundBackends(void);
+
 /* True when *a vs *b needs a sound driver re-init but no emu restart
 ** (buffer / driver / stereo / chip-enable). */
 int propertiesNeedSoundRestart(const Properties* a, const Properties* b);

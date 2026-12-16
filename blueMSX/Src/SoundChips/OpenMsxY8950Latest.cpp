@@ -31,6 +31,7 @@
 #include "OpenMsxY8950LatestAdpcm.h"
 
 extern "C" {
+#include "SoundState.h"
 #include "../Utils/SaveState.h"
 }
 
@@ -525,6 +526,24 @@ unsigned Y8950::Slot::calc_envelope(int lfo_am)
     }
     if (egOut >= unsigned(DB_MUTE - 1)) egOut = unsigned(DB_MUTE - 1);
     return egOut;
+}
+
+float Y8950::readState(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    /* In the order of EnvelopeState. */
+    static const UInt8 stages[5] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE, SOUND_OFF };
+
+    for (int i = 0; i < 18; i++) {
+        const Slot&      slot = ch[i / 2].slot[i % 2];
+        SoundFmOperator& op   = fm.ch[i / 2].op[i % 2];
+        int level = slot.eg_mode == EnvelopeState::FINISH ? EG_MUTE - 1 :
+                    slot.eg_mode == EnvelopeState::ATTACK ? int(adjustAR[slot.eg_phase.toInt()]) : slot.eg_phase.toInt();
+        op.stage    = stages[int(slot.eg_mode)];
+        op.envelope = (UInt16)(level * EG_STEP * 32);
+        op.total    = (UInt16)(slot.tll * EG_STEP * 32);
+    }
+    adpcm->readState(pcm);
+    return float(maxVolume);
 }
 
 int Y8950::Slot::calc_slot_car(int lfo_pm, int lfo_am, int fm)
@@ -1089,6 +1108,11 @@ void Y8950::blueMsxAdpcmCopyRamFrom(const uint8_t* src, size_t len)
 void Y8950::blueMsxAdpcmCopyRamTo(uint8_t* dst, size_t len) const
 {
     if (adpcm) adpcm->blueMsxCopyRamTo(dst, (unsigned)len);
+}
+
+UInt32 Y8950::blueMsxAdpcmRead(UInt32 address, UInt8* dst, UInt32 count) const
+{
+    return adpcm ? adpcm->blueMsxRead(address, dst, count) : 0;
 }
 
 size_t Y8950::blueMsxAdpcmRamSize() const

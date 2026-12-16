@@ -70,6 +70,7 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #include "ziphelper.h"
 #include "ImGui/DetailedMixer/DetailedMixer.h"
 #include "ImGui/VdpViewer/VdpViewer.h"
+#include "ImGui/AudioViewer/AudioViewer.h"
 #include "ImGui/ControlDeck/ControlDeck.h"
 
 
@@ -138,6 +139,7 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_TOOLS_MIXER                  40061
 #define ID_TOOLS_MIXER_DETAILED         40062
 #define ID_TOOLS_CONTROL_DECK           40070
+#define ID_TOOLS_AUDIO_VIEWER           40071
 #define ID_TOOLS_VDP_VIEWER             40063
 #define ID_TOOLS_LOADMEMORY             40067
 /* Clear of 4006x (window sizes) and 41600-43099 (hard disk entries, multiplied
@@ -1417,6 +1419,9 @@ static HMENU menuCreateTools(Properties* pProperties, Shortcuts* shortcuts)
         AppendMenuU(hMenu, MF_STRING, ID_TOOLS_MIXER, langMenuToolsMixer());
         AppendMenuU(hMenu, MF_STRING, ID_TOOLS_MIXER_DETAILED, langMenuToolsMixerDetailed());
     }
+    if (appConfigGetInt("menu.tools.audioviewer", 1) != 0) {
+        AppendMenuU(hMenu, MF_STRING, ID_TOOLS_AUDIO_VIEWER, langMenuToolsAudioViewer());
+    }
     if (appConfigGetInt("menu.tools.vdpviewer", 1) != 0) {
         AppendMenuU(hMenu, MF_STRING, ID_TOOLS_VDP_VIEWER, langMenuToolsVdpViewer());
     }
@@ -2607,6 +2612,7 @@ int menuCommand(Properties* pProperties, int command)
     case ID_TOOLS_KEYBOARDEDITOR:           actionToolsShowKeyboardEditor();return 0;
     case ID_TOOLS_MIXER:                    actionToolsShowMixer();         return 0;
     case ID_TOOLS_MIXER_DETAILED:           detailedMixerShow();            return 0;
+    case ID_TOOLS_AUDIO_VIEWER:             audioViewerShow();              return 0;
     case ID_TOOLS_VDP_VIEWER:               vdpViewerShow();                return 0;
     case ID_TOOLS_CONTROL_DECK:
         if (controlDeckIsOpen()) controlDeckClose();

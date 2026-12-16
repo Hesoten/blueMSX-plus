@@ -7,6 +7,9 @@
 // $Id: OpenMsxYMF278.cpp,v 1.6 2008/03/31 22:07:05 hap-hap Exp $
 
 #include "OpenMsxYMF278.h"
+extern "C" {
+#include "SoundState.h"
+}
 
 #include <stdio.h>
 #include <cmath>
@@ -159,6 +162,7 @@ const int am_depth[8] = {
 
 YMF278Slot::YMF278Slot()
 {
+	keyOns = 0;
 	reset();
 }
 
@@ -523,9 +527,9 @@ void YMF278::generateSample(int* outLeft, int* outRight)
 		*outLeft  = ((((left  / oplOversampling) * vl) >> 8) * masterVol) >> 8;
 		*outRight = ((((right / oplOversampling) * vr) >> 8) * masterVol) >> 8;
 		if (voicesMetered) {
-			int v = (vl + vr) / 2;
+			// the pan and the F9h level of each side go to the mixer as the voice's sides
 			for (int i = 0; i < 24; i++) {
-				slotOut[i] = ((((acc[i] / oplOversampling) * v) >> 8) * masterVol) >> 8;
+				slotOut[i] = ((acc[i] / oplOversampling) * masterVol) >> 8;
 			}
 		}
 	}
@@ -539,8 +543,21 @@ void YMF278::meterSlots()
 	}
 }
 
+// A pan table entry and an F9h level as a gain, 4096 = unity.
+static int sideGain(int pan, int level)
+{
+	return (((0x20 - (pan & 0x0f)) >> (pan >> 4)) * 128 * level) >> 8;
+}
+
 int* YMF278::updateBuffer(int length)
 {
+	if (voices != NULL) {
+		for (int i = 0; i < 24; i++) {
+			int pan = slots[i].pan & 15;
+			mixerVoiceSides(voices, voiceBase + i, sideGain(pan_left[pan], mix_level[pcm_l & 7]),
+			                sideGain(pan_right[pan], mix_level[pcm_r & 7]));
+		}
+	}
 	if (isInternalMuted()) {
 		memset(slotOut, 0, sizeof(slotOut));
 		return NULL;
@@ -586,6 +603,7 @@ int* YMF278::updateBuffer(int length)
 void YMF278::keyOnHelper(YMF278Slot& slot)
 {
 	slot.active = true;
+	slot.keyOns++;
 	setInternalMute(false);
 
 	// the envelope level restarts from silence on every key on
@@ -1248,4 +1266,47 @@ void YMF278::saveState()
     }
 
     saveStateClose(state);
+}
+
+// Whether the slot reaches a side that neither its pan nor the PCM mix level (F9h) mutes.
+bool YMF278::reaches(const YMF278Slot& slot) const
+{
+	int pan = slot.pan & 15;
+	return sideGain(pan_left[pan], mix_level[pcm_l & 7]) > 0 ||
+	       sideGain(pan_right[pan], mix_level[pcm_r & 7]) > 0;
+}
+
+void YMF278::readState(SoundWaveState& out) const
+{
+	static const UInt8 stages[5] = { SOUND_OFF, SOUND_RELEASE, SOUND_SUSTAIN, SOUND_DECAY, SOUND_ATTACK };
+
+	for (int i = 0; i < 24; i++) {
+		const YMF278Slot& slot = slots[i];
+		SoundWaveChannel& c = out.ch[i];
+		c.start    = slot.startaddr;
+		c.loop     = (UInt16)slot.loopaddr;
+		c.end      = (UInt16)(0x10000 - slot.endaddr);
+		c.position = (UInt16)slot.pos;
+		c.wave     = slot.wave;
+		c.bits     = 8 + 4 * slot.bits;
+		c.envelope = (UInt16)(slot.env_vol * 3);	// 0.09375 dB a step
+		c.total    = (UInt16)(slot.TL * 12);
+		c.stage    = slot.active && slot.state <= EG_ATT ? stages[slot.state] : SOUND_OFF;
+		c.keyOns   = slot.keyOns;
+		c.heard    = reaches(slot);
+		c.pan      = slot.pan == 8 ? SOUND_PAN_NONE : (slot.pan < 8 ? slot.pan : slot.pan - 16) * 100 / 7;
+	}
+	out.romSize  = endRom;
+	// mode 1 has only the first 512kB, at the end of the address space
+	out.ramStart = memmode & 2 ? 0x380000 : 0x200000;
+	out.ramSize  = memmode & 2 && ramSize > 0x80000 ? 0x80000 : ramSize;
+	out.table    = wavetblhdr * 0x80000;
+}
+
+UInt32 YMF278::copyMemory(UInt32 address, UInt8* dst, UInt32 count)
+{
+	for (UInt32 i = 0; i < count; i++) {
+		dst[i] = readMem(address + i);
+	}
+	return count;
 }

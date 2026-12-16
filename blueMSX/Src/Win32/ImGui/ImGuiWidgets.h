@@ -77,6 +77,8 @@ void HoldHeight(HeightHold& h, float y0);
 #define UI_ICON_LIGHTNING     "\xEE\xA5\x85"  /* U+E945 LightningBolt */
 #define UI_ICON_CHEVRON_DOWN  "\xEE\x9C\x8D"  /* U+E70D ChevronDown */
 #define UI_ICON_CHEVRON_UP    "\xEE\x9C\x8E"  /* U+E70E ChevronUp */
+#define UI_ICON_CHEVRON_LEFT  "\xEE\x9D\xAB"  /* U+E76B ChevronLeft */
+#define UI_ICON_CHEVRON_RIGHT "\xEE\x9D\xAC"  /* U+E76C ChevronRight */
 #define UI_ICON_REMOVE        "\xEE\x9C\xB8"  /* U+E738 Remove */
 #define UI_ICON_ADD           "\xEE\x9C\x90"  /* U+E710 Add */
 #define UI_ICON_BORDERS       "\xEE\xA6\xA6"  /* U+E9A6 FitPage */
@@ -88,6 +90,8 @@ void HoldHeight(HeightHold& h, float y0);
 #define UI_ICON_TABLES        "\xEE\xA3\xAC"  /* U+E8EC Tag */
 #define UI_ICON_BITMAP        "\xEE\xA4\x9B"  /* U+E91B Photo */
 #define UI_ICON_NUMBERS       "\xEE\xA2\xAC"  /* U+E8AC Rename */
+#define UI_ICON_CHECKLIST     "\xEE\xA7\x95"  /* U+E9D5 CheckList */
+#define UI_ICON_SLIDERS       "\xEE\xA7\xA9"  /* U+E9E9 Equalizer */
 
 /* Whether the window has an icon font; without one icons are not drawn. */
 bool  HasIcons();
@@ -197,8 +201,9 @@ bool BeginExpander(const char* id, const char* title, const char* summary, bool*
 void EndExpander();
 /* The last BeginExpander's trail: the rect a..b left of the chevron, trailW wide. */
 void ExpanderTrail(ImVec2* a, ImVec2* b);
-/* The expander's chevron in the box a..b, up while open, on the hover fill while hovered or held. */
-void FoldChevron(ImDrawList* dl, ImVec2 a, ImVec2 b, bool open, bool hovered, bool held);
+/* The expander's chevron in the box a..b, up while open, on the hover fill while hovered or held. sideways: left
+** while open, else right. */
+void FoldChevron(ImDrawList* dl, ImVec2 a, ImVec2 b, bool open, bool hovered, bool held, bool sideways = false);
 /* The legend's short bar of col at x on the line through cy; returns how far its text starts. */
 float LegendBar(ImDrawList* dl, float x, float cy, ImU32 col);
 
@@ -260,6 +265,18 @@ bool TextFitItem(const char* text, ImU32 col = 0, bool tip = true, const char* m
 void ItemTip(const char* text);
 /* A tooltip for the last item, disabled or not, unwrapped. NULL or "" shows none. */
 void ItemTooltip(const char* tip);
+
+/* A tooltip held still while the mouse rests on one item: new content on a new item, else at most
+** twice a second, and never narrower than it has been on that item. */
+struct SteadyTip { ImGuiID id = 0; int frame = -2; double at = 0; float w = 0; char text[2048] = ""; };
+/* Begins t's tooltip for item id; true when it takes new content now. text: that content when it is
+** plain text, kept in t.text, so the window is wide enough in the same frame. */
+bool SteadyTipBegin(SteadyTip& t, ImGuiID id, const char* text = NULL);
+/* Ends t's tooltip, noting its width as the auto-fit counts it. */
+void SteadyTipEnd(SteadyTip& t);
+void SteadyTooltip(SteadyTip& t, ImGuiID id, const char* text);
+/* ItemTooltip held still as its text changes. */
+void ItemSteadyTooltip(SteadyTip& t, const char* tip);
 
 /* A two-column table of names and values, each value on one line, cut with an ellipsis.
 ** Call EndKeyValue only when BeginKeyValue returned true. */

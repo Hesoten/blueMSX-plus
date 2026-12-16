@@ -114,10 +114,13 @@ void mixerSetDelayCallback(Mixer* mixer, MixerDelayCallback callback, void* ref)
 ** Channel types leave out the master volume. */
 Int32 mixerMeterGetTypePercent(Mixer* mixer, Int32 channelType, int leftRight);
 Int32 mixerMeterGetMasterPercent(Mixer* mixer, int leftRight);
+/* UI thread: the mixed frame the meters take as playing now. Can step back a little. */
+UInt32 mixerMeterHeardFrame(Mixer* mixer);
 /* The same for one chip, by the handle mixerGetInstances reports. */
 Int32 mixerMeterGetInstancePercent(Mixer* mixer, Int32 handle, int leftRight);
 /* UI thread: measure each chip and voice only while enabled, as these meters
-** cost every chip time and memory; they read 0 while disabled. */
+** cost every chip time and memory; they read 0 while disabled. Each window that
+** enables them disables them again; they stay on while any has them. */
 void mixerEnableDetailMeters(Mixer* mixer, Int32 enable);
 
 /* File logging methods */
@@ -142,6 +145,52 @@ Int32 mixerRegisterChannel(Mixer* mixer, Int32 audioType, Int32 stereo,
 void mixerSetEnable(Mixer* mixer, int enable);
 void mixerUnregisterChannel(Mixer* mixer, Int32 handle);
 
+/* Fills the parts of dst the chip has and returns them as SOUND_PART_* bits. Runs on any thread
+** with the layout lock held: only reads fields, never calls the mixer. */
+struct SoundChipState;
+typedef UInt32 (*MixerStateCallback)(void* ref, struct SoundChipState* dst);
+/* Chip, after registering: ref is the one it registered with. */
+void mixerSetStateCallback(Mixer* mixer, Int32 handle, MixerStateCallback callback);
+/* Any thread: reads a chip's state; 0 when no chip with that handle reports one. */
+int  mixerReadState(Mixer* mixer, Int32 handle, struct SoundChipState* dst);
+
+/* Copies up to count bytes of a chip's sample memory, as the chip addresses it; returns how many there are.
+** Runs as the state callback does. */
+typedef UInt32 (*MixerMemoryCallback)(void* ref, UInt32 address, UInt8* dst, UInt32 count);
+void mixerSetMemoryCallback(Mixer* mixer, Int32 handle, MixerMemoryCallback callback);
+/* For such a callback: from a memory in one piece. */
+UInt32 mixerCopyMemory(const UInt8* memory, UInt32 size, UInt32 address, UInt8* dst, UInt32 count);
+/* Any thread. */
+UInt32 mixerReadMemory(Mixer* mixer, Int32 handle, UInt32 address, UInt8* dst, UInt32 count);
+
+/* What one chip gave a sync. */
+typedef struct {
+    Int32  handle;
+    Int32  stereo;          /* samples are L/R pairs */
+    const Int32* samples;   /* before the mixer's volume; NULL: none */
+    struct MixerVoices* voices;     /* NULL without voices */
+} MixerSyncChannel;
+
+typedef struct {
+    UInt32 endFrame;    /* count of mixed frames, the last of this sync included */
+    UInt32 count;       /* frames this sync mixed, all with the registers as they are now */
+    Int32  replay;      /* time already run, mixed again */
+    Int32  channelCount;
+    const MixerSyncChannel* channels;   /* only while the observer wants samples */
+} MixerSyncInfo;
+
+/* synced runs after each sync that mixed frames, on the thread that synced and without
+** the layout lock. The observer is read on that thread, so it must never be freed. */
+typedef struct {
+    void (*synced)(void* ref, const MixerSyncInfo* info);
+    void* ref;
+    volatile Int32 wantsSamples;    /* fill master and MixerSyncInfo's channels */
+    /* Room for AUDIO_STEREO_BUFFER_SIZE values: gets the L/R pairs of each sync before
+    ** the master mute and the clipping; silent during the turboR PCM mute. */
+    Int32* master;
+} MixerObserver;
+void mixerSetObserver(Mixer* mixer, const MixerObserver* observer);
+
 /* Slot of the device whose chips are about to register, so instances of
 ** one chip type can be told apart. slot < 0: a device without a slot.
 ** Chips registered until the next call with a slot form one device. */
@@ -159,6 +208,9 @@ typedef struct {
     Int32 index;    /* 1 for the first of its type at that slot, then 2... */
     char  name[16]; /* "" unless mixerSetCreateName gave one */
     Int32 device;   /* equal for the chips of one device; 0 without a slot */
+    Int32 hasState; /* mixerReadState works for it */
+    Int32 silenced; /* a mute, a solo elsewhere or a volume of 0 silences it */
+    float reach;    /* amplitude gain of its pan, 1 at the centre */
 } MixerInstanceInfo;
 
 /* UI thread: copy up to max registered instances into out and return how
@@ -194,20 +246,46 @@ typedef struct MixerVoices {
     Int32  metering;                    /* the levels are wanted: sum them */
     Int32  gain[MIXER_MAX_VOICES];      /* 4096 = unity */
     float  gainF[MIXER_MAX_VOICES];
+    /* Gain from each voice's metered sample to the chip's left and right outputs, 4096 = unity; the chip
+    ** sets it once per update from its pan and level registers. Unity for a chip that has none. */
+    UInt16 side[MIXER_MAX_VOICES][2];
     /* While metering, the chip adds each voice's sample after the gain,
     ** once per sample; the mixer takes them every few milliseconds. */
     Int64  sum[MIXER_MAX_VOICES];
     UInt64 sumSq[MIXER_MAX_VOICES];
     UInt32 samples;
+    /* While set, each voice's samples also go to its MIXER_CAPTURE places here; who set it takes them
+    ** after some syncs and clears captured and due. */
+    Int32* capture;
+    UInt32 captured[MIXER_MAX_VOICES];
+    UInt32 due;         /* made for a voice that never paused; a silent one may have put fewer there */
 } MixerVoices;
+
+/* More samples than a chip makes for one voice until they are taken. */
+#define MIXER_CAPTURE 8192
+
+/* The thread that syncs: hands the voice samples of a chip over through buffer, NULL ends it. */
+void mixerCaptureVoices(Mixer* mixer, Int32 handle, Int32* buffer);
 
 /* Chip, once per update: whether gains or levels need the voices apart. */
 #define mixerVoicesWanted(v) ((v) != NULL && ((v)->active || (v)->metering))
+
+/* Chip, once per update: the gain from a voice's metered sample to each side of the chip's output, 4096 = unity. */
+static __inline void mixerVoiceSides(MixerVoices* voices, int voice, Int32 left, Int32 right)
+{
+    if (voices && voice >= 0 && voice < MIXER_MAX_VOICES) {
+        voices->side[voice][0] = (UInt16)(left < 0 ? 0 : left > 4096 ? 4096 : left);
+        voices->side[voice][1] = (UInt16)(right < 0 ? 0 : right > 4096 ? 4096 : right);
+    }
+}
 
 static __inline void mixerMeterVoice(MixerVoices* voices, int voice, Int64 sample)
 {
     voices->sum[voice]   += sample;
     voices->sumSq[voice] += (UInt64)(sample * sample);
+    if (voices->capture && voices->captured[voice] < MIXER_CAPTURE) {
+        voices->capture[voice * MIXER_CAPTURE + voices->captured[voice]++] = (Int32)sample;
+    }
 }
 
 /* A float voice sample with its gain while active, metered times amp while metering. */
@@ -248,6 +326,10 @@ typedef struct {
     Int32 live;     /* 0: the chip's current engine has no per-voice output */
     Int32 idle;     /* 1: unused in the chip's current mode */
     Int32 group;    /* MIXER_VOICE_*, -1 when the chip gave none */
+    Int32 silenced; /* 1: a mute, a solo elsewhere or a volume of 0 silences it */
+    float reach;    /* amplitude gain of its pan in the chip and of the mixer's pan of the chip, for the frame playing now;
+                    ** 1 at unity and the centre */
+    float scale;    /* its samples to the chip's output units */
 } MixerVoiceInfo;
 
 /* UI thread: the voice names of the chip with that handle; returns the

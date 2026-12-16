@@ -51,6 +51,7 @@
 #include "Y8960Opl2Adpcm.h"
 
 extern "C" {
+#include "SoundState.h"
 #include "../Utils/SaveState.h"
 }
 
@@ -578,6 +579,24 @@ unsigned Y8950::Slot::calc_envelope(int lfo_am)
     return egOut;
 }
 
+float Y8950::readState(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    /* In the order of EnvelopeState. */
+    static const UInt8 stages[5] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE, SOUND_OFF };
+
+    for (int i = 0; i < 18; i++) {
+        const Slot&      slot = ch[i / 2].slot[i % 2];
+        SoundFmOperator& op   = fm.ch[i / 2].op[i % 2];
+        int level = slot.eg_mode == EnvelopeState::FINISH ? EG_MUTE - 1 :
+                    slot.eg_mode == EnvelopeState::ATTACK ? int(adjustAR[slot.eg_phase.toInt()]) : slot.eg_phase.toInt();
+        op.stage    = stages[int(slot.eg_mode)];
+        op.envelope = (UInt16)(level * EG_STEP * 32);
+        op.total    = (UInt16)(slot.tll * EG_STEP * 32);
+    }
+    adpcm->readState(pcm);
+    return float(maxVolume);
+}
+
 int Y8950::Slot::calc_slot_car(int lfo_pm, int lfo_am, int fm)
 {
     unsigned egOut = calc_envelope(lfo_am);
@@ -800,6 +819,10 @@ void Y8950::generateStereo(int32_t* out, unsigned num, struct MixerVoices* voice
     if (voices != NULL) {
         /* Rhythm mode takes FM 7-9; without it the rhythm voices are idle. */
         voices->idle = rythm_mode ? 0x1C0u : 0x3E00u;
+        for (unsigned i = 0; i < NCH; ++i) {
+            const auto& g = panGain[PAN_OF_BUFFER[i]];
+            mixerVoiceSides(voices, VOICE_OF_BUFFER[i], g[0], g[1]);
+        }
     }
     for (unsigned s = 0; s < num; ++s) {
         float l = 0.0f, r = 0.0f;
