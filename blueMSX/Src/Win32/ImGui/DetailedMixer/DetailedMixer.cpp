@@ -97,6 +97,7 @@ struct Voice {
     int   meter;
     int   cls;      /* CLASS_* */
     float scale;    /* of its samples */
+    float reach;    /* amplitude gain of the pans, 1 at unity and the centre */
 };
 
 struct Chip {
@@ -132,6 +133,7 @@ static void gatherVoices(Mixer* mixer, Chip& c)
         voice.idle  = info[v].idle;
         voice.cls   = voiceClassOf(info[v]);
         voice.scale = info[v].scale;
+        voice.reach = info[v].reach;
         voice.meter = voice.live ? mixerMeterGetVoicePercent(mixer, c.info.handle, v) : 0;
         mixerGetInstanceSetting(mixer, c.info.type, c.info.slot, c.info.sslot, c.info.index, v,
                                 &voice.volume, &voice.mute, &voice.solo);
@@ -285,7 +287,8 @@ static ImU32 colourOf(const Pen& k, const Chip& c, int cls)
 static void drawWave(const Pen& k, const Chip& c, int line, ImVec2 a, ImVec2 b, ImU32 colour, bool silenced)
 {
     static float s[2 * SCOPE_HALF];
-    float gain = volumeGain(c.volume), full = 0;
+    /* The samples are taken before the mixer's pan and, for a voice, the chip's own; scale them by both, as the meters do. */
+    float gain = volumeGain(c.volume) * (line == FEED_WHOLE ? c.info.reach : c.voices[line].reach), full = 0;
 
     if (gain > 0) {
         full = line == FEED_WHOLE ? CHIP_FULL / gain : c.voices[line].scale > 0 ? VOICE_FULL * 32767 / c.voices[line].scale / gain : 0;

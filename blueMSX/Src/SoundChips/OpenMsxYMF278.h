@@ -181,7 +181,7 @@ class YMF278 : public SoundDevice
 		int voiceBase;
 		bool voicesActive;	// gains to apply, read once per update
 		bool voicesMetered;	// levels to sum, likewise
-		int slotOut[24];	// each slot's last sample before panning, in output units
+		int slotOut[24];	// each slot's last sample before its pan and the F9h level
 
 		byte regs[256];
 

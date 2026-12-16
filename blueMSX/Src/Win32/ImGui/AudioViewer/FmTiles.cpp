@@ -566,8 +566,10 @@ static int rowsOf(const FmKind& f, float scale, float w)
 static ChannelView viewOf(const PanelContext& k, const FmChannel& c, const MixerVoiceInfo* voices, int count, int i)
 {
     ChannelView v = {};
-    /* A channel sent to neither side is not heard, though its voice still gives samples. */
-    float amplitude = c.idle || c.hidden || (c.panned && c.pan == SOUND_PAN_NONE) ? 0 : outputOf(c);
+    /* A channel sent to neither side, by its pan, the chip's sides or the mixer's pan, is not heard, though its voice
+    ** still gives samples. */
+    bool  nowhere = (c.panned && c.pan == SOUND_PAN_NONE) || (i < count && voices[i].reach <= 0);
+    float amplitude = c.idle || c.hidden || nowhere ? 0 : outputOf(c);
 
     v.name     = i < count ? voices[i].name : "";
     v.silenced = i < count && voices[i].silenced;
@@ -727,23 +729,28 @@ static float flash(FmMemory& m, int i, int keyOns, float loudest)
 }
 
 /* The volume of the operator that is heard, and 0 to 1 as drawn. */
-static float drumLevel(const SoundOpllState& s, int i, FmMemory& m, Tip& tip)
+static float drumLevel(const SoundOpllState& s, int i, const MixerVoiceInfo* voices, int count, FmMemory& m, Tip& tip)
 {
     /* BD, HH, SD, TOM, CYM: the operator heard, and which half of the volume register is its own. */
     static const struct { UInt8 channel, carrier, high; } drums[5] = { { 6, 1, 0 }, { 7, 0, 1 }, { 7, 1, 0 }, { 8, 0, 1 }, { 8, 1, 0 } };
     FmOperator op = operatorOf(s.op[drums[i].channel][drums[i].carrier], true, false);
 
     tip.add(TS_AV_VOLUME_DB, -3 * (s.regs[0x30 + drums[i].channel] >> (drums[i].high ? 4 : 0) & 15));
-    return fmaxf(scopeHeight(outputOf(op)), flash(m, i, s.keyOns[9 + i], scopeHeight(amplitudeOf(op.totalDb))));
+    float hit = fmaxf(scopeHeight(outputOf(op)), flash(m, i, s.keyOns[9 + i], scopeHeight(amplitudeOf(op.totalDb))));
+    return 9 + i < count && voices[9 + i].reach <= 0 ? 0 : hit;
 }
 
-/* line: its voice's samples, the only thing to go by for a drum without an envelope; full: their full volume. */
-static float drumLevel(const PanelContext& k, const SoundFmState& s, int i, int line, float full, FmMemory& m, Tip& tip)
+/* line: its voice's samples, the only thing to go by for a drum without an envelope; full: their full volume. A drum
+** sent to neither side is not heard. */
+static float drumLevel(const PanelContext& k, const SoundFmState& s, int i, int line, float full, const MixerVoiceInfo* voices,
+                       int count, FmMemory& m, Tip& tip)
 {
     const SoundDrum& d = s.drum[i];
     float at = scopeHeight(amplitudeOf(d.total / 32.0f));
+    bool  nowhere = line < count && voices[line].reach <= 0;
 
     if (s.sampledDrums) {
+        if (nowhere) return 0;
         const int LATELY = 512;
         static float samples[LATELY];
         return full > 0 && feedSamples(k.handle, line, LATELY, 0, samples) ? scopeHeight(centreSamples(samples, LATELY) / full) : 0;
@@ -751,7 +758,8 @@ static float drumLevel(const PanelContext& k, const SoundFmState& s, int i, int 
     char text[16];
     snprintf(text, sizeof(text), "%.1f", -d.total / 32.0f);
     tip.add(TS_AV_VOLUME_DB_PART, (const char*)text);
-    return fmaxf(d.stage == SOUND_OFF ? 0 : scopeHeight(amplitudeOf((d.envelope + d.total) / 32.0f)), flash(m, i, d.keyOns, at));
+    float hit = fmaxf(d.stage == SOUND_OFF ? 0 : scopeHeight(amplitudeOf((d.envelope + d.total) / 32.0f)), flash(m, i, d.keyOns, at));
+    return nowhere ? 0 : hit;     /* the flash follows the key-ons even then */
 }
 
 /* ---- the panel --------------------------------------------------------- */
@@ -842,7 +850,7 @@ void drawFmPanel(PanelContext& k, ImVec2 at, float w, int type, const SoundChipS
         keepPast(k, m.trail[i], waves[i], tick);
     }
     for (int i = 0; i < f.drums; i++) {
-        drums[i] = opll ? drumLevel(s.opll, i, m, drumTips[i]) : drumLevel(k, s.fm, i, f.channels + i, s.adpcm.full, m, drumTips[i]);
+        drums[i] = opll ? drumLevel(s.opll, i, voices, count, m, drumTips[i]) : drumLevel(k, s.fm, i, f.channels + i, s.adpcm.full, voices, count, m, drumTips[i]);
     }
     m.frame = ImGui::GetFrameCount();
     countKeys(k, views, f.channels);

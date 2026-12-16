@@ -397,6 +397,7 @@ static void stopFeed()
 {
     if (feeding) {
         feedClose(FEED_VIEWER);
+        mixerEnableDetailMeters(mixerGetGlobalMixer(), 0);
     }
     feeding = false;
 }
@@ -428,6 +429,8 @@ extern "C" void audioViewerShow(void)
     }
     if (!feeding) {
         feeding = feedOpen(FEED_VIEWER);
+        /* The voices' pans as heard come with these meters. */
+        if (feeding) mixerEnableDetailMeters(mixerGetGlobalMixer(), 1);
     }
     if (!feeding) {
         return;

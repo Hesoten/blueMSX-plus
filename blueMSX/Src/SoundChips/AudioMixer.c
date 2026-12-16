@@ -155,9 +155,9 @@ typedef struct {
     // The same before the master mute, so the meters still move while muted
     Int32 unmutedLeft;
     Int32 unmutedRight;
-    // Level meter: gain without the master volume, raw energy in this block
-    Int32 meterGainLeft;
-    Int32 meterGainRight;
+    // Level meter: gain without the master volume, as the mix rounds it, raw energy in this block
+    Int32 meterGain[2];
+    DoubleT panGain[2];     /* each side's pan gain over the centre's */
     UInt64 meterEnergy[2];
     Int64  meterSum[2];     /* to take out a constant offset */
     DoubleT meterDc[2];     /* that offset, followed slowly */
@@ -204,6 +204,7 @@ typedef struct {
     UInt32 endFrame;
     Int32  owner[MAX_CHANNELS];         /* handle of the chip in each pool slot */
     float  level[MAX_CHANNELS][MIXER_MAX_VOICES];
+    float  reach[MAX_CHANNELS][MIXER_MAX_VOICES];  /* the amplitude part of the level's gain, 1 at unity */
 } VoiceFrame;
 
 #define VOICE_RING  64
@@ -299,6 +300,7 @@ struct Mixer
     /* Set and freed by the UI thread under the layout lock, which the
     ** emulator thread takes to write into it. */
     DetailMeters* detail;
+    Int32 detailUsers;                  /* windows that enabled it */
     volatile Int32 detailFresh;         /* the chips' sums predate it */
 
     /* Level meter, emulator thread side */
@@ -616,21 +618,26 @@ static void recalculateChannelVolume(Mixer* mixer, MixerChannel* channel)
 {
     DoubleT volume        = (pow(10.0, (channel->volume - 100) / 60.0) - pow(10.0, -100 / 60.0)) *
                             instanceGain(mixer, channel);
-    DoubleT panLeft       = pow(10.0, (MIN(100 - channel->pan, 50) - 50) / 30.0) - pow(10.0, -50 / 30.0);
-    DoubleT panRight      = pow(10.0, (MIN(channel->pan, 50) - 50) / 30.0) - pow(10.0, -50 / 30.0);
+    DoubleT panFloor      = pow(10.0, -50 / 30.0);
+    DoubleT panLeft       = pow(10.0, (MIN(100 - channel->pan, 50) - 50) / 30.0) - panFloor;
+    DoubleT panRight      = pow(10.0, (MIN(channel->pan, 50) - 50) / 30.0) - panFloor;
+    DoubleT centre        = 1.0 - panFloor;
 
     channel->unmutedLeft    = channel->enable * (Int32)(1024 * mixer->masterVolume * volume * panLeft);
     channel->unmutedRight   = channel->enable * (Int32)(1024 * mixer->masterVolume * volume * panRight);
-    channel->meterGainLeft  = channel->enable * (Int32)(1024 * volume * panLeft);
-    channel->meterGainRight = channel->enable * (Int32)(1024 * volume * panRight);
+    channel->meterGain[0]   = channel->enable * (Int32)(1024 * volume * panLeft);
+    channel->meterGain[1]   = channel->enable * (Int32)(1024 * volume * panRight);
+    channel->panGain[0]     = panLeft / centre;
+    channel->panGain[1]     = panRight / centre;
 
     if (!mixer->stereo) {
         Int32 tmp = (channel->unmutedLeft + channel->unmutedRight) / 2;
+        channel->panGain[0] = channel->panGain[1] = (channel->panGain[0] + channel->panGain[1]) / 2;
         channel->unmutedLeft  = tmp;
         channel->unmutedRight = tmp;
-        tmp = (channel->meterGainLeft + channel->meterGainRight) / 2;
-        channel->meterGainLeft  = tmp;
-        channel->meterGainRight = tmp;
+        tmp = (channel->meterGain[0] + channel->meterGain[1]) / 2;
+        channel->meterGain[0] = tmp;
+        channel->meterGain[1] = tmp;
     }
     channel->volumeLeft  = mixer->masterEnable * channel->unmutedLeft;
     channel->volumeRight = mixer->masterEnable * channel->unmutedRight;
@@ -638,6 +645,18 @@ static void recalculateChannelVolume(Mixer* mixer, MixerChannel* channel)
 
 ///////////////////////////////////////////////////////
 // Level meter
+
+/* A channel's gain on one side without the master volume, 1024 = unity; 0 exactly when the mix gives it none. */
+static DoubleT meterGain(const MixerChannel* channel, int side)
+{
+    return channel->meterGain[side];
+}
+
+/* Whether the mix gives a channel nothing on either side. */
+static int meterSilent(const MixerChannel* channel)
+{
+    return channel->meterGain[0] == 0 && channel->meterGain[1] == 0;
+}
 
 /* Mean square of a block around the signal's slowly followed average: a
 ** chip whose silence sits at a constant offset (the Nuked OPLL's DAC does)
@@ -717,8 +736,8 @@ static void meterPushBlock(Mixer* mixer)
         DoubleT powerRight = channel->stereo ?
                              acPower(channel->meterEnergy[1], channel->meterSum[1], channel->meterDc + 1, channel->meterDcSet + 1) :
                              powerLeft;
-        DoubleT gainLeft  = channel->meterGainLeft  / 4096.0;
-        DoubleT gainRight = channel->meterGainRight / 4096.0;
+        DoubleT gainLeft  = meterGain(channel, 0) / 4096.0;
+        DoubleT gainRight = meterGain(channel, 1) / 4096.0;
         float   left      = (float)(powerLeft * gainLeft * gainLeft);
         float   right     = (float)(powerRight * gainRight * gainRight);
 
@@ -780,6 +799,20 @@ static void clearVoiceSums(Mixer* mixer)
     }
 }
 
+/* A voice's sides in the chip (4096 = unity) times a gain on each side, as one amplitude for both sides. */
+static DoubleT bothSides(Int32 left, Int32 right, DoubleT gainLeft, DoubleT gainRight)
+{
+    DoubleT l = left * gainLeft;
+    DoubleT r = right * gainRight;
+    return sqrt((l * l + r * r) / 2);
+}
+
+/* Amplitude gain of a voice's pan in the chip and of the mixer's pan of the chip, 1 at unity and the centre. */
+static float sideReach(const MixerChannel* channel, Int32 left, Int32 right)
+{
+    return (float)(bothSides(left, right, channel->panGain[0], channel->panGain[1]) / 4096);
+}
+
 /* Emulator thread, after each update: once VOICE_FRAME frames went by,
 ** publish what the chips summed for their voices. The variance is used,
 ** so steady DC reads as silence. */
@@ -828,16 +861,18 @@ static void meterPushVoices(Mixer* mixer)
         voices  = mixer->voicePool + pool;
         samples = voices->samples;
         scale   = voices->scale;
-        gain    = ((DoubleT)channel->meterGainLeft * channel->meterGainLeft +
-                   (DoubleT)channel->meterGainRight * channel->meterGainRight) / 2 / (4096.0 * 4096.0);
         frame->owner[pool] = channel->handle;
         for (v = 0; v < voices->count; v++) {
             DoubleT level = 0;
+            /* Each side's gain in the chip times this channel's on that side, both sides counted as the channel meter does. */
+            DoubleT amplitude = bothSides(voices->side[v][0], voices->side[v][1], meterGain(channel, 0), meterGain(channel, 1));
             if (samples > 0) {
                 DoubleT mean = voices->sum[v] / samples;
                 level = voices->sumSq[v] / samples - mean * mean;
             }
+            gain = amplitude * amplitude / (4096.0 * 4096.0 * 4096.0 * 4096.0);
             frame->level[pool][v] = (float)(MAX(level, 0) * scale * scale * gain);
+            frame->reach[pool][v] = sideReach(channel, voices->side[v][0], voices->side[v][1]);
         }
     }
     clearVoiceSums(mixer);
@@ -997,7 +1032,7 @@ static DoubleT meterMidiLevel(Mixer* mixer, int side)
     channel.volume = type->volume;
     channel.pan    = type->pan;
     recalculateChannelVolume(mixer, &channel);
-    return 32767.0 * (side ? channel.meterGainRight : channel.meterGainLeft) / 1024.0;
+    return 32767.0 * meterGain(&channel, side) / 1024.0;
 }
 
 void mixerSetDelayCallback(Mixer* mixer, MixerDelayCallback callback, void* ref)
@@ -1086,6 +1121,37 @@ Int32 mixerMeterGetVoicePercent(Mixer* mixer, Int32 handle, Int32 voice)
     return meterPercent(sqrt(energy / weight));
 }
 
+/* UI thread, under the layout lock: each voice's reach in the frame that plays now. Returns 0 when no frame
+** has the chip. */
+static int heardReach(Mixer* mixer, Int32 handle, float* reach, int count)
+{
+    DetailMeters* detail = mixer->detail;
+    UInt32 heard = mixer->meterHeardFrame;
+    UInt32 seq;
+    UInt32 k;
+    int found = 0;
+    int j;
+
+    if (detail == NULL) {
+        return 0;
+    }
+    seq = detail->voiceSeq;
+    for (k = 1; k <= VOICE_RING / 2 && k <= seq; k++) {
+        const VoiceFrame* frame = detail->voiceRing + ((seq - k) & (VOICE_RING - 1));
+        if ((Int32)(frame->startFrame - heard) > 0) {
+            continue;
+        }
+        for (j = 0; j < MAX_CHANNELS && !found; j++) {
+            if (frame->owner[j] == handle) {
+                memcpy(reach, frame->reach[j], count * sizeof(reach[0]));
+                found = 1;
+            }
+        }
+        break;
+    }
+    return found;
+}
+
 static Mixer* globalMixer = NULL;
 
 Mixer* mixerGetGlobalMixer()
@@ -1124,10 +1190,11 @@ void mixerEnableDetailMeters(Mixer* mixer, Int32 enable)
     DetailMeters* old;
     int i;
 
-    if ((mixer->detail != NULL) == (enable != 0)) {
+    mixer->detailUsers = MAX(0, mixer->detailUsers + (enable ? 1 : -1));
+    if ((mixer->detail != NULL) == (mixer->detailUsers > 0)) {
         return;
     }
-    if (enable) {
+    if (mixer->detailUsers > 0) {
         detail = (DetailMeters*)calloc(1, sizeof(DetailMeters));
         if (detail == NULL) {
             return;
@@ -1344,6 +1411,9 @@ static MixerVoices* attachVoices(Mixer* mixer, Int32 handle, Int32 count,
     }
 
     releaseVoices(mixer, pool);
+    for (i = 0; i < MIXER_MAX_VOICES; i++) {
+        mixer->voicePool[pool].side[i][0] = mixer->voicePool[pool].side[i][1] = 4096;
+    }
     mixer->voicePool[pool].count = count;
     mixer->voiceNames[pool]      = names;
     mixer->voicePool[pool].scale = scale;
@@ -1373,6 +1443,9 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
     UInt32 idle;
     int count;
     int silenced = 0;
+    int heard;
+    float reach[MIXER_MAX_VOICES];
+    MixerChannel* owner = NULL;
     int i;
 
     for (pool = 0; pool < MAX_CHANNELS && mixer->voiceOwner[pool] != handle; pool++) {
@@ -1385,9 +1458,11 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
     for (i = 0; i < mixer->channelCount; i++) {
         MixerChannel* channel = mixer->channels + i;
         if (channel->handle == handle) {
-            silenced = channel->meterGainLeft == 0 && channel->meterGainRight == 0;
+            silenced = meterSilent(channel);
+            owner    = channel;
         }
     }
+    heard = heardReach(mixer, handle, reach, MIN(count, MIXER_MAX_VOICES));
     for (i = 0; i < count && i < max; i++) {
         const char* name = mixer->voiceNames[pool] != NULL ? mixer->voiceNames[pool][i] : NULL;
         strncpy(out[i].name, name != NULL ? name : "", sizeof(out[i].name) - 1);
@@ -1396,6 +1471,7 @@ static int getVoices(Mixer* mixer, Int32 handle, MixerVoiceInfo* out, int max)
         out[i].idle = i < 32 && ((idle >> i) & 1);
         out[i].group = mixer->voiceGroups[pool] != NULL ? mixer->voiceGroups[pool][i] : -1;
         out[i].silenced = silenced || mixer->voicePool[pool].gain[i] == 0;
+        out[i].reach = heard ? reach[i] : owner != NULL ? sideReach(owner, mixer->voicePool[pool].side[i][0], mixer->voicePool[pool].side[i][1]) : 1;
         out[i].scale = mixer->voicePool[pool].scale;
     }
     return count;
@@ -1582,7 +1658,8 @@ int mixerGetInstances(Mixer* mixer, MixerInstanceInfo* out, int max, UInt32* gen
         out[i].index  = channels[i].index;
         out[i].device = channels[i].device;
         out[i].hasState = channels[i].stateCallback != NULL;
-        out[i].silenced = channels[i].meterGainLeft == 0 && channels[i].meterGainRight == 0;
+        out[i].silenced = meterSilent(channels + i);
+        out[i].reach = sideReach(channels + i, 4096, 4096);
         memcpy(out[i].name, channels[i].name, sizeof(out[i].name));
     }
     if (generation != NULL) {

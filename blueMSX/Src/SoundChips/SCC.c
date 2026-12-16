@@ -780,6 +780,9 @@ static Int32* sccRender(SCC* scc, UInt32 count, int stereo)
     Int32  channel;
     UInt32 index;
 
+    for (channel = 0; voices != NULL && channel < 5; channel++) {
+        mixerVoiceSides(voices, channel, stereo ? scc->panGain[channel][0] : SCC_PAN_ONE, stereo ? scc->panGain[channel][1] : SCC_PAN_ONE);
+    }
     for (index = 0; index < count; index++) {
         Int32 masterVolume[4] = {0, 0, 0, 0};
         Int32 masterVolumeR[4] = {0, 0, 0, 0};

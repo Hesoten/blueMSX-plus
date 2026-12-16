@@ -104,6 +104,10 @@ static Int32* y8960OpllexSync(void* ref, UInt32 count)
         chip->voices->scale = (float)gain / (Y8960_OPLLEX_VOLUME_DIV * Y8960_GAIN_ONE);
         /* Rhythm mode takes FM 7-9; without it the rhythm voices are idle. */
         chip->voices->idle  = chip->opll->rhythm_mode ? 0x1C0u : 0x3E00u;
+        for (i = 0; i < 14; i++) {
+            mixerVoiceSides(chip->voices, (int)i, chip->opll->pan[i] & 2 ? chip->opll->pan_fine[i][0] : 0,
+                            chip->opll->pan[i] & 1 ? chip->opll->pan_fine[i][1] : 0);
+        }
     }
     Y8960OPLL_setVoiceHook(chip->opll, mixerVoicesWanted(chip->voices) ? voiceHook : NULL, chip);
     for (i = 0; i < count; i++) {

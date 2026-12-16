@@ -2323,9 +2323,15 @@ MixerVoices* YM2151AttachVoices(MameYm2151* chip, Mixer* mixer, Int32 handle, fl
 
 void YM2151SyncVoices(MameYm2151* chip)
 {
+    int v;
+
     chip->voicesWanted  = mixerVoicesWanted(chip->voices);
     chip->voicesActive  = chip->voicesWanted && chip->voices->active;
     chip->voicesMetered = chip->voicesWanted && chip->voices->metering;
+    /* RL of each channel: the sides its voice goes out on. */
+    for (v = 0; chip->voices != NULL && v < 8; v++) {
+        mixerVoiceSides(chip->voices, v, chip->pan[2 * v] ? 4096 : 0, chip->pan[2 * v + 1] ? 4096 : 0);
+    }
 }
 
 void YM2151ReadState(const MameYm2151* chip, SoundFmState* fm)

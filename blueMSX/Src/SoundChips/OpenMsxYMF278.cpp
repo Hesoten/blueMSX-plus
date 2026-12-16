@@ -527,9 +527,9 @@ void YMF278::generateSample(int* outLeft, int* outRight)
 		*outLeft  = ((((left  / oplOversampling) * vl) >> 8) * masterVol) >> 8;
 		*outRight = ((((right / oplOversampling) * vr) >> 8) * masterVol) >> 8;
 		if (voicesMetered) {
-			int v = (vl + vr) / 2;
+			// the pan and the F9h level of each side go to the mixer as the voice's sides
 			for (int i = 0; i < 24; i++) {
-				slotOut[i] = ((((acc[i] / oplOversampling) * v) >> 8) * masterVol) >> 8;
+				slotOut[i] = ((acc[i] / oplOversampling) * masterVol) >> 8;
 			}
 		}
 	}
@@ -551,6 +551,13 @@ static int sideGain(int pan, int level)
 
 int* YMF278::updateBuffer(int length)
 {
+	if (voices != NULL) {
+		for (int i = 0; i < 24; i++) {
+			int pan = slots[i].pan & 15;
+			mixerVoiceSides(voices, voiceBase + i, sideGain(pan_left[pan], mix_level[pcm_l & 7]),
+			                sideGain(pan_right[pan], mix_level[pcm_r & 7]));
+		}
+	}
 	if (isInternalMuted()) {
 		memset(slotOut, 0, sizeof(slotOut));
 		return NULL;

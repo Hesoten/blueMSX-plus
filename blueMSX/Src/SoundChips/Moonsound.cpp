@@ -503,7 +503,7 @@ Moonsound* moonsoundCreate(Mixer* mixer, void* romData, int romSize, int sramSiz
     moonsound->ymf278->setSampleRate(mixerGetSampleRate(mixer), boardGetMoonsoundOversampling());
     moonsound->ymf278->setVolume(32767 * 9 / 10);
 
-    // Both chips meter in output units; the voice levels add up to the mix.
+    // Both chips meter their voices before the pan and output levels; those go to the mixer as each voice's sides.
     moonsound->voices = mixerAttachVoices(mixer, moonsound->handle, 47, moonsoundVoiceNames, 1.0f);
     mixerSetStateCallback(mixer, moonsound->handle, readState);
     mixerSetMemoryCallback(mixer, moonsound->handle, readMemory);

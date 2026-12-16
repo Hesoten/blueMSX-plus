@@ -133,6 +133,19 @@ public:
         }
     }
 
+    /* The sides FM 1-6, ADPCM-A 1-6 and ADPCM-B go out on, from their output bits. */
+    void voiceSides(MixerVoices* voices)
+    {
+        int v;
+
+        for (v = 0; v < 6; v++) {
+            uint32_t fm = m_fm.regs().channel_offset(v), a = ymfm::adpcm_a_registers::channel_offset(v);
+            mixerVoiceSides(voices, v, m_fm.regs().ch_output_0(fm) ? 4096 : 0, m_fm.regs().ch_output_1(fm) ? 4096 : 0);
+            mixerVoiceSides(voices, 6 + v, m_adpcm_a.regs().ch_pan_left(a) ? 4096 : 0, m_adpcm_a.regs().ch_pan_right(a) ? 4096 : 0);
+        }
+        mixerVoiceSides(voices, 12, heard.regs().pan_left() ? 4096 : 0, heard.regs().pan_right() ? 4096 : 0);
+    }
+
     /* The same sum one voice at a time, each with its gain: FM 1-6, ADPCM-A
     ** 1-6, ADPCM-B. Every part only adds into the output and a channel
     ** clamps only itself, so at unity gain the total is unchanged. */
@@ -922,6 +935,7 @@ static Int32* ym2608FmSync(void* ref, UInt32 count)
 
     if (voices != NULL) {
         voices->idle = chip.sixFmChannels() ? 0 : 0x38;     /* FM 4-6 */
+        chip.voiceSides(voices);
     }
     for (i = 0; i < count; i++) {
         Int16 sample[2];

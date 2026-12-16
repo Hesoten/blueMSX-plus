@@ -1956,6 +1956,23 @@ int* YMF262::updateBuffer(int length)
 			if (channels[pairs[k]].extended) idle |= 1u << (pairs[k] + 3);
 		}
 		voices->idle = idle;
+		/* Each voice's sides: the output bits it goes out through times the mix level of that side, the drums
+		** through FM 7-9 as the chip sends them. */
+		int sides[23][2];
+		for (int i = 0; i < 18; i++) {
+			bool left, right;
+			outputBits(i, left, right);
+			sides[i][0] = left ? mixL * 16 : 0;
+			sides[i][1] = right ? mixR * 16 : 0;
+		}
+		for (int k = 0; k < 5; k++) {
+			static const int from[5] = { 6, 7, 7, 8, 8 };
+			sides[18 + k][0] = sides[from[k]][0];
+			sides[18 + k][1] = sides[from[k]][1];
+		}
+		for (int k = 0; k < 23; k++) {
+			mixerVoiceSides(voices, k, sides[k][0], sides[k][1]);
+		}
 	}
 
 	int* buf = buffer;
@@ -2057,10 +2074,9 @@ int* YMF262::updateBuffer(int length)
 		*(buf++) = (((a * 21) / oplOversampling) * mixL) >> 8;
 		*(buf++) = (((b * 21) / oplOversampling) * mixR) >> 8;
 		if (voicesMetered) {
-			// Metered before panning, in output units; the caller counts samples.
-			int mix = (mixL + mixR) / 2;
+			// Metered before the output bits and mix levels, which go to the mixer as the voice's sides.
 			for (int k = 0; k < 23; k++) {
-				mixerMeterVoice(voices, k, ((Int64)((acc[k] * 21) / oplOversampling) * mix) >> 8);
+				mixerMeterVoice(voices, k, (acc[k] * 21) / oplOversampling);
 			}
 		}
 	}
@@ -2492,5 +2508,5 @@ float YMF262::readState(SoundFmState& fm, const UInt8* drumOns) const
 		}
 	}
 	soundOplDrums(&fm, reg, drumOns);
-	return 4084 * 21 * (mixL + mixR) / 2 / 256.0f;
+	return 4084 * 21;	// as the voices are metered: before the F8h levels
 }

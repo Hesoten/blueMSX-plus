@@ -119,7 +119,8 @@ UInt32 mixerMeterHeardFrame(Mixer* mixer);
 /* The same for one chip, by the handle mixerGetInstances reports. */
 Int32 mixerMeterGetInstancePercent(Mixer* mixer, Int32 handle, int leftRight);
 /* UI thread: measure each chip and voice only while enabled, as these meters
-** cost every chip time and memory; they read 0 while disabled. */
+** cost every chip time and memory; they read 0 while disabled. Each window that
+** enables them disables them again; they stay on while any has them. */
 void mixerEnableDetailMeters(Mixer* mixer, Int32 enable);
 
 /* File logging methods */
@@ -209,6 +210,7 @@ typedef struct {
     Int32 device;   /* equal for the chips of one device; 0 without a slot */
     Int32 hasState; /* mixerReadState works for it */
     Int32 silenced; /* a mute, a solo elsewhere or a volume of 0 silences it */
+    float reach;    /* amplitude gain of its pan, 1 at the centre */
 } MixerInstanceInfo;
 
 /* UI thread: copy up to max registered instances into out and return how
@@ -244,6 +246,9 @@ typedef struct MixerVoices {
     Int32  metering;                    /* the levels are wanted: sum them */
     Int32  gain[MIXER_MAX_VOICES];      /* 4096 = unity */
     float  gainF[MIXER_MAX_VOICES];
+    /* Gain from each voice's metered sample to the chip's left and right outputs, 4096 = unity; the chip
+    ** sets it once per update from its pan and level registers. Unity for a chip that has none. */
+    UInt16 side[MIXER_MAX_VOICES][2];
     /* While metering, the chip adds each voice's sample after the gain,
     ** once per sample; the mixer takes them every few milliseconds. */
     Int64  sum[MIXER_MAX_VOICES];
@@ -264,6 +269,15 @@ void mixerCaptureVoices(Mixer* mixer, Int32 handle, Int32* buffer);
 
 /* Chip, once per update: whether gains or levels need the voices apart. */
 #define mixerVoicesWanted(v) ((v) != NULL && ((v)->active || (v)->metering))
+
+/* Chip, once per update: the gain from a voice's metered sample to each side of the chip's output, 4096 = unity. */
+static __inline void mixerVoiceSides(MixerVoices* voices, int voice, Int32 left, Int32 right)
+{
+    if (voices && voice >= 0 && voice < MIXER_MAX_VOICES) {
+        voices->side[voice][0] = (UInt16)(left < 0 ? 0 : left > 4096 ? 4096 : left);
+        voices->side[voice][1] = (UInt16)(right < 0 ? 0 : right > 4096 ? 4096 : right);
+    }
+}
 
 static __inline void mixerMeterVoice(MixerVoices* voices, int voice, Int64 sample)
 {
@@ -313,6 +327,8 @@ typedef struct {
     Int32 idle;     /* 1: unused in the chip's current mode */
     Int32 group;    /* MIXER_VOICE_*, -1 when the chip gave none */
     Int32 silenced; /* 1: a mute, a solo elsewhere or a volume of 0 silences it */
+    float reach;    /* amplitude gain of its pan in the chip and of the mixer's pan of the chip, for the frame playing now;
+                    ** 1 at unity and the centre */
     float scale;    /* its samples to the chip's output units */
 } MixerVoiceInfo;
 

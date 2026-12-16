@@ -565,6 +565,11 @@ static Int32* ay8910Sync(void* ref, UInt32 count)
     UInt32  index;
 
     ay8910KeepBefore(ay8910);
+    for (channel = 0; voices != NULL && channel < 3; channel++) {
+        /* In stereo a channel goes out to the sides its pan names, else to both. */
+        Int32 pan = ay8910->stereo ? ay8910->pan[channel] : 0;
+        mixerVoiceSides(voices, channel, pan <= 0 ? 4096 : 0, pan >= 0 ? 4096 : 0);
+    }
     for (index = 0; index < count; index++) {
         Int32 sampleVolume[3] = { 0, 0, 0 };
         Int16 envVolume;

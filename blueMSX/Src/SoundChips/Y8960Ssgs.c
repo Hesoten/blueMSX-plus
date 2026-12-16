@@ -634,7 +634,12 @@ static Int32* y8960SsgsSync(void* ref, UInt32 count)
     Int32 voicesMetered = voices != NULL && voices->metering;
 
     if (voices != NULL) {
+        int ch;
         voices->scale = 9.0f * blockGain / Y8960_GAIN_ONE;
+        /* Each channel's pan and volume (20h-26h): what reaches each side. */
+        for (ch = 0; ch < Y8960_SSGS_MIX_CHANNELS; ch++) {
+            mixerVoiceSides(voices, ch, chip->gain[ch][0], chip->gain[ch][1]);
+        }
     }
     memcpy(chip->before, chip->core, sizeof(chip->before));
     for (index = 0; index < count; index++) {
