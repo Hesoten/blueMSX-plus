@@ -13,6 +13,12 @@ Newly-added source code in blueMSX+ falls into three groups:
        Src/SoundChips/Emu2413/            MIT             (Mitsutaka Okazaki; see LICENSE)
        Src/SoundChips/Emu8950/            MIT             (Mitsutaka Okazaki; see LICENSE)
        Src/SoundChips/OpenMsxY8950Latest/ GPLv2-or-later  (openMSX; reference only, ported into OpenMsxY8950Latest*.cpp/.h)
+       Src/SoundChips/ymfm/               BSD-3-Clause    (Aaron Giles; see LICENSE)
+       Src/ThirdParty/imgui/              MIT             (Omar Cornut; see LICENSE.txt)
+         imstb_*.h                        MIT or public domain (Sean Barrett; stb)
+         ProggyClean font data            MIT             (Tristan Grimmer; in imgui_draw.cpp)
+         ProggyForever font data          MIT             (Disco Hello, Tristan Grimmer; in imgui_draw.cpp)
+       Src/VideoChips/Geo3DCore.{cpp,h}   MIT             (Alex Moncks; SPDX tag in the header)
 
   2. Files newly written for this fork that derive from blueMSX / openMSX
      GPL-licensed sources, or extend a GPL-licensed base class / interface,
@@ -69,6 +75,39 @@ for blueMSX+ fork" notice, as required by GPL v2 section 2(a).
 Newly-added resource files (Src/Resources/classic_dark/*.bmp) are
 derivatives of upstream Src/Resources/classic/*.bmp with the same
 licensing terms as the upstream Classic theme resources.
+
+LICENSE (LICENSE.txt in the release archive) holds the GPL-2.0 text, which
+covers blueMSX, blueMSX+ and the GPL-licensed sources (NukedOPLL,
+openMSX-derived code, hq2x/hq3x, Scale2x).
+
+The licenses folder (at the top of the source tree and of the release
+archive) holds the other license texts:
+
+  LGPL-2.1.txt       Src/Utils/blowfish.c
+  imgui.txt          Dear ImGui
+  stb.txt            imstb_*.h in Dear ImGui
+  ProggyClean.txt    ProggyClean font data in Dear ImGui
+  ProggyForever.txt  ProggyForever font data in Dear ImGui
+  ymfm.txt           ymfm
+  emu2413.txt        Emu2413 (also Y8960OpllCore.c)
+  emu8950.txt        Emu8950
+  Geo3DCore.txt      Geo3DCore.{cpp,h}
+  zlib.txt           zlib in Src/Unzip/
+  minizip.txt        minizip in Src/Unzip/
+  Info-ZIP.txt       Info-ZIP decryption code in Src/Unzip/unzip.c
+  TinyXML.txt        Src/TinyXML/
+  WinPcap.txt        Src/ThirdParty/WinPCap/Packet32.h
+  V9938.txt          V9938 command engine (Src/VideoChips/V9938.c)
+  Apache-2.0.txt     MSX-specific glyphs in KANJI.rom (see below)
+
+The ROM images in the release archive carry their licenses next to
+them in Machines/:
+
+  */cbios.txt                            C-BIOS
+  */LICENSE-Nextor.md                    Nextor (nextor-tc8566af.rom)
+  */LICENSE-TC8566AF.txt                 TC8566AF driver (nextor-tc8566af.rom)
+  Shared Roms/LICENSE-KANJI.txt          KANJI.rom
+  Shared Roms/LICENSE-y8960_opll_voices.txt  y8960_opll_voices.bin
 
 ========================================================================
 blueMSX
