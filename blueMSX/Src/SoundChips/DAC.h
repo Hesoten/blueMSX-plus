@@ -69,5 +69,10 @@ void dacWriteAt(DAC* dac, DacChannel channel, UInt8 value, UInt32 time);
 /* dacWriteAt with the level before the gain: a dacWrite value v is level (v - 0x80) * 256. */
 void dacWriteLevelAt(DAC* dac, DacChannel channel, Int32 level, UInt32 time);
 
+/* A DAC that plays samples: a write that changes the level to one other than
+** 0 (dacWrite 80h) ends the disk or tape boost. Off by default, for DACs that
+** make clicks rather than sound. */
+void dacSetEndsBoost(DAC* dac, int endsBoost);
+
 #endif
 

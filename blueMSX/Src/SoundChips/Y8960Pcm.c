@@ -98,6 +98,7 @@ Y8960Pcm* y8960PcmCreate(Mixer* mixer)
     Y8960Pcm* pcm = (Y8960Pcm*)calloc(1, sizeof(Y8960Pcm));
 
     pcm->dac = dacCreateWith(mixer, DAC_MONO, &pcmDac);
+    dacSetEndsBoost(pcm->dac, 1);
     y8960PcmReset(pcm, boardSystemTime());
 
     return pcm;
