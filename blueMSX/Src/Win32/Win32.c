@@ -87,6 +87,7 @@
 #include "ImGui/ControlDeck/ControlDeck.h"
 #include "ImGui/DetailedMixer/DetailedMixer.h"
 #include "ImGui/AudioViewer/AudioViewer.h"
+#include "ImGui/VdpViewer/VdpViewer.h"
 #include "Win32FileDialog.h"
 #include "Win32TextUtf8.h"
 #include "ArchMenu.h"
@@ -5673,6 +5674,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         /* A tool window a test opens or closes is not what the user left open. */
         emuCommandLineOverrideInt(&pProperties->detailedMixer.open, pProperties->detailedMixer.open);
         emuCommandLineOverrideInt(&pProperties->audioViewer.open, pProperties->audioViewer.open);
+        emuCommandLineOverrideInt(&pProperties->vdpViewer.open, pProperties->vdpViewer.open);
         if (pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN) {
             emuCommandLineOverrideInt(&pProperties->video.windowSize, P_VIDEO_SIZEX2);
         }
@@ -6068,7 +6070,10 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         if (pProperties->audioViewer.open) {
             audioViewerShow();
         }
-        if (pProperties->detailedMixer.open || pProperties->audioViewer.open) {
+        if (pProperties->vdpViewer.open) {
+            vdpViewerShow();
+        }
+        if (pProperties->detailedMixer.open || pProperties->audioViewer.open || pProperties->vdpViewer.open) {
             SetForegroundWindow(st.hwnd);   /* the keyboard stays with the emulator */
         }
     }

@@ -524,6 +524,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->vdpViewer.window.width = 0;
     properties->vdpViewer.window.height = 0;
     properties->vdpViewer.window.zoomPct = 100;
+    properties->vdpViewer.open = 0;
     properties->vdpViewer.mapOpen = 1;
     properties->vdpViewer.paneOpen = 1;
     properties->vdpViewer.paneWidth = 358;
@@ -1001,6 +1002,7 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_3(propFile, vdpViewer, window, width);
     GET_INT_VALUE_3(propFile, vdpViewer, window, height);
     GET_INT_VALUE_3(propFile, vdpViewer, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, vdpViewer, open, YesNoPair);
     GET_ENUM_VALUE_2(propFile, vdpViewer, mapOpen, BoolPair);
     GET_ENUM_VALUE_2(propFile, vdpViewer, paneOpen, BoolPair);
     GET_INT_VALUE_2(propFile, vdpViewer, paneWidth);
@@ -1454,6 +1456,7 @@ void propSave(Properties* properties)
     SET_INT_VALUE_3(propFile, vdpViewer, window, width);
     SET_INT_VALUE_3(propFile, vdpViewer, window, height);
     SET_INT_VALUE_3(propFile, vdpViewer, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, vdpViewer, open, YesNoPair);
     SET_ENUM_VALUE_2(propFile, vdpViewer, mapOpen, YesNoPair);
     SET_ENUM_VALUE_2(propFile, vdpViewer, paneOpen, YesNoPair);
     SET_INT_VALUE_2(propFile, vdpViewer, paneWidth);
