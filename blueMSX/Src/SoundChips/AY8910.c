@@ -30,6 +30,7 @@
 */
 #include "AY8910.h"
 #include "IoPort.h"
+#include "Board.h"
 #include "SaveState.h"
 #include "DebugDeviceManager.h"
 #include "SoundState.h"
@@ -376,7 +377,7 @@ void ay8910Reset(AY8910* ay8910)
     
         for (i = 0; i < 16; i++) {
             ay8910WriteAddress(ay8910, 0xa0, i);
-            ay8910WriteData(ay8910, 0xa1, 0);
+            updateRegister(ay8910, (UInt8)i, 0);
         }
     }
 }
@@ -552,6 +553,9 @@ void ay8910WriteData(AY8910* ay8910, UInt16 ioPort, UInt8 data)
         printf("    dw  $%.2x%.2x\n", ay8910->address, data);
     }
 #endif
+    if (ay8910WriteAudible(ay8910->regs, ay8910->address, data)) {
+        boardEndBoost();
+    }
     updateRegister(ay8910, ay8910->address, data);
 }
 

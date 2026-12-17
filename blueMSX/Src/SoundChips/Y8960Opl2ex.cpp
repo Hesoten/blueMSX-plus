@@ -231,6 +231,10 @@ void y8960Opl2exWrite(Y8960Opl2ex* c, int port, UInt8 value)
         c->latchedAddr = value;
     }
     else {
+        if (soundOplWriteAudible(c->latchedAddr, value, 1) ||
+            (c->latchedAddr == 0x07 && (value & 0xc0) == 0x80)) {      /* ADPCM start, not record */
+            boardEndBoost();
+        }
         soundOplKeyOns(c->keyOns, c->drumOns, c->latchedAddr, c->regCache[c->latchedAddr], value);
         c->pcmOns += c->latchedAddr == 0x07 && (value & 0x81) == 0x80;    /* each START restarts it */
         c->regCache[c->latchedAddr] = value;

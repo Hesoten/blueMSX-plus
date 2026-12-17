@@ -30,6 +30,7 @@
 */
 #include "SN76489.h"
 #include "IoPort.h"
+#include "Board.h"
 #include "SaveState.h"
 #include "SoundState.h"
 #include "DebugDeviceManager.h"
@@ -268,6 +269,10 @@ void sn76489WriteData(SN76489* sn76489, UInt16 ioPort, UInt8 data)
         else {
             p->regs[p->latch] = data & 0x0f;
         }
+    }
+    /* An attenuation that is not mute: 0Fh is off. */
+    if ((p->latch & 1) && (p->regs[p->latch] & 0x0f) != 0x0f) {
+        boardEndBoost();
     }
     switch (p->latch) {
     case 0:

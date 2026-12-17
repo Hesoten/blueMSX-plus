@@ -329,16 +329,49 @@ static UInt32 readMemory(void* ref, UInt32 address, UInt8* dst, UInt32 count)
     return ((Moonsound*)ref)->ymf278->copyMemory(address, dst, count);
 }
 
-/* Before the write: without NEW the FM part has one bank, whichever was selected. */
+/* The FM bank a write goes to: without NEW the FM part has one bank, whichever
+** was selected. */
+static int fmBank(Moonsound* moonsound)
+{
+    return moonsound->opl3latch >> 8 & moonsound->ymf262->peekReg(0x105) & 1;
+}
+
+/* Counts the keys that go down; called before the write. */
 static void countKeys(Moonsound* moonsound, UInt8 value)
 {
-    int   bank = moonsound->opl3latch >> 8 & moonsound->ymf262->peekReg(0x105) & 1;
+    int   bank = fmBank(moonsound);
     UInt8 reg  = (UInt8)moonsound->opl3latch;
 
     soundOplKeyOns(moonsound->keyOns + 9 * bank, bank ? NULL : moonsound->drumOns, reg, moonsound->ymf262->peekReg(bank << 8 | reg), value);
 }
 
-static Int32* moonsoundSync(void* ref, UInt32 count) 
+static bool waveKeyHeld(Moonsound* moonsound, int ch, UInt32 time)
+{
+    return (moonsound->ymf278->peekRegOPL4(0x68 + ch, time) & 0x80) != 0;
+}
+
+/* Before the write: a key on without damp, or on a held key a new wave, pitch
+** or level that is not mute (TL is in bits 7-1 of 50h-67h). F9h is the wave
+** part's master level. */
+static bool waveWriteAudible(Moonsound* moonsound, UInt8 reg, UInt8 value, UInt32 time)
+{
+    int ch;
+
+    if (reg >= 0x68 && reg <= 0x7f) {
+        return (value & 0xc0) == 0x80;
+    }
+    if (reg >= 0x08 && reg <= 0x67 && waveKeyHeld(moonsound, (reg - 0x08) % 24, time)) {
+        return reg < 0x50 || (value & 0xfe) != 0xfe;
+    }
+    for (ch = 0; reg == 0xf9 && ch < 24; ch++) {
+        if (waveKeyHeld(moonsound, ch, time)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static Int32* moonsoundSync(void* ref, UInt32 count)
 {
     Moonsound* moonsound = (Moonsound*)ref;
     int* genBuf1 = NULL;
@@ -444,6 +477,9 @@ void moonsoundWrite(Moonsound* moonsound, UInt16 ioPort, UInt8 value)
 			break;
 		case 1:
             mixerSync(moonsound->mixer);
+            if (waveWriteAudible(moonsound, moonsound->opl4latch, value, systemTime)) {
+                boardEndBoost();
+            }
   			moonsound->ymf278->writeRegOPL4(moonsound->opl4latch, value, systemTime);
             if (moonsound->opl4latch == 0xF8) {
                 // MIX CONTROL (FM): route to the YMF262 output stage; the
@@ -466,6 +502,9 @@ void moonsoundWrite(Moonsound* moonsound, UInt16 ioPort, UInt8 value)
 		case 1:
 		case 3: // write fm register
             mixerSync(moonsound->mixer);
+            if (soundOplWriteAudible((UInt8)moonsound->opl3latch, value, !fmBank(moonsound))) {
+                boardEndBoost();
+            }
 			countKeys(moonsound, value);
 			moonsound->ymf262->writeReg(moonsound->opl3latch, value, systemTime);
 			moonsound->ymf278->setBusyUntil(systemTime + 36);

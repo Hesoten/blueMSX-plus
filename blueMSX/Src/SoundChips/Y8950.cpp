@@ -232,6 +232,10 @@ void y8950Write(Y8950* y8950, UInt16 ioPort, UInt8 value)
         }
     }
     if ((ioPort & 1) == 1) {
+        if (soundOplWriteAudible(y8950->address, value, 1) ||
+            (y8950->address == 0x07 && (value & 0xc0) == 0x80)) {      /* ADPCM start, not record */
+            boardEndBoost();
+        }
         soundOplKeyOns(y8950->keyOns, y8950->drumOns, y8950->address, y8950->regs[y8950->address], value);
         y8950->pcmOns += y8950->address == 0x07 && (value & 0x81) == 0x80;    /* each START restarts it */
         y8950->regs[y8950->address] = value;

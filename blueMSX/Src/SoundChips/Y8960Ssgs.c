@@ -36,6 +36,8 @@
 #include "Y8960Ssgs.h"
 #include "Y8960Pan.h"
 #include "romMapperY8960.h"
+#include "AY8910.h"
+#include "Board.h"
 #include "SaveState.h"
 #include "SoundState.h"
 #include "DebugDeviceManager.h"
@@ -304,7 +306,14 @@ void y8960SsgsWriteAddress(Y8960SsgsChip* chip, UInt8 address)
 
 void y8960SsgsWriteData(Y8960SsgsChip* chip, UInt8 data)
 {
-    updateRegister(chip, chip->address, data);
+    UInt8 address = chip->address;
+
+    if (address < Y8960_SSGS_VOLUME_BASE &&
+        ay8910WriteAudible(chip->core[address / Y8960_SSGS_CORE_REGS].regs,
+                           address % Y8960_SSGS_CORE_REGS, data)) {
+        boardEndBoost();
+    }
+    updateRegister(chip, address, data);
 }
 
 /* What a register holds, without side effects: the debugger's view. */

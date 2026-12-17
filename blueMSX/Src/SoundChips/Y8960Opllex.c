@@ -28,6 +28,7 @@
 #include "Emu2413/emu2413.h"
 #include "Y8960Pan.h"
 #include "romMapperY8960.h"
+#include "Board.h"
 #include "SaveState.h"
 #include "SoundOpl.h"
 #include "DebugDeviceManager.h"
@@ -164,10 +165,15 @@ static UInt32 readState(void* ref, SoundChipState* dst)
     return SOUND_PART_OPLL;
 }
 
-/* Counts the keys that go down with this write, also through a mirror address. */
+/* The register a write lands on, also through a mirror address. */
+static UInt8 registerAt(UInt8 address)
+{
+    return address >= 0x10 && address < 0x40 && (address & 0x0f) >= 9 ? address - 9 : address;
+}
+
+/* Counts the keys that go down with this write. */
 static void countKeys(Y8960OpllexChip* chip, UInt8 address, UInt8 data)
 {
-    if (address >= 0x10 && address < 0x40 && (address & 0x0f) >= 9) address -= 9;
     if (address < Y8960OPLL_REG_COUNT) {
         soundOpllKeyOns(chip->keyOns, address, chip->opll->reg[address], data);
     }
@@ -186,9 +192,14 @@ void y8960OpllexWriteAddress(Y8960OpllexChip* chip, UInt8 address)
 
 void y8960OpllexWriteData(Y8960OpllexChip* chip, UInt8 data)
 {
+    UInt8 reg = registerAt(chip->address);
+
     mixerSync(chip->mixer);
 
-    countKeys(chip, chip->address, data);
+    if (soundOpllWriteAudible(reg, data)) {
+        boardEndBoost();
+    }
+    countKeys(chip, reg, data);
     Y8960OPLL_writeReg(chip->opll, chip->address, data);
 }
 
