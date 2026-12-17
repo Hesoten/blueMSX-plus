@@ -1184,14 +1184,9 @@ void boardCheckOpnaBoostKill(UInt8 offset, UInt8 value) {
     }
 }
 
-void boardCheckSccBoostKill(UInt8 address, UInt8 value)
+void boardEndBoost(void)
 {
-    if (!fdcActive) return;
-    /* address has been masked to low 4 bits by sccUpdateFreqAndVol's
-    ** dispatch. 0x0a-0x0e = per-channel volume (lower 4 bits = level
-    ** 0-15); 0x0f = channel enable bitmask (bit 0-4 = ch A-E). */
-    if ((address >= 0x0a && address <= 0x0e && (value & 0x0f)) ||
-        (address == 0x0f && (value & 0x1f))) {
+    if (fdcActive || casActive) {
         fdcKillBoostNow();
     }
 }

@@ -296,10 +296,9 @@ int  boardGetVdpCmdSpeed();
 ** and VDP VRAM streaming stay excluded. */
 void boardCheckFdcBoostKill(UInt16 port, UInt8 value);
 
-/* Drop the FDC/HDD boost on SCC volume / channel-enable writes;
-** called from sccWrite() because SCC is memory-mapped (the I/O hook
-** doesn't see it).  address is the SCC register offset. */
-void boardCheckSccBoostKill(UInt8 address, UInt8 value);
+/* Ends the disk, hard disk or tape boost, if one is running. Sound chips call
+** it from their bus writes when a write makes a voice audible. */
+void boardEndBoost(void);
 
 /* The same for the Makoto (YM2608) FM, SSG, rhythm and ADPCM-B; offset is
 ** the port number within 14h-17h. */

@@ -290,14 +290,32 @@ static void sccUpdateWave(SCC* scc, UInt8 channel, UInt8 address, UInt8 value)
     }
 }
 
+/* A level on an enabled channel, or a channel enabled with a level. Frequency
+** writes and zero levels do not end the boost, so a loader that sets up the
+** SCC keeps it. */
+static int sccWriteAudible(SCC* scc, UInt8 address, UInt8 value)
+{
+    int ch;
+
+    if (address >= 0x0a && address < 0x0f) {
+        return (value & 0x0f) && (scc->enable >> (address - 0x0a) & 1);
+    }
+    if (address == 0x0f) {
+        for (ch = 0; ch < 5; ch++) {
+            if ((value & ~scc->enable) >> ch & 1 && scc->nextVolume[ch]) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void sccUpdateFreqAndVol(SCC* scc, UInt8 address, UInt8 value)
 {
     address &= 0x0f;
-    /* Drop the FDC/HDD boost on writes that make any voice audible
-    ** (non-zero volume or channel-enable bit). Setup writes (frequency
-    ** 0x00-0x09, zero-volume mutes) stay free so loaders touching SCC
-    ** during transfer keep the boost. */
-    boardCheckSccBoostKill(address, value);
+    if (sccWriteAudible(scc, address, value)) {
+        boardEndBoost();
+    }
     if (address < 0x0a) {
         UInt8 channel = address / 2;
         UInt32 period;
