@@ -434,9 +434,7 @@ static void drawHead(const Pen& k, Chip& c, ImVec2 a, ImVec2 b, bool brief, bool
         ImGui::SetTooltip("%s", tip);
     }
     if (folds) {
-        char label[64];
-        if (c.open) textf(label, sizeof(label), "%s", ts(TS_MIXER_COLLAPSE_TIP));
-        else        textf(label, sizeof(label), ts(TS_MIXER_EXPAND_TIP), (int)c.voices.size());
+        const char* label = ts(c.open ? TS_MIXER_COLLAPSE_TIP : TS_MIXER_EXPAND_TIP);
         if (drawFoldButton(ImVec2(b.x - k.px(FOLD_W + 2), a.y + k.px((HEAD - FOLD_H) / 2)), !c.open, sideways, label)) {
             list.setFolded(c.id, c.open);
         }
