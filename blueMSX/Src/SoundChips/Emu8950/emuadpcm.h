@@ -21,6 +21,7 @@ typedef struct __OPL_ADPCM {
   uint32_t play_addr_mask;
 
   uint8_t play_start;
+  uint8_t latch_start; /* the next byte written to memory goes to start_addr */
 
   int32_t output[2];
   uint32_t diff;
