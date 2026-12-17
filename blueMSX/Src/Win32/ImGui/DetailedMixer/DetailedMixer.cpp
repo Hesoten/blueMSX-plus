@@ -71,7 +71,7 @@ static const float MASTER_MOST = 420, MASTER_LEAST = 60;    /* length of its met
 /* A strip of the vertical view from its top: name, colour bar, wave, meter and fader, buttons. */
 static const float LABEL = 27;      /* the group names above the strips */
 static const float STRIP_W = 44, STRIP_STEP = 46, ALL_W = 72, ALL_GAP = 8, GROUP_GAP = 10;
-static const float BAR_Y = 21, WAVE_Y = 26, WAVE_H = 18, TRACK_Y = 49, TRACK_H = 90;
+static const float BAR_Y = 21, WAVE_Y = 29, WAVE_H = 16, TRACK_Y = 51, TRACK_H = 90;
 static const float BUTTON_Y = TRACK_Y + TRACK_H + 6, BUTTON_W = 19, BUTTON_H = 22, STRIP_H = BUTTON_Y + BUTTON_H;
 static const float PAD = 6, LINE_GAP = 6;
 
@@ -434,9 +434,7 @@ static void drawHead(const Pen& k, Chip& c, ImVec2 a, ImVec2 b, bool brief, bool
         ImGui::SetTooltip("%s", tip);
     }
     if (folds) {
-        char label[64];
-        if (c.open) textf(label, sizeof(label), "%s", ts(TS_MIXER_COLLAPSE_TIP));
-        else        textf(label, sizeof(label), ts(TS_MIXER_EXPAND_TIP), (int)c.voices.size());
+        const char* label = ts(c.open ? TS_MIXER_COLLAPSE_TIP : TS_MIXER_EXPAND_TIP);
         if (drawFoldButton(ImVec2(b.x - k.px(FOLD_W + 2), a.y + k.px((HEAD - FOLD_H) / 2)), !c.open, sideways, label)) {
             list.setFolded(c.id, c.open);
         }
