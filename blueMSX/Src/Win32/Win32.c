@@ -1656,17 +1656,28 @@ static BOOL_DLG_RET CALLBACK tapePosDlg(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
             {
                 wchar_t wbuf[64];
                 LVCOLUMNW lvcw = {0};
+                RECT lr;
+                int  totalW, posW, typeW;
                 lvcw.mask     = LVCF_FMT | LVCF_WIDTH | LVCF_TEXT | LVCF_SUBITEM;
                 lvcw.fmt      = LVCFMT_LEFT;
                 lvcw.pszText  = wbuf;
+
+                /* Proportional columns (Position:Type:Name = 95:65:105)
+                ** so they grow with the dialog at high DPI. */
+                GetClientRect(hwnd, &lr);
+                totalW = lr.right - lr.left - GetSystemMetrics(SM_CXVSCROLL);
+                if (totalW < 200) totalW = 200;
+                posW  = totalW * 95 / 265;
+                typeW = totalW * 65 / 265;
+
                 Utf8ToWide(langDlgTabPosition(), wbuf, _countof(wbuf));
-                lvcw.cx = 95;
+                lvcw.cx = posW;
                 SendMessageW(hwnd, LVM_INSERTCOLUMNW, 0, (LPARAM)&lvcw);
                 Utf8ToWide(langDlgTabType(), wbuf, _countof(wbuf));
-                lvcw.cx = 65;
+                lvcw.cx = typeW;
                 SendMessageW(hwnd, LVM_INSERTCOLUMNW, 1, (LPARAM)&lvcw);
                 Utf8ToWide(langDlgTabFilename(), wbuf, _countof(wbuf));
-                lvcw.cx = 105;
+                lvcw.cx = totalW - posW - typeW;
                 SendMessageW(hwnd, LVM_INSERTCOLUMNW, 2, (LPARAM)&lvcw);
             }
         }
