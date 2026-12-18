@@ -199,16 +199,89 @@ static UInt8 BroadcastMac[] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
 void rtl8019SaveState(RTL8019* rtl)
 {
+    SaveState* state = saveStateOpenForWrite("rtl8019");
+
+    saveStateSet(state, "regCr", rtl->regCr);
+    saveStateSet(state, "regPstart", rtl->regPstart);
+    saveStateSet(state, "regPstop", rtl->regPstop);
+    saveStateSet(state, "regBnry", rtl->regBnry);
+    saveStateSet(state, "regTpsr", rtl->regTpsr);
+    saveStateSet(state, "regTbcr", rtl->regTbcr);
+    saveStateSet(state, "regIsr", rtl->regIsr);
+    saveStateSet(state, "regRsar", rtl->regRsar);
+    saveStateSet(state, "regRbcr", rtl->regRbcr);
+    saveStateSet(state, "regRcr", rtl->regRcr);
+    saveStateSet(state, "regTcr", rtl->regTcr);
+    saveStateSet(state, "regDcr", rtl->regDcr);
+    saveStateSet(state, "regImr", rtl->regImr);
+    saveStateSet(state, "regCurr", rtl->regCurr);
+    saveStateSet(state, "regClda", rtl->regClda);
+    saveStateSet(state, "regRppr", rtl->regRppr);
+    saveStateSet(state, "regLppr", rtl->regLppr);
+    saveStateSet(state, "regAcnt", rtl->regAcnt);
+    saveStateSet(state, "regTsr", rtl->regTsr);
+    saveStateSet(state, "regNcr", rtl->regNcr);
+    saveStateSet(state, "regFifo", rtl->regFifo);
+    saveStateSet(state, "regCrda", rtl->regCrda);
+    saveStateSet(state, "regRsr", rtl->regRsr);
+    saveStateSet(state, "regCntr0", rtl->regCntr0);
+    saveStateSet(state, "regCntr1", rtl->regCntr1);
+    saveStateSet(state, "regCntr2", rtl->regCntr2);
+    saveStateSet(state, "regBpage", rtl->regBpage);
+    saveStateSet(state, "timeTx", rtl->timeTx);
+    saveStateSetBuffer(state, "regPar", rtl->regPar, sizeof(rtl->regPar));
+    saveStateSetBuffer(state, "regMar", rtl->regMar, sizeof(rtl->regMar));
+    saveStateSetBuffer(state, "memory", rtl->memory, sizeof(rtl->memory));
+    saveStateClose(state);
 }
 
 void rtl8019LoadState(RTL8019* rtl)
 {
-    boardTimerAdd(rtl->timerRx, boardSystemTime() + 1);
+    SaveState* state = saveStateOpenForRead("rtl8019");
+    UInt32 sendDone = boardSystemTime() + 1;
 
-    /* The registers are not saved, so a send still marked as running
-    ** finishes at once. */
+    /* A state from a version that did not save the NIC keeps the NIC as it is now. */
+    if (!saveStateIsEmpty(state)) {
+        rtl->regCr = (UInt8)saveStateGet(state, "regCr", 0);
+        rtl->regPstart = (UInt8)saveStateGet(state, "regPstart", 0);
+        rtl->regPstop = (UInt8)saveStateGet(state, "regPstop", 0);
+        rtl->regBnry = (UInt8)saveStateGet(state, "regBnry", 0);
+        rtl->regTpsr = (UInt8)saveStateGet(state, "regTpsr", 0);
+        rtl->regTbcr = (UInt16)saveStateGet(state, "regTbcr", 0);
+        rtl->regIsr = (UInt8)saveStateGet(state, "regIsr", 0);
+        rtl->regRsar = (UInt16)saveStateGet(state, "regRsar", 0);
+        rtl->regRbcr = (UInt16)saveStateGet(state, "regRbcr", 0);
+        rtl->regRcr = (UInt8)saveStateGet(state, "regRcr", 0);
+        rtl->regTcr = (UInt8)saveStateGet(state, "regTcr", 0);
+        rtl->regDcr = (UInt8)saveStateGet(state, "regDcr", 0);
+        rtl->regImr = (UInt8)saveStateGet(state, "regImr", 0);
+        rtl->regCurr = (UInt8)saveStateGet(state, "regCurr", 0);
+        rtl->regClda = (UInt16)saveStateGet(state, "regClda", 0);
+        rtl->regRppr = (UInt8)saveStateGet(state, "regRppr", 0);
+        rtl->regLppr = (UInt8)saveStateGet(state, "regLppr", 0);
+        rtl->regAcnt = (UInt16)saveStateGet(state, "regAcnt", 0);
+        rtl->regTsr = (UInt8)saveStateGet(state, "regTsr", 0);
+        rtl->regNcr = (UInt8)saveStateGet(state, "regNcr", 0);
+        rtl->regFifo = (UInt8)saveStateGet(state, "regFifo", 0);
+        rtl->regCrda = (UInt16)saveStateGet(state, "regCrda", 0);
+        rtl->regRsr = (UInt8)saveStateGet(state, "regRsr", 0);
+        rtl->regCntr0 = (UInt8)saveStateGet(state, "regCntr0", 0);
+        rtl->regCntr1 = (UInt8)saveStateGet(state, "regCntr1", 0);
+        rtl->regCntr2 = (UInt8)saveStateGet(state, "regCntr2", 0);
+        rtl->regBpage = (UInt8)saveStateGet(state, "regBpage", 0);
+        rtl->timeTx = saveStateGet(state, "timeTx", 0);
+        saveStateGetBuffer(state, "regPar", rtl->regPar, sizeof(rtl->regPar));
+        saveStateGetBuffer(state, "regMar", rtl->regMar, sizeof(rtl->regMar));
+        saveStateGetBuffer(state, "memory", rtl->memory, sizeof(rtl->memory));
+        if ((Int32)(rtl->timeTx - boardSystemTime()) > 0) {
+            sendDone = rtl->timeTx;
+        }
+    }
+    saveStateClose(state);
+
+    boardTimerAdd(rtl->timerRx, boardSystemTime() + 1);
     if (rtl->regCr & CR_TXP) {
-        boardTimerAdd(rtl->timerTx, boardSystemTime() + 1);
+        boardTimerAdd(rtl->timerTx, sendDone);
     }
 }
 
