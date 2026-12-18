@@ -339,12 +339,10 @@ static UInt32 linearAddress(UInt16 low, UInt16 high)
     return (low & 0xff) | ((UInt32)(high & 0x7ff) << 8);
 }
 
-/* NX is 11 bits for the rectangle commands; 0 means 2048. */
+/* NX and NY are 12-bit counts; 0 means 4096. */
 static int wrappedNx(V9990Cmd* cmd)
 {
-    int nx = cmd->nx & 0x7ff;
-
-    return nx != 0 ? nx : 2048;
+    return cmd->nx != 0 ? cmd->nx : 4096;
 }
 
 static int wrappedNy(V9990Cmd* cmd)
