@@ -60,8 +60,9 @@ struct V9990Cmd {
     V9990CmdEndCallback onEnd;
     void*  ref;
 
-    /* Parameter registers. Commands move the coordinates as they draw, so
-    ** a later command that does not reload them continues from there. */
+    /* Parameter registers. Commands move the coordinates as they draw and
+    ** endRegisters() sets the values they end with; a later command that
+    ** does not reload them continues from there. */
     UInt16 sx;
     UInt16 sy;
     UInt16 dx;
@@ -76,7 +77,6 @@ struct V9990Cmd {
 
     UInt8  opcode;
     UInt8  status;
-    UInt16 borderX;
 
     /* Taken from the display mode at the opcode write. */
     V9990Mode mode;
@@ -382,8 +382,72 @@ static int nextDot(V9990Cmd* cmd, int which)
     return 0;
 }
 
+/* The parameter registers a command leaves. Rectangle commands end with NY
+** = FFFh. SX counts X for LMMC, LMMV, CMMC, LINE, PSET and ADVN, DX for
+** LMCM, POINT and SRCH; both end at 0. */
+static void endRegisters(V9990Cmd* cmd)
+{
+    int stepY = (cmd->arg & ARG_DIY) ? -1 : 1;
+
+    switch (cmd->opcode >> 4) {
+    case OP_LMMC:
+    case OP_LMMV:
+    case OP_CMMC:
+        cmd->sx = 0;
+        cmd->ny = 0xfff;
+        break;
+    case OP_LMCM:
+        cmd->dx = 0;
+        cmd->ny = 0xfff;
+        break;
+    case OP_LMMM:
+    case OP_CMMM:
+    case OP_BMXL:
+    case OP_BMLX:
+        cmd->ny = 0xfff;
+        break;
+    case OP_CMMK:
+        moveY(cmd, MOVE_DST, stepY * wrappedNy(cmd));
+        cmd->ny = 0xfff;
+        break;
+    case OP_BMLL:
+        /* SY and DY are the high bytes of the linear addresses. */
+        cmd->sy = (UInt16)((cmd->sy + cmd->ny) & 0xfff);
+        cmd->dy = (UInt16)((cmd->dy + cmd->ny) & 0xfff);
+        cmd->ny = 0xfff;
+        break;
+    case OP_LINE:
+        cmd->sx = 0;
+        break;
+    case OP_SRCH:
+        cmd->sx = (UInt16)(cmd->ax & 0x7ff);
+        cmd->dx = 0;
+        cmd->ny = (UInt16)((cmd->ny - 1) & 0xfff);
+        break;
+    case OP_POINT:
+        moveY(cmd, MOVE_SRC, stepY);
+        cmd->dx = 0;
+        cmd->ny = (UInt16)((cmd->ny - 2) & 0xfff);
+        break;
+    case OP_PSET:
+    case OP_ADVANCE:
+        cmd->sx = 0;
+        cmd->ny = (UInt16)((cmd->ny - 1) & 0xfff);
+        break;
+    default:
+        cmd->ny = (UInt16)((cmd->ny - 1) & 0xfff);
+        break;
+    }
+}
+
+/* LMCM and POINT have set their registers when they read their last dot. */
 static void finish(V9990Cmd* cmd)
 {
+    UInt8 op = cmd->opcode >> 4;
+
+    if (op != OP_LMCM && op != OP_POINT) {
+        endRegisters(cmd);
+    }
     cmd->opcode  = 0;
     cmd->status &= ~(V9990_CMD_CE | V9990_CMD_TR);
     cmd->onEnd(cmd->ref);
@@ -481,6 +545,9 @@ static int stepLmcm(V9990Cmd* cmd)
         cmd->partial = (UInt8)(value >> 8);
         cmd->bits    = 1;
         cmd->lastDot = nextDot(cmd, MOVE_SRC);
+        if (cmd->lastDot) {
+            endRegisters(cmd);
+        }
         return 1;
     }
 
@@ -490,6 +557,7 @@ static int stepLmcm(V9990Cmd* cmd)
         cmd->data |= (UInt8)(readPixel(cmd, cmd->sx, cmd->sy) << (8 - cmd->bpp - i));
         if (nextDot(cmd, MOVE_SRC)) {
             cmd->lastDot = 1;
+            endRegisters(cmd);
             break;
         }
     }
@@ -523,6 +591,7 @@ static int stepPoint(V9990Cmd* cmd)
             cmd->data     = (UInt8)(cmd->vram[mapAddress(cmd, address)] << (8 - cmd->bpp - shift));
             cmd->lastByte = 1;
         }
+        endRegisters(cmd);
     }
     else if (cmd->bits) {
         cmd->data     = cmd->partial;
@@ -532,10 +601,18 @@ static int stepPoint(V9990Cmd* cmd)
     return 1;
 }
 
+/* LMMV steps SY along with DY at each row. */
 static int stepLmmv(V9990Cmd* cmd)
 {
+    int any = cmd->any;
+    int last;
+
     drawColor(cmd, cmd->dx, cmd->dy, cmd->fc);
-    if (nextDot(cmd, MOVE_DST)) {
+    last = nextDot(cmd, MOVE_DST);
+    if (cmd->any != any) {
+        moveY(cmd, MOVE_SRC, (cmd->arg & ARG_DIY) ? -1 : 1);
+    }
+    if (last) {
         finish(cmd);
     }
     return 1;
@@ -687,14 +764,12 @@ static int stepSrch(V9990Cmd* cmd)
 
     if (equal != ((cmd->arg & ARG_NEQ) != 0)) {
         cmd->status |= V9990_CMD_BD;
-        cmd->borderX = cmd->ax;
         finish(cmd);
         return 1;
     }
     cmd->ax = (UInt16)(cmd->ax + ((cmd->arg & ARG_DIX) ? -1 : 1));
     if (cmd->ax & cmd->width) {
         cmd->status &= ~V9990_CMD_BD;
-        cmd->borderX = cmd->ax;
         finish(cmd);
     }
     return 1;
@@ -1026,11 +1101,12 @@ UInt8 v9990CmdGetStatus(V9990Cmd* cmd, UInt32 time)
     return cmd->status;
 }
 
-/* R#54 bits 7-3 read 0. */
+/* R#53-R#54 read SX, where a SRCH leaves the X it stopped at. R#54 bits
+** 7-3 read 0. */
 UInt16 v9990CmdGetBorderX(V9990Cmd* cmd, UInt32 time)
 {
     v9990CmdSync(cmd, time);
-    return (UInt16)(cmd->borderX & 0x7ff);
+    return (UInt16)(cmd->sx & 0x7ff);
 }
 
 void v9990CmdWriteData(V9990Cmd* cmd, UInt8 value, UInt32 time)
@@ -1067,7 +1143,7 @@ UInt8 v9990CmdPeekStatus(V9990Cmd* cmd)
 
 UInt16 v9990CmdPeekBorderX(V9990Cmd* cmd)
 {
-    return (UInt16)(cmd->borderX & 0x7ff);
+    return (UInt16)(cmd->sx & 0x7ff);
 }
 
 UInt8 v9990CmdPeekData(V9990Cmd* cmd)
@@ -1129,7 +1205,6 @@ void v9990CmdSaveState(V9990Cmd* cmd)
     saveStateSet(state, "bc",         cmd->bc);
     saveStateSet(state, "opcode",     cmd->opcode);
     saveStateSet(state, "status",     cmd->status);
-    saveStateSet(state, "borderX",    cmd->borderX);
     saveStateSet(state, "mode",       cmd->mode);
     saveStateSet(state, "bpp",        cmd->bpp);
     saveStateSet(state, "width",      cmd->width);
@@ -1177,7 +1252,6 @@ void v9990CmdLoadState(V9990Cmd* cmd, UInt32 time)
     cmd->bc         = (UInt16)saveStateGet(state, "bc",         0);
     cmd->opcode     = (UInt8) saveStateGet(state, "opcode",     0);
     cmd->status     = (UInt8) saveStateGet(state, "status",     0);
-    cmd->borderX    = (UInt16)saveStateGet(state, "borderX",    0);
     cmd->mode       = (V9990Mode)saveStateGet(state, "mode",    V9990_MODE_P1);
     cmd->bpp        = saveStateGet(state, "bpp",        4);
     cmd->width      = saveStateGet(state, "width",      256);
