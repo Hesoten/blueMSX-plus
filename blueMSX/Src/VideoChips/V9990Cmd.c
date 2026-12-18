@@ -1005,8 +1005,16 @@ void v9990CmdWriteRegister(V9990Cmd* cmd, int reg, UInt8 value, UInt32 time)
     case 45: cmd->lop = value & 0x1f;                                      break;
     case 46: cmd->wm = (UInt16)((cmd->wm & 0xff00) | value);               break;
     case 47: cmd->wm = (UInt16)((cmd->wm & 0x00ff) | (value << 8));        break;
-    case 48: cmd->fc = (UInt16)((cmd->fc & 0xff00) | value);               break;
-    case 49: cmd->fc = (UInt16)((cmd->fc & 0x00ff) | (value << 8));        break;
+    /* A SRCH sets or clears BD; other commands keep it until FC is
+    ** written. */
+    case 48:
+        cmd->fc = (UInt16)((cmd->fc & 0xff00) | value);
+        cmd->status &= ~V9990_CMD_BD;
+        break;
+    case 49:
+        cmd->fc = (UInt16)((cmd->fc & 0x00ff) | (value << 8));
+        cmd->status &= ~V9990_CMD_BD;
+        break;
     case 50: cmd->bc = (UInt16)((cmd->bc & 0xff00) | value);               break;
     case 51: cmd->bc = (UInt16)((cmd->bc & 0x00ff) | (value << 8));        break;
     }
