@@ -105,7 +105,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->errorDirWriteHost       = "Изменения, сделанные MSX, не удалось записать в эту папку:\n%s\n\nВозможно, папка доступна только для чтения или диск заполнен.\n\nОтбросить изменения?";
     ls->infoDirWriteState       = "MSX работает из сохранённого состояния. Изменения в этой папке не будут записываться, пока MSX не будет выключен и включён снова.";
     ls->infoDirMemory           = "Память для хранения изменений в папке превысила %d МБ.";
-    ls->errorNoHelp             = "Не нашлось файла помощи blueMSX+.";
+    ls->errorNoHelp             = "Не удалось открыть руководство blueMSX+.";
     ls->errorStartEmu           = "Не удалось начать эмуляцию.";
     ls->errorStartEmuNoMachine           = "Не выбрана MSX-машина для эмуляции. Выберите её в разделе Опции -> Эмуляция -> Машина MSX.";
     ls->errorStartEmuMachinesDirMissing  = "Папка Machines не найдена.";
