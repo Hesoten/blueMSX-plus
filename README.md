@@ -1,63 +1,79 @@
 # blueMSX+
 
-blueMSX+ is an unofficial fork of the MSX emulator [blueMSX](https://msxblue.com/bluemsx/).  
-Modernization focuses on the UI and audio paths, targeting Windows 11.
+**An MSX emulator modernized for Windows 11**
 
-[日本語版はこちら / Japanese version](README.ja.md)
+blueMSX+ is an unofficial fork of [blueMSX](https://msxblue.com/bluemsx/), an MSX emulator that many people still use but that has not been updated for a long time. It modernizes the UI and the audio for Windows 11, adds many features and supports newer MSX standards.
+
+**[Download](https://github.com/Hesoten/blueMSX-plus/releases)** | **[User manual](https://hesoten.github.io/blueMSX-plus/latest/en/)** | [日本語](README.ja.md)
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top"><img src="manual/docs/assets/home/hero-main-window.en.gif" alt="The blueMSX+ main window"><br><a href="https://hesoten.github.io/blueMSX-plus/latest/en/basics/main-window/">Main window with a dark-mode UI</a></td>
+<td width="50%" align="center" valign="top"><img src="manual/docs/assets/home/night-raven.en.gif" alt="NIGHT RAVEN running in blueMSX+"><br><a href="https://hesoten.github.io/blueMSX-plus/latest/en/features/msx2pp/">3D graphics on the V9968, the VDP for MSX2++</a></td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><img src="manual/docs/assets/home/vdp-viewer.en.gif" alt="VDP Viewer"><br><a href="https://hesoten.github.io/blueMSX-plus/latest/en/features/vdp-viewer/">VDP Viewer showing the screen and VRAM as the program runs</a></td>
+<td width="50%" align="center" valign="top"><img src="manual/docs/assets/home/mixer-detailed.gif" alt="Detailed Mixer"><br><a href="https://hesoten.github.io/blueMSX-plus/latest/en/features/mixer/">Detailed Mixer with a fader for each sound channel</a></td>
+</tr>
+</table>
 
 
-## What's new in v3.1.1
+## User manual
 
-- Fixed the emulator terminating abnormally when the window was minimized while the sync mode was **Sync to PC Vertical Blank** (the default since v3.1.0)
-- Fixed the debugger's step back becoming progressively slower
+**<https://hesoten.github.io/blueMSX-plus/latest/en/>** ([日本語](https://hesoten.github.io/blueMSX-plus/))
+
+Installation, settings, features and command line options are explained in the manual.  
+`Help` → `Online Manual` in blueMSX+ opens the manual for the version in use.
 
 
-## What's new in v3.1.0
+## What's new in v3.2.0
 
-- The bundled C-BIOS machines gained FDD and turbo R support ([v0.29+](https://github.com/Hesoten/cbios-nextor_FDD-and-turboR))
-- Shortcuts, MSX keyboard keys, and controller buttons can now each be bound to up to three keys or buttons
-- Improved cassette tape support — read/write for cas and wav, plus reading tsx images
-- MSX mouse speed improvements and a sensitivity adjustment
-- Improved MoonSound (OPL4) audio quality
-- Added Direct3D 12 scaling filters
-- Added Flash-ROM SCC (Developer Edition) support
+- Added V9990 (GFX9000, Video9000) support
+- Added V9968 support, including the geo3d 3D coprocessor
+- Added Makoto (YM2608) and Y8960 cartridge support
+- Added Rookie Drive NX cartridge support
+- Added SM-X WiFi cartridge support
+- Restored MSX Game Reader support on current Windows through MSXGr-WinUSB, with SCC sound
+- Changes to an inserted directory can now be written back, and a directory can also be inserted into a hard disk drive
+- Physical drives (removable USB and SD media) can now be inserted into the MegaFlashROM SCC+ SD and the Rookie Drive NX
+- Added the VDP Viewer, Detailed Mixer, Audio Viewer and Control Deck
+- Added frame advance and frame step back, and improved rewind
+- Reduced memory usage while rewind is enabled
+- Live recording now records what the window shows
+- Improved maximum-speed running and acceleration during device access
+- Added an MCP server and Agent Control, which let an AI agent inspect and control the emulated MSX
+- Added BIOSDUMP, a BIOS ROM dump tool for MSX-DOS
+- Added the None theme, which shows only the MSX screen
 - Expanded command line options
-- Fixed the machines folder unintentionally landing under `<Documents>` in cases such as installing below Program Files
-- Debugger UI and assorted bug fixes
-- Improved ROM auto-detection, and fixed the zipped database failing to load (database also updated)
-- VDP bug fixes (blink handling and others)
-- Improved UI spots where text did not fit in some languages
+- Improved ROM auto-detection, and updated the database
+- Improved emulation accuracy (VDP, sound chips, CPU and others)
 - Many other smaller fixes and improvements
 
-See [`blueMSX/changes.txt`](blueMSX/changes.txt) for the full change history.
+See [`blueMSX/changes.txt`](blueMSX/changes.txt) (`changes.txt` in the release archive) for the full change history.
 
 
 ## Key improvements over the original blueMSX
 
 - **Native Windows 11 support**
-  - 64-bit binary, dark-mode UI, and other modern Windows features
-- **High-resolution display support**
-  - Window zoom up to ×8 and DPI scaling
-- **Direct3D 12 support**
-- **WASAPI support**
-  - Low-latency audio output via WASAPI (shared mode only)
-- **MSX-MUSIC / MSX-AUDIO multi-backend**
-  - Added high-quality FM synthesis emulators such as [Nuked-OPLL](https://github.com/nukeykt/Nuked-OPLL), [emu2413](https://github.com/digital-sound-antiques/emu2413), and [emu8950](https://github.com/digital-sound-antiques/emu8950)
-  - Real-time switching (for A/B comparison)
-- **Natural brightness compensation for scanlines under HDR**
-- **TMS9918A (MSX1 VDP) color reproduction**
-  - Reproduces the original TMS9918A colors (merged [uniskie's patch](https://uniskie.hatenablog.com/entry/ar1884677))
-- **Recording modernization**
-  - MP4 recording (H.264 or HEVC) for live capture and replay rendering
-  - Preview window during replay rendering
-- **XInput controller + hot-plug support**
-- **MegaFlashROM SCC+ SD cartridge support**
-  - Emulates the breadth of MegaFlashROM SCC+ SD features including the SD card  
-    (overriding the internal MSX PSG via the cartridge-side PSG port is not yet supported)
-- **Rookie Drive NX cartridge support**
-  - A hard disk image serves as a virtual USB drive  
-    (real USB devices and the USB FDD mode are not supported)
-- Other bug fixes and improvements
+  - 64-bit application, with a dark-mode UI and support for high-resolution displays
+- **Direct3D 12 rendering**
+  - HDR output and scaling filters
+- **Multiple FM sound backends**
+  - MSX-MUSIC and MSX-AUDIO can use high-quality FM sound emulators such as Nuked-OPLL, emu2413 and emu8950, switchable while running for comparison
+- **MP4 recording**
+  - Live recording, and video export from replays
+- **Newly supported peripherals**
+  - MegaFlashROM SCC+ SD, Rookie Drive NX, SM-X WiFi, GFX9000 and Video9000 (V9990), Makoto (YM2608) and others
+- **New mappers and ROM detection**
+  - Supports mappers such as NEO-8, NEO-16, Yamanooto and ASCII16-X, with improved ROM type auto-detection and an improved bundled database
+- **VDP Viewer**
+  - Shows screen splits, patterns, sprites and VRAM usage
+- **Detailed Mixer and Audio Viewer**
+  - Volume control and mute for each sound chip channel, and display of waveforms and pitches
+- **Toward MSX2++**
+  - Emulates the V9968, the VDP for MSX2++, and the Y8960 sound cartridge
+- **MCP server** (see below)
+  - Lets an AI agent inspect the running MSX and debug programs
 
 
 ## System requirements
@@ -76,148 +92,81 @@ See [`blueMSX/changes.txt`](blueMSX/changes.txt) for the full change history.
 
 - blueMSX+ is an **unofficial fork** of blueMSX. **Please do not direct inquiries about this software to the original blueMSX team or to any MSX-related companies / organizations.**
 
-- **About using HDR mode on OLED displays**  
-  The HDR scanline brightness-compensation feature uses locally elevated luminance — higher than that of regular pixels — to compensate for the screen being darkened by scanlines. **Displaying the same content at excessively high brightness settings, or extended continuous use, may accelerate burn-in on OLED displays.** Using it together with the display's built-in protection features, and exiting the emulator when it is not in use, is recommended.
-
 
 ## License
 
-- Includes GPLv2-licensed source code, so blueMSX+ as a whole is licensed under GPLv2. Anyone is free to copy, modify, and redistribute it, but distributing a modified executable requires GPL-compliant handling such as publishing the modified source.
-- See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for the full text of GPLv2.
+- blueMSX+ includes GPLv2-licensed source code, so as a whole it is licensed under GPLv2. Anyone is free to copy, modify, and redistribute it, but distributing a modified executable requires GPL-compliant handling such as publishing the modified source.
+- The full text of GPLv2 is in [`LICENSE`](LICENSE) (`LICENSE.txt` in the release archive).
 - The files bundled with the C-BIOS machine configurations carry their own licenses:
   - C-BIOS: `cbios.txt` in each C-BIOS machine folder
   - Nextor: `LICENSE-Nextor.md` in each C-BIOS FDD machine folder
   - TC8566AF FDC driver: `LICENSE-TC8566AF.txt` in each C-BIOS FDD machine folder
 - For the license of "Kanji ROM image file for msx emulaters", see `Machines/Shared Roms/LICENSE-KANJI.txt`.
 - For the license of the Y8960 cartridge's preset voices (`y8960_opll_voices.bin`), see `Machines/Shared Roms/LICENSE-y8960_opll_voices.txt`.
+- The license texts of the other third-party components included in blueMSX+ are in the [`licenses`](licenses) folder.
 
 
 ## Installation
 
-1. Download the release archive from [Releases](https://github.com/Hesoten/blueMSX-plus/releases)
-   - Normally take the 64-bit archive (`x64`); download the `Win32` archive if you need the 32-bit build
-2. Extract the archive anywhere you like
-3. (Optional) If you own real MSX hardware and want to run its BIOS, place the BIOS ROM file(s) into the matching machine's folder under `Machines/` (see the next section for details)
-4. Launch `blueMSX+.exe` from inside the extracted folder
-
-
-### Reusing an existing blueMSX / blueMSX+ setup
-
-If you already have a blueMSX or older blueMSX+ folder whose settings you want to keep, copy the release archive contents over that folder **preserving the directory layout** and launch `blueMSX+.exe`.
-
-Note: launching `blueMSX+.exe` upgrades the existing blueMSX configuration files (`*.ini`) to the blueMSX+ format. The original `blueMSX.exe` in the same folder may no longer start or operate correctly afterwards.
-
-
-## Dumping BIOS ROMs from real hardware
-
-To use blueMSX+ with a machine-accurate BIOS set, you need to dump the machine-specific ROMs (main BIOS, SUB ROM, kanji ROM, DISK ROM, built-in firmware, etc.) from real hardware. Here is the general workflow.
-
-1. **Prepare a file-transfer path between the PC and the MSX**: a floppy disk (a 3-mode FDD on the PC), an SD card (a cartridge such as [MegaFlashROM SCC+ SD](https://www.msxcartridgeshop.com)) or Wi-Fi (a cartridge such as [ESERAMair](https://github.com/t-bucchi/ESERAMair)).
-2. **Dump the ROMs listed in the `[Slots]` section of `Machines/<target machine>/config.ini`.** For example:
-   - **BIOSDUMP**: in `Tools/BIOSDUMP/` of the release archive. See `README.txt` in the same folder for how to use it.
-   - **[Tinyslotchecker](https://tiny-yarou.com/slotchecker.html)** (by tiny-yarou): save each slot's ROM one at a time, following the slot numbers in `config.ini`.
-3. **Rename the ROMs to match `config.ini`, put them in `Machines/<target machine>/`, and pick that machine from `Options` → `Properties` → `Machine`.**
-
-> **Legal note**: BIOS ROMs are copyrighted works of the respective manufacturers. **Only dump ROMs from hardware you personally own, and only for your own personal use.** Do not distribute, share, or upload the dumped ROM files.
-
-
-## Recommended settings
-
-After starting blueMSX+, the following adjustments from the `Options` menu let you enjoy higher-quality rendering and audio.
-
-### Direct3D 12 renderer
-
-Select **Direct3D 12** under `Options` → `Video` → `Driver`.  
-This enables HDR output, high-quality scanlines with brightness compensation, monitor emulation, live recording, replay video rendering, and more.
-
-### WASAPI (low-latency audio)
-
-Select **WASAPI** under `Options` → `Sound` → `Driver`.  
-A shorter `Sound buffer` setting matched to your PC environment yields lower-latency audio.
-
-Note: the actual buffer size in use is determined by your PC's audio hardware. (Displayed as `Actual buffer: NN ms`.) Setting a lower value than this rounds up internally to the actual buffer size.
-
-### MSX-MUSIC / MSX-AUDIO backend (optional)
-
-Under `Options` → `Sound`, the `MSX-MUSIC backend` / `MSX-AUDIO backend` controls let you pick which FM synthesis emulator runs:
-
-- **Nuked-OPLL**: high-accuracy YM2413 implementation by Nuke.YKT
-- **emu2413**: high-quality YM2413 implementation by Mitsutaka Okazaki
-- **emu8950**: high-quality Y8950 implementation by Mitsutaka Okazaki
-- **openMSX**: the openMSX MSX-AUDIO implementation, ported in
-- **original blueMSX**: the legacy implementation from original blueMSX
-
-Only one backend per chip (MSX-MUSIC, MSX-AUDIO) can be audible at a time.  
-When multiple backends are enabled, **emulation runs in all enabled backends simultaneously**. **CPU load grows accordingly,** but you can switch the audible output backend in real time via a hotkey or the settings dialog to A/B compare. Once you settle on a favorite, set it as the default (and disable the other backends).
-
-
-## Using MegaFlashROM SCC+ SD
-
-1. Download the openMSX-format file for MegaFlashROM SCC+ SD from the [MSX Cartridge Shop](https://www.msxcartridgeshop.com)
-   - Flash → MegaFlashROM SCC+ SD → openMSX ROM (`mfrsd.zip`)
-2. Extract `mfrsd.zip` and place `mfrsd.rom` in blueMSX+'s `Machines/Shared Roms/` folder
-3. Launch blueMSX+ and select `Cartridge Slot 1 (or 2)` → `Insert Special` → `MegaFlashROM SCC+ SD` from the menu
-4. From the `File` → `Hard Disk / SD Card` menu, either create a blank image or pick an existing image file to insert as the SD card
-
-
-## Using Rookie Drive NX
-
-1. Download the firmware for Rookie Drive NX from the [Rookie Drive download page](https://rookiedrive.com/download/)
-   - Firmware → latest version (`RDFIRMWA.ROM`)
-2. Place `RDFIRMWA.ROM` in blueMSX+'s `Machines/Shared Roms/` folder
-3. Launch blueMSX+ and select `Cartridge Slot 1 (or 2)` → `Insert Special` → `Rookie Drive NX` from the menu
-4. From the `File` → `Hard Disk / SD Card` menu, either create a blank image or pick an existing image file to insert as the USB drive
+The release archive can be downloaded from [Releases](https://github.com/Hesoten/blueMSX-plus/releases).  
+For installation steps, and how to carry over the settings of an existing blueMSX or blueMSX+, see [Installation](https://hesoten.github.io/blueMSX-plus/latest/en/getting-started/install/) in the user manual.
 
 
 ## Debugging with an AI agent (MCP)
 
-blueMSX+ comes with an MCP server, `Tools\bluemsx-mcp.exe`. With it, an AI agent such as Claude Code can look inside the emulated MSX and operate it: read memory, set breakpoints, press keys and read the screen.  
-How to set it up and use it is in [`blueMSX/McpServer/README.md`](blueMSX/McpServer/README.md), which the release archive also ships as `Tools\bluemsx-mcp.md`.
+With the bundled MCP server `Tools\bluemsx-mcp.exe`, an AI agent such as Claude Code can inspect and control the emulated MSX. Setup and usage are described in [`blueMSX/McpServer/README.md`](blueMSX/McpServer/README.md) (`Tools\bluemsx-mcp.md` in the release archive).
 
 
 ## Building from source
 
-- Open the matching solution file (`Make/msvc2022/blueMSX.sln` or `Make/msvc2026/blueMSX.sln`) in **Visual Studio 2022** or **Visual Studio 2026** and build.
+- Open the matching solution file (`blueMSX/Make/msvc2022/blueMSX.sln` or `blueMSX/Make/msvc2026/blueMSX.sln`) in **Visual Studio 2022** or **Visual Studio 2026** and build.
 
 
 ## Ideas for future releases
 
-- More debugging features (VRAM and sprite viewers, a tracer, and so on)
-- Better directory mounting (writing back, large disk support)
-- Improved network support
+- More debugging features (a tracer in the debugger, and so on)
 - A data recorder UI
-- A reverse play UI (OSD?)
-- More accurate VDP rendering timing
+- A rewind UI (such as an OSD)
 - Faster emulation
-- vgm recording
+- Recording in VGM format
+- [(A web version..?)](https://x.com/hesoten_msx/status/2135695089339076885)
 
 
 ## Acknowledgments
 
-Many thanks to Daniel Vik and the rest of the original blueMSX development team and contributors for creating such an excellent MSX emulator.
+I am deeply grateful to Daniel Vik and the rest of the original blueMSX development team and contributors, who developed a wonderful MSX emulator.
 
-openMSX has been a constant reference when extending and debugging blueMSX+. Many thanks and much respect to the openMSX development members and contributors, who continue to develop an outstanding MSX emulator.
+In extending and debugging blueMSX+, I have referred to openMSX.  
+I also express my respect and gratitude to its development members and contributors, who continue to develop a wonderful MSX emulator.
 
-Nuked-OPLL is a work by Nuke.YKT.  
-emu2413 and emu8950 are works by Mitsutaka Okazaki.  
-The TMS9918A patch is a work by uniskie.  
-It is an honor to incorporate these excellent contributions into blueMSX+. Many thanks to all of them.
+Nuked-OPLL is the work of Nuke.YKT.  
+emu2413 and emu8950 are the work of Mitsutaka Okazaki.  
+The TMS9918A patch is the work of uniskie.  
+The Makoto (YM2608) and Y8960 cartridges, fixes to MSX-AUDIO and more were contributed by madscient.  
+The return of MSX Game Reader support and SCC sound playback were contributed by Sebbeug.  
+The geo3d 3D coprocessor of the V9968 is the work of Alexander Marra Moncks.  
+The fix to the EPAL of the V9968 was contributed by nnkgw.  
+I have been allowed to include these wonderful features in blueMSX+. I thank them sincerely.
 
-blueMSX+ ships with machine configurations based on C-BIOS, an open-source MSX BIOS replacement, extended here with turbo R and disk-boot support.  
-This lets you run much of the MSX software library without owning a real MSX BIOS ROM.  
-(Note: software that relies on MSX-BASIC will not run.)
+blueMSX+ includes machine configurations based on C-BIOS, an open-source MSX BIOS implementation, with support for the MSXturboR and booting from disk added.  
+With them, you can run a lot of software without preparing the BIOS ROM of a real MSX.
 
-For details on C-BIOS, see the bundled `cbios.txt` in each C-BIOS machine folder under `Machines/`, or
+For details of C-BIOS, see `cbios.txt` included with the C-BIOS machine configurations in the Machines folder, and
 <https://cbios.sourceforge.net/>.  
-Many thanks to the C-BIOS project — BouKiCHi, Reikan, Maarten ter Huurne, Albert Beevendorp, Patrick van Arkel, Manuel Bilderbeek, Joost Yervante Damad, Jussi Pitkänen, Eric Boon, and the other contributors — for developing such an excellent compatible BIOS and releasing it in freely redistributable form.
+I thank BouKiCHi, Reikan, Maarten ter Huurne, Albert Beevendorp, Patrick van Arkel, Manuel Bilderbeek, Joost Yervante Damad, Jussi Pitkänen, Eric Boon and everyone else in the C-BIOS project for developing such a wonderful compatible BIOS and for publishing it in a form that can be redistributed freely.
 
-The C-BIOS FDD machines use **Nextor** as their disk kernel.  
-Many thanks to Nestor Soriano Vilchez (Konamiman) for creating Nextor and continuing to improve it, and for releasing the source code in a form that allows a project like this to exist.
+The C-BIOS FDD machine configurations use **Nextor** as the disk kernel.  
+I sincerely thank Nestor Soriano Vilchez (Konamiman), who developed Nextor, continues to improve it, and publishes its source code in a way that makes projects like this possible.
 
-The JP and turbo R C-BIOS machines use "Kanji ROM image file for msx emulaters" by A to C.
-Many thanks to A to C for creating this freely redistributable Kanji font ROM, built from the public-domain jiskan16 font plus hand-drawn MSX-specific glyphs.
+The C-BIOS JP machine configurations of MSX2 and MSX2+ and the MSXturboR machine configurations use "漢字ROM image file for msx emulaters" made by A to C.
+I thank A to C, who made a freely redistributable Kanji font ROM by adding hand-drawn MSX-specific glyphs to the public-domain jiskan16 font.
 
-Many thanks as well to everyone who has sent feedback and feature requests, on the MSX Resource Center, GitHub, and elsewhere.
+The screenshots in this README use the following software.
 
-blueMSX+ enhancements are developed using Claude Code.  
-Its ability to ship feature requests and bug fixes one after another is a constant source of amazement — and a little awe.
+- [Maiden's Extreme Fist "BUN-GA-RUA" (乙女烈拳ブンガルア)](https://www.msxdev.org/2024/10/25/msxdev24-13-maidens-extreme-fist-bun-ga-rua/): 1st place overall and 1st place for best sound in MSXdev24, RETROMIXIS GAMES (Tohji Murakata)
+- [NIGHT RAVEN](https://github.com/kanon-ai/V9968_Geo3D_SampleDemo): V9968 Geo3D sample demo, Kanon
+
+I also thank everyone who sent feedback and requests on the MSX Resource Center, GitHub and elsewhere.
+
+The improvements to blueMSX+ are developed with Claude Code.  
+Its ability to implement one requested feature and bug fix after another fills me with surprise and awe.
