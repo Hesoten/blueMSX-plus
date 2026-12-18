@@ -561,11 +561,14 @@ void YMF262::advance()
 	for (i = 0; i < 18 * 2; i++) {
 		YMF262Channel &ch = channels[i / 2];
 		YMF262Slot &op = ch.slots[i & 1];
+		// The second channel of a 4-operator pair plays at the first one's frequency.
+		int n = (i / 2) % 9;
+		YMF262Channel &fc = (OPL3_mode && n >= 3 && n < 6 && channels[i / 2 - 3].extended) ? channels[i / 2 - 3] : ch;
 
-		// Phase Generator 
+		// Phase Generator
 		if (op.vib) {
 			byte block;
-			unsigned int block_fnum = ch.block_fnum;
+			unsigned int block_fnum = fc.block_fnum;
 			unsigned int fnum_lfo   = (block_fnum & 0x0380) >> 7;
 			signed int lfo_fn_table_index_offset = lfo_pm_table[LFO_PM + 16 * fnum_lfo];
 
