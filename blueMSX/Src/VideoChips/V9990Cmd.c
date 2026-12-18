@@ -549,10 +549,24 @@ static int stepLmcm(V9990Cmd* cmd)
         return 1;
     }
 
-    /* Dots beyond the last one in a byte read as 0. */
+    /* Dots beyond the last one in a byte read as 0, except in P1: there the
+    ** first dot loads its whole VRAM byte, nibbles swapped to put that dot
+    ** high, and a second dot replaces the low nibble. */
     cmd->data = 0;
     for (i = 0; i < 8; i += cmd->bpp) {
-        cmd->data |= (UInt8)(readPixel(cmd, cmd->sx, cmd->sy) << (8 - cmd->bpp - i));
+        if (cmd->mode == V9990_MODE_P1 && i == 0) {
+            int shift;
+            UInt32 address = pixelAddress(cmd, cmd->sx, cmd->sy, &shift);
+            UInt8 byte = cmd->vram[mapAddress(cmd, address)];
+
+            cmd->data = shift ? byte : (UInt8)((byte << 4) | (byte >> 4));
+        }
+        else if (cmd->mode == V9990_MODE_P1) {
+            cmd->data = (UInt8)((cmd->data & 0xf0) | readPixel(cmd, cmd->sx, cmd->sy));
+        }
+        else {
+            cmd->data |= (UInt8)(readPixel(cmd, cmd->sx, cmd->sy) << (8 - cmd->bpp - i));
+        }
         if (nextDot(cmd, MOVE_SRC)) {
             cmd->lastDot = 1;
             endRegisters(cmd);
@@ -599,13 +613,18 @@ static int stepPoint(V9990Cmd* cmd)
     return 1;
 }
 
-/* LMMV steps SY along with DY at each row. */
+/* LMMV steps SY along with DY at each row. In P1 it fills either layer
+** with FC bits 7-0. */
 static int stepLmmv(V9990Cmd* cmd)
 {
     int any = cmd->any;
     int last;
+    UInt16 color = cmd->fc;
 
-    drawColor(cmd, cmd->dx, cmd->dy, cmd->fc);
+    if (cmd->mode == V9990_MODE_P1) {
+        color = (UInt16)((color & 0xff) * 0x0101);
+    }
+    drawColor(cmd, cmd->dx, cmd->dy, color);
     last = nextDot(cmd, MOVE_DST);
     if (cmd->any != any) {
         moveY(cmd, MOVE_SRC, (cmd->arg & ARG_DIY) ? -1 : 1);
