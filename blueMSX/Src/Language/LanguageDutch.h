@@ -87,6 +87,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Kan het bestand niet openen: onbekend bestandstype.";
     ls->errorCartV9968WithV9990 = "De V9968-cartridge kan niet samen met een GFX9000 of Video9000 worden ingevoerd, omdat beide het beeld overnemen. Verwijder eerst de andere cartridge.";
     ls->errorCartTwice          = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide dezelfde I/O-poorten zouden gebruiken. Verwijder eerst de andere cartridge.";
+    ls->errorCartTwiceEthernet  = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide dezelfde Ethernet-koppeling zouden gebruiken. Verwijder eerst de andere cartridge.";
     ls->errorCartBuiltIn        = "Deze machine heeft %s ingebouwd; het kan niet als cartridge worden geplaatst.";
     ls->errorCartBuiltInRemoved = "Deze machine heeft %s ingebouwd; de cartridge is verwijderd.";
     ls->errorDirDiskTooLarge    = "%d bestand(en) pasten niet op de schijf en zijn weggelaten.";
@@ -272,6 +273,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Afbeedingsbestand";
 
     ls->menuEthInterface        = "Ethernet koppeling";
+    ls->menuEthAcceptOthers     = "Verbindingen van andere apparaten accepteren";
 
     ls->menuHelpHelp            = "Help";
     ls->menuHelpAbout           = "Over blueMSX+";
@@ -460,6 +462,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Het station is in gebruik door Windows of een ander programma. Sluit de bestanden en vensters die het gebruiken en probeer het opnieuw.";
     ls->dlgPhysDriveFailed      = "Het station kon niet worden geopend.";
     ls->infoRewindNoMedium      = "Terugspoelen is niet beschikbaar zolang er een fysiek station is ingevoerd of zolang wijzigingen die de MSX in een map heeft aangebracht nog niet naar die map zijn geschreven.";
+    ls->infoRewindNoNetwork     = "Terugspoelen is niet beschikbaar terwijl het netwerk in gebruik is of vlak nadat het is gebruikt.";
 
     ls->dlgAboutTitle           = "Over blueMSX+";
 

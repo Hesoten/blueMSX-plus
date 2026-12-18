@@ -87,6 +87,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->errorUnknownFileType     = "Die Datei kann nicht geöffnet werden: unbekannter Dateityp.";
     ls->errorCartV9968WithV9990 = "Die V9968-Cartridge kann nicht zusammen mit einer GFX9000 oder Video9000 eingesteckt werden, da beide die Bildausgabe übernehmen. Entfernen Sie zuerst die andere Cartridge.";
     ls->errorCartTwice          = "Die %s-Cartridge kann nicht in beide Steckplätze gleichzeitig eingesteckt werden, da beide dieselben I/O-Ports belegen würden. Entfernen Sie zuerst die andere Cartridge.";
+    ls->errorCartTwiceEthernet  = "Die %s-Cartridge kann nicht in beide Steckplätze gleichzeitig eingesteckt werden, da beide dieselbe Ethernet-Schnittstelle belegen würden. Entfernen Sie zuerst die andere Cartridge.";
     ls->errorCartBuiltIn        = "Dieses Gerät hat %s eingebaut; es kann nicht als Cartridge eingesteckt werden.";
     ls->errorCartBuiltInRemoved = "Dieses Gerät hat %s eingebaut; die Cartridge wurde entfernt.";
     ls->errorDirDiskTooLarge    = "%d Datei(en) passten nicht auf die Disk und wurden ausgelassen.";
@@ -272,6 +273,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->menuVideoInBitmap        = "Bitmap-File";                        
     
     ls->menuEthInterface         = "Ethernet"; // New in 2.6
+    ls->menuEthAcceptOthers      = "Verbindungen von anderen Geräten annehmen";
 
     ls->menuHelpHelp             = "Hilfethemen";
     ls->menuHelpAbout            = "Über blueMSX+";
@@ -460,6 +462,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Das Laufwerk wird von Windows oder einem anderen Programm verwendet. Schließen Sie die Dateien und Fenster, die es verwenden, und versuchen Sie es erneut.";
     ls->dlgPhysDriveFailed      = "Das Laufwerk konnte nicht geöffnet werden.";
     ls->infoRewindNoMedium      = "Zurückspulen ist nicht verfügbar, solange ein physisches Laufwerk eingefügt ist oder Änderungen des MSX an einem Directory noch nicht in das Directory geschrieben sind.";
+    ls->infoRewindNoNetwork     = "Zurückspulen ist nicht verfügbar, während das Netzwerk verwendet wird oder kurz danach.";
 
     ls->dlgAboutTitle            = "Über blueMSX+";
 

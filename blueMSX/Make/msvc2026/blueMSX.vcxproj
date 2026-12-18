@@ -880,6 +880,8 @@
     <ClCompile Include="..\..\Src\Win32\Win32directX.c" />
     <ClCompile Include="..\..\Src\Win32\Win32directXSound.c" />
     <ClCompile Include="..\..\Src\Win32\Win32Eth.c" />
+    <ClCompile Include="..\..\Src\Win32\Win32SmxWifi.c" />
+    <ClCompile Include="..\..\Src\Win32\Win32SmxWifiTls.c" />
     <ClCompile Include="..\..\Src\Win32\Win32Event.c" />
     <ClCompile Include="..\..\Src\Win32\Win32file.c" />
     <ClCompile Include="..\..\Src\Win32\Win32PhysicalDisk.c" />
@@ -1014,6 +1016,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperPlain.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPlayBall.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperRookieDrive.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperSmxWifi.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperRType.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperS1990.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSCCplus.c" />
@@ -1392,6 +1395,7 @@
     <ClInclude Include="..\..\Src\Win32\ImGui\DetailedMixer\DetailedMixer.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\DetailedMixer\MixerControls.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Cdrom.h" />
+    <ClInclude Include="..\..\Src\Win32\Win32SmxWifiTls.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Common.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Dir.h" />
     <ClInclude Include="..\..\Src\Win32\Win32directx.h" />
@@ -1523,6 +1527,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperPlain.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperPlayBall.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperRookieDrive.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperSmxWifi.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperRType.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperS1990.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSCCplus.h" />
@@ -1735,6 +1740,7 @@
     <ClInclude Include="..\..\Src\Arch\ArchCdrom.h" />
     <ClInclude Include="..\..\Src\Arch\ArchDialog.h" />
     <ClInclude Include="..\..\Src\Arch\ArchEth.h" />
+    <ClInclude Include="..\..\Src\Arch\ArchSmxWifi.h" />
     <ClInclude Include="..\..\Src\Arch\ArchEvent.h" />
     <ClInclude Include="..\..\Src\Arch\ArchFile.h" />
     <ClInclude Include="..\..\Src\Arch\ArchGlob.h" />

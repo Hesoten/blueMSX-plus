@@ -61,6 +61,7 @@
 #include "FileHistory.h"
 #include "Utf8Conv.h"
 #include "ArchTimer.h"
+#include "ArchThread.h"
 
 #ifndef _WIN32
 /* Non-Windows: paths are already UTF-8, so just copy. */
@@ -1141,16 +1142,71 @@ static int snapshotTooSoon(void)
     return thinSnapshots && ramStateCount > 0 && since >= 0 && (UInt32)since < spacing;
 }
 
+/* Drops the ring and the inputs kept to replay from it. */
+static void rewindForgetAll(void)
+{
+    ramStateCount = 0;
+    rewindInputReset();
+    keyMatrixInputForgetDone();
+}
+
+typedef struct {
+    BoardRewindBlocker blocker;
+    void* ref;
+} RewindBlocker;
+
+/* Published as one pointer, so another thread sees the function with its ref or nothing. */
+static RewindBlocker rewindBlockerSet;
+static RewindBlocker* volatile rewindBlocker;
+
+void boardSetRewindBlocker(BoardRewindBlocker blocker, void* ref)
+{
+    rewindBlocker = NULL;
+    archMemoryBarrier();
+    if (blocker != NULL) {
+        rewindBlockerSet.blocker = blocker;
+        rewindBlockerSet.ref = ref;
+        archMemoryBarrier();
+        rewindBlocker = &rewindBlockerSet;
+    }
+}
+
+/* Written on the emulation thread only. Kept when the device that sent is removed. */
+static int hostUsed;
+
+void boardNoteHostUse(void)
+{
+    hostUsed = 1;
+}
+
+/* withUsed: also refuse after host traffic since the last call with forget. */
+static int rewindRefusal(int withUsed, int forget)
+{
+    RewindBlocker* set = rewindBlocker;
+    int network = set != NULL && set->blocker(set->ref);
+
+    if (withUsed) {
+        network |= hostUsed;
+        if (forget) {
+            hostUsed = 0;
+        }
+    }
+    return diskHasHostMedium() ? BOARD_SNAPSHOT_HOST_MEDIUM : network ? BOARD_SNAPSHOT_HOST_NETWORK : 0;
+}
+
+int boardRewindBlocked(void)
+{
+    return rewindRefusal(1, 0);
+}
+
 static void onStateSync(void* ref, UInt32 time)
 {
     if (boardTimerYieldToDue(stateTimer)) {
         return;
     }
-    /* A medium that cannot be taken back with the MSX leaves nothing to rewind to. */
-    if (enableSnapshots && diskHasHostMedium()) {
-        ramStateCount = 0;
-        rewindInputReset();
-        keyMatrixInputForgetDone();
+    /* Host state that cannot be taken back with the MSX leaves nothing to rewind to. */
+    if (enableSnapshots && rewindRefusal(1, 1)) {
+        rewindForgetAll();
     }
     else if (enableSnapshots && !snapshotTooSoon()) {
         char memFilename[16];
@@ -1293,7 +1349,7 @@ static int boardRewindDrop()
 int boardRewindOne() {
     UInt32 rewindTime;
     int skip;
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1340,7 +1396,7 @@ int boardRewindOne() {
 ** oldest, so at the ring's end it loads the one a snapshot at a time would. */
 int boardRewind(int snapshots)
 {
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1354,7 +1410,7 @@ int boardRewindTo(UInt32 loadAt, UInt32 dropAfter)
 {
     int skip, back;
     char stateFile[16];
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1388,7 +1444,7 @@ int boardRewindTo(UInt32 loadAt, UInt32 dropAfter)
 int boardRewindReaches(UInt32 at)
 {
     int oldest;
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1430,7 +1486,7 @@ static int boardRewindLoad(int drop)
     char stateFile[16];
 
     sprintf(stateFile, "mem%d", ramStateCur);
-    if (diskHasHostMedium()) {
+    if (boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1587,6 +1643,7 @@ int boardSnapshotTake(const char* name, Int32 pc)
     UInt64 time64;
     char zip[32];
     int  saved;
+    int  refused;
     int  i;
 
     if (!boardRunning) {
@@ -1595,8 +1652,8 @@ int boardSnapshotTake(const char* name, Int32 pc)
     if (!snapshotCheckName(name, &name)) {
         return BOARD_SNAPSHOT_BAD_NAME;
     }
-    if (diskHasHostMedium()) {
-        return BOARD_SNAPSHOT_HOST_MEDIUM;
+    if ((refused = rewindRefusal(0, 0)) != 0) {
+        return refused;
     }
     snapshot = snapshotFind(name);
     for (i = 0; snapshot == NULL && i < BOARD_SNAPSHOT_MAX; i++) {
@@ -1642,6 +1699,7 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
     Snapshot* snapshot;
     char zip[32];
     int  dropped;
+    int  refused;
 
     *droppedKeys = 0;
     *requeuedKeys = 0;
@@ -1657,8 +1715,8 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
         snapshotDrop(snapshot);
         return BOARD_SNAPSHOT_NONE;
     }
-    if (diskHasHostMedium()) {
-        return BOARD_SNAPSHOT_HOST_MEDIUM;
+    if ((refused = rewindRefusal(0, 0)) != 0) {
+        return refused;
     }
     /* First, as the load cannot be refused any more. */
     if ((dropped = keyMatrixInputRestore(snapshot->keys, requeuedKeys)) < 0) {
@@ -1668,9 +1726,7 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
     boardLoadStateInPlace(zip, DEBUG_TRACE_LOAD);
     r800DebugSetResumePoint(snapshot->breakpointTested);
     /* The ring holds moments after the snapshot, so a step back would jump forward. */
-    ramStateCount = 0;
-    rewindInputReset();
-    keyMatrixInputForgetDone();
+    rewindForgetAll();
     return BOARD_SNAPSHOT_OK;
 }
 
@@ -2057,6 +2113,7 @@ int boardRun(Machine* machine,
         ** run would let boardRewind load a memN this run never saved. */
         ramStateCur   = 0;
         ramStateCount = 0;
+        hostUsed      = 0;
         ramMaxStates  = stateFrequency > 0 ? reverseBufferCnt : 0;
         /* More than the ring uses, so a snapshot never takes a slot from step back. */
         memZipFileSystemCreate(ramMaxStates + BOARD_SNAPSHOT_MAX);

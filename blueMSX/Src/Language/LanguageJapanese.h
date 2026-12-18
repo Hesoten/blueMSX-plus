@@ -89,6 +89,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->errorUnknownFileType    = "ファイルを開けません。ファイルの種類が不明です。";
     ls->errorCartV9968WithV9990 = "V9968 カートリッジと GFX9000・Video9000 は、どちらも画面を切り換えるため同時には挿せません。先にもう一方のカートリッジを取り出してください。";
     ls->errorCartTwice          = "%s カートリッジは、どちらも同じ I/O ポートを使うため 2 本同時には挿せません。先にもう一方のカートリッジを取り出してください。";
+    ls->errorCartTwiceEthernet  = "%s カートリッジは、どちらも同じイーサネット インターフェースを使うため 2 本同時には挿せません。先にもう一方のカートリッジを取り出してください。";
     ls->errorCartBuiltIn        = "この機種は %s を内蔵しているため、カートリッジとしては挿入できません。";
     ls->errorCartBuiltInRemoved = "この機種は %s を内蔵しているため、カートリッジを取り外しました。";
     ls->errorDirDiskTooLarge    = "%d 個のファイルがディスクに収まらず除外されました。";
@@ -274,6 +275,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "ビットマップファイル";
     
     ls->menuEthInterface        = "イーサネット インターフェース"; 
+    ls->menuEthAcceptOthers     = "他の機器からの接続を受け付ける";
 
     ls->menuHelpHelp            = "ヘルプ目次";
     ls->menuHelpAbout           = "blueMSX+ について";
@@ -464,6 +466,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "ドライブは Windows または他のプログラムが使用中です。使用しているファイルやウィンドウを閉じてから、もう一度お試しください。";
     ls->dlgPhysDriveFailed      = "ドライブを開けませんでした。";
     ls->infoRewindNoMedium      = "物理ドライブの挿入中、または MSX がディレクトリに加えた変更をまだ反映していない間は巻き戻し再生を使えません。";
+    ls->infoRewindNoNetwork     = "ネットワークで通信している間、または通信した直後は巻き戻し再生を使えません。";
 
     ls->dlgAboutTitle           = "blueMSX+ について";
 

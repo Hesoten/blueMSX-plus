@@ -87,6 +87,7 @@ static const char* refusalText(ActionRefusal why)
     case ACTION_REFUSED_STEPPING_BACK: return ts(TS_DECK_WHILE_STEPPING_BACK);
     case ACTION_REFUSED_REWIND_OFF:    return ts(TS_DECK_WHILE_REVERSE_OFF);
     case ACTION_REFUSED_HOST_MEDIUM:   return ts(TS_DECK_WHILE_HOST_MEDIUM);
+    case ACTION_REFUSED_HOST_NETWORK:  return ts(TS_DECK_WHILE_HOST_NETWORK);
     case ACTION_REFUSED_PACED:         return ts(TS_DECK_WHILE_PACED);
     /* A frame step under way: the button stays live, lit, and says it waits. */
     case ACTION_REFUSED_WAITING:

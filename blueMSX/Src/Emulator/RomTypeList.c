@@ -23,6 +23,7 @@
 #include "RomTypeList.h"
 #include "Properties.h"
 #include "Machine.h"
+#include "Language.h"
 
 #include <string.h>
 
@@ -137,6 +138,7 @@ static const RomTypeMapper mapperList[] = {
 
     { ROM_OBSONET,               ROMCAT_NETWORK       },
     { ROM_YAMAHANET,             ROMCAT_NETWORK       },
+    { ROM_SMXWIFI,               ROMCAT_NETWORK       },
 
     { ROM_FMDAS,                 ROMCAT_KANJI         },
     { ROM_KANJI,                 ROMCAT_KANJI         },
@@ -235,6 +237,8 @@ static const RomTypeCart cartList[] = {
     { SRAM_WAVESCSI256,          CARTNAME_WAVESCSI256,        ROMCAT_STORAGE,    0 },
     { SRAM_WAVESCSI512,          CARTNAME_WAVESCSI512,        ROMCAT_STORAGE,    0 },
     { SRAM_WAVESCSI1MB,          CARTNAME_WAVESCSI1MB,        ROMCAT_STORAGE,    0 },
+
+    { ROM_SMXWIFI,               CARTNAME_SMXWIFI,            ROMCAT_NETWORK,    0 },
 
     { ROM_GAMEREADER,            CARTNAME_GAMEREADER,         ROMCAT_OTHER,      0 },
     { ROM_GFX9000,               CARTNAME_GFX9000,            ROMCAT_OTHER,      0 },
@@ -363,6 +367,12 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
     else if (romType == ROM_MSXAUDIO) {
         builtIn = machineHasRomType(machineName, ROM_MSXAUDIODEV) || machineHasRomType(machineName, ROM_MSXAUDIO);
     }
+    else if (romType == ROM_SMXWIFI) {
+        builtIn = 0;
+    }
+    else if (romType == ROM_OBSONET) {
+        builtIn = machineHasRomType(machineName, ROM_OBSONET);
+    }
     else {
         return CART_TWIN_NONE;
     }
@@ -370,4 +380,12 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
         return CART_TWIN_BUILT_IN;
     }
     return otherCart == romType ? CART_TWIN_OTHER_SLOT : CART_TWIN_NONE;
+}
+
+const char* romTypeListCartTwinText(RomType romType, CartTwin twin)
+{
+    if (twin == CART_TWIN_BUILT_IN) {
+        return langErrorCartBuiltIn();
+    }
+    return romType == ROM_OBSONET ? langErrorCartTwiceEthernet() : langErrorCartTwice();
 }

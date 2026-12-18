@@ -113,6 +113,7 @@ char* langErrorNoCasInZip();
 char* langErrorUnknownFileType();
 char* langErrorCartV9968WithV9990();
 char* langErrorCartTwice();
+char* langErrorCartTwiceEthernet();
 char* langErrorCartBuiltIn();
 char* langErrorCartBuiltInRemoved();
 char* langErrorDirDiskTooLarge();
@@ -297,6 +298,7 @@ char* langMenuVideoInSource();
 char* langMenuVideoInBitmap();
 
 char* langMenuEthInterface();
+char* langMenuEthAcceptOthers();
 
 char* langMenuHelpHelp();
 char* langMenuHelpAbout();
@@ -482,6 +484,7 @@ char* langDlgPhysDriveContinue();
 char* langDlgPhysDriveInUse();
 char* langDlgPhysDriveFailed();
 char* langInfoRewindNoMedium();
+char* langInfoRewindNoNetwork();
 
 char* langDlgAboutTitle();
 

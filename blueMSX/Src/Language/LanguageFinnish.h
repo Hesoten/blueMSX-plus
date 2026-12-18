@@ -89,6 +89,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Tiedostoa ei voi avata: tuntematon tiedostotyyppi.";
     ls->errorCartV9968WithV9990 = "V9968-moduulia ei voi asettaa yhtä aikaa GFX9000- tai Video9000-moduulin kanssa, koska molemmat ottavat näytön hallintaansa. Poista ensin toinen moduuli.";
     ls->errorCartTwice          = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samoja I/O-portteja. Poista ensin toinen moduuli.";
+    ls->errorCartTwiceEthernet  = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samaa verkkokorttia. Poista ensin toinen moduuli.";
     ls->errorCartBuiltIn        = "Tässä koneessa on sisäänrakennettu %s, joten sitä ei voi asettaa moduulina.";
     ls->errorCartBuiltInRemoved = "Tässä koneessa on sisäänrakennettu %s, joten moduuli poistettiin.";
     ls->errorDirDiskTooLarge    = "%d tiedosto(a) ei mahtunut levylle, ja ne jätettiin pois.";
@@ -274,6 +275,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bittikarttatiedosto";
     
     ls->menuEthInterface        = "Verkkokortti"; 
+    ls->menuEthAcceptOthers     = "Hyväksy yhteydet muista laitteista";
 
     ls->menuHelpHelp            = "Ohjeen aiheet";
     ls->menuHelpAbout           = "Tietoja blueMSX+:stä";
@@ -461,6 +463,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Asema on Windowsin tai toisen ohjelman käytössä. Sulje sitä käyttävät tiedostot ja ikkunat ja yritä uudelleen.";
     ls->dlgPhysDriveFailed      = "Asemaa ei voitu avata.";
     ls->infoRewindNoMedium      = "Taaksepäin suoritus ei ole käytettävissä, kun asetettuna on fyysinen asema tai kun MSX:n hakemistoon tekemiä muutoksia ei ole vielä kirjoitettu siihen.";
+    ls->infoRewindNoNetwork     = "Taaksepäin suoritus ei ole käytettävissä, kun verkkoa käytetään tai heti sen käytön jälkeen.";
 
     ls->dlgAboutTitle           = "Tietoja blueMSX+:stä";
 

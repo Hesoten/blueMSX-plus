@@ -87,6 +87,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Не удаётся открыть файл: неизвестный тип файла.";
     ls->errorCartV9968WithV9990 = "Картридж V9968 нельзя вставить вместе с GFX9000 или Video9000, так как оба берут на себя вывод изображения. Сначала извлеките другой картридж.";
     ls->errorCartTwice          = "Картридж %s нельзя вставить в оба слота одновременно, так как оба использовали бы одни и те же порты ввода-вывода. Сначала извлеките другой картридж.";
+    ls->errorCartTwiceEthernet  = "Картридж %s нельзя вставить в оба слота одновременно, так как оба использовали бы один и тот же сетевой интерфейс. Сначала извлеките другой картридж.";
     ls->errorCartBuiltIn        = "В этой машине есть встроенный %s, поэтому его нельзя вставить как картридж.";
     ls->errorCartBuiltInRemoved = "В этой машине есть встроенный %s, поэтому картридж извлечён.";
     ls->errorDirDiskTooLarge    = "Файлов, которые не поместились на диск и были пропущены: %d.";
@@ -272,6 +273,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Файл Bitmap";
     
     ls->menuEthInterface        = "Сетевой интерфейс"; 
+    ls->menuEthAcceptOthers     = "Принимать подключения с других устройств";
 
     ls->menuHelpHelp            = "Помощь";
     ls->menuHelpAbout           = "О blueMSX+";
@@ -460,6 +462,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Диск используется Windows или другой программой. Закройте файлы и окна, которые его используют, и повторите попытку.";
     ls->dlgPhysDriveFailed      = "Не удалось открыть диск.";
     ls->infoRewindNoMedium      = "Перемотка назад недоступна, пока вставлен физический диск или пока изменения, сделанные MSX в папке, ещё не записаны в неё.";
+    ls->infoRewindNoNetwork     = "Перемотка назад недоступна, пока используется сеть, и сразу после её использования.";
 
     ls->dlgAboutTitle           = "blueMSX+ - О blueMSX+";
 

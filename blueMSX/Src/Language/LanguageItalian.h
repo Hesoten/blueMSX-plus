@@ -88,6 +88,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->errorUnknownFileType            = "Impossibile aprire il file: tipo di file sconosciuto.";
     ls->errorCartV9968WithV9990 = "La cartuccia V9968 non può essere inserita insieme a una GFX9000 o a una Video9000, perché entrambe prendono il controllo dello schermo. Rimuovi prima l'altra cartuccia.";
     ls->errorCartTwice          = "La cartuccia %s non può essere inserita in entrambi gli slot, perché entrambe userebbero le stesse porte di I/O. Rimuovi prima l'altra cartuccia.";
+    ls->errorCartTwiceEthernet  = "La cartuccia %s non può essere inserita in entrambi gli slot, perché entrambe userebbero la stessa interfaccia di rete. Rimuovi prima l'altra cartuccia.";
     ls->errorCartBuiltIn        = "Questa macchina ha %s integrato; non può essere inserito come cartuccia.";
     ls->errorCartBuiltInRemoved = "Questa macchina ha %s integrato; la cartuccia è stata rimossa.";
     ls->errorDirDiskTooLarge    = "%d file non entravano nel disco e sono stati esclusi.";
@@ -273,6 +274,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->menuVideoInBitmap               = "Bitmap come ingresso video...";
 
     ls->menuEthInterface                = "Interfaccia di rete";                                   
+    ls->menuEthAcceptOthers             = "Accetta connessioni da altri dispositivi";
 
     ls->menuHelpHelp                    = "Guida in linea...";
     ls->menuHelpAbout                   = "Informazioni su blueMSX+...";
@@ -461,6 +463,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "L'unità è in uso da parte di Windows o di un altro programma. Chiudi i file e le finestre che la usano e riprova.";
     ls->dlgPhysDriveFailed      = "Impossibile aprire l'unità.";
     ls->infoRewindNoMedium      = "La riproduzione a ritroso non è disponibile mentre è inserita un'unità fisica o mentre le modifiche apportate dall'MSX a una cartella non vi sono ancora state scritte.";
+    ls->infoRewindNoNetwork     = "La riproduzione a ritroso non è disponibile mentre la rete è in uso o subito dopo averla usata.";
 
     ls->dlgAboutTitle                   = "blueMSX+ - Informazioni";
 

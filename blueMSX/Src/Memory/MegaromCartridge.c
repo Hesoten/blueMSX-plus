@@ -127,6 +127,8 @@
 #include "romMapperSg1000RamExpander.h"
 #include "romMapperMuPack.h"
 #include "romMapperY8960.h"
+#include "romMapperSmxWifi.h"
+#include "Properties.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -405,6 +407,9 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         else if (strcmp(cart, "MoonSound") == 0) {
             buf = romLoadShared(ROM_MOONSOUND, "MOONSOUND.rom", &size);
         }
+        else if (strcmp(cart, CARTNAME_SMXWIFI) == 0) {
+            buf = romLoadShared(ROM_SMXWIFI, SMX_WIFI_ROM_FILE, &size);
+        }
         else {
             buf = romLoad(cart, cartZip, &size);
         }
@@ -481,6 +486,10 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 if (strcmp(cart, "MSX-AUDIO") == 0) {
                     success &= romMapperMsxAudioCreate(romName, NULL, 0, slot, sslot, 0);
                 }
+                break;
+
+            case ROM_SMXWIFI:
+                success &= romMapperSmxWifiCreate(NULL, 0, slot, sslot);
                 break;
             }
             break;
@@ -592,6 +601,13 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 
         case ROM_OBSONET:
             success &= romMapperObsonetCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_SMXWIFI:
+            if (size != SMX_WIFI_ROM_SIZE && strcmp(cart, CARTNAME_SMXWIFI) == 0) {
+                romRejectShared(ROM_SMXWIFI, SMX_WIFI_ROM_FILE);
+            }
+            success &= romMapperSmxWifiCreate(buf, size, slot, sslot);
             break;
 
         case ROM_NOWIND:

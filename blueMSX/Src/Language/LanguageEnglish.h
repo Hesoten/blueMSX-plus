@@ -87,6 +87,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Cannot open the file: its type is unknown.";
     ls->errorCartV9968WithV9990 = "The V9968 cartridge cannot be inserted together with a GFX9000 or a Video9000, as both take over the screen. Remove the other cartridge first.";
     ls->errorCartTwice          = "The %s cartridge cannot be inserted in both slots, as both would use the same I/O ports. Remove the other cartridge first.";
+    ls->errorCartTwiceEthernet  = "The %s cartridge cannot be inserted in both slots, as both would use the same Ethernet interface. Remove the other cartridge first.";
     ls->errorCartBuiltIn        = "This machine has %s built in, so it cannot be inserted as a cartridge.";
     ls->errorCartBuiltInRemoved = "This machine has %s built in, so the cartridge was removed.";
     ls->errorDirDiskTooLarge    = "%d file(s) did not fit on the disk and were left out.";
@@ -272,6 +273,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bitmap File";
     
     ls->menuEthInterface        = "Ethernet Interface"; 
+    ls->menuEthAcceptOthers     = "Accept Connections from Other Devices";
 
     ls->menuHelpHelp            = "Help Topics";
     ls->menuHelpAbout           = "About blueMSX+";
@@ -462,6 +464,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "The drive is in use by Windows or another program. Close the files and windows that use it and try again.";
     ls->dlgPhysDriveFailed      = "The drive could not be opened.";
     ls->infoRewindNoMedium      = "Rewind is not available while a physical drive is inserted, or while changes the MSX made to a directory are not yet written to it.";
+    ls->infoRewindNoNetwork     = "Rewind is not available while the network is in use or right after it was used.";
 
     ls->dlgAboutTitle           = "blueMSX+ - About";
 

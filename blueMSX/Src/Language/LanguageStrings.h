@@ -86,6 +86,7 @@ typedef struct {
     char* errorUnknownFileType;
     char* errorCartV9968WithV9990;
     char* errorCartTwice;
+    char* errorCartTwiceEthernet;
     char* errorCartBuiltIn;               /* %s = chip name */
     char* errorCartBuiltInRemoved;        /* %s = chip name */
     char* errorDirDiskTooLarge;
@@ -271,6 +272,7 @@ typedef struct {
     char* menuVideoInBitmap;
     
     char* menuEthInterface;
+    char* menuEthAcceptOthers;
 
     char* menuHelpHelp;
     char* menuHelpAbout;
@@ -457,6 +459,7 @@ typedef struct {
     char* dlgPhysDriveInUse;
     char* dlgPhysDriveFailed;
     char* infoRewindNoMedium;
+    char* infoRewindNoNetwork;
 
     char* dlgAboutTitle;
 

@@ -87,6 +87,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->errorUnknownFileType    = "No es pot obrir el fitxer: el tipus de fitxer és desconegut.";
     ls->errorCartV9968WithV9990 = "El cartutx V9968 no es pot inserir alhora que un GFX9000 o un Video9000, ja que tots dos prenen el control de la pantalla. Traieu primer l'altre cartutx.";
     ls->errorCartTwice          = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir els mateixos ports d'E/S. Traieu primer l'altre cartutx.";
+    ls->errorCartTwiceEthernet  = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir la mateixa interfície Ethernet. Traieu primer l'altre cartutx.";
     ls->errorCartBuiltIn        = "Aquesta màquina té %s integrat; no es pot inserir com a cartutx.";
     ls->errorCartBuiltInRemoved = "Aquesta màquina té %s integrat; s'ha tret el cartutx.";
     ls->errorDirDiskTooLarge    = "%d fitxer(s) no han cabut al disc i s'han omès.";
@@ -272,6 +273,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Fitxer de mapa de bits";
     
     ls->menuEthInterface        = "Interfície Ethernet"; 
+    ls->menuEthAcceptOthers     = "Accepta connexions d'altres dispositius";
 
     ls->menuHelpHelp            = "Temes d'ajuda";
     ls->menuHelpAbout           = "Al voltant de blueMSX+";
@@ -460,6 +462,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Windows o un altre programa està fent servir la unitat. Tanqueu els fitxers i les finestres que la fan servir i torneu-ho a provar.";
     ls->dlgPhysDriveFailed      = "No s'ha pogut obrir la unitat.";
     ls->infoRewindNoMedium      = "No es pot rebobinar mentre hi ha inserida una unitat física o mentre els canvis que l'MSX ha fet en un directori encara no s'hi han escrit.";
+    ls->infoRewindNoNetwork     = "No es pot rebobinar mentre s'utilitza la xarxa o just després d'haver-la utilitzat.";
 
     ls->dlgAboutTitle           = "blueMSX+ - Al voltant de";
 

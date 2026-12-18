@@ -87,6 +87,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Impossible d'ouvrir le fichier : type de fichier inconnu.";
     ls->errorCartV9968WithV9990 = "La cartouche V9968 ne peut pas être insérée en même temps qu'une GFX9000 ou une Video9000, car toutes deux prennent le contrôle de l'écran. Retirez d'abord l'autre cartouche.";
     ls->errorCartTwice          = "La cartouche %s ne peut pas être insérée dans les deux emplacements en même temps, car toutes deux utiliseraient les mêmes ports d'E/S. Retirez d'abord l'autre cartouche.";
+    ls->errorCartTwiceEthernet  = "La cartouche %s ne peut pas être insérée dans les deux emplacements en même temps, car toutes deux utiliseraient la même interface Ethernet. Retirez d'abord l'autre cartouche.";
     ls->errorCartBuiltIn        = "Cette machine intègre %s ; il ne peut pas être inséré comme cartouche.";
     ls->errorCartBuiltInRemoved = "Cette machine intègre %s ; la cartouche a été retirée.";
     ls->errorDirDiskTooLarge    = "%d fichier(s) ne tenaient pas sur le disque et ont été omis.";
@@ -272,6 +273,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Fichier Bitmap";                        
     
     ls->menuEthInterface        = "Interface D'Ethernet"; 
+    ls->menuEthAcceptOthers     = "Accepter les connexions d'autres appareils";
 
     ls->menuHelpHelp            = "Rubriques d'aide";
     ls->menuHelpAbout           = "A propos de blueMSX+";
@@ -460,6 +462,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Le lecteur est utilisé par Windows ou par un autre programme. Fermez les fichiers et les fenêtres qui l'utilisent, puis réessayez.";
     ls->dlgPhysDriveFailed      = "Impossible d'ouvrir le lecteur.";
     ls->infoRewindNoMedium      = "Le rembobinage n'est pas disponible tant qu'un lecteur physique est inséré, ou tant que les modifications faites par le MSX dans un répertoire n'y sont pas encore écrites.";
+    ls->infoRewindNoNetwork     = "Le rembobinage n'est pas disponible pendant l'utilisation du réseau ou juste après.";
 
     ls->dlgAboutTitle           = "blueMSX+ - A propos";
 

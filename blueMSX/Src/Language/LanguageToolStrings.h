@@ -791,6 +791,7 @@ TS(DECK_REWIND_TIP,           "Rewind while held", "押している間、巻き�
 TS(DECK_FAST_TIP,             "Maximum speed while held", "押している間、最高速度")
 TS(DECK_WHILE_REVERSE_OFF,    "reverse play is off in the settings", "巻き戻しが設定でオフのため使えません")
 TS(DECK_WHILE_HOST_MEDIUM,    "a physical drive is inserted or directory changes are unsaved", "物理ドライブ・未反映のディレクトリがあると使えません")
+TS(DECK_WHILE_HOST_NETWORK,   "the network is in use or was just used", "ネットワークの通信中・通信直後は使えません")
 TS(DECK_RUNNING,              "Running", "実行中")
 TS(DECK_FRAME_N,              "Frame %u", "フレーム" NB "%u")
 

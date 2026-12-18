@@ -304,6 +304,7 @@ char* langErrorNoCasInZip() { return ls->errorNoCasInZip; }
 char* langErrorUnknownFileType() { return ls->errorUnknownFileType; }
 char* langErrorCartV9968WithV9990() { return ls->errorCartV9968WithV9990; }
 char* langErrorCartTwice() { return ls->errorCartTwice; }
+char* langErrorCartTwiceEthernet() { return ls->errorCartTwiceEthernet; }
 char* langErrorCartBuiltIn() { return ls->errorCartBuiltIn; }
 char* langErrorCartBuiltInRemoved() { return ls->errorCartBuiltInRemoved; }
 char* langErrorDirDiskTooLarge() { return ls->errorDirDiskTooLarge; }
@@ -489,6 +490,7 @@ char* langMenuVideoInSource() { return ls->menuVideoInSource; }
 char* langMenuVideoInBitmap() { return ls->menuVideoInBitmap; }
     
 char* langMenuEthInterface() { return ls->menuEthInterface; }
+char* langMenuEthAcceptOthers() { return ls->menuEthAcceptOthers; }
 
 char* langMenuHelpHelp() { return ls->menuHelpHelp; }
 char* langMenuHelpAbout() { return ls->menuHelpAbout; }
@@ -674,6 +676,7 @@ char* langDlgPhysDriveContinue() { return ls->dlgPhysDriveContinue; }
 char* langDlgPhysDriveInUse() { return ls->dlgPhysDriveInUse; }
 char* langDlgPhysDriveFailed() { return ls->dlgPhysDriveFailed; }
 char* langInfoRewindNoMedium() { return ls->infoRewindNoMedium; }
+char* langInfoRewindNoNetwork() { return ls->infoRewindNoNetwork; }
 
 char* langDlgAboutTitle() { return ls->dlgAboutTitle; }
 

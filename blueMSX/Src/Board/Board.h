@@ -191,6 +191,18 @@ int boardSaveState(const char* stateFile, int screenshot);
 #define BOARD_SNAPSHOT_BAD_NAME    5  /* not 1 to 16 of A-Z a-z 0-9 _ . -                        */
 #define BOARD_SNAPSHOT_KEYS_FULL   6  /* its keys and the text commands queued now do not fit    */
 #define BOARD_SNAPSHOT_NOT_INCLUDED 7 /* the snapshot does not contain that memory (a ROM)       */
+#define BOARD_SNAPSHOT_HOST_NETWORK 8 /* network connections on the host cannot go back          */
+
+/* 0, or why the ring, step back and snapshots are refused now: BOARD_SNAPSHOT_HOST_*. */
+int boardRewindBlocked(void);
+
+/* Returns nonzero while host connections are open, which refuses the ring and snapshots. */
+typedef int (*BoardRewindBlocker)(void* ref);
+/* One device at a time; NULL removes it. */
+void boardSetRewindBlocker(BoardRewindBlocker blocker, void* ref);
+/* Call after host traffic that a replay would send again. The ring is refused until it
+** has only later states. */
+void boardNoteHostUse(void);
 
 /* Includes the one with no name; their zip names in the memory store must stay under 32. */
 #define BOARD_SNAPSHOT_MAX      8

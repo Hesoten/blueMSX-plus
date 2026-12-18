@@ -87,6 +87,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Não foi possível abrir o arquivo: tipo de arquivo desconhecido.";
     ls->errorCartV9968WithV9990 = "O cartucho V9968 não pode ser inserido junto com um GFX9000 ou Video9000, pois ambos assumem a tela. Remova primeiro o outro cartucho.";
     ls->errorCartTwice          = "O cartucho %s não pode ser inserido nos dois slots ao mesmo tempo, pois ambos usariam as mesmas portas de E/S. Remova primeiro o outro cartucho.";
+    ls->errorCartTwiceEthernet  = "O cartucho %s não pode ser inserido nos dois slots ao mesmo tempo, pois ambos usariam a mesma interface Ethernet. Remova primeiro o outro cartucho.";
     ls->errorCartBuiltIn        = "Esta máquina tem %s embutido; não pode ser inserido como cartucho.";
     ls->errorCartBuiltInRemoved = "Esta máquina tem %s embutido; o cartucho foi removido.";
     ls->errorDirDiskTooLarge    = "%d arquivo(s) não couberam no disco e foram omitidos.";
@@ -272,6 +273,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->menuVideoChipAutodetect = "Detecção automática"; 
     
     ls->menuEthInterface        = "Ethernet"; 
+    ls->menuEthAcceptOthers     = "Aceitar conexões de outros dispositivos";
 
     ls->menuHelpHelp            = "Tópicos Ajuda";
     ls->menuHelpAbout           = "Sobre o blueMSX+";
@@ -460,6 +462,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "A unidade está em uso pelo Windows ou por outro programa. Feche os arquivos e as janelas que a utilizam e tente novamente.";
     ls->dlgPhysDriveFailed      = "Não foi possível abrir a unidade.";
     ls->infoRewindNoMedium      = "Não é possível rebobinar enquanto uma unidade física estiver inserida, ou enquanto as alterações feitas pelo MSX em um diretório ainda não tiverem sido gravadas nele.";
+    ls->infoRewindNoNetwork     = "Não é possível rebobinar enquanto a rede estiver em uso ou logo após o seu uso.";
 
     ls->dlgAboutTitle           = "blueMSX+ - Sobre";
 

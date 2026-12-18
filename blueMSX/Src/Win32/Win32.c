@@ -6287,7 +6287,7 @@ int archCartClashRefused(Properties* pProperties, int cartNo, int romType, const
     int twin = (romType == ROM_Y8960 && other == ROM_Y8960) || v9990 || chip != CART_TWIN_NONE;
     if (clash || twin) {
         char text[1024];
-        _snprintf(text, sizeof(text) - 1, chip == CART_TWIN_BUILT_IN ? langErrorCartBuiltIn() : langErrorCartTwice(),
+        _snprintf(text, sizeof(text) - 1, romTypeListCartTwinText(romType, chip),
                   v9990 ? "GFX9000/Video9000" : chip != CART_TWIN_NONE ? romTypeToString(romType) : "Y8960");
         text[sizeof(text) - 1] = '\0';
         if (archUnattended()) {

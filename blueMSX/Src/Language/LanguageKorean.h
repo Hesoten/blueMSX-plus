@@ -87,6 +87,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->errorUnknownFileType    = "파일을 열 수 없습니다: 알 수 없는 파일 형식입니다.";
     ls->errorCartV9968WithV9990 = "V9968 카트리지는 GFX9000 또는 Video9000과 함께 꽂을 수 없습니다. 둘 다 화면을 전환하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
     ls->errorCartTwice          = "%s 카트리지는 두 슬롯에 동시에 꽂을 수 없습니다. 둘 다 같은 I/O 포트를 사용하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
+    ls->errorCartTwiceEthernet  = "%s 카트리지는 두 슬롯에 동시에 꽂을 수 없습니다. 둘 다 같은 이더넷 인터페이스를 사용하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
     ls->errorCartBuiltIn        = "이 기종에는 %s이(가) 내장되어 있어 카트리지로 삽입할 수 없습니다.";
     ls->errorCartBuiltInRemoved = "이 기종에는 %s이(가) 내장되어 있어 카트리지를 제거했습니다.";
     ls->errorDirDiskTooLarge    = "%d개의 파일이 디스크에 들어가지 않아 제외되었습니다.";
@@ -272,6 +273,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "비트맵 파일";                        
     
     ls->menuEthInterface        = "이더넷 인터페이스"; 
+    ls->menuEthAcceptOthers     = "다른 기기의 연결 허용";
 
     ls->menuHelpHelp            = "도움말 항목";
     ls->menuHelpAbout           = "blueMSX+에 대하여";
@@ -460,6 +462,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "드라이브를 Windows 또는 다른 프로그램이 사용 중입니다. 사용 중인 파일과 창을 닫은 다음 다시 시도하십시오.";
     ls->dlgPhysDriveFailed      = "드라이브를 열 수 없습니다.";
     ls->infoRewindNoMedium      = "물리 드라이브가 삽입되어 있거나 MSX가 디렉토리에 만든 변경 내용이 아직 기록되지 않은 동안에는 되감기를 사용할 수 없습니다.";
+    ls->infoRewindNoNetwork     = "네트워크를 사용하는 동안이나 사용한 직후에는 되감기를 사용할 수 없습니다.";
 
     ls->dlgAboutTitle           = "blueMSX+에 대하여";
 

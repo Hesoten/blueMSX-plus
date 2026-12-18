@@ -87,6 +87,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->errorUnknownFileType    = "無法開啟檔案：檔案類型不明。";
     ls->errorCartV9968WithV9990 = "V9968 卡匣無法與 GFX9000 或 Video9000 同時插入，因為兩者都會接管畫面。請先取出另一個卡匣。";
     ls->errorCartTwice          = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用相同的 I/O 埠。請先取出另一個卡匣。";
+    ls->errorCartTwiceEthernet  = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用同一個乙太網路介面。請先取出另一個卡匣。";
     ls->errorCartBuiltIn        = "此機型已內建 %s，因此無法作為卡匣插入。";
     ls->errorCartBuiltInRemoved = "此機型已內建 %s，因此已移除該卡匣。";
     ls->errorDirDiskTooLarge    = "%d 個檔案無法放入磁碟，已被排除。";
@@ -272,6 +273,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "點陣圖檔";                        
     
     ls->menuEthInterface        = "Ethernet"; 
+    ls->menuEthAcceptOthers     = "接受來自其他裝置的連線";
 
     ls->menuHelpHelp            = "說明主題";
     ls->menuHelpAbout           = "關於 blueMSX+";
@@ -460,6 +462,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "該磁碟機正由 Windows 或其他程式使用。請關閉正在使用它的檔案與視窗，然後再試一次。";
     ls->dlgPhysDriveFailed      = "無法開啟該磁碟機。";
     ls->infoRewindNoMedium      = "已插入實體磁碟機時，或 MSX 對目錄的變更尚未寫入時，無法回退模擬。";
+    ls->infoRewindNoNetwork     = "正在使用網路時或剛使用網路後，無法回退模擬。";
 
     ls->dlgAboutTitle           = "blueMSX+ - 關於";
 

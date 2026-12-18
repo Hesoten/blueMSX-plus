@@ -87,6 +87,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "No se puede abrir el archivo: tipo de archivo desconocido.";
     ls->errorCartV9968WithV9990 = "El cartucho V9968 no se puede insertar junto con un GFX9000 o un Video9000, ya que ambos toman el control de la pantalla. Retire primero el otro cartucho.";
     ls->errorCartTwice          = "El cartucho %s no se puede insertar en ambas ranuras a la vez, ya que ambos usarían los mismos puertos de E/S. Retire primero el otro cartucho.";
+    ls->errorCartTwiceEthernet  = "El cartucho %s no se puede insertar en ambas ranuras a la vez, ya que ambos usarían la misma interfaz Ethernet. Retire primero el otro cartucho.";
     ls->errorCartBuiltIn        = "Esta máquina tiene %s integrado; no se puede insertar como cartucho.";
     ls->errorCartBuiltInRemoved = "Esta máquina tiene %s integrado; se ha retirado el cartucho.";
     ls->errorDirDiskTooLarge    = "%d archivo(s) no cabían en el disco y se han omitido.";
@@ -272,6 +273,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Archivo Bitmap";                        
     
     ls->menuEthInterface        = "Interfaz De Ethernet"; 
+    ls->menuEthAcceptOthers     = "Aceptar conexiones de otros dispositivos";
 
     ls->menuHelpHelp            = "Ayuda";
     ls->menuHelpAbout           = "Acerca De blueMSX+";
@@ -460,6 +462,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Windows u otro programa está usando la unidad. Cierre los archivos y las ventanas que la usan e inténtelo de nuevo.";
     ls->dlgPhysDriveFailed      = "No se pudo abrir la unidad.";
     ls->infoRewindNoMedium      = "El rebobinado no está disponible mientras hay insertada una unidad física o mientras los cambios que el MSX ha hecho en un directorio aún no se han escrito en él.";
+    ls->infoRewindNoNetwork     = "El rebobinado no está disponible mientras se usa la red o justo después de usarla.";
 
     ls->dlgAboutTitle           = "blueMSX+ - Acerca de";
 

@@ -666,6 +666,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->ports.Eth.ethIndex       = -1;
     properties->ports.Eth.disabled       = 0;
     strcpy(properties->ports.Eth.macAddress, "00:00:00:00:00:00");
+    properties->ports.Eth.acceptOtherDevices = 0;
 
 #ifndef NO_FILE_HISTORY
     for (i = 0; i < MAX_HISTORY; i++) {
@@ -977,6 +978,7 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_3(propFile, ports, Eth, ethIndex);
     GET_INT_VALUE_3(propFile, ports, Eth, disabled);
     GET_STR_VALUE_3(propFile, ports, Eth, macAddress);
+    GET_ENUM_VALUE_3(propFile, ports, Eth, acceptOtherDevices, YesNoPair);
     
     
     GET_INT_VALUE_2(propFile, cartridge, defaultType);
@@ -1432,6 +1434,7 @@ void propSave(Properties* properties)
     SET_INT_VALUE_3(propFile, ports, Eth, ethIndex);
     SET_INT_VALUE_3(propFile, ports, Eth, disabled);
     SET_STR_VALUE_3(propFile, ports, Eth, macAddress);
+    SET_ENUM_VALUE_3(propFile, ports, Eth, acceptOtherDevices, YesNoPair);
     
     SET_INT_VALUE_2(propFile, cartridge, defaultType);
 
@@ -1747,7 +1750,7 @@ int propertiesIsSpecialCartName(const char* name)
         CARTNAME_WAVESCSI128, CARTNAME_WAVESCSI256, CARTNAME_WAVESCSI512,
         CARTNAME_WAVESCSI1MB,
         CARTNAME_ESESCC128,   CARTNAME_ESESCC256,   CARTNAME_ESESCC512,
-        CARTNAME_Y8960,
+        CARTNAME_Y8960,       CARTNAME_SMXWIFI,
     };
     size_t i;
     if (!name || !*name) return 0;

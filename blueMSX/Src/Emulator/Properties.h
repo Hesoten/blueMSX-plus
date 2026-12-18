@@ -87,6 +87,7 @@
 #define CARTNAME_MEGAFLSHSCCPLUS "MegaFlashRomSccPlus"
 #define CARTNAME_MEGAFLSHSCCPLUS_SD "MegaFlashRomSccPlusSD"
 #define CARTNAME_ROOKIEDRIVE "RookieDriveNX"
+#define CARTNAME_SMXWIFI     "SM-X WiFi"
 #define CARTNAME_GFX9000     "GFX9000"
 #define CARTNAME_VIDEO9000   "Video9000"
 #define CARTNAME_V9968CART   "V9968Cartridge"
@@ -554,6 +555,7 @@ typedef struct {
         int disabled;
         int ethIndex;
         char macAddress[64];
+        int acceptOtherDevices;     /* passive TCP connections and UDP accept other hosts, not only this PC */
     } Eth;
 } PortProperties;
 

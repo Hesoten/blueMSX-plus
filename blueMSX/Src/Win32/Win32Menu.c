@@ -81,6 +81,8 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_TOOLPLUGINS                  30400
 #define ID_VIDEOIN_CONNECTORS           30450
 #define ID_ETH_INTERFACE                30500
+/* Above ID_ETH_INTERFACE + 16, the adapter ids. */
+#define ID_ETH_ACCEPT_OTHERS            30540
 
 #define ID_FILE                         40011
 #define ID_FILE_LOAD                    40012
@@ -212,6 +214,7 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_FILE_CART_Y8960              41127
 #define ID_FILE_CART_MOONSOUND          41128
 #define ID_FILE_CART_MSXAUDIO           41129
+#define ID_FILE_CART_SMXWIFI            41130
 #define ID_FILE_CART_JOYREXPSG          41110
 #define ID_FILE_CART_EXTRAM16KB         41111
 #define ID_FILE_CART_EXTRAM32KB         41112
@@ -370,6 +373,7 @@ static const char* getCleanFileName(const char* fileName)
     if (strcmp(fileName, CARTNAME_YAMANOOTO) == 0)      return "Yamanooto";
     if (strcmp(fileName, CARTNAME_FLASHROMSCC) == 0)    return "Flash-ROM SCC";
     if (strcmp(fileName, CARTNAME_ROOKIEDRIVE) == 0)    return "Rookie Drive NX";
+    if (strcmp(fileName, CARTNAME_SMXWIFI) == 0)        return romTypeToString(ROM_SMXWIFI);
     if (strcmp(fileName, CARTNAME_GFX9000) == 0)        return "GFX9000";
     if (strcmp(fileName, CARTNAME_VIDEO9000) == 0)      return "Video9000";
     if (strcmp(fileName, CARTNAME_V9968CART) == 0)      return langRomTypeV9968Cart();
@@ -523,6 +527,11 @@ static HMENU menuCreateEthInterface(Properties* pProperties, int isStopped)
         sprintf(langBuffer, "%s        ", ethIfGetName(i));
         AppendMenuU(hMenu, MF_STRING | (isStopped ? 0 : MF_GRAYED) | (ethIfIsActive(i) ? MFS_CHECKED : 0), ID_ETH_INTERFACE + i, langBuffer);
     }
+    if (count > 0) {
+        AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
+    }
+    AppendMenuU(hMenu, MF_STRING | (pProperties->ports.Eth.acceptOtherDevices ? MFS_CHECKED : 0),
+                ID_ETH_ACCEPT_OTHERS, langMenuEthAcceptOthers());
     
     return hMenu;
 }
@@ -691,6 +700,7 @@ static HMENU menuCreateCartSpecial(int cartNo, Properties* pProperties, Shortcut
     AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_SONYHBI55, langMenuCartHBI55());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_NMS1210, "Philips NMS1210 Serial Interface");
+    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_SMXWIFI, romTypeToString(ROM_SMXWIFI));
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuExtRam, langMenuCartExternalRam());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
@@ -2320,6 +2330,9 @@ int menuCommand(Properties* pProperties, int command)
         case ID_FILE_CART_ROOKIEDRIVE:
             insertCartridge(pProperties, i, CARTNAME_ROOKIEDRIVE, NULL, ROM_ROOKIEDRIVE, 0);
             return 1;
+        case ID_FILE_CART_SMXWIFI:
+            insertCartridge(pProperties, i, CARTNAME_SMXWIFI, NULL, ROM_SMXWIFI, 0);
+            return 1;
         case ID_FILE_CART_GFX9000:
             insertCartridge(pProperties, i, CARTNAME_GFX9000, NULL, ROM_GFX9000, 0);
             return 1;
@@ -2533,6 +2546,10 @@ int menuCommand(Properties* pProperties, int command)
         return 1;
     }
     
+    if (command == ID_ETH_ACCEPT_OTHERS) {
+        pProperties->ports.Eth.acceptOtherDevices = !pProperties->ports.Eth.acceptOtherDevices;
+        return 1;
+    }
     i = command - ID_ETH_INTERFACE;
     if (i >= 0 && i < 16) {
         ethIfSetActive(i);

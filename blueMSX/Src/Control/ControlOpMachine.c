@@ -323,6 +323,12 @@ static int refuseSnapshotNotDone(CtrlCall* call, int outcome, const char* name, 
                     "write the MSX's changes back), or use a disk image.");
         return ctrlReplyTextAsError(call, "host_medium");
     }
+    if (outcome == BOARD_SNAPSHOT_HOST_NETWORK) {
+        return ctrlReplyErrorf(call, "host_network",
+                               "a network device is using host connections or a name lookup, which "
+                               "cannot be put back with the machine, so nothing was %s. Wait until the "
+                               "MSX program has closed them and call again.", what);
+    }
     if (outcome == BOARD_SNAPSHOT_KEYS_FULL) {
         return ctrlReplyError(call, "key_queue_full",
                               "the keys queued when the snapshot was taken do not fit beside "

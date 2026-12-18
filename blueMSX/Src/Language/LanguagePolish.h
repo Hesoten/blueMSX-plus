@@ -87,6 +87,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Nie można otworzyć pliku: nieznany typ pliku.";
     ls->errorCartV9968WithV9990 = "Kartridża V9968 nie można włożyć razem z GFX9000 ani Video9000, ponieważ oba przejmują obraz. Najpierw wyjmij drugi kartridż.";
     ls->errorCartTwice          = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tych samych portów I/O. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartTwiceEthernet  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego interfejsu Ethernet. Najpierw wyjmij drugi kartridż.";
     ls->errorCartBuiltIn        = "Ta maszyna ma wbudowany %s; nie można go włożyć jako kartridża.";
     ls->errorCartBuiltInRemoved = "Ta maszyna ma wbudowany %s; kartridż został wyjęty.";
     ls->errorDirDiskTooLarge    = "Liczba plików, które nie zmieściły się na dysku i zostały pominięte: %d.";
@@ -272,6 +273,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Plik bitmapy";                        
     
     ls->menuEthInterface        = "Ethernet Interface"; // New in 2.6
+    ls->menuEthAcceptOthers     = "Akceptuj połączenia z innych urządzeń";
 
     ls->menuHelpHelp            = "Tematy pomocy";
     ls->menuHelpAbout           = "O blueMSX+...";
@@ -460,6 +462,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Dysk jest używany przez system Windows lub inny program. Zamknij pliki i okna, które z niego korzystają, i spróbuj ponownie.";
     ls->dlgPhysDriveFailed      = "Nie można otworzyć dysku.";
     ls->infoRewindNoMedium      = "Przewijanie wstecz nie jest dostępne, gdy włożony jest dysk fizyczny lub gdy zmiany wprowadzone przez MSX w folderze nie zostały jeszcze w nim zapisane.";
+    ls->infoRewindNoNetwork     = "Przewijanie wstecz nie jest dostępne podczas korzystania z sieci ani tuż po nim.";
 
     ls->dlgAboutTitle           = "blueMSX+ - O programie";
 
