@@ -212,7 +212,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuCartExternalRam     = "RAM externa";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Cartutxos Flash";
     ls->menuCartSound           = "Cartutxos de so";
     ls->menuCartVdp             = "Cartutxos VDP";
@@ -590,7 +590,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Personalitzat";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Mapeja MT-32 instruments a General MIDI";
 
     ls->propPortsLptGB          = "Port paral·lel ";

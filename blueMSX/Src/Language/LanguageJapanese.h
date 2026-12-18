@@ -206,15 +206,15 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuJoyrexPsg           = "Joyrex PSG カートリッジ"; // New in 2.9
     ls->menuCartSCC             = "SCC カートリッジ";
     ls->menuCartSCCPlus         = "SCC-I カートリッジ";
-    ls->menuCartFMPac           = "FMPAC+ カートリッジ";
-    ls->menuCartPac             = "PAC+ カートリッジ";
+    ls->menuCartFMPac           = "FM-PAC カートリッジ";
+    ls->menuCartPac             = "PAC カートリッジ";
     ls->menuCartHBI55           = "Sony HBI-55 カートリッジ";
     ls->menuCartInsertSpecial   = "特殊カートリッジ";
     ls->menuCartMegaRam         = "メガRAM カートリッジ";
     ls->menuCartExternalRam     = "外部RAM カートリッジ"; 
     ls->menuCartEseRam          = "似非RAM カートリッジ";       // New in 2.7
     ls->menuCartEseSCC          = "似非SCC カートリッジ";       // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";             // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";             // New in 2.7
     ls->menuCartFlashCart       = "Flash カートリッジ";
     ls->menuCartSound           = "音源カートリッジ";
     ls->menuCartVdp             = "VDP カートリッジ";
@@ -611,7 +611,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->propSndChipEmuGB        = " サウンドのエミュレーション ";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " MT-32の音色をGM音源に割り当て"; 
     ls->propSoundChipsActive    = "出音バックエンド:";
     ls->propSoundChipsHint      = "複数のバックエンドを有効にした場合、実行中に切替(聴き比べ)が可能です。";

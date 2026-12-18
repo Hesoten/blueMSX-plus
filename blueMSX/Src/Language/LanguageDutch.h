@@ -212,7 +212,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Extern RAM-geheugen";
     ls->menuCartEseRam          = "Ese-RAM";
     ls->menuCartEseSCC          = "Ese-SCC";
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";
     ls->menuCartFlashCart       = "Flash-cartridges";
     ls->menuCartSound           = "Geluidscartridges";
     ls->menuCartVdp             = "VDP-cartridges";
@@ -590,7 +590,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Aangepast";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Map MT-32-instrumenten naar General MIDI-indeling";
 
     ls->propPortsLptGB          = "Parallelle poort ";

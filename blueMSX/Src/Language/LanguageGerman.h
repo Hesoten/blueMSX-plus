@@ -590,7 +590,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->enumOpllFilterCustom     = "Benutzerd.";
     ls->propSndMsxMusic          = " MSX-MUSIC";
     ls->propSndMsxAudio          = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm          = " Bilde MT-32 Instrumente auf General MIDI ab"; // " Map MT-32 instruments to General MIDI";
 
     ls->propPortsLptGB           = "Paralleler Port ";

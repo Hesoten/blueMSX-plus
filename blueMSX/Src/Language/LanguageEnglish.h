@@ -212,7 +212,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "External RAM";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash Cartridges";
     ls->menuCartSound           = "Sound Cartridges";
     ls->menuCartVdp             = "VDP Cartridges";
@@ -609,7 +609,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->propSndChipEmuGB        = "Sound Chip Emulation ";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Map MT-32 instruments to General MIDI";
     ls->propSoundChipsActive    = "Active backend:";
     ls->propSoundChipsHint      = "When several backends are enabled, you can A/B compare them at runtime.";

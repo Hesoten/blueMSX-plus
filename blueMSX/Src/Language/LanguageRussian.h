@@ -212,7 +212,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Внешняя RAM";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash-картриджи";
     ls->menuCartSound           = "Звуковые картриджи";
     ls->menuCartVdp             = "VDP-картриджи";
@@ -590,7 +590,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Польз.";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Map MT-32 инструменты для основного MIDI";
 
     ls->propPortsLptGB          = "Параллельный порт ";
