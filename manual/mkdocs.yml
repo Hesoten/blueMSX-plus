@@ -121,7 +121,7 @@ plugins:
             ファイル: Files
             その他: Miscellaneous
             機能別ガイド: Feature Guides
-            ミキサーと音源: Mixer & Sound Chips
+            ミキサーとオーディオビューア: Mixer & Audio Viewer
             録画・録音: Recording
             巻き戻し: Rewind
             開発者向け: For Developers
@@ -197,7 +197,7 @@ nav:
       - 入力: settings/input.md
   - 機能別ガイド:
       - 録画・録音: features/recording.md
-      - ミキサーと音源: features/mixer.md
+      - ミキサーとオーディオビューア: features/mixer.md
       - トレーナー (チート): features/trainer.md
   - 周辺機器:
       - 周辺機器の概要: peripherals/overview.md
