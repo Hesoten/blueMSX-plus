@@ -415,7 +415,7 @@ static const struct BindingsDefault bindingsDefaults[] = {
     { 0, DIK_LSHIFT,      EC_LSHIFT   }, { 0, DIK_RSHIFT,      EC_RSHIFT   },
     { 0, DIK_LCONTROL,    EC_CTRL     }, { 0, DIK_LMENU,       EC_GRAPH    },
     { 0, DIK_RMENU,       EC_CODE     }, { 0, DIK_CAPITAL,     EC_CAPS     },
-    { 0, DIK_NUMPADENTER, EC_PAUSE    }, { 0, DIK_SYSRQ,       EC_PRINT    },
+    { 0, DIK_NUMPADENTER, EC_RETURN   }, { 0, DIK_SYSRQ,       EC_PRINT    },
 
     /* Joystick 1 (table 1) -- XInput player 1 */
     { 1, 0, EC_JOY1_BUTTON1, "XInput 1 : A"     },
@@ -2135,6 +2135,31 @@ static char* keyboardFallbackConfigName(const char* requested)
     return NULL;
 }
 
+/* Older profiles bind numpad Enter to a pause key that no MSX reads. It
+** moves to RETURN only if RETURN was not left unassigned and has room. */
+static void bindingsMoveNumpadEnterToReturn(int returnDefault)
+{
+    int returnUnassigned = !returnDefault &&
+                           bindingsCountDiksForEc(0, EC_RETURN) == 0 &&
+                           !bindingsHasPending(0, EC_RETURN);
+    if (returnUnassigned ||
+        bindingsCountDiksForEc(0, EC_PAUSE) != 1 ||
+        !bindingsHasEdge(0, DIK_NUMPADENTER, EC_PAUSE) ||
+        bindingsHasPending(0, EC_PAUSE) ||
+        bindingsCountEcsForDik(0, DIK_NUMPADENTER) != 1) {
+        return;
+    }
+    if (bindingsCountDiksForEc(0, EC_RETURN) +
+        bindingsCountGhostsForEc(0, EC_RETURN) >= KBD_MAX_PER_EC) {
+        return;
+    }
+    bindingsRemoveEdge(0, DIK_NUMPADENTER, EC_PAUSE);
+    /* The built-in fill adds it to an empty RETURN after the RETURN key. */
+    if (!returnDefault) {
+        bindingsAddEdge(0, DIK_NUMPADENTER, EC_RETURN);
+    }
+}
+
 int keyboardLoadConfig(char* configName)
 {
 	IniFile *keyConfigFile;
@@ -2268,6 +2293,7 @@ int keyboardLoadConfig(char* configName)
             }
         }
     }
+    bindingsMoveNumpadEnterToReturn(wantsDefault[0][EC_RETURN]);
     /* Built-in fills come last so a default can see the whole file: an
     ** unversioned profile blanks a key whose DIK moved elsewhere, and
     ** restoring it would make one key drive two MSX targets. */
