@@ -1111,7 +1111,7 @@ void v9990CmdStart(V9990Cmd* cmd, UInt8 opcode, V9990Mode mode, UInt8 r6, UInt32
         break;
     case OP_LINE:
         cmd->ax    = cmd->dx;
-        cmd->err   = (UInt16)(cmd->nx != 0 ? (cmd->nx - 1) / 2 : 0);
+        cmd->err   = (UInt16)((cmd->nx > 2 ? cmd->nx : 2) / 2 - 1);
         cmd->count = 0;
         break;
     case OP_SRCH:
