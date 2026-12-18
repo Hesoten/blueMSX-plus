@@ -58,6 +58,7 @@ struct DAC
     int         analogFilter;
     Int32       (*gain)(void);
     Int32       gainOne;
+    int         endsBoost;
 
     BlipBuffer* blip[2];
     Int32       currentValue[2];   /* last level written (dacWrite: (v - 0x80) * 256) */
@@ -94,6 +95,11 @@ static void ensureAnalogAlpha(DAC* dac)
     dac->analogAlpha = 1.0f -
         (float)exp(-2.0 * 3.14159265358979323846 *
                    (double)DAC_ANALOG_FILTER_CUTOFF_HZ / (double)rate);
+}
+
+void dacSetEndsBoost(DAC* dac, int endsBoost)
+{
+    dac->endsBoost = endsBoost;
 }
 
 void dacReset(DAC* dac) {
@@ -192,6 +198,10 @@ static void dacWriteAtInternal(DAC* dac, DacChannel channel, Int32 newValue, UIn
 
     delta    = newValue - dac->currentValue[channel];
     if (delta == 0) return;
+
+    if (dac->endsBoost && newValue != 0) {
+        boardEndBoost();
+    }
 
     if (dacReadsStretched(dac, mixerGetBoardFrequency())) {
         /* Clamp negative offsets to zero -- another callback in the same

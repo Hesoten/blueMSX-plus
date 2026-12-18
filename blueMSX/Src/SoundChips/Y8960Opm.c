@@ -194,6 +194,9 @@ void y8960OpmWriteAddress(Y8960OpmChip* chip, UInt8 address)
 void y8960OpmWriteData(Y8960OpmChip* chip, UInt8 data)
 {
     mixerSync(chip->mixer);
+    if (YM2151WriteAudible(chip->latch, data)) {
+        boardEndBoost();
+    }
     YM2151WriteReg(chip->opm, chip->latch, data);
 }
 

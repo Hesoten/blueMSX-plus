@@ -33,6 +33,7 @@
 #include <vector>
 extern "C" {
 #include "Board.h"
+#include "AY8910.h"
 #include "SaveState.h"
 #include "SoundState.h"
 }
@@ -1058,6 +1059,20 @@ static void countKeys(YM2608* ym2608, int hi, UInt8 reg, UInt8 value)
     }
 }
 
+/* Before the write: an SSG channel made audible, an FM key on or level that is
+** not mute, a rhythm key on, or an ADPCM-B start that is not a recording. */
+static bool writeAudible(YM2608* ym2608, int hi, UInt8 reg, UInt8 value)
+{
+    if (hi == 0) {
+        return ay8910WriteAudible(ym2608->regs[0], reg, value) ||
+               (reg == 0x28 && (value & 0xf0)) ||
+               (reg >= 0x40 && reg <= 0x4f && (value & 0x7f) != 0x7f) ||
+               (reg == 0x10 && !(value & 0x80) && (value & 0x3f));
+    }
+    return (reg >= 0x40 && reg <= 0x4f && (value & 0x7f) != 0x7f) ||
+           (reg == 0x00 && (value & 0xc0) == 0x80);
+}
+
 static Int32* ym2608SsgSync(void* ref, UInt32 count)
 {
     YM2608* ym2608 = (YM2608*)ref;
@@ -1237,6 +1252,9 @@ void ym2608Write(YM2608* ym2608, int offset, UInt8 value)
 
     if (offset & 1) {
         if (ym2608->host->chip.upperAddress() == (hi != 0)) {
+            if (writeAudible(ym2608, hi, ym2608->host->chip.addressInHalf(), value)) {
+                boardEndBoost();
+            }
             countKeys(ym2608, hi, ym2608->host->chip.addressInHalf(), value);
             ym2608->regs[hi][ym2608->host->chip.addressInHalf()] = value;
         }

@@ -64,6 +64,12 @@ void YM2151ReadState(const MameYm2151* chip, struct SoundFmState* fm);
 /* Once per update, before the samples: read whether gains or levels are wanted. */
 void YM2151SyncVoices(MameYm2151* chip);
 void YM2151WriteReg(MameYm2151* chip, int r, int v);
+/* Whether a write from the bus makes sound: a key on, or a level that is not
+** mute. */
+static __inline int YM2151WriteAudible(UInt8 r, UInt8 v)
+{
+    return (r == 0x08 && (v & 0x78)) || (r >= 0x60 && r <= 0x7f && (v & 0x7f) != 0x7f);
+}
 int  YM2151ReadStatus(MameYm2151* chip);
 void YM2151TimerCallback(MameYm2151* chip, int timer);
 void YM2151LoadState(MameYm2151* chip);

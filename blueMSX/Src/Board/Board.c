@@ -931,7 +931,7 @@ static void fdcScheduleTail(void) {
 
 /* End the current boost session: clear the flag and cancel the
 ** pending release timer to keep "active iff timer scheduled". Both boosts go
-** down together: the kill list fires on the sound a game makes once its load
+** down together: boardEndBoost fires on the sound a game makes once its load
 ** has finished, and neither should outlive that. */
 static void fdcKillBoost(void) {
     fdcActive = 0;
@@ -940,8 +940,8 @@ static void fdcKillBoost(void) {
     boardTimerRemove(casTimer);
 }
 
-/* For the kill list: also ends the boosted sync slice, so whatever ended the
-** boost already runs at real speed. */
+/* Also ends the boosted sync slice, so whatever ended the boost already runs
+** at real speed. */
 static void fdcKillBoostNow(void) {
     int boosted = fdcActive || casActive;
     fdcKillBoost();
@@ -956,8 +956,8 @@ void boardSetFdcActive() {
     }
 }
 
-/* HDD/SD boost: same mechanism as FDC, gated separately; shares the
-** FDC audio-write kill-list (boardCheckFdcBoostKill). */
+/* HDD/SD boost: same mechanism as FDC, gated separately; boardEndBoost ends
+** both. */
 void boardSetHddSdActive() {
     if (hddSdBoostEnable) {
         fdcScheduleTail();
@@ -998,200 +998,9 @@ void boardSetCasBoostEnable(int enable) {
     casBoostEnable = enable;
 }
 
-/* PSG channel ch (0=A,1=B,2=C) produces an audible AC signal only if
-** its tone or noise is enabled in mixer R7 (bit set = disabled): with
-** both off, a fixed level is just silent DC (see AY8910.c). */
-static int psgChannelAudibleViaMixer(UInt8 r7, int ch) {
-    return !(r7 & (1 << ch)) || !(r7 & (1 << (ch + 3)));
-}
-
-/* Whether this write makes a channel of a PSG-compatible generator audible.
-** A fixed level on a channel muted in R7 is not sound; an R7 write that
-** un-mutes a channel with a level is. */
-static int psgWriteAudible(UInt8 reg, UInt8 value, UInt8* reg7, UInt8* vol) {
-    int ch;
-    if (reg >= 8 && reg <= 10) {
-        ch = reg - 8;
-        vol[ch] = value;
-        return (value & 0x10) ||
-               ((value & 0x0f) && psgChannelAudibleViaMixer(*reg7, ch));
-    }
-    if (reg == 7) {
-        *reg7 = value;
-        for (ch = 0; ch < 3; ch++) {
-            if (psgChannelAudibleViaMixer(value, ch) &&
-                (vol[ch] & 0x0f) && !(vol[ch] & 0x10)) {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
-/* Drop the FDC boost on melodic sound-chip writes that cause the
-** audible "BGM at double speed" tail. Excluded: VDP VRAM (sector
-** streaming), PPI (VBLANK keyboard scan), PSG R15. Included: VDP
-** palette R0x9A (fades), key-on / volume / TL / pitch writes on
-** YM2413, Y8950, OPL3, OPL4 FM+wave, Turbo-R PCM, OPL4 mix. */
-void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
-    static UInt8  ym2413LatchedReg = 0;
-    static UInt8  y8950LatchedReg  = 0;
-    static UInt16 ymf262LatchedReg = 0;     /* low byte = reg, 0x100 = bank 1 */
-    static UInt8  ymf278LatchedReg = 0;
-    static UInt8  psgLatchedReg    = 0;
-    static UInt8  psgReg7          = 0xff;  /* PSG mixer R7 (1 = ch disabled) */
-    static UInt8  psgVol[3]        = { 0, 0, 0 }; /* PSG R8-R10 ch volumes */
-    static UInt8  pcmStatus        = 0;     /* Turbo-R PCM status (port 0xA5), low 5 bits */
-    static UInt32 ymf278KeyOn      = 0;     /* wave key-on bits, ch 0-23 */
-    UInt8 p = (UInt8)(port & 0xff);
-    int psgAudible = 0;
-
-    /* Address latches: keep in sync regardless of boost state. */
-    if (p == 0x7c) { ym2413LatchedReg = value;           return; }
-    if (p == 0xc0) { y8950LatchedReg  = value;           return; }
-    if (p == 0xc4) { ymf262LatchedReg = value;           return; }
-    if (p == 0xc6) { ymf262LatchedReg = value | 0x100;   return; }
-    if (p == 0x7e) { ymf278LatchedReg = value;           return; }
-    if (p == 0xa0) { psgLatchedReg    = value & 0x0f;    return; }
-
-    /* PSG data-register value latches: track the mixer (R7) and per-channel
-    ** volumes (R8-R10) regardless of boost state so the audibility test below
-    ** stays in sync with the chip across boost on/off transitions. */
-    if (p == 0xa1) psgAudible = psgWriteAudible(psgLatchedReg, value, &psgReg7, psgVol);
-    /* Turbo-R PCM status (port 0xA5): low 5 bits matter (see romMapperTurboRPcm
-    ** write handler). Tracked regardless of boost state so the 0xA4 sample
-    ** audibility test stays correct across boost on/off transitions. */
-    if (p == 0xa5) pcmStatus = value & 0x1f;
-    /* YMF278 wave key-on bits (regs 0x68-0x7F, bit 7): tracked regardless of
-    ** boost state so the wave audibility tests below stay in sync with the
-    ** chip across boost on/off transitions. */
-    if (p == 0x7f && ymf278LatchedReg >= 0x68 && ymf278LatchedReg <= 0x7f) {
-        UInt32 bit = 1ul << (ymf278LatchedReg - 0x68);
-        if (value & 0x80) ymf278KeyOn |= bit;
-        else              ymf278KeyOn &= ~bit;
-    }
-
-    if (!fdcActive && !casActive) return;
-
-    if (p == 0x9a) {                                    /* VDP palette data (V9938+) */
-        /* A palette write during a load is the signature of a visible fade.
-        ** Drop the boost so the fade animates at real speed; the next FDC
-        ** access re-engages the boost if the load continues. */
-        fdcKillBoostNow();
-        return;
-    }
-    if (p == 0xa5) {                                    /* Turbo-R PCM status */
-        /* Bit 1 = mixer enable. Kill on the un-mute itself, not on the
-        ** first 0xA4 sample after it, so no PCM frame slips out at
-        ** fast-forward. */
-        if (value & 0x02) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-    if (p == 0xa4) {                                    /* Turbo-R PCM sample */
-        /* Sample reaches the DAC only when status bit 1 is set. Skip 0x80
-        ** (DAC mid-level = silence) so an explicit-silence write is not a
-        ** false positive. */
-        if ((pcmStatus & 0x02) && value != 0x80) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-    if (p == 0x7d) {                                    /* YM2413 data */
-        if ((ym2413LatchedReg >= 0x20 && ym2413LatchedReg <= 0x28 && (value & 0x10)) ||
-            (ym2413LatchedReg >= 0x30 && ym2413LatchedReg <= 0x38 && (value & 0x0f) != 0x0f) ||
-            (ym2413LatchedReg == 0x0e && (value & 0x1f))) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-    if (p == 0xc1) {                                    /* Y8950 data */
-        if ((y8950LatchedReg >= 0xb0 && y8950LatchedReg <= 0xb8 && (value & 0x20)) ||
-            (y8950LatchedReg >= 0x40 && y8950LatchedReg <= 0x55 && (value & 0x3f) != 0x3f) ||
-            (y8950LatchedReg == 0xbd && (value & 0x1f)) ||
-            (y8950LatchedReg == 0x07 && (value & 0x80) && !(value & 0x40))) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-    if (p == 0xc5 || p == 0xc7) {                       /* YMF262 data, either bank */
-        UInt8 reg   = (UInt8)(ymf262LatchedReg & 0xff);
-        int   bank1 = (ymf262LatchedReg & 0x100) != 0;
-        if ((reg >= 0xb0 && reg <= 0xb8 && (value & 0x20)) ||
-            (reg >= 0x40 && reg <= 0x55 && (value & 0x3f) != 0x3f) ||
-            (!bank1 && reg == 0xbd && (value & 0x1f))) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-    if (p == 0x7f) {                                    /* YMF278 data */
-        UInt8 r = ymf278LatchedReg;
-        if (r >= 0x68 && r <= 0x7f && (value & 0xc0) == 0x80) {
-            fdcKillBoostNow();                          /* key on, damp off */
-            return;
-        }
-        /* Sounds on a keyed-on channel without a key-on write: wave number
-        ** (0x08, retrigger), pitch (0x20/0x38, slides), TL in bits 7:1 of
-        ** 0x50 (fades; mute 0x7F excluded, bit 0 is the LD flag). */
-        if (r >= 0x08 && r <= 0x67 &&
-            (ymf278KeyOn & (1ul << ((UInt8)(r - 0x08) % 24)))) {
-            if (r < 0x50 || (value & 0xfe) != 0xfe) {
-                fdcKillBoostNow();
-            }
-            return;
-        }
-        /* Wave mix control (F9h): a master fade on held wave notes. The FM
-        ** mix (F8h) cannot be gated on the wave key-on mask, so it is left
-        ** to the YMF262 key-on / TL tests above. */
-        if (r == 0xf9 && ymf278KeyOn) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-    if (p == 0xa1) {                                    /* PSG data */
-        if (psgAudible) {
-            fdcKillBoostNow();
-        }
-        return;
-    }
-}
-
-/* Makoto (YM2608) on ports 14h-17h, called from its own write handler because
-** the SVI-328 RS-IDE shares these ports. One address latch serves both halves;
-** the chip ignores data written to the half that was not addressed. */
-void boardCheckOpnaBoostKill(UInt8 offset, UInt8 value) {
-    static UInt16 latchedReg = 0;           /* low byte = reg, 0x100 = upper half */
-    static UInt8  ssgReg7    = 0xff;
-    static UInt8  ssgVol[3]  = { 0, 0, 0 };
-    int bank1 = (offset & 2) != 0;
-    int ssgAudible = 0;
-    UInt8 reg;
-
-    if (!(offset & 1)) { latchedReg = value | (bank1 ? 0x100 : 0); return; }
-    if (bank1 != ((latchedReg & 0x100) != 0)) return;
-    reg = (UInt8)(latchedReg & 0xff);
-    if (!bank1 && reg < 0x10) ssgAudible = psgWriteAudible(reg, value, &ssgReg7, ssgVol);
-
-    if (!fdcActive && !casActive) return;
-
-    if (ssgAudible ||
-        (!bank1 && reg == 0x28 && (value & 0xf0)) ||                     /* FM key on */
-        (reg >= 0x40 && reg <= 0x4f && (value & 0x7f) != 0x7f) ||        /* FM TL */
-        (!bank1 && reg == 0x10 && !(value & 0x80) && (value & 0x3f)) ||  /* rhythm key on */
-        (bank1 && reg == 0x00 && (value & 0x80) && !(value & 0x40))) {   /* ADPCM-B start */
-        fdcKillBoostNow();
-    }
-}
-
-void boardCheckSccBoostKill(UInt8 address, UInt8 value)
+void boardEndBoost(void)
 {
-    if (!fdcActive) return;
-    /* address has been masked to low 4 bits by sccUpdateFreqAndVol's
-    ** dispatch. 0x0a-0x0e = per-channel volume (lower 4 bits = level
-    ** 0-15); 0x0f = channel enable bitmask (bit 0-4 = ch A-E). */
-    if ((address >= 0x0a && address <= 0x0e && (value & 0x0f)) ||
-        (address == 0x0f && (value & 0x1f))) {
+    if (fdcActive || casActive) {
         fdcKillBoostNow();
     }
 }

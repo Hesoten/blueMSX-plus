@@ -290,20 +290,9 @@ int boardGetNoSpriteLimits();
 void boardSetVdpCmdSpeed(int percent);
 int  boardGetVdpCmdSpeed();
 
-/* Drop the FDC core boost on melodic sound-chip writes (FM key-on,
-** PSG R8-R10 audible volume, etc.); address latches are tracked
-** off-boost so only audible writes trigger. VBLANK keyboard scans
-** and VDP VRAM streaming stay excluded. */
-void boardCheckFdcBoostKill(UInt16 port, UInt8 value);
-
-/* Drop the FDC/HDD boost on SCC volume / channel-enable writes;
-** called from sccWrite() because SCC is memory-mapped (the I/O hook
-** doesn't see it).  address is the SCC register offset. */
-void boardCheckSccBoostKill(UInt8 address, UInt8 value);
-
-/* The same for the Makoto (YM2608) FM, SSG, rhythm and ADPCM-B; offset is
-** the port number within 14h-17h. */
-void boardCheckOpnaBoostKill(UInt8 offset, UInt8 value);
+/* Ends the disk, hard disk or tape boost, if one is running. Sound chips call
+** it from their bus writes when a write makes a voice audible. */
+void boardEndBoost(void);
 
 /* Drop the boost once the picture starts moving; called once per frame with
 ** the scroll registers packed into origin. */

@@ -202,8 +202,6 @@ void  ioPortWrite(void* ref, UInt16 port, UInt8 value)
     int count;
     int i;
 
-    boardCheckFdcBoostKill(port, value);
-
     port &= 0xff;
 
     if (boardGetType() == BOARD_MSX && port >= 0x40 && port < 0x50) {

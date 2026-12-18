@@ -2401,6 +2401,10 @@ static void writePaletteLatch(VDP* vdp, UInt16 ioPort, UInt8 value)
 {
     int palEntry = vdp->vdpRegs[16];
 
+    /* A palette write during a load is how a fade shows: run it at real speed.
+    ** The next disk access starts the boost again if the load goes on. */
+    boardEndBoost();
+
     if (vdpIsExtPalette(vdp)) {
         value &= 0x1f;
         if (vdp->palKey == 0) {

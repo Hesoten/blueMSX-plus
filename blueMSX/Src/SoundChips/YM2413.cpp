@@ -192,6 +192,9 @@ void ym2413WriteData(YM_2413* ym2413, UInt8 data)
     UInt32 systemTime = boardSystemTime();
     UInt8  reg = registerAt(ym2413->address);
     mixerSync(ym2413->mixer);
+    if (soundOpllWriteAudible(reg, data)) {
+        boardEndBoost();
+    }
     soundOpllKeyOns(ym2413->keyOns, reg, ym2413->registers[reg], data);
     ym2413->registers[ym2413->address] = data;
     ym2413->registers[reg] = data;

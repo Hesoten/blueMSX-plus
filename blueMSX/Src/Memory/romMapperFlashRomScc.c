@@ -323,6 +323,7 @@ int romMapperFlashRomSccCreate(const char* filename, UInt8* romData,
     rm->scc = sccCreate(boardGetMixer());
     sccSetMode(rm->scc, SCC_REAL);
     rm->dac = dacCreate(boardGetMixer(), DAC_MONO);
+    dacSetEndsBoost(rm->dac, 1);
 
     /* Control-register page (2000h-3FFFh): no data mapped, writes must
     ** reach the write callback. */

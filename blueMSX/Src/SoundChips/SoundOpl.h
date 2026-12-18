@@ -55,6 +55,24 @@ static __inline void soundOpllKeyOns(UInt8* keyOns, UInt8 reg, UInt8 was, UInt8 
     }
 }
 
+/* Whether a write to an OPLL register, mirrors resolved, makes sound: a key
+** on, a volume that is not mute, or a drum struck. */
+static __inline int soundOpllWriteAudible(UInt8 reg, UInt8 data)
+{
+    return (reg >= 0x20 && reg <= 0x28 && (data & 0x10)) ||
+           (reg >= 0x30 && reg <= 0x38 && (data & 0x0f) != 0x0f) ||
+           (reg == 0x0e && (data & 0x1f));
+}
+
+/* The same for a bank of an OPL: a key on, a total level that is not mute, or
+** a drum struck when the bank has the drums. */
+static __inline int soundOplWriteAudible(UInt8 reg, UInt8 data, int drums)
+{
+    return (reg >= 0xb0 && reg <= 0xb8 && (data & 0x20)) ||
+           (reg >= 0x40 && reg <= 0x55 && (data & 0x3f) != 0x3f) ||
+           (drums && reg == 0xbd && (data & 0x1f));
+}
+
 /* The settings of channel ch, 0 to 8, of a bank of 256 registers; the caller adds envelope, stage and total. */
 static __inline void soundOplChannel(SoundFmChannel* c, const UInt8* regs, int ch, int waves)
 {

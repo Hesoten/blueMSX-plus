@@ -198,6 +198,9 @@ static void write(RomMapperTurboRPcm* rm, UInt16 ioPort, UInt8 value)
         }
         rm->sample = value;
         if (rm->status & 0x02) {                /* not muted */
+            if (value != 0x80) {                /* 80h is the DAC's silence */
+                boardEndBoost();
+            }
             if (!(rm->status & 0x01)) {         /* BUFF=0: immediate */
                 dacWrite(rm->dac, DAC_CH_MONO, rm->sample);
             } else {                            /* BUFF=1: latched */
@@ -211,6 +214,11 @@ static void write(RomMapperTurboRPcm* rm, UInt16 ioPort, UInt8 value)
             /* Port 0xA5 control: BUFF 1->0 flushes the held sample now. */
             UInt8 newStatus = value & 0x1f;
             UInt8 change    = rm->status ^ newStatus;
+            /* Bit 1 also mutes the FM and PSG, so turning it on can bring
+            ** back sound that is already playing. */
+            if (change & newStatus & 0x02) {
+                boardEndBoost();
+            }
             rm->status = newStatus;
             if ((change & 0x01) && !(rm->status & 0x01)) {
                 dacWrite(rm->dac, DAC_CH_MONO, rm->sample);

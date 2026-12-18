@@ -193,6 +193,9 @@ void ym2151Write(YM2151* ym2151, UInt16 ioPort, UInt8 value)
         break;
     case 1:
         mixerSync(ym2151->mixer);
+        if (YM2151WriteAudible(ym2151->latch, value)) {
+            boardEndBoost();
+        }
         YM2151WriteReg(ym2151->opl, ym2151->latch, value);
         break;
     }
