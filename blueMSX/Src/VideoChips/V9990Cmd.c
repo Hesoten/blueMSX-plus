@@ -453,12 +453,10 @@ static void finish(V9990Cmd* cmd)
     cmd->onEnd(cmd->ref);
 }
 
-/* PSET and ADVANCE move the pointer by the low opcode bits. */
+/* PSET and ADVANCE step DY by AYE and AYM. AXE and AXM leave DX
+** as it is. */
 static void advancePointer(V9990Cmd* cmd)
 {
-    if (cmd->opcode & 0x01) {
-        moveX(cmd, MOVE_DST, (cmd->opcode & 0x02) ? -1 : 1);
-    }
     if (cmd->opcode & 0x04) {
         moveY(cmd, MOVE_DST, (cmd->opcode & 0x08) ? -1 : 1);
     }
