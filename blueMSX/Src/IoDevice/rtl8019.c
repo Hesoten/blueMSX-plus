@@ -446,8 +446,9 @@ static void writeCr(RTL8019* rtl, UInt8 value)
                 rtl->regCr &= ~CR_TXP;
                 break;
             }
-            if (rtl->regTpsr * 256 >= MEM_START && rtl->regTpsr * 256 + rtl->regTbcr <= MEM_END) {
-                archEthSendPacket(&SAFEMEM(rtl, rtl->regTpsr * 256), rtl->regTbcr);
+            if (rtl->regTpsr * 256 >= MEM_START && rtl->regTpsr * 256 + rtl->regTbcr <= MEM_END &&
+                archEthSendPacket(&SAFEMEM(rtl, rtl->regTpsr * 256), rtl->regTbcr)) {
+                boardNoteHostUse();
             }
 
             rtl->timeTx = boardSystemTime() + (192 + 8 * (int)rtl->regTbcr + 99) / 100 * boardFrequency() / 100000;
