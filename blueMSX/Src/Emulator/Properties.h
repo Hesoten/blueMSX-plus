@@ -624,6 +624,7 @@ typedef struct ToolWindowPlacement {
 ** views' toggles, one field each. */
 typedef struct VdpViewerProperties {
     ToolWindowPlacement window;
+    int  open;              /* when the program quit */
     int  mapOpen;
     int  paneOpen;
     int  paneWidth;

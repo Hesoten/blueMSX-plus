@@ -1153,12 +1153,19 @@ static void draw(ImGuiToolWindow*, void*)
 /* A window destroyed inside a modal loop reports closing late, maybe after
 ** the next one opened: only the newest window's report counts. */
 static uintptr_t openCount;
+static ImGuiToolWindow* window;     /* while open */
 
 static void closed(void* ref)
 {
     if ((uintptr_t)ref != openCount) {
         return;
     }
+    /* Closing for a lost device or at the program's exit keeps the open setting, so the window opens again at the
+    ** next start. */
+    if (imguiToolClosedByUser(window)) {
+        propGetGlobalProperties()->vdpViewer.open = 0;
+    }
+    window = NULL;
     liveFeedClose(feed);
     feed = NULL;
     if (rasterOn) vdpRasterArm(0);
@@ -1218,7 +1225,12 @@ extern "C" void vdpViewerShow(void)
     desc.closed = closed;
     desc.ref    = (void*)openCount;
     desc.placement = &propGetGlobalProperties()->vdpViewer.window;
-    if (imguiToolOpen(&desc) == NULL && !imguiToolIsOpen("vdp")) {
+    ImGuiToolWindow* w = imguiToolOpen(&desc);
+    if (w != NULL) {
+        window = w;
+        propGetGlobalProperties()->vdpViewer.open = 1;
+    }
+    else if (!imguiToolIsOpen("vdp")) {
         liveFeedClose(feed);
         feed = NULL;
         if (rasterOn) vdpRasterArm(0);
