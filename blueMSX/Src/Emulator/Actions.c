@@ -252,7 +252,7 @@ void actionHarddiskEjectDir(int diskNo)
 int actionDirWriteBack(int diskNo)
 {
 #if defined(_WIN32) || defined(WIN32)
-    int wasRunning = emulatorGetState() == EMU_RUNNING;
+    int suspended;
     int first = diskNo < 0 ? 0 : diskNo;
     int last = diskNo < 0 ? MAXDRIVES - 1 : diskNo;
     void* plans[MAXDRIVES];
@@ -266,9 +266,7 @@ int actionDirWriteBack(int diskNo)
         return 0;
     }
     dirGateActive = 1;
-    if (wasRunning) {
-        emulatorSuspend();
-    }
+    suspended = emulatorSuspend();
     /* Nothing that comes in while the question is open may set the MSX going. */
     emulatorHoldSuspended(1);
     for (i = 0; i < MAXDRIVES; i++) {
@@ -346,7 +344,7 @@ int actionDirWriteBack(int diskNo)
         }
     }
     emulatorHoldSuspended(0);
-    if (wasRunning) {
+    if (suspended) {
         emulatorResume();
     }
     dirGateActive = 0;
@@ -1369,10 +1367,10 @@ void actionHoldEnd(int reverse)
 }
 
 void actionDiskQuickChange() {
-    /* No suspend comes first, so wait here for an agent's read of a paused machine. */
-    dbgChangeBegin();
     /* A directory has no next diskette to go to. */
     if (*state.properties->media.disks[0].fileName && !diskIsDirPath(state.properties->media.disks[0].fileName)) {
+        int suspended = emulatorSuspend();
+
         if (*state.properties->media.disks[0].fileNameInZip) {
             strcpy(state.properties->media.disks[0].fileNameInZip, fileGetNext(state.properties->media.disks[0].fileNameInZip, state.properties->media.disks[0].fileName));
 #ifdef WII
@@ -1388,6 +1386,9 @@ void actionDiskQuickChange() {
 #endif
             boardChangeDiskette(0, state.properties->media.disks[0].fileName, NULL);
             updateExtendedDiskName(0, state.properties->media.disks[0].fileName, state.properties->media.disks[0].fileNameInZip);
+        }
+        if (suspended) {
+            emulatorResume();
         }
 #ifndef WII
         archDiskQuickChangeNotify();
@@ -1978,11 +1979,10 @@ void actionMenuTools(int x, int y) {
 }
 
 static void videoToggleMonitor(int index) {
-    int running = emulatorGetState() == EMU_RUNNING;
+    int suspended = emulatorSuspend();
 
-    if (running) emulatorSuspend();
     videoManagerSetActive(videoManagerGetActive() != index ? index : -1);
-    if (running) emulatorResume();
+    if (suspended) emulatorResume();
     archUpdateMenu(0);
 }
 

@@ -691,26 +691,18 @@ void dbgClearWatchpoint(DbgDeviceType devType, int address)
     dbgClearWatchpointEx(devType, address, 0, DBG_WATCH_ON_WRITE);
 }
 
-/* Frees a node the emulation thread walks on every access it checks, so park it
-** first. Only from EMU_RUNNING: every other state has that thread stopped or
-** about to stop, and leaving one of those is someone else's call to make. */
+/* Frees a node the emulation thread walks on every access it checks, so park it first. */
 static void clearWatchpointParked(DbgDeviceType devType, int address, int byProgram, int access, UInt32 logId)
 {
-    int wasRunning = emulatorGetState() == EMU_RUNNING;
-    if (wasRunning) {
-        emulatorSuspend();
-    }
-    else {
-        /* A paused machine is parked, but an agent may be reading through that node. */
-        dbgChangeBegin();
-    }
+    int suspended = emulatorSuspend();
+
     if (logId != 0) {
         debugDeviceClearMemoryWatchpointLog(devType, address, logId);
     }
     else {
         debugDeviceClearMemoryWatchpointOn(devType, address, byProgram, access);
     }
-    if (wasRunning) {
+    if (suspended) {
         emulatorResume();
     }
 }
