@@ -215,6 +215,8 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_FILE_CART_MOONSOUND          41128
 #define ID_FILE_CART_MSXAUDIO           41129
 #define ID_FILE_CART_SMXWIFI            41130
+#define ID_FILE_CART_SFG01              41131
+#define ID_FILE_CART_SFG05              41132
 #define ID_FILE_CART_JOYREXPSG          41110
 #define ID_FILE_CART_EXTRAM16KB         41111
 #define ID_FILE_CART_EXTRAM32KB         41112
@@ -339,6 +341,8 @@ static const char* getCleanFileName(const char* fileName)
     if (strcmp(fileName, CARTNAME_MAKOTO) == 0)         return "Makoto";
     if (strcmp(fileName, CARTNAME_MOONSOUND) == 0)      return romTypeToString(ROM_MOONSOUND);
     if (strcmp(fileName, CARTNAME_MSXAUDIO) == 0)       return romTypeToString(ROM_MSXAUDIO);
+    if (strcmp(fileName, CARTNAME_SFG01) == 0)          return romTypeToString(ROM_YAMAHASFG01);
+    if (strcmp(fileName, CARTNAME_SFG05) == 0)          return romTypeToString(ROM_YAMAHASFG05);
     if (strcmp(fileName, CARTNAME_FMPAC) == 0)          return langMenuCartFMPac();
     if (strcmp(fileName, CARTNAME_PAC) == 0)            return langMenuCartPac();
     if (strcmp(fileName, CARTNAME_SONYHBI55) == 0)      return langMenuCartHBI55();
@@ -680,6 +684,8 @@ static HMENU menuCreateCartSpecial(int cartNo, Properties* pProperties, Shortcut
     AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_FMPAC, langMenuCartFMPac());
     AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_MSXAUDIO, romTypeToString(ROM_MSXAUDIO));
     AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_MOONSOUND, romTypeToString(ROM_MOONSOUND));
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_SFG01, romTypeToString(ROM_YAMAHASFG01));
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_SFG05, romTypeToString(ROM_YAMAHASFG05));
     AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_MAKOTO, "Makoto");
     AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_Y8960, langRomTypeY8960Cart());
 
@@ -2278,6 +2284,12 @@ int menuCommand(Properties* pProperties, int command)
             return 1;
         case ID_FILE_CART_MSXAUDIO:
             insertCartridge(pProperties, i, CARTNAME_MSXAUDIO, NULL, ROM_MSXAUDIO, 0);
+            return 1;
+        case ID_FILE_CART_SFG01:
+            insertCartridge(pProperties, i, CARTNAME_SFG01, NULL, ROM_YAMAHASFG01, 0);
+            return 1;
+        case ID_FILE_CART_SFG05:
+            insertCartridge(pProperties, i, CARTNAME_SFG05, NULL, ROM_YAMAHASFG05, 0);
             return 1;
         case ID_FILE_CART_FMPAC:
             insertCartridge(pProperties, i, CARTNAME_FMPAC, NULL, ROM_FMPAC, 0);
