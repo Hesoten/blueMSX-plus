@@ -63,6 +63,8 @@ private:
     void          restartCursor();
     void          armEos();
     static void   onEosTimer(void* ref, UInt32 time);
+    void          raiseAdpcmEos();
+    static void   onMemEosTimer(void* ref, UInt32 time);
     static void   voiceHook(void* ref, short* chOut, int count);
 
     struct __OPL* opl;
@@ -79,6 +81,10 @@ private:
     UInt8         curStart;
     UInt32        curBase;            /* board time the cursor is up to */
     UInt32        curRem;             /* board cycles since the last step */
+    /* EOS after the last byte written to the sample memory comes a little later. */
+    BoardTimer*   memEosTimer;
+    bool          memEosPending;
+    UInt32        memEosTime;
 };
 
 #endif

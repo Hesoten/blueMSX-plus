@@ -22,6 +22,8 @@ typedef struct __OPL_ADPCM {
 
   uint8_t play_start;
   uint8_t latch_start; /* the next byte written to memory goes to start_addr */
+  uint8_t write_end;   /* the last byte written filled the stop address; the host clears it */
+  uint8_t read_delay;  /* dummy reads left before memory data comes out */
 
   int32_t output[2];
   uint32_t diff;
@@ -35,6 +37,8 @@ void OPL_ADPCM_writeReg(OPL_ADPCM *, uint32_t reg, uint32_t val);
 int16_t OPL_ADPCM_calc(OPL_ADPCM *);
 uint8_t OPL_ADPCM_status(OPL_ADPCM *);
 void OPL_ADPCM_resetStatus(OPL_ADPCM *);
+uint8_t OPL_ADPCM_readData(OPL_ADPCM *, uint8_t latch);
+uint8_t OPL_ADPCM_peekData(const OPL_ADPCM *, uint8_t latch);
 void OPL_ADPCM_writeRAM(OPL_ADPCM *, uint32_t start, uint32_t length, const uint8_t *data);
 void OPL_ADPCM_writeROM(OPL_ADPCM *, uint32_t start, uint32_t length, const uint8_t *data);
 #endif
