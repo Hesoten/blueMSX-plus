@@ -125,7 +125,7 @@ constexpr float CHIP_FULL = 2;          /* a chip's output of this is drawn at f
 
 /* ---- spectrum ---- */
 constexpr float SPECTRUM_HEIGHT = 62, SPECTRUM_SCALE = 13;
-constexpr float SPECTRUM_LOW = 40, SPECTRUM_HIGH = 16000;   /* Hz at the ends */
+constexpr float SPECTRUM_LOW = 40, SPECTRUM_HIGH = 20000;   /* Hz at the ends */
 constexpr float SPECTRUM_FINE_TO = 300, SPECTRUM_COARSE_FROM = 500;     /* Hz; in between the fine and the quick measurement mix */
 constexpr float SPECTRUM_FLOOR = -54, SPECTRUM_TOP = -22;   /* dB below a sine of full scale: what loud songs reach */
 constexpr float SPECTRUM_TILT = 1;      /* dB an octave added upwards from 1 kHz, on top of the 3 that bars of equal pitch width give */
