@@ -2825,14 +2825,16 @@ void updateMenu(int show) {
                          && pProperties->video.driver != P_VIDEO_DRVGDI
                          && pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12;
 
+    int suspended = 0;
+
     if (ddrawNeedsFlip) {
-        emulatorSuspend();
+        suspended = emulatorSuspend();
         DirectXSetGDISurface();
     }
 
     menuRebuild(show, emuState);
 
-    if (ddrawNeedsFlip) {
+    if (suspended) {
         emulatorResume();
     }
 
