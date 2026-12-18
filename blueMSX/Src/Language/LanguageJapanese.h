@@ -206,15 +206,15 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuJoyrexPsg           = "Joyrex PSG カートリッジ"; // New in 2.9
     ls->menuCartSCC             = "SCC カートリッジ";
     ls->menuCartSCCPlus         = "SCC-I カートリッジ";
-    ls->menuCartFMPac           = "FMPAC+ カートリッジ";
-    ls->menuCartPac             = "PAC+ カートリッジ";
+    ls->menuCartFMPac           = "FM-PAC カートリッジ";
+    ls->menuCartPac             = "PAC カートリッジ";
     ls->menuCartHBI55           = "Sony HBI-55 カートリッジ";
     ls->menuCartInsertSpecial   = "特殊カートリッジ";
     ls->menuCartMegaRam         = "メガRAM カートリッジ";
     ls->menuCartExternalRam     = "外部RAM カートリッジ"; 
     ls->menuCartEseRam          = "似非RAM カートリッジ";       // New in 2.7
     ls->menuCartEseSCC          = "似非SCC カートリッジ";       // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";             // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";             // New in 2.7
     ls->menuCartFlashCart       = "Flash カートリッジ";
     ls->menuCartSound           = "音源カートリッジ";
     ls->menuCartVdp             = "VDP カートリッジ";
@@ -273,7 +273,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuVideoInSource       = "ビデオ入力";
     ls->menuVideoInBitmap       = "ビットマップファイル";
     
-    ls->menuEthInterface        = "イーサーネット　インターフェース"; 
+    ls->menuEthInterface        = "イーサネット インターフェース"; 
 
     ls->menuHelpHelp            = "ヘルプ目次";
     ls->menuHelpAbout           = "blueMSX+ について";
@@ -311,7 +311,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuToolsAudioViewer    = "オーディオビューア";
     ls->menuToolsVdpViewer      = "VDP ビューア";
     ls->menuToolsControlDeck    = "コントロールデッキ";
-    ls->menuToolsDebugger       = "デバッガー";
+    ls->menuToolsDebugger       = "デバッガ";
     ls->menuToolsTrainer        = "トレーナー";
     ls->menuToolsTraceLogger    = "トレースロガー";
     ls->menuToolsLoadMemory     = "メモリ読み込み";
@@ -438,7 +438,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->dlgInsertCas            = "カセットテープを挿入";
     ls->dlgCreateCas            = "新しいテープイメージを作成";
     ls->dlgRomType              = "ROM タイプ:"; 
-    ls->dlgDiskSize             = "ディスク要領:";             
+    ls->dlgDiskSize             = "ディスク容量:";             
 
     ls->dlgTapeTitle            = "blueMSX+ - カセットテープ";
     ls->dlgTapeFrameText        = "テープ位置";
@@ -611,7 +611,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->propSndChipEmuGB        = " サウンドのエミュレーション ";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " MT-32の音色をGM音源に割り当て"; 
     ls->propSoundChipsActive    = "出音バックエンド:";
     ls->propSoundChipsHint      = "複数のバックエンドを有効にした場合、実行中に切替(聴き比べ)が可能です。";
@@ -876,7 +876,8 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutCpuStateLoad    = "CPUステート読み込み";
     ls->shortcutCpuStateSave    = "CPUステート保存";
     ls->shortcutCpuStateQload   = "クイックロード";
-    ls->shortcutCpuStateQsave   = "クリックセーブ";
+    ls->shortcutCpuStateQsave   = "クイックセーブ";
+    ls->shortcutCpuStateQsaveUndo = "クイックセーブの取り消し";
     ls->shortcutAudioCapture    = "サウンド録音の実行/停止";
     ls->shortcutScreenshotOrig  = "スクリーンショット";
     ls->shortcutScreenshotSmall = "無フィルター標準サイズ スクリーンショット";
@@ -932,7 +933,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutShowShortcuts   = "ショートカットエディターの表示";
     ls->shortcutShowKeyboard    = "キーボード構成編集の表示";
     ls->shortcutShowMixer       = "ミキサーの表示"; 
-	ls->shortcutShowDebugger    = "デバッガー表示";
+	ls->shortcutShowDebugger    = "デバッガ表示";
     ls->shortcutShowTrainer     = "トレーナー表示";
     ls->shortcutShowHelp        = "ヘルプダイアログの表示";
     ls->shortcutShowAbout       = "blueMSX+ についての表示";

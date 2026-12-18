@@ -212,7 +212,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->menuCartExternalRam     = "외장램";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "플래시 카트리지";
     ls->menuCartSound           = "사운드 카트리지";
     ls->menuCartVdp             = "VDP 카트리지";
@@ -590,7 +590,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "사용자 정의";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " GM에 MT-32 악기배열";
 
     ls->propPortsLptGB          = "패러럴 포트 "; 

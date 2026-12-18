@@ -1065,6 +1065,7 @@ char* langShortcutCpuStateLoad() { return ls->shortcutCpuStateLoad; }
 char* langShortcutCpuStateSave() { return ls->shortcutCpuStateSave; }
 char* langShortcutCpuStateQload() { return ls->shortcutCpuStateQload; }
 char* langShortcutCpuStateQsave() { return ls->shortcutCpuStateQsave; }
+char* langShortcutCpuStateQsaveUndo() { return ls->shortcutCpuStateQsaveUndo; }
 char* langShortcutAudioCapture() { return ls->shortcutAudioCapture; }
 char* langShortcutScreenshotOrig() { return ls->shortcutScreenshotOrig; }
 char* langShortcutScreenshotSmall() { return ls->shortcutScreenshotSmall; }
@@ -1155,7 +1156,7 @@ char* langRomTypeStandard() { return ls->romTypeStandard; }
 char* langRomTypeMsxdos2() { return "MSXDOS 2"; }
 char* langRomTypeKonamiScc() { return "Konami SCC"; }
 char* langRomTypeManbow2() { return "Manbow 2"; }
-char* langRomTypeMegaFlashRomScc() { return "Mega Flash Rom SCC"; }
+char* langRomTypeMegaFlashRomScc() { return "MegaFlashROM SCC"; }
 char* langRomTypeKonami() { return "Konami"; }
 char* langRomTypeAscii8() { return "ASCII 8"; }
 char* langRomTypeAscii16() { return "ASCII 16"; }
@@ -1175,7 +1176,7 @@ char* langRomTypeSnatcher() { return "The Snatcher"; }
 char* langRomTypeSdSnatcher() { return "SD Snatcher"; }
 char* langRomTypeSccMirrored() { return ls->romTypeSccMirrored; }
 char* langRomTypeSccExtended() { return ls->romTypeSccExtended; }
-char* langRomTypeFmpac() { return "FMPAC (SRAM)"; }
+char* langRomTypeFmpac() { return "FM-PAC (SRAM)"; }
 char* langRomTypeFmpak() { return "FMPAK"; }
 char* langRomTypeKonamiGeneric() { return ls->romTypeKonamiGeneric; }
 char* langRomTypeSuperPierrot() { return "Super Pierrot"; }
@@ -1241,10 +1242,10 @@ char* langRomTypeExtRam512() { return ls->romTypeExtRam512; }
 char* langRomTypeExtRam1mb() { return ls->romTypeExtRam1mb; }
 char* langRomTypeExtRam2mb() { return ls->romTypeExtRam2mb; }
 char* langRomTypeExtRam4mb() { return ls->romTypeExtRam4mb; }
-char* langRomTypeMsxMusic() { return "MSX Music"; }
-char* langRomTypeMsxAudio() { return "MSX Audio"; }
+char* langRomTypeMsxMusic() { return "MSX-MUSIC"; }
+char* langRomTypeMsxAudio() { return "MSX-AUDIO"; }
 char* langRomTypeY8950() { return "Y8950"; }
-char* langRomTypeMoonsound() { return "Moonsound"; }
+char* langRomTypeMoonsound() { return "MoonSound"; }
 char* langRomTypeSvi328Cart() { return ls->romTypeSvi328Cart; }
 char* langRomTypeSvi328Fdc() { return ls->romTypeSvi328Fdc; }
 char* langRomTypeSvi328Prn() { return ls->romTypeSvi328Prn; }
@@ -1322,7 +1323,7 @@ char* langDbgDevIdeGide() { return "GIDE"; }
 char* langDbgDevIdeSviRs() { return "SVI-328 RS IDE"; }
 char* langDbgDevScsiGouda() { return "Gouda SCSI"; }
 char* langDbgDevF4Device() { return ls->dbgDevF4Device; }
-char* langDbgDevFmpac() { return "FMPAC"; }
+char* langDbgDevFmpac() { return "FM-PAC"; }
 char* langDbgDevFmpak() { return "FMPAK"; }
 char* langDbgDevKanji() { return "Kanji"; }
 char* langDbgDevKanji12() { return "Kanji 12"; }
@@ -1332,10 +1333,10 @@ char* langDbgDevKorean90() { return ls->dbgDevKorean90; }
 char* langDbgDevKorean128() { return ls->dbgDevKorean128; }
 char* langDbgDevMegaRam() { return "Mega RAM"; }
 char* langDbgDevFdcMicrosol() { return ls->dbgDevFdcMicrosol; }
-char* langDbgDevMoonsound() { return "Moonsound"; }
-char* langDbgDevMsxAudio() { return "MSX Audio"; }
-char* langDbgDevMsxAudioMidi() { return "MSX Audio MIDI"; }
-char* langDbgDevMsxMusic() { return "MSX Music"; }
+char* langDbgDevMoonsound() { return "MoonSound"; }
+char* langDbgDevMsxAudio() { return "MSX-AUDIO"; }
+char* langDbgDevMsxAudioMidi() { return "MSX-AUDIO MIDI"; }
+char* langDbgDevMsxMusic() { return "MSX-MUSIC"; }
 char* langDbgDevPrinter() { return ls->dbgDevPrinter; }
 char* langDbgDevRs232() { return "RS232"; }
 char* langDbgDevS1990() { return "S1990"; }

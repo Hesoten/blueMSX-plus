@@ -212,7 +212,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "RAM externo"; 
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Cartuchos Flash";
     ls->menuCartSound           = "Cartuchos de sonido";
     ls->menuCartVdp             = "Cartuchos VDP";
@@ -590,7 +590,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Person.";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " Mapa instrumentos MT-32 a General MIDI"; 
 
     ls->propPortsLptGB          = "Puerto paralelo "; 

@@ -212,7 +212,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->menuCartExternalRam     = "扩展内存";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "闪存卡带";
     ls->menuCartSound           = "音源卡带";
     ls->menuCartVdp             = "VDP 卡带";
@@ -590,7 +590,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "自定义";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " 映射 MT-32 乐器为一般 MIDI 设备";
 
     ls->propPortsLptGB          = "并行端口 ";

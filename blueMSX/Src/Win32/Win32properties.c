@@ -1374,7 +1374,6 @@ static BOOL_DLG_RET CALLBACK videoSoftwareDlgProc(HWND hDlg, UINT iMsg, WPARAM w
         SetDlgItemTextU(hDlg, IDC_MONGROUPBOX, langPropMonMonGB());
         SetDlgItemTextU(hDlg, IDC_MONTYPETEXT, langPropMonTypeText());
         SetDlgItemTextU(hDlg, IDC_MONEMUTEXT, langPropMonEmuText());
-        SetDlgItemTextU(hDlg, IDC_MONVIDEOTYPETEXT, langPropVideoTypeText());
         SetDlgItemTextU(hDlg, IDC_MONDEINTERLACE, langPropMonDeInterlace());
         SetDlgItemTextU(hDlg, IDC_MONBLENDFRAMES, langPropMonBlendFrames());
         SetDlgItemTextU(hDlg, IDC_EFFECTSGB, langPropMonEffectsGB());

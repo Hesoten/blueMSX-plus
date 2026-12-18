@@ -214,7 +214,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Ulkoinen muisti";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash-kasetit";
     ls->menuCartSound           = "Äänikasetit";
     ls->menuCartVdp             = "VDP-kasetit";
@@ -591,7 +591,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Mukautettu";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Muunna MT-32 soittimet General MIDI soittimiksi";
 
     ls->propPortsLptGB          = "Rinnakkaisportti ";

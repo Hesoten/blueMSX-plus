@@ -212,7 +212,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Externt RAM";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash-kassetter";
     ls->menuCartSound           = "Ljudkassetter";
     ls->menuCartVdp             = "VDP-kassetter";
@@ -591,7 +591,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Anpassad";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Konvertera MT-32 instrument till General MIDI";
 
     ls->propPortsLptGB          = "Parallellport ";

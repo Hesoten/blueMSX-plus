@@ -682,7 +682,7 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_HAMARAJANIGHT:return "Hamaraja Night";
     case ROM_MANBOW2_V2:  return "Manbow 2 v2";
     case ROM_MEGAFLSHSCC: return langRomTypeMegaFlashRomScc();
-    case ROM_MEGAFLSHSCCPLUS: return "Mega Flash Rom SCC+";
+    case ROM_MEGAFLSHSCCPLUS: return "MegaFlashROM SCC+";
     case ROM_ASCII16X:    return "ASCII16-X";
     case ROM_NEO8:        return "NEO-8";
     case ROM_NEO16:       return "NEO-16";
@@ -693,7 +693,7 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_Y8960:       return langRomTypeY8960Cart();
     case ROM_V9968CART:   return langRomTypeV9968Cart();
     case ROM_FLASHROMSCC: return "Flash-ROM SCC";
-    case ROM_MEGAFLSHSCCPLUS_SD: return "Mega Flash Rom SCC+ SD";
+    case ROM_MEGAFLSHSCCPLUS_SD: return "MegaFlashROM SCC+ SD";
     case ROM_OBSONET:     return langRomTypeObsonet();
     case ROM_DUMAS:       return langRomTypeDumas();
     case ROM_NOWIND:      return langRomTypeNoWind();
@@ -787,7 +787,7 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_EXTRAM2MB:   return langRomTypeExtRam2mb();
     case ROM_EXTRAM4MB:   return langRomTypeExtRam4mb();
     case ROM_MSXMUSIC:    return langRomTypeMsxMusic();
-    case ROM_MSXMUSIC_WX: return "MSX Music (FS-A1WX)";
+    case ROM_MSXMUSIC_WX: return "MSX-MUSIC (FS-A1WX)";
     case ROM_MSXAUDIO:    return langRomTypeMsxAudio();
     case ROM_MOONSOUND:   return langRomTypeMoonsound();
     case ROM_SVI328CART:  return langRomTypeSvi328Cart();

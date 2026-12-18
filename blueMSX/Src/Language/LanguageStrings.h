@@ -849,6 +849,7 @@ typedef struct {
     char* shortcutCpuStateSave;
     char* shortcutCpuStateQload;
     char* shortcutCpuStateQsave;
+    char* shortcutCpuStateQsaveUndo;
     char* shortcutAudioCapture;
     char* shortcutScreenshotOrig;
     char* shortcutScreenshotSmall;
