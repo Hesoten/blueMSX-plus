@@ -2558,13 +2558,19 @@ int menuCommand(Properties* pProperties, int command)
 
     i = command - ID_CTRLPORT1_BASE;
     if (i >= 0 && i < 16) {
+        int suspended = emulatorSuspend();
+
         joystickPortSetType(0, i);
+        if (suspended) emulatorResume();
         return 1;
     }
 
     i = command - ID_CTRLPORT2_BASE;
     if (i >= 0 && i < 16) {
+        int suspended = emulatorSuspend();
+
         joystickPortSetType(1, i);
+        if (suspended) emulatorResume();
         return 1;
     }
 
