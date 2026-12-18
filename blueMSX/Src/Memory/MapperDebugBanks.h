@@ -42,7 +42,7 @@
 #define MAPPER_SELECT_NEVER    4   /* in the ROM, but no bank value the program writes selects it */
 
 typedef struct {
-    int registers;          /* 2..MAPPER_BANKS_MAX */
+    int registers;          /* 1..MAPPER_BANKS_MAX */
     int banksPerRegister;   /* 8 kB banks one register switches: 1 or 2 */
     int maxSegments;        /* the most its register can select: 256 for an 8 bit one */
     int sram;               /* MAPPER_BANK_SRAM can be selected, when the ROM leaves room */

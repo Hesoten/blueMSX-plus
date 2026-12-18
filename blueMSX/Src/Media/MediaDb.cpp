@@ -112,6 +112,7 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "ASCII16"))          return ROM_ASCII16;
     if (iequals(name, "ASCII16SRAM2"))     return ROM_ASCII16SRAM;
     if (iequals(name, "ASCII8"))           return ROM_ASCII8;
+    if (iequals(name, "ASCII8-R"))         return ROM_ASCII8R;
     if (iequals(name, "ASCII8SRAM8"))      return ROM_ASCII8SRAM;
     if (iequals(name, "KoeiSRAM8"))        return ROM_KOEI;
     if (iequals(name, "KoeiSRAM32"))       return ROM_KOEI;
@@ -152,6 +153,9 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "Zemina80in1"))      return ROM_KOREAN80;
     if (iequals(name, "Zemina90in1"))      return ROM_KOREAN90;
     if (iequals(name, "Zemina126in1"))     return ROM_KOREAN126;
+    if (iequals(name, "Korean128in1"))     return ROM_KOREAN128;
+    if (iequals(name, "WonderKid"))        return ROM_WONDERKID;
+    if (iequals(name, "Namco"))            return ROM_NAMCO;
     if (iequals(name, "Wizardry"))         return ROM_ASCII8SRAM;
     if (iequals(name, "GameMaster2"))      return ROM_GAMEMASTER2;
     if (iequals(name, "SuperLodeRunner"))  return ROM_LODERUNNER;
@@ -697,6 +701,10 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_MEGAFLSHSCCPLUS_SD: return "MegaFlashROM SCC+ SD";
     case ROM_OBSONET:     return langRomTypeObsonet();
     case ROM_SMXWIFI:     return "SM-X WiFi";
+    case ROM_NAMCO:       return "Namco";
+    case ROM_WONDERKID:   return "Wonder Kid";
+    case ROM_KOREAN128:   return "Korean 128 in 1";
+    case ROM_ASCII8R:     return "ASCII 8 (reversed)";
     case ROM_DUMAS:       return langRomTypeDumas();
     case ROM_NOWIND:      return langRomTypeNoWind();
     case ROM_KONAMI4:     return langRomTypeKonami();
@@ -889,6 +897,10 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_FLASHROMSCC: return "FLASHROMSCC";
     case ROM_OBSONET:     return "OBSONET";
     case ROM_SMXWIFI:     return "SMXWIFI";
+    case ROM_NAMCO:       return "NAMCO";
+    case ROM_WONDERKID:   return "WONDERKID";
+    case ROM_KOREAN128:   return "KOREAN128";
+    case ROM_ASCII8R:     return "ASCII8-R";
     case ROM_DUMAS:       return "DUMAS";
     case ROM_NOWIND:      return "NOWIND";
     case ROM_KONAMI4:     return "KONAMI";
@@ -1064,6 +1076,7 @@ int romTypeIsRom(RomType romType) {
     case ROM_SCCMIRRORED: return 1;
     case ROM_SCCEXTENDED: return 1;
     case ROM_PLAIN:       return 1;
+    case ROM_NAMCO:       return 1;
     case ROM_NETTOUYAKYUU:return 1;
     case ROM_MATRAINK:    return 1;
     case ROM_FORTEII:     return 1;
@@ -1140,6 +1153,9 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_HARRYFOX:    return 1;
     case ROM_KOREAN80:    return 1;
     case ROM_KOREAN126:   return 1;
+    case ROM_KOREAN128:   return 1;
+    case ROM_WONDERKID:   return 1;
+    case ROM_ASCII8R:     return 1;
     case ROM_KONAMI4NF:   return 1;
     case ROM_ASCII16NF:   return 1;
     case ROM_HOLYQURAN:   return 1;

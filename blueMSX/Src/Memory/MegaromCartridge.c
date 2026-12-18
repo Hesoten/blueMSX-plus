@@ -65,6 +65,9 @@
 #include "romMapperKorean80.h"
 #include "romMapperKorean90.h"
 #include "romMapperKorean126.h"
+#include "romMapperKorean128.h"
+#include "romMapperNamco.h"
+#include "romMapperWonderKid.h"
 #include "romMapperKonamiSynth.h"
 #include "romMapperKonamiKeyboardMaster.h"
 #include "romMapperKonamiWordPro.h"
@@ -551,6 +554,10 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             success &= romMapperPlainCreate(romName, buf, size, slot, sslot, 0);
             break;
 
+        case ROM_NAMCO:
+            success &= romMapperNamcoCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
         case ROM_NETTOUYAKYUU:
             success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, sslot, 2);
             break;
@@ -736,7 +743,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII8:
-            success &= romMapperASCII8Create(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII8Create(romName, buf, size, slot, sslot, 2, 0);
+            break;
+
+        case ROM_ASCII8R:
+            success &= romMapperASCII8Create(romName, buf, size, slot, sslot, 2, 1);
             break;
             
         case ROM_ASCII16:
@@ -797,6 +808,14 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             
         case ROM_KOREAN126:
             success &= romMapperKorean126Create(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_KOREAN128:
+            success &= romMapperKorean128Create(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_WONDERKID:
+            success &= romMapperWonderKidCreate(romName, buf, size, slot, sslot, 0);
             break;
 
         case ROM_MSXAUDIO:
