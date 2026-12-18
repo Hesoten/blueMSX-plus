@@ -1,0 +1,124 @@
+# Publish the user manual to GitHub Pages, one directory per version (mike).
+# Setup: Settings > Pages > Source = "Deploy from a branch", branch gh-pages, folder /(root).
+# The first deploy creates gh-pages.
+#
+# - A v* tag publishes the manual of that tag under the tag's name (v3.2.0, v3.2.0-alpha, ...),
+#   so the Help menu of any tagged build finds its own version.
+# - Only a plain vX.Y.Z tag moves the "latest" alias and the site root to the new version.
+# - A docs-* tag (docs-test1, ...) publishes a trial build as "preview", replacing the last one,
+#   without moving "latest". Remove it with: mike delete -F manual/mkdocs.yml --push preview
+#   A version in the tag (docs-v3.2.0-preview) shows in the header as "v3.2.0 preview".
+# - workflow_dispatch publishes the branch it runs on under the given name (e.g. dev);
+#   that, too, moves "latest" only when the name is vX.Y.Z.
+# - A 404.html at the site root sends a version that was never published to latest,
+#   keeping /en/, so a development build's Help menu does not end on GitHub's 404 page.
+name: Deploy manual to GitHub Pages
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "docs-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name to publish (e.g. v3.2.0 or dev)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: manual/requirements.txt
+      - run: pip install -r manual/requirements.txt
+      - name: Resolve version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          label=""
+          if [ "$EVENT" = "push" ] && [[ "$GITHUB_REF_NAME" == docs-* ]]; then
+            version="preview"
+            label="preview"
+            if [[ "$GITHUB_REF_NAME" =~ (v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)[0-9.]*)?) ]]; then
+              label="${BASH_REMATCH[1]} preview"
+            fi
+          elif [ "$EVENT" = "push" ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="$INPUT"
+          fi
+          if ! [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ "$version" = "latest" ]; then
+            echo "::error::'$version' cannot be used as a version name"
+            exit 1
+          fi
+          stable=false
+          if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            stable=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "label=${label:-$version}" >> "$GITHUB_OUTPUT"
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+      - name: Deploy with mike
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          STABLE: ${{ steps.version.outputs.stable }}
+          MANUAL_VERSION: ${{ steps.version.outputs.label }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ "$STABLE" = "true" ]; then
+            mike deploy -F manual/mkdocs.yml --push --update-aliases "$VERSION" latest
+            mike set-default -F manual/mkdocs.yml --push latest
+          else
+            mike deploy -F manual/mkdocs.yml --push "$VERSION"
+          fi
+      - name: Put the 404 page at the site root
+        run: |
+          git fetch origin gh-pages
+          git worktree add pages origin/gh-pages
+          cat > pages/404.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="ja">
+          <head>
+          <meta charset="utf-8">
+          <title>blueMSX+ User Manual</title>
+          <script>
+          // /blueMSX-plus/<version>/[en/]... that was never published: go to the same language of latest.
+          (function () {
+            var m = location.pathname.match(/^\/([^\/]+)\/([^\/]+)\/(en\/)?/);
+            if (m && m[2] !== "latest") {
+              location.replace("/" + m[1] + "/latest/" + (m[3] || ""));
+            }
+          })();
+          </script>
+          </head>
+          <body>
+          <p>ページが見つかりません。 / Page not found.</p>
+          <p><a href="/blueMSX-plus/latest/">blueMSX+ ユーザーズマニュアル</a> / <a href="/blueMSX-plus/latest/en/">blueMSX+ User Manual</a></p>
+          </body>
+          </html>
+          EOF
+          cd pages
+          git add 404.html
+          if git diff --cached --quiet; then
+            echo "404.html is up to date"
+          else
+            git commit -m "Add the root 404 page that sends unknown versions to latest"
+            git push origin HEAD:gh-pages
+          fi

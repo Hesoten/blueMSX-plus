@@ -1,0 +1,11 @@
+{#- Language switch as the words "日本語 / English" instead of an icon -#}
+<div class="md-header__option bmx-lang">
+  {% for alt in config.extra.alternate %}
+    {% if alt.lang == config.theme.language %}
+      <span class="bmx-lang__item bmx-lang__item--current">{{ alt.name }}</span>
+    {% else %}
+      <a href="{{ alt.link | url }}" hreflang="{{ alt.lang }}" class="bmx-lang__item">{{ alt.name }}</a>
+    {% endif %}
+    {% if not loop.last %}<span class="bmx-lang__sep">/</span>{% endif %}
+  {% endfor %}
+</div>
