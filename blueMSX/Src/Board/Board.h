@@ -192,6 +192,9 @@ int boardSaveState(const char* stateFile, int screenshot);
 #define BOARD_SNAPSHOT_KEYS_FULL   6  /* its keys and the text commands queued now do not fit    */
 #define BOARD_SNAPSHOT_NOT_INCLUDED 7 /* the snapshot does not contain that memory (a ROM)       */
 
+/* 0, or why the ring, step back and snapshots are refused now: BOARD_SNAPSHOT_HOST_*. */
+int boardRewindBlocked(void);
+
 /* Includes the one with no name; their zip names in the memory store must stay under 32. */
 #define BOARD_SNAPSHOT_MAX      8
 #define BOARD_SNAPSHOT_NAME_MAX 16

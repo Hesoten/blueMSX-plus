@@ -1095,7 +1095,7 @@ void actionEmuStep() {
 /* A medium in a drive that a rewind cannot take back with the MSX. */
 static ActionRefusal mediumRefusal(void)
 {
-    if (emulatorGetState() != EMU_STOPPED && diskHasHostMedium()) {
+    if (emulatorGetState() != EMU_STOPPED && boardRewindBlocked()) {
         return ACTION_REFUSED_HOST_MEDIUM;
     }
     return ACTION_OK;

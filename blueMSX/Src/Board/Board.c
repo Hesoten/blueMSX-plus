@@ -1141,16 +1141,27 @@ static int snapshotTooSoon(void)
     return thinSnapshots && ramStateCount > 0 && since >= 0 && (UInt32)since < spacing;
 }
 
+/* Drops the ring and the inputs kept to replay from it. */
+static void rewindForgetAll(void)
+{
+    ramStateCount = 0;
+    rewindInputReset();
+    keyMatrixInputForgetDone();
+}
+
+int boardRewindBlocked(void)
+{
+    return diskHasHostMedium() ? BOARD_SNAPSHOT_HOST_MEDIUM : 0;
+}
+
 static void onStateSync(void* ref, UInt32 time)
 {
     if (boardTimerYieldToDue(stateTimer)) {
         return;
     }
-    /* A medium that cannot be taken back with the MSX leaves nothing to rewind to. */
-    if (enableSnapshots && diskHasHostMedium()) {
-        ramStateCount = 0;
-        rewindInputReset();
-        keyMatrixInputForgetDone();
+    /* Host state that cannot be taken back with the MSX leaves nothing to rewind to. */
+    if (enableSnapshots && boardRewindBlocked()) {
+        rewindForgetAll();
     }
     else if (enableSnapshots && !snapshotTooSoon()) {
         char memFilename[16];
@@ -1293,7 +1304,7 @@ static int boardRewindDrop()
 int boardRewindOne() {
     UInt32 rewindTime;
     int skip;
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1340,7 +1351,7 @@ int boardRewindOne() {
 ** oldest, so at the ring's end it loads the one a snapshot at a time would. */
 int boardRewind(int snapshots)
 {
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1354,7 +1365,7 @@ int boardRewindTo(UInt32 loadAt, UInt32 dropAfter)
 {
     int skip, back;
     char stateFile[16];
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1388,7 +1399,7 @@ int boardRewindTo(UInt32 loadAt, UInt32 dropAfter)
 int boardRewindReaches(UInt32 at)
 {
     int oldest;
-    if (stateFrequency <= 0 || diskHasHostMedium()) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1430,7 +1441,7 @@ static int boardRewindLoad(int drop)
     char stateFile[16];
 
     sprintf(stateFile, "mem%d", ramStateCur);
-    if (diskHasHostMedium()) {
+    if (boardRewindBlocked()) {
         return 0;
     }
     boardRewindKeepCovered();
@@ -1587,6 +1598,7 @@ int boardSnapshotTake(const char* name, Int32 pc)
     UInt64 time64;
     char zip[32];
     int  saved;
+    int  refused;
     int  i;
 
     if (!boardRunning) {
@@ -1595,8 +1607,8 @@ int boardSnapshotTake(const char* name, Int32 pc)
     if (!snapshotCheckName(name, &name)) {
         return BOARD_SNAPSHOT_BAD_NAME;
     }
-    if (diskHasHostMedium()) {
-        return BOARD_SNAPSHOT_HOST_MEDIUM;
+    if ((refused = boardRewindBlocked()) != 0) {
+        return refused;
     }
     snapshot = snapshotFind(name);
     for (i = 0; snapshot == NULL && i < BOARD_SNAPSHOT_MAX; i++) {
@@ -1642,6 +1654,7 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
     Snapshot* snapshot;
     char zip[32];
     int  dropped;
+    int  refused;
 
     *droppedKeys = 0;
     *requeuedKeys = 0;
@@ -1657,8 +1670,8 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
         snapshotDrop(snapshot);
         return BOARD_SNAPSHOT_NONE;
     }
-    if (diskHasHostMedium()) {
-        return BOARD_SNAPSHOT_HOST_MEDIUM;
+    if ((refused = boardRewindBlocked()) != 0) {
+        return refused;
     }
     /* First, as the load cannot be refused any more. */
     if ((dropped = keyMatrixInputRestore(snapshot->keys, requeuedKeys)) < 0) {
@@ -1668,9 +1681,7 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
     boardLoadStateInPlace(zip, DEBUG_TRACE_LOAD);
     r800DebugSetResumePoint(snapshot->breakpointTested);
     /* The ring holds moments after the snapshot, so a step back would jump forward. */
-    ramStateCount = 0;
-    rewindInputReset();
-    keyMatrixInputForgetDone();
+    rewindForgetAll();
     return BOARD_SNAPSHOT_OK;
 }
 
