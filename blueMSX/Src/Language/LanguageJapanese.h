@@ -273,7 +273,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuVideoInSource       = "ビデオ入力";
     ls->menuVideoInBitmap       = "ビットマップファイル";
     
-    ls->menuEthInterface        = "イーサーネット　インターフェース"; 
+    ls->menuEthInterface        = "イーサネット インターフェース"; 
 
     ls->menuHelpHelp            = "ヘルプ目次";
     ls->menuHelpAbout           = "blueMSX+ について";
@@ -311,7 +311,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuToolsAudioViewer    = "オーディオビューア";
     ls->menuToolsVdpViewer      = "VDP ビューア";
     ls->menuToolsControlDeck    = "コントロールデッキ";
-    ls->menuToolsDebugger       = "デバッガー";
+    ls->menuToolsDebugger       = "デバッガ";
     ls->menuToolsTrainer        = "トレーナー";
     ls->menuToolsTraceLogger    = "トレースロガー";
     ls->menuToolsLoadMemory     = "メモリ読み込み";
@@ -438,7 +438,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->dlgInsertCas            = "カセットテープを挿入";
     ls->dlgCreateCas            = "新しいテープイメージを作成";
     ls->dlgRomType              = "ROM タイプ:"; 
-    ls->dlgDiskSize             = "ディスク要領:";             
+    ls->dlgDiskSize             = "ディスク容量:";             
 
     ls->dlgTapeTitle            = "blueMSX+ - カセットテープ";
     ls->dlgTapeFrameText        = "テープ位置";
@@ -876,7 +876,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutCpuStateLoad    = "CPUステート読み込み";
     ls->shortcutCpuStateSave    = "CPUステート保存";
     ls->shortcutCpuStateQload   = "クイックロード";
-    ls->shortcutCpuStateQsave   = "クリックセーブ";
+    ls->shortcutCpuStateQsave   = "クイックセーブ";
     ls->shortcutAudioCapture    = "サウンド録音の実行/停止";
     ls->shortcutScreenshotOrig  = "スクリーンショット";
     ls->shortcutScreenshotSmall = "無フィルター標準サイズ スクリーンショット";
@@ -932,7 +932,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutShowShortcuts   = "ショートカットエディターの表示";
     ls->shortcutShowKeyboard    = "キーボード構成編集の表示";
     ls->shortcutShowMixer       = "ミキサーの表示"; 
-	ls->shortcutShowDebugger    = "デバッガー表示";
+	ls->shortcutShowDebugger    = "デバッガ表示";
     ls->shortcutShowTrainer     = "トレーナー表示";
     ls->shortcutShowHelp        = "ヘルプダイアログの表示";
     ls->shortcutShowAbout       = "blueMSX+ についての表示";
