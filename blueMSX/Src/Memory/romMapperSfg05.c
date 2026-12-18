@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -519,7 +522,7 @@ int romMapperSfg05Create(const char* filename, UInt8* romData,
     rm = malloc(sizeof(RomMapperSfg05));
 
     rm->deviceHandle = deviceManagerRegister(pages == 2 ? ROM_YAMAHASFG01 : ROM_YAMAHASFG05, &callbacks, rm);
-    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, langDbgDevSfg05(), &dbgCallbacks, rm);
+    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, pages == 2 ? langRomTypeSfg01() : langDbgDevSfg05(), &dbgCallbacks, rm);
 
     slotRegister(slot, sslot, startPage, pages, read, peek, write, destroy, rm);
 
