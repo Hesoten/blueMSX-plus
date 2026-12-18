@@ -278,7 +278,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuEthInterface        = "Сетевой интерфейс"; 
     ls->menuEthAcceptOthers     = "Принимать подключения с других устройств";
 
-    ls->menuHelpHelp            = "Помощь";
+    ls->menuHelpHelp            = "Онлайн-руководство";
     ls->menuHelpAbout           = "О blueMSX+";
 
     ls->menuFileCart            = "Слот для картриджа";

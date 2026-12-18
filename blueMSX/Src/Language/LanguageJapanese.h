@@ -280,7 +280,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuEthInterface        = "イーサネット インターフェース"; 
     ls->menuEthAcceptOthers     = "他の機器からの接続を受け付ける";
 
-    ls->menuHelpHelp            = "ヘルプ目次";
+    ls->menuHelpHelp            = "オンラインマニュアル";
     ls->menuHelpAbout           = "blueMSX+ について";
 
     ls->menuFileCart            = "ROMスロット";
@@ -941,7 +941,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutShowMixer       = "ミキサーの表示"; 
 	ls->shortcutShowDebugger    = "デバッガ表示";
     ls->shortcutShowTrainer     = "トレーナー表示";
-    ls->shortcutShowHelp        = "ヘルプダイアログの表示";
+    ls->shortcutShowHelp        = "オンラインマニュアルの表示";
     ls->shortcutShowAbout       = "blueMSX+ についての表示";
     ls->shortcutShowFiles       = "ファイルダイアログを表示";
     ls->shortcutToggleSpriteEnable = "スプライトの表示/非表示";

@@ -278,7 +278,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->menuEthInterface        = "이더넷 인터페이스"; 
     ls->menuEthAcceptOthers     = "다른 기기의 연결 허용";
 
-    ls->menuHelpHelp            = "도움말 항목";
+    ls->menuHelpHelp            = "온라인 설명서";
     ls->menuHelpAbout           = "blueMSX+에 대하여";
 
     ls->menuFileCart            = "카트리지 슬롯";

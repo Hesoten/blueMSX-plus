@@ -278,7 +278,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->menuEthInterface         = "Ethernet"; // New in 2.6
     ls->menuEthAcceptOthers      = "Verbindungen von anderen Geräten annehmen";
 
-    ls->menuHelpHelp             = "Hilfethemen";
+    ls->menuHelpHelp             = "Online-Handbuch";
     ls->menuHelpAbout            = "Über blueMSX+";
 
     ls->menuFileCart             = "Cartridge-Slot";

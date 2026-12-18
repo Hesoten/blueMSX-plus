@@ -279,7 +279,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->menuEthInterface                = "Interfaccia di rete";                                   
     ls->menuEthAcceptOthers             = "Accetta connessioni da altri dispositivi";
 
-    ls->menuHelpHelp                    = "Guida in linea...";
+    ls->menuHelpHelp                    = "Manuale online";
     ls->menuHelpAbout                   = "Informazioni su blueMSX+...";
 
     ls->menuFileCart                    = "Slot di espansione";

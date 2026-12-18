@@ -278,7 +278,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuEthInterface        = "Interfície Ethernet"; 
     ls->menuEthAcceptOthers     = "Accepta connexions d'altres dispositius";
 
-    ls->menuHelpHelp            = "Temes d'ajuda";
+    ls->menuHelpHelp            = "Manual en línia";
     ls->menuHelpAbout           = "Al voltant de blueMSX+";
 
     ls->menuFileCart            = "Ranura de cartutx";

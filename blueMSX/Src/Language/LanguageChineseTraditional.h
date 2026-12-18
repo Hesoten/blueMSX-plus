@@ -278,7 +278,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet"; 
     ls->menuEthAcceptOthers     = "接受來自其他裝置的連線";
 
-    ls->menuHelpHelp            = "說明主題";
+    ls->menuHelpHelp            = "線上手冊";
     ls->menuHelpAbout           = "關於 blueMSX+";
 
     ls->menuFileCart            = "卡匣插槽";

@@ -280,7 +280,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuEthInterface        = "Verkkokortti"; 
     ls->menuEthAcceptOthers     = "Hyväksy yhteydet muista laitteista";
 
-    ls->menuHelpHelp            = "Ohjeen aiheet";
+    ls->menuHelpHelp            = "Online-käyttöopas";
     ls->menuHelpAbout           = "Tietoja blueMSX+:stä";
 
     ls->menuFileCart            = "Moduliportti";

@@ -278,7 +278,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuEthInterface        = "Nätverksanslutning"; 
     ls->menuEthAcceptOthers     = "Acceptera anslutningar från andra enheter";
 
-    ls->menuHelpHelp            = "Hjälp";
+    ls->menuHelpHelp            = "Handbok online";
     ls->menuHelpAbout           = "Om blueMSX+";
 
     ls->menuFileCart            = "Cartridge slot";

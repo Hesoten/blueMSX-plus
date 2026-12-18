@@ -278,7 +278,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet Interface"; 
     ls->menuEthAcceptOthers     = "Accept Connections from Other Devices";
 
-    ls->menuHelpHelp            = "Help Topics";
+    ls->menuHelpHelp            = "Online Manual";
     ls->menuHelpAbout           = "About blueMSX+";
 
     ls->menuFileCart            = "Cartridge Slot";
@@ -939,7 +939,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->shortcutShowMixer       = "Show Sound Mixer";
     ls->shortcutShowDebugger    = "Show Debugger";
     ls->shortcutShowTrainer     = "Show Trainer";
-    ls->shortcutShowHelp        = "Show Help Dialog";
+    ls->shortcutShowHelp        = "Show Online Manual";
     ls->shortcutShowAbout       = "Show About Dialog";    
     ls->shortcutShowFiles       = "Show Files Properties";
     ls->shortcutToggleSpriteEnable = "Show/Hide Sprites";

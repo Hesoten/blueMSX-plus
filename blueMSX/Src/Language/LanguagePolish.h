@@ -278,7 +278,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet Interface"; // New in 2.6
     ls->menuEthAcceptOthers     = "Akceptuj połączenia z innych urządzeń";
 
-    ls->menuHelpHelp            = "Tematy pomocy";
+    ls->menuHelpHelp            = "Instrukcja online";
     ls->menuHelpAbout           = "O blueMSX+...";
 
     ls->menuFileCart            = "Kartridż";

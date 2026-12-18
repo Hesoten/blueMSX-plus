@@ -278,7 +278,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->menuEthInterface        = "Interfaz De Ethernet"; 
     ls->menuEthAcceptOthers     = "Aceptar conexiones de otros dispositivos";
 
-    ls->menuHelpHelp            = "Ayuda";
+    ls->menuHelpHelp            = "Manual en línea";
     ls->menuHelpAbout           = "Acerca De blueMSX+";
 
     ls->menuFileCart            = "Cartucho Slot";

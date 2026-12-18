@@ -278,7 +278,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet koppeling";
     ls->menuEthAcceptOthers     = "Verbindingen van andere apparaten accepteren";
 
-    ls->menuHelpHelp            = "Help";
+    ls->menuHelpHelp            = "Online handleiding";
     ls->menuHelpAbout           = "Over blueMSX+";
 
     ls->menuFileCart            = "Cartridgeslot";

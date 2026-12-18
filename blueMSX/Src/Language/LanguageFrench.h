@@ -278,7 +278,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->menuEthInterface        = "Interface D'Ethernet"; 
     ls->menuEthAcceptOthers     = "Accepter les connexions d'autres appareils";
 
-    ls->menuHelpHelp            = "Rubriques d'aide";
+    ls->menuHelpHelp            = "Manuel en ligne";
     ls->menuHelpAbout           = "A propos de blueMSX+";
 
     ls->menuFileCart            = "Port cartouche";
