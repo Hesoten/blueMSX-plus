@@ -1515,14 +1515,23 @@ void actionCasSetPosition() {
 
 void actionEmuResetSoft() {
     archUpdateMenu(0);
-    if (emulatorGetState() == EMU_RUNNING) {
-        emulatorSuspend();
-        boardReset();
-        debuggerNotifyEmulatorReset();
-        emulatorResume();
+    if (emulatorGetState() == EMU_STOPPED) {
+        emulatorStart(NULL);
     }
     else {
-        emulatorStart(NULL);
+        int suspended = emulatorSuspend();
+
+        /* A paused machine runs after the reset, as after a hard reset. */
+        if (emulatorGetState() != EMU_STOPPED) {
+            boardReset();
+            debuggerNotifyEmulatorReset();
+            if (suspended) {
+                emulatorResume();
+            }
+            else if (emulatorResumeIfPaused()) {
+                debuggerNotifyEmulatorResume();
+            }
+        }
     }
     archUpdateMenu(0);
 }
