@@ -87,6 +87,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "No se puede abrir el archivo: tipo de archivo desconocido.";
     ls->errorCartV9968WithV9990 = "El cartucho V9968 no se puede insertar junto con un GFX9000 o un Video9000, ya que ambos toman el control de la pantalla. Retire primero el otro cartucho.";
     ls->errorCartTwice          = "El cartucho %s no se puede insertar en ambas ranuras a la vez, ya que ambos usarían los mismos puertos de E/S. Retire primero el otro cartucho.";
+    ls->errorCartTwiceEthernet  = "El cartucho %s no se puede insertar en ambas ranuras a la vez, ya que ambos usarían la misma interfaz Ethernet. Retire primero el otro cartucho.";
     ls->errorCartBuiltIn        = "Esta máquina tiene %s integrado; no se puede insertar como cartucho.";
     ls->errorCartBuiltInRemoved = "Esta máquina tiene %s integrado; se ha retirado el cartucho.";
     ls->errorDirDiskTooLarge    = "%d archivo(s) no cabían en el disco y se han omitido.";

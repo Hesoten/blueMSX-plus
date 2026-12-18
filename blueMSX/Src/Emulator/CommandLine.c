@@ -1585,8 +1585,8 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (twin1 != CART_TWIN_NONE || twin2 != CART_TWIN_NONE) {
             CartTwin twin = twin1 != CART_TWIN_NONE ? twin1 : twin2;
             char text[1024];
-            snprintf(text, sizeof(text), twin == CART_TWIN_BUILT_IN ? langErrorCartBuiltIn() : langErrorCartTwice(),
-                     romTypeToString(twin1 != CART_TWIN_NONE ? romType1 : romType2));
+            RomType romType = twin1 != CART_TWIN_NONE ? romType1 : romType2;
+            snprintf(text, sizeof(text), romTypeListCartTwinText(romType, twin), romTypeToString(romType));
             return argError(twin1 != CART_TWIN_NONE ? (specialType1 != ROM_UNKNOWN ? "/special1" : "/romtype1")
                                                     : (specialType2 != ROM_UNKNOWN ? "/special2" : "/romtype2"), text, NULL);
         }

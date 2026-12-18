@@ -87,6 +87,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Kan inte öppna filen: okänd filtyp.";
     ls->errorCartV9968WithV9990 = "V9968-kassetten kan inte sättas i samtidigt som en GFX9000 eller Video9000, eftersom båda tar över bilden. Ta först ur den andra kassetten.";
     ls->errorCartTwice          = "%s-kassetten kan inte sättas i båda platserna samtidigt, eftersom båda skulle använda samma I/O-portar. Ta först ur den andra kassetten.";
+    ls->errorCartTwiceEthernet  = "%s-kassetten kan inte sättas i båda platserna samtidigt, eftersom båda skulle använda samma nätverksanslutning. Ta först ur den andra kassetten.";
     ls->errorCartBuiltIn        = "Den här maskinen har %s inbyggd; den kan inte sättas in som kassett.";
     ls->errorCartBuiltInRemoved = "Den här maskinen har %s inbyggd; kassetten togs bort.";
     ls->errorDirDiskTooLarge    = "%d fil(er) fick inte plats på disken och utelämnades.";

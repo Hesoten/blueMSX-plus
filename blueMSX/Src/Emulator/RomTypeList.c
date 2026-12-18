@@ -23,6 +23,7 @@
 #include "RomTypeList.h"
 #include "Properties.h"
 #include "Machine.h"
+#include "Language.h"
 
 #include <string.h>
 
@@ -369,6 +370,9 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
     else if (romType == ROM_SMXWIFI) {
         builtIn = 0;
     }
+    else if (romType == ROM_OBSONET) {
+        builtIn = machineHasRomType(machineName, ROM_OBSONET);
+    }
     else {
         return CART_TWIN_NONE;
     }
@@ -376,4 +380,12 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
         return CART_TWIN_BUILT_IN;
     }
     return otherCart == romType ? CART_TWIN_OTHER_SLOT : CART_TWIN_NONE;
+}
+
+const char* romTypeListCartTwinText(RomType romType, CartTwin twin)
+{
+    if (twin == CART_TWIN_BUILT_IN) {
+        return langErrorCartBuiltIn();
+    }
+    return romType == ROM_OBSONET ? langErrorCartTwiceEthernet() : langErrorCartTwice();
 }

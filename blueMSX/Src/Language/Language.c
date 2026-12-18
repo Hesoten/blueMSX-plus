@@ -304,6 +304,7 @@ char* langErrorNoCasInZip() { return ls->errorNoCasInZip; }
 char* langErrorUnknownFileType() { return ls->errorUnknownFileType; }
 char* langErrorCartV9968WithV9990() { return ls->errorCartV9968WithV9990; }
 char* langErrorCartTwice() { return ls->errorCartTwice; }
+char* langErrorCartTwiceEthernet() { return ls->errorCartTwiceEthernet; }
 char* langErrorCartBuiltIn() { return ls->errorCartBuiltIn; }
 char* langErrorCartBuiltInRemoved() { return ls->errorCartBuiltInRemoved; }
 char* langErrorDirDiskTooLarge() { return ls->errorDirDiskTooLarge; }

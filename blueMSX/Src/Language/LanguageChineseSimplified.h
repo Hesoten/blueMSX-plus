@@ -87,6 +87,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->errorUnknownFileType    = "无法打开文件：文件类型未知。";
     ls->errorCartV9968WithV9990 = "V9968 卡带无法与 GFX9000 或 Video9000 同时插入，因为两者都会接管画面。请先取出另一个卡带。";
     ls->errorCartTwice          = "%s 卡带无法同时插入两个插槽，因为两者会使用相同的 I/O 端口。请先取出另一个卡带。";
+    ls->errorCartTwiceEthernet  = "%s 卡带无法同时插入两个插槽，因为两者会使用同一个以太网接口。请先取出另一个卡带。";
     ls->errorCartBuiltIn        = "此机型已内置 %s，因此无法作为卡带插入。";
     ls->errorCartBuiltInRemoved = "此机型已内置 %s，因此已移除该卡带。";
     ls->errorDirDiskTooLarge    = "%d 个文件无法放入磁盘，已被排除。";
