@@ -446,7 +446,7 @@ static void writeCr(RTL8019* rtl, UInt8 value)
                 rtl->regCr &= ~CR_TXP;
                 break;
             }
-            if (rtl->regTpsr * 256 >= MEM_START && rtl->regTpsr * 256 + rtl->regTbcr < MEM_SIZE) {
+            if (rtl->regTpsr * 256 >= MEM_START && rtl->regTpsr * 256 + rtl->regTbcr <= MEM_END) {
                 archEthSendPacket(&SAFEMEM(rtl, rtl->regTpsr * 256), rtl->regTbcr);
             }
 
@@ -454,7 +454,7 @@ static void writeCr(RTL8019* rtl, UInt8 value)
             boardTimerAdd(rtl->timerTx, rtl->timeTx);
             break;
         case TCR_LB_INTERN:
-            if (rtl->regTpsr * 256 >= MEM_START && rtl->regTpsr * 256 + rtl->regTbcr < MEM_SIZE) {
+            if (rtl->regTpsr * 256 >= MEM_START && rtl->regTpsr * 256 + rtl->regTbcr <= MEM_END) {
                 receiveFrame(rtl, &SAFEMEM(rtl, rtl->regTpsr * 256), rtl->regTbcr);
             }
             rtl->regCr &= ~CR_TXP;
