@@ -881,6 +881,7 @@
     <ClCompile Include="..\..\Src\Win32\Win32directXSound.c" />
     <ClCompile Include="..\..\Src\Win32\Win32Eth.c" />
     <ClCompile Include="..\..\Src\Win32\Win32SmxWifi.c" />
+    <ClCompile Include="..\..\Src\Win32\Win32SmxWifiTls.c" />
     <ClCompile Include="..\..\Src\Win32\Win32Event.c" />
     <ClCompile Include="..\..\Src\Win32\Win32file.c" />
     <ClCompile Include="..\..\Src\Win32\Win32PhysicalDisk.c" />
@@ -1394,6 +1395,7 @@
     <ClInclude Include="..\..\Src\Win32\ImGui\DetailedMixer\DetailedMixer.h" />
     <ClInclude Include="..\..\Src\Win32\ImGui\DetailedMixer\MixerControls.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Cdrom.h" />
+    <ClInclude Include="..\..\Src\Win32\Win32SmxWifiTls.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Common.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Dir.h" />
     <ClInclude Include="..\..\Src\Win32\Win32directx.h" />

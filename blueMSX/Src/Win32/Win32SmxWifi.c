@@ -32,6 +32,7 @@
 #include "Emulator.h"
 #include "Board.h"
 #include "ArchTimer.h"
+#include "Win32SmxWifiTls.h"
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
@@ -50,11 +51,13 @@ ULONG WINAPI GetAdaptersAddresses(ULONG family, ULONG flags, PVOID reserved, PIP
 #define IPINFO_CACHE_MS 2000
 #define DNS_TIMEOUT_MS  12000   /* inside the 15 s the ROM waits for a lookup */
 #define CLOSE_DRAIN_MS  2000    /* the longest a close waits to send what a partial send left */
+#define HANDSHAKE_MS    45000   /* emulated ms, inside the 60 s the ROM waits for TCP_OPEN */
 #define PACE_LEAD_MS    100     /* how far emulated time may run ahead of host time */
 #define PACE_WAIT_MS    20      /* one wait covers at least this, or the time since the last call, up to PACE_LEAD_MS */
 #define FLAG_PASSIVE    0x01
 #define FLAG_RESIDENT   0x02
 #define FLAG_TLS        0x04
+#define FLAG_VERIFY     0x08
 #define TCP_LISTEN      1
 #define TCP_ESTABLISHED 4
 #define TCP_CLOSE_WAIT  7
@@ -105,8 +108,10 @@ typedef struct {
     UInt8  remoteIp[4];
     UInt16 remotePort;
     UInt16 localPort;
+    SmxWifiTls* tls;
+    UInt32 openMs;      /* emulated time of a TLS open */
     int    sendLen;     /* the part of a TCP send the socket did not take yet */
-    UInt8  sendBuf[DATA_MAX];
+    UInt8  sendBuf[DATA_MAX + SMXWIFI_TLS_SEAL_EXTRA];
     unsigned sentNext;
     /* The last hosts or subnets a UDP connection sent to, each compared under its mask. */
     ULONG  sentTo[4];
@@ -182,9 +187,9 @@ static int answerCode(SmxWifi* w, UInt8 cmd, UInt8 err)
     return ANSWERED;
 }
 
-static void answerNoConn(SmxWifi* w)
+static void answerNoConn(SmxWifi* w, UInt8 reason)
 {
-    static const UInt8 noConn[5] = { CMD_TCP_OPEN, ERR_NO_CONN, 0, 1, 0 };
+    UInt8 noConn[5] = { CMD_TCP_OPEN, ERR_NO_CONN, 0, 1, reason };
 
     answerRaw(w, noConn, 5);
 }
@@ -259,6 +264,8 @@ static void closeConn(SmxWifi* w, Conn* c)
     if (c->listener != INVALID_SOCKET && other == w->conn + CONN_MAX) {
         closesocket(c->listener);
     }
+    smxWifiTlsDestroy(c->tls);
+    c->tls = NULL;
     c->type = CONN_FREE;
     c->sock = c->listener = INVALID_SOCKET;
     c->sendLen = 0;
@@ -344,7 +351,7 @@ static void pace(SmxWifi* w)
 
 static int getCapab(SmxWifi* w, const UInt8* d, int n)
 {
-    /* Per block: its length, then its bytes. Block 4 leaves bit 8, TLS on active connections, clear. */
+    /* Per block: its length, then its bytes. */
     static const UInt8 blocks[4][7] = {
         { 5, 0x2c, 0x44, 0x96, 0x1c, 0x04 },
         { 6, CONN_MAX, CONN_MAX, CONN_MAX, CONN_MAX, 0, 0 },
@@ -358,6 +365,9 @@ static int getCapab(SmxWifi* w, const UInt8* d, int n)
         return ERR_INV_PARAM;
     }
     memcpy(block, blocks[d[0] - 1] + 1, sizeof(block));
+    if (d[0] == 4) {
+        block[1] = (UInt8)smxWifiTlsReady();    /* bit 8: TLS on active connections */
+    }
     for (i = 0; d[0] == 2 && i < CONN_MAX; i++) {
         block[2] -= w->conn[i].type != CONN_FREE;
         block[3] -= w->conn[i].type != CONN_FREE;
@@ -714,7 +724,8 @@ static void completeConnect(SmxWifi* w)
     Conn* c = &w->conn[w->pendingSlot];
     struct timeval zero = { 0, 0 };
     fd_set done, failed;
-    UInt8 num = (UInt8)(w->pendingSlot + 1);
+    UInt8 num = (UInt8)(w->pendingSlot + 1), reason;
+    int tls = 1;
 
     FD_ZERO(&done);
     FD_ZERO(&failed);
@@ -723,19 +734,27 @@ static void completeConnect(SmxWifi* w)
     if (select(0, NULL, &done, &failed, &zero) <= 0) {
         return;
     }
+    if (c->tls != NULL && !FD_ISSET(c->sock, &failed)) {
+        tls = smxWifiTlsHandshake(c->tls, c->sock);
+        tls = tls == 0 && w->emuMs - c->openMs >= HANDSHAKE_MS ? -19 : tls;
+        if (tls == 0) {
+            return;
+        }
+    }
     w->pending = 0;
     paceRestart(w);
-    if (FD_ISSET(c->sock, &failed)) {
+    if (FD_ISSET(c->sock, &failed) || tls < 0) {
+        reason = (UInt8)(tls < 0 ? -tls : c->tls != NULL ? 19 : 0);
         closeConn(w, c);
-        answerNoConn(w);
+        answerNoConn(w, reason);
         return;
     }
     c->localPort = localPortOf(c->sock);
     answer(w, CMD_TCP_OPEN, &num, 1);
 }
 
-/* An active open is answered once the connection is made or has failed. Passive opens on
-** one port share its listener. */
+/* An active open is answered once the connection, and the TLS handshake when asked for, is made
+** or has failed. Passive opens on one port share its listener. */
 static int tcpOpen(SmxWifi* w, const UInt8* d, int n)
 {
     int remotePort = n >= 11 ? d[4] | d[5] << 8 : 0;
@@ -746,13 +765,15 @@ static int tcpOpen(SmxWifi* w, const UInt8* d, int n)
     struct sockaddr_in to;
     SOCKET listener = INVALID_SOCKET;
     DWORD on = TRUE;
+    char host[256] = { 0 };
     UInt8 num;
     Conn* c;
 
-    if (n < 11 || (timeout > 1080 && timeout != 0xffff) || (flags & 0xf0) || local == 0) {
+    if (n < 11 || (timeout > 1080 && timeout != 0xffff) || (flags & 0xf0) || local == 0 ||
+        ((flags & FLAG_TLS) && n < 12)) {
         return ERR_INV_PARAM;
     }
-    if (passive ? remote || (flags & FLAG_TLS) : remote && (flags & FLAG_TLS)) {
+    if (passive ? remote || (flags & FLAG_TLS) : remote && (flags & FLAG_TLS) && !smxWifiTlsReady()) {
         return ERR_NOT_IMP;
     }
     if (!passive && !remote) {
@@ -794,9 +815,17 @@ static int tcpOpen(SmxWifi* w, const UInt8* d, int n)
     }
     setsockopt(c->sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&on, sizeof(on));
     to = ipv4(d, remotePort);
-    if (connect(c->sock, (struct sockaddr*)&to, sizeof(to)) != 0 && WSAGetLastError() != WSAEWOULDBLOCK) {
+    /* With more than 12 bytes, a host name follows the parameters. It is sent to the server and,
+    ** with verify, checked against the certificate. */
+    if (flags & FLAG_TLS) {
+        memcpy(host, d + 11, n > 12 ? (n - 11 < 255 ? n - 11 : 255) : 0);
+        c->tls = smxWifiTlsCreate(host[0] ? host : NULL, flags & FLAG_VERIFY);
+    }
+    c->openMs = w->emuMs;
+    if ((connect(c->sock, (struct sockaddr*)&to, sizeof(to)) != 0 && WSAGetLastError() != WSAEWOULDBLOCK) ||
+        ((flags & FLAG_TLS) && c->tls == NULL)) {
         closeConn(w, c);
-        answerNoConn(w);
+        answerNoConn(w, (flags & FLAG_TLS) ? 19 : 0);
         return ANSWERED;
     }
     w->pending = CMD_TCP_OPEN;
@@ -826,17 +855,28 @@ static int tcpState(SmxWifi* w, const UInt8* d, int n)
     UInt8 info[16] = { 0 };
     u_long avail = 0;
     char peek;
-    int got;
+    int got = 1;
     Conn* c = n == 1 ? tcpConn(w, d) : NULL;
 
     if (c == NULL) {
         return n == 1 ? ERR_NO_CONN : ERR_INV_PARAM;
     }
     info[1] = TCP_LISTEN;
-    if (c->sock != INVALID_SOCKET) {
+    if (c->tls != NULL) {
+        info[0] = 1;
+        got = smxWifiTlsAvail(c->tls, c->sock);
+        if (got == SMXWIFI_TLS_FAILED) {
+            return ERR_NO_CONN;
+        }
+        avail = got > 0 ? (got < BLOCK_MAX ? got : BLOCK_MAX) : 0;
+        got = got == SMXWIFI_TLS_CLOSED ? 0 : 1;
+    }
+    else if (c->sock != INVALID_SOCKET) {
         ioctlsocket(c->sock, FIONREAD, &avail);
         avail = avail < BLOCK_MAX ? avail : BLOCK_MAX;
         got = avail == 0 ? recv(c->sock, &peek, 1, MSG_PEEK) : 1;
+    }
+    if (c->sock != INVALID_SOCKET) {
         info[1] = got == 0 || (got < 0 && WSAGetLastError() != WSAEWOULDBLOCK) ? TCP_CLOSE_WAIT : TCP_ESTABLISHED;
         if (info[1] == TCP_ESTABLISHED && avail == 0) {
             pace(w);
@@ -854,7 +894,9 @@ static int tcpState(SmxWifi* w, const UInt8* d, int n)
 static int tcpSend(SmxWifi* w, const UInt8* d, int n)
 {
     Conn* c = n >= 3 && !(d[1] & 0xfc) ? tcpConn(w, d) : NULL;
-    int sent;
+    UInt8 sealed[DATA_MAX + SMXWIFI_TLS_SEAL_EXTRA];
+    const UInt8* out = d + 2;
+    int sent, len = n - 2;
 
     if (c == NULL) {
         return n >= 3 && (d[1] & 0xfc) ? ERR_INV_PARAM : ERR_NO_CONN;
@@ -865,12 +907,18 @@ static int tcpSend(SmxWifi* w, const UInt8* d, int n)
     if (c->sendLen > 0) {
         return ERR_BUFFER;
     }
-    sent = send(c->sock, (const char*)d + 2, n - 2, 0);
+    if (c->tls != NULL && (len = smxWifiTlsSeal(c->tls, d + 2, n - 2, sealed)) < 0) {
+        return ERR_CONN_STATE;
+    }
+    out = c->tls != NULL ? sealed : out;
+    sent = send(c->sock, (const char*)out, len, 0);
+    /* A sealed record must be sent as it is, so when the socket takes none of it, it waits in the buffer. */
+    sent = sent < 0 && c->tls != NULL && WSAGetLastError() == WSAEWOULDBLOCK ? 0 : sent;
     if (sent < 0) {
         return WSAGetLastError() == WSAEWOULDBLOCK ? ERR_BUFFER : ERR_CONN_STATE;
     }
-    c->sendLen = n - 2 - sent;
-    memcpy(c->sendBuf, d + 2 + sent, c->sendLen);
+    c->sendLen = len - sent;
+    memcpy(c->sendBuf, out + sent, c->sendLen);
     return ERR_OK;
 }
 
@@ -884,7 +932,8 @@ static int tcpRcv(SmxWifi* w, const UInt8* d, int n)
         return n == 3 ? ERR_NO_CONN : ERR_INV_PARAM;
     }
     if (c->sock != INVALID_SOCKET && max > 0) {
-        got = recv(c->sock, (char*)block + 2, max < BLOCK_MAX ? max : BLOCK_MAX, 0);
+        got = c->tls != NULL ? smxWifiTlsRead(c->tls, c->sock, block + 2, max < BLOCK_MAX ? max : BLOCK_MAX) :
+              recv(c->sock, (char*)block + 2, max < BLOCK_MAX ? max : BLOCK_MAX, 0);
     }
     if (got <= 0) {
         pace(w);
@@ -900,6 +949,7 @@ static void endTcp(Conn* c, UInt8 cmd, UInt32 deadline)
     static const struct linger reset = { 1, 0 };
     DWORD timeout = (DWORD)(deadline - GetTickCount());
     u_long off = 0;
+    int drained = c->sendLen == 0;
 
     if (c->type != CONN_TCP || c->sock == INVALID_SOCKET) {
         return;
@@ -910,7 +960,11 @@ static void endTcp(Conn* c, UInt8 cmd, UInt32 deadline)
     }
     if (c->sendLen > 0 && (Int32)timeout > 0 && ioctlsocket(c->sock, FIONBIO, &off) == 0 &&
         setsockopt(c->sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout)) == 0) {
-        send(c->sock, (const char*)c->sendBuf, c->sendLen, 0);
+        drained = send(c->sock, (const char*)c->sendBuf, c->sendLen, 0) == c->sendLen;
+    }
+    /* If part of a record is still unsent, close_notify would be sent in the middle of that record. */
+    if (c->tls != NULL && drained) {
+        smxWifiTlsShutdown(c->tls, c->sock);
     }
     shutdown(c->sock, SD_SEND);
 }
@@ -1062,7 +1116,7 @@ void archSmxWifiReset(void* esp, int pendingCmd)
     w->part = PART_IDLE;
     w->lastLen = 0;
     if (pendingCmd == CMD_TCP_OPEN) {
-        answerNoConn(w);
+        answerNoConn(w, 0);
     }
     else if (pendingCmd != 0) {
         answerCode(w, (UInt8)pendingCmd, ERR_DNS);
