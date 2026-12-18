@@ -1639,7 +1639,7 @@ static void shortcutsForEachAction(Shortcuts* s, ShortcutActionVisitor visit, vo
     ADD_SHORTCUT(cpuStateSave, langShortcutCpuStateSave());
     ADD_SHORTCUT(cpuStateQuickLoad, langShortcutCpuStateQload());
     ADD_SHORTCUT(cpuStateQuickSave, langShortcutCpuStateQsave());
-    ADD_SHORTCUT(cpuStateQuickSaveUndo, "Quick save CPU state UNDO");
+    ADD_SHORTCUT(cpuStateQuickSaveUndo, langShortcutCpuStateQsaveUndo());
     
     ADD_SHORTCUTSEPARATOR();
     

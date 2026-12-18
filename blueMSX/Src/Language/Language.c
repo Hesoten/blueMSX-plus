@@ -1065,6 +1065,7 @@ char* langShortcutCpuStateLoad() { return ls->shortcutCpuStateLoad; }
 char* langShortcutCpuStateSave() { return ls->shortcutCpuStateSave; }
 char* langShortcutCpuStateQload() { return ls->shortcutCpuStateQload; }
 char* langShortcutCpuStateQsave() { return ls->shortcutCpuStateQsave; }
+char* langShortcutCpuStateQsaveUndo() { return ls->shortcutCpuStateQsaveUndo; }
 char* langShortcutAudioCapture() { return ls->shortcutAudioCapture; }
 char* langShortcutScreenshotOrig() { return ls->shortcutScreenshotOrig; }
 char* langShortcutScreenshotSmall() { return ls->shortcutScreenshotSmall; }

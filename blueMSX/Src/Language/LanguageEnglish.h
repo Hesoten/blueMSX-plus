@@ -875,6 +875,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->shortcutCpuStateSave    = "Save CPU state";
     ls->shortcutCpuStateQload   = "Quick load CPU state";
     ls->shortcutCpuStateQsave   = "Quick save CPU state";
+    ls->shortcutCpuStateQsaveUndo = "Undo quick save";
     ls->shortcutAudioCapture    = "Start/stop audio capture";
     ls->shortcutScreenshotOrig  = "Screenshot capture";
     ls->shortcutScreenshotSmall = "Small unfiltered screenshot capture";

@@ -570,7 +570,8 @@ extern "C" BOOL ShellOpenRomFileDialog(HWND owner,
     /* Populate the ROM-type combobox via IFileDialogCustomize. */
     IFileDialogCustomize* fdc = NULL;
     if (SUCCEEDED(fd->QueryInterface(IID_PPV_ARGS(&fdc)))) {
-        fdc->StartVisualGroup(0, L"ROM type");
+        std::wstring romTypeLabel = utf8ToWide(langDlgRomType());
+        fdc->StartVisualGroup(0, romTypeLabel.c_str());
         fdc->AddComboBox(kRomTypeComboId);
         for (int i = 0; ; i++) {
             RomType rt = opendialog_getromtype(i);

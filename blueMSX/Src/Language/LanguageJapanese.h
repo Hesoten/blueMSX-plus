@@ -877,6 +877,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutCpuStateSave    = "CPUステート保存";
     ls->shortcutCpuStateQload   = "クイックロード";
     ls->shortcutCpuStateQsave   = "クイックセーブ";
+    ls->shortcutCpuStateQsaveUndo = "クイックセーブの取り消し";
     ls->shortcutAudioCapture    = "サウンド録音の実行/停止";
     ls->shortcutScreenshotOrig  = "スクリーンショット";
     ls->shortcutScreenshotSmall = "無フィルター標準サイズ スクリーンショット";

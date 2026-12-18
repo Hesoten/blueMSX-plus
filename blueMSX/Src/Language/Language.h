@@ -873,6 +873,7 @@ char* langShortcutCpuStateLoad();
 char* langShortcutCpuStateSave();
 char* langShortcutCpuStateQload();
 char* langShortcutCpuStateQsave();
+char* langShortcutCpuStateQsaveUndo();
 char* langShortcutAudioCapture();
 char* langShortcutScreenshotOrig();
 char* langShortcutScreenshotSmall();
