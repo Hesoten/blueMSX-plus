@@ -36,7 +36,7 @@ void  archSmxWifiDestroy(void* esp);
 void  archSmxWifiReset(void* esp, int pendingCmd);
 void  archSmxWifiWrite(void* esp, UInt8 value, UInt32 emuMs);
 /* Completes an answer that waits on the network, when it can. */
-void  archSmxWifiPoll(void* esp);
+void  archSmxWifiPoll(void* esp, UInt32 emuMs);
 /* The command whose answer waits on the network, 0 when none. */
 int   archSmxWifiPending(void* esp);
 /* Nonzero while connections or a lookup are open. Any thread may call it: it only reads a flag. */

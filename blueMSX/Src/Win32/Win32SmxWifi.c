@@ -29,7 +29,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "Properties.h"
+#include "Emulator.h"
 #include "Board.h"
+#include "ArchTimer.h"
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
@@ -48,6 +50,8 @@ ULONG WINAPI GetAdaptersAddresses(ULONG family, ULONG flags, PVOID reserved, PIP
 #define IPINFO_CACHE_MS 2000
 #define DNS_TIMEOUT_MS  12000   /* inside the 15 s the ROM waits for a lookup */
 #define CLOSE_DRAIN_MS  2000    /* the longest a close waits to send what a partial send left */
+#define PACE_LEAD_MS    100     /* how far emulated time may run ahead of host time */
+#define PACE_WAIT_MS    20      /* one wait covers at least this, or the time since the last call, up to PACE_LEAD_MS */
 #define FLAG_PASSIVE    0x01
 #define FLAG_RESIDENT   0x02
 #define FLAG_TLS        0x04
@@ -137,6 +141,10 @@ typedef struct {
     UInt32 ipInfoTime;
     UInt8  ipInfo[6][4];
     volatile int busy;
+    UInt32 emuMs;
+    UInt32 paceEmuMs;
+    UInt32 paceHostMs;
+    UInt32 paceLastMs;
 } SmxWifi;
 
 static void put16(UInt8* p, int value)
@@ -304,6 +312,36 @@ static void noteHostUse(SmxWifi* w)
     }
 }
 
+static void paceRestart(SmxWifi* w)
+{
+    w->paceEmuMs = w->emuMs;
+    w->paceHostMs = archGetSystemUpTime(1000);
+}
+
+/* Under fast-forward, while the program waits on the network, holds emulated time
+** near host time so its timeouts still measure real time. Data from the host restarts it. */
+static void pace(SmxWifi* w)
+{
+    Int32 step = (Int32)(w->emuMs - w->paceLastMs);
+    Int32 allow = step < PACE_WAIT_MS ? PACE_WAIT_MS : step < PACE_LEAD_MS ? step : PACE_LEAD_MS;
+    Int32 lead = (Int32)(w->emuMs - w->paceEmuMs) - (Int32)(archGetSystemUpTime(1000) - w->paceHostMs);
+
+    w->paceLastMs = w->emuMs;
+    /* A lead below zero means host time ran on while the machine was paused. */
+    if (!emulatorIsFastForwarding() || lead < 0) {
+        paceRestart(w);
+        return;
+    }
+    /* Lead beyond one wait (time spent between calls, a state load) is dropped by moving the base point. */
+    if (lead > PACE_LEAD_MS + allow) {
+        w->paceEmuMs += lead - PACE_LEAD_MS - allow;
+        lead = PACE_LEAD_MS + allow;
+    }
+    if (lead > PACE_LEAD_MS) {
+        Sleep(lead - PACE_LEAD_MS);
+    }
+}
+
 static int getCapab(SmxWifi* w, const UInt8* d, int n)
 {
     /* Per block: its length, then its bytes. Block 4 leaves bit 8, TLS on active connections, clear. */
@@ -446,6 +484,7 @@ static void completeLookup(SmxWifi* w)
     }
     w->pending = 0;
     w->lookup = NULL;
+    paceRestart(w);
     for (r = lk->status == 0 ? lk->result : NULL; r != NULL && r->ai_family != AF_INET; r = r->ai_next);
     if (r != NULL && ((struct sockaddr_in*)r->ai_addr)->sin_addr.s_addr != INADDR_ANY &&
         ((struct sockaddr_in*)r->ai_addr)->sin_addr.s_addr != INADDR_BROADCAST) {
@@ -598,7 +637,10 @@ static int udpState(SmxWifi* w, UInt8 cmd, const UInt8* d, int n)
         return n == 1 ? ERR_NO_CONN : ERR_INV_PARAM;
     }
     size = udpPeek(c, peek, sizeof(peek), &from);
-    if (size >= 0) {
+    if (size < 0) {
+        pace(w);
+    }
+    else {
         info[0] = 1;
         put16(info + 1, size);
         memcpy(info + 3, &from.sin_addr, 4);
@@ -654,12 +696,14 @@ static int udpRcv(SmxWifi* w, const UInt8* d, int n)
     }
     max = max == 0 || max > BLOCK_MAX ? BLOCK_MAX : max;
     if (udpPeek(c, (char*)block + 6, max, &from) < 0) {
+        pace(w);
         return ERR_NO_DATA;
     }
     got = recvfrom(c->sock, (char*)block + 6, max, 0, (struct sockaddr*)&from, &len);
     if (got < 0 && WSAGetLastError() != WSAEMSGSIZE) {
         return ERR_NO_DATA;
     }
+    paceRestart(w);
     memcpy(block, &from.sin_addr, 4);
     put16(block + 4, ntohs(from.sin_port));
     return answer(w, CMD_UDP_RCV, block, 6 + (got >= 0 ? got : max));
@@ -680,6 +724,7 @@ static void completeConnect(SmxWifi* w)
         return;
     }
     w->pending = 0;
+    paceRestart(w);
     if (FD_ISSET(c->sock, &failed)) {
         closeConn(w, c);
         answerNoConn(w);
@@ -793,6 +838,9 @@ static int tcpState(SmxWifi* w, const UInt8* d, int n)
         avail = avail < BLOCK_MAX ? avail : BLOCK_MAX;
         got = avail == 0 ? recv(c->sock, &peek, 1, MSG_PEEK) : 1;
         info[1] = got == 0 || (got < 0 && WSAGetLastError() != WSAEWOULDBLOCK) ? TCP_CLOSE_WAIT : TCP_ESTABLISHED;
+        if (info[1] == TCP_ESTABLISHED && avail == 0) {
+            pace(w);
+        }
         put16(info + 2, avail);
         put16(info + 6, c->sendLen > 0 ? 0 : BLOCK_MAX);
         memcpy(info + 8, c->remoteIp, 4);
@@ -838,7 +886,12 @@ static int tcpRcv(SmxWifi* w, const UInt8* d, int n)
     if (c->sock != INVALID_SOCKET && max > 0) {
         got = recv(c->sock, (char*)block + 2, max < BLOCK_MAX ? max : BLOCK_MAX, 0);
     }
-    return got > 0 ? answer(w, CMD_TCP_RCV, block, 2 + got) : ERR_OK;
+    if (got <= 0) {
+        pace(w);
+        return ERR_OK;
+    }
+    paceRestart(w);
+    return answer(w, CMD_TCP_RCV, block, 2 + got);
 }
 
 /* TCP_CLOSE sends what a partial send left until deadline (host ms); TCP_ABORT resets. */
@@ -1026,6 +1079,7 @@ void archSmxWifiWrite(void* esp, UInt8 value, UInt32 emuMs)
         w->part = PART_IDLE;
     }
     w->partMs = emuMs;
+    w->emuMs = emuMs;
     switch (w->part) {
     case PART_IDLE:
         w->cmd = value;
@@ -1062,17 +1116,21 @@ void archSmxWifiWrite(void* esp, UInt8 value, UInt32 emuMs)
     }
 }
 
-void archSmxWifiPoll(void* esp)
+void archSmxWifiPoll(void* esp, UInt32 emuMs)
 {
     SmxWifi* w = esp;
     int pos = 0, n;
 
+    w->emuMs = emuMs;
     flushSends(w);
     if (w->pending == CMD_TCP_OPEN) {
         completeConnect(w);
     }
     else if (w->pending != 0) {
         completeLookup(w);
+    }
+    if (w->pending != 0) {
+        pace(w);
     }
     while (pos < w->queueLen && w->pending == 0) {
         n = w->queue[pos + 1] << 8 | w->queue[pos + 2];

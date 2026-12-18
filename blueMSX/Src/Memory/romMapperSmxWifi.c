@@ -107,7 +107,7 @@ static UInt8 readIo(RomMapperSmxWifi* rm, UInt16 port)
     /* Polled once per emulated millisecond at most: programs read the status in a tight loop. */
     if (rm->rd == rm->wr && rm->pollMs != emulatedMs()) {
         rm->pollMs = emulatedMs();
-        archSmxWifiPoll(rm->esp);
+        archSmxWifiPoll(rm->esp, rm->pollMs);
     }
     value = status(rm);
     rm->underrun = 0;
