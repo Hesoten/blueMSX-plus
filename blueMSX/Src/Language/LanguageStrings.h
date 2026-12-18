@@ -271,6 +271,7 @@ typedef struct {
     char* menuVideoInBitmap;
     
     char* menuEthInterface;
+    char* menuEthAcceptOthers;
 
     char* menuHelpHelp;
     char* menuHelpAbout;
@@ -457,6 +458,7 @@ typedef struct {
     char* dlgPhysDriveInUse;
     char* dlgPhysDriveFailed;
     char* infoRewindNoMedium;
+    char* infoRewindNoNetwork;
 
     char* dlgAboutTitle;
 

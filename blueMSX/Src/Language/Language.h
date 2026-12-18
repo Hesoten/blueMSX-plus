@@ -297,6 +297,7 @@ char* langMenuVideoInSource();
 char* langMenuVideoInBitmap();
 
 char* langMenuEthInterface();
+char* langMenuEthAcceptOthers();
 
 char* langMenuHelpHelp();
 char* langMenuHelpAbout();
@@ -482,6 +483,7 @@ char* langDlgPhysDriveContinue();
 char* langDlgPhysDriveInUse();
 char* langDlgPhysDriveFailed();
 char* langInfoRewindNoMedium();
+char* langInfoRewindNoNetwork();
 
 char* langDlgAboutTitle();
 

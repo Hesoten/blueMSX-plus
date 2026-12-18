@@ -237,6 +237,7 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "SF-7000IPL"))   return ROM_SF7000IPL;
     if (iequals(name, "FMDAS"))        return ROM_FMDAS;
     if (iequals(name, "Obsonet"))      return ROM_OBSONET;
+    if (iequals(name, "SMXWiFi"))      return ROM_SMXWIFI;
     if (iequals(name, "Dumas"))        return ROM_DUMAS;
     if (iequals(name, "NoWind"))       return ROM_NOWIND;
 
@@ -695,6 +696,7 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_FLASHROMSCC: return "Flash-ROM SCC";
     case ROM_MEGAFLSHSCCPLUS_SD: return "MegaFlashROM SCC+ SD";
     case ROM_OBSONET:     return langRomTypeObsonet();
+    case ROM_SMXWIFI:     return "SM-X WiFi";
     case ROM_DUMAS:       return langRomTypeDumas();
     case ROM_NOWIND:      return langRomTypeNoWind();
     case ROM_KONAMI4:     return langRomTypeKonami();
@@ -886,6 +888,7 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_V9968CART:   return "V9968CART";
     case ROM_FLASHROMSCC: return "FLASHROMSCC";
     case ROM_OBSONET:     return "OBSONET";
+    case ROM_SMXWIFI:     return "SMXWIFI";
     case ROM_DUMAS:       return "DUMAS";
     case ROM_NOWIND:      return "NOWIND";
     case ROM_KONAMI4:     return "KONAMI";
@@ -1118,6 +1121,7 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_NEO16:       return 1;
     case ROM_YAMANOOTO:   return 1;
     case ROM_ROOKIEDRIVE: return 1;
+    case ROM_SMXWIFI:     return 1;
     case ROM_Y8960:       return 1;
     case ROM_FLASHROMSCC: return 1;
     case ROM_OBSONET:     return 1;

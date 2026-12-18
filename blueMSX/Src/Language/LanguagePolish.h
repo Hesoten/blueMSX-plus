@@ -272,6 +272,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Plik bitmapy";                        
     
     ls->menuEthInterface        = "Ethernet Interface"; // New in 2.6
+    ls->menuEthAcceptOthers     = "Akceptuj połączenia z innych urządzeń";
 
     ls->menuHelpHelp            = "Tematy pomocy";
     ls->menuHelpAbout           = "O blueMSX+...";
@@ -460,6 +461,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Dysk jest używany przez system Windows lub inny program. Zamknij pliki i okna, które z niego korzystają, i spróbuj ponownie.";
     ls->dlgPhysDriveFailed      = "Nie można otworzyć dysku.";
     ls->infoRewindNoMedium      = "Przewijanie wstecz nie jest dostępne, gdy włożony jest dysk fizyczny lub gdy zmiany wprowadzone przez MSX w folderze nie zostały jeszcze w nim zapisane.";
+    ls->infoRewindNoNetwork     = "Przewijanie wstecz nie jest dostępne podczas korzystania z sieci ani tuż po nim.";
 
     ls->dlgAboutTitle           = "blueMSX+ - O programie";
 

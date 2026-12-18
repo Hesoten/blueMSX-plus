@@ -272,6 +272,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "位图文件";                        
     
     ls->menuEthInterface        = "Ethernet"; 
+    ls->menuEthAcceptOthers     = "接受来自其他设备的连接";
 
     ls->menuHelpHelp            = "帮助主题";
     ls->menuHelpAbout           = "关于 blueMSX+";
@@ -460,6 +461,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "该驱动器正被 Windows 或其他程序使用。请关闭正在使用它的文件和窗口，然后重试。";
     ls->dlgPhysDriveFailed      = "无法打开该驱动器。";
     ls->infoRewindNoMedium      = "已插入物理驱动器时，或 MSX 对目录的更改尚未写入时，无法回退模拟。";
+    ls->infoRewindNoNetwork     = "正在使用网络时或刚使用网络后，无法回退模拟。";
 
     ls->dlgAboutTitle           = "blueMSX+ - 关于";
 

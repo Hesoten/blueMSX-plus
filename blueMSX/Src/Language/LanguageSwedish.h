@@ -272,6 +272,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bitmap fil";
     
     ls->menuEthInterface        = "Nätverksanslutning"; 
+    ls->menuEthAcceptOthers     = "Acceptera anslutningar från andra enheter";
 
     ls->menuHelpHelp            = "Hjälp";
     ls->menuHelpAbout           = "Om blueMSX+";
@@ -461,6 +462,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Enheten används av Windows eller ett annat program. Stäng de filer och fönster som använder den och försök igen.";
     ls->dlgPhysDriveFailed      = "Enheten kunde inte öppnas.";
     ls->infoRewindNoMedium      = "Tillbakaspolning är inte tillgänglig medan en fysisk enhet är insatt, eller medan ändringar som MSX har gjort i en mapp ännu inte har skrivits till den.";
+    ls->infoRewindNoNetwork     = "Tillbakaspolning är inte tillgänglig medan nätverket används eller strax efter att det har använts.";
     
     ls->dlgAboutTitle           = "blueMSX+ - Information";
 

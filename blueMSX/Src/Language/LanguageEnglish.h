@@ -272,6 +272,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bitmap File";
     
     ls->menuEthInterface        = "Ethernet Interface"; 
+    ls->menuEthAcceptOthers     = "Accept Connections from Other Devices";
 
     ls->menuHelpHelp            = "Help Topics";
     ls->menuHelpAbout           = "About blueMSX+";
@@ -462,6 +463,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "The drive is in use by Windows or another program. Close the files and windows that use it and try again.";
     ls->dlgPhysDriveFailed      = "The drive could not be opened.";
     ls->infoRewindNoMedium      = "Rewind is not available while a physical drive is inserted, or while changes the MSX made to a directory are not yet written to it.";
+    ls->infoRewindNoNetwork     = "Rewind is not available while the network is in use or right after it was used.";
 
     ls->dlgAboutTitle           = "blueMSX+ - About";
 

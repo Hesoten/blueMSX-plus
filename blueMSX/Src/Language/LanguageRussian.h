@@ -272,6 +272,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Файл Bitmap";
     
     ls->menuEthInterface        = "Сетевой интерфейс"; 
+    ls->menuEthAcceptOthers     = "Принимать подключения с других устройств";
 
     ls->menuHelpHelp            = "Помощь";
     ls->menuHelpAbout           = "О blueMSX+";
@@ -460,6 +461,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Диск используется Windows или другой программой. Закройте файлы и окна, которые его используют, и повторите попытку.";
     ls->dlgPhysDriveFailed      = "Не удалось открыть диск.";
     ls->infoRewindNoMedium      = "Перемотка назад недоступна, пока вставлен физический диск или пока изменения, сделанные MSX в папке, ещё не записаны в неё.";
+    ls->infoRewindNoNetwork     = "Перемотка назад недоступна, пока используется сеть, и сразу после её использования.";
 
     ls->dlgAboutTitle           = "blueMSX+ - О blueMSX+";
 

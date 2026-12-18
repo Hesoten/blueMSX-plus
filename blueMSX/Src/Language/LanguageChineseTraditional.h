@@ -272,6 +272,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "點陣圖檔";                        
     
     ls->menuEthInterface        = "Ethernet"; 
+    ls->menuEthAcceptOthers     = "接受來自其他裝置的連線";
 
     ls->menuHelpHelp            = "說明主題";
     ls->menuHelpAbout           = "關於 blueMSX+";
@@ -460,6 +461,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "該磁碟機正由 Windows 或其他程式使用。請關閉正在使用它的檔案與視窗，然後再試一次。";
     ls->dlgPhysDriveFailed      = "無法開啟該磁碟機。";
     ls->infoRewindNoMedium      = "已插入實體磁碟機時，或 MSX 對目錄的變更尚未寫入時，無法回退模擬。";
+    ls->infoRewindNoNetwork     = "正在使用網路時或剛使用網路後，無法回退模擬。";
 
     ls->dlgAboutTitle           = "blueMSX+ - 關於";
 

@@ -489,6 +489,7 @@ char* langMenuVideoInSource() { return ls->menuVideoInSource; }
 char* langMenuVideoInBitmap() { return ls->menuVideoInBitmap; }
     
 char* langMenuEthInterface() { return ls->menuEthInterface; }
+char* langMenuEthAcceptOthers() { return ls->menuEthAcceptOthers; }
 
 char* langMenuHelpHelp() { return ls->menuHelpHelp; }
 char* langMenuHelpAbout() { return ls->menuHelpAbout; }
@@ -674,6 +675,7 @@ char* langDlgPhysDriveContinue() { return ls->dlgPhysDriveContinue; }
 char* langDlgPhysDriveInUse() { return ls->dlgPhysDriveInUse; }
 char* langDlgPhysDriveFailed() { return ls->dlgPhysDriveFailed; }
 char* langInfoRewindNoMedium() { return ls->infoRewindNoMedium; }
+char* langInfoRewindNoNetwork() { return ls->infoRewindNoNetwork; }
 
 char* langDlgAboutTitle() { return ls->dlgAboutTitle; }
 

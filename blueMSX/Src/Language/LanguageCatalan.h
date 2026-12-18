@@ -272,6 +272,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Fitxer de mapa de bits";
     
     ls->menuEthInterface        = "Interfície Ethernet"; 
+    ls->menuEthAcceptOthers     = "Accepta connexions d'altres dispositius";
 
     ls->menuHelpHelp            = "Temes d'ajuda";
     ls->menuHelpAbout           = "Al voltant de blueMSX+";
@@ -460,6 +461,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Windows o un altre programa està fent servir la unitat. Tanqueu els fitxers i les finestres que la fan servir i torneu-ho a provar.";
     ls->dlgPhysDriveFailed      = "No s'ha pogut obrir la unitat.";
     ls->infoRewindNoMedium      = "No es pot rebobinar mentre hi ha inserida una unitat física o mentre els canvis que l'MSX ha fet en un directori encara no s'hi han escrit.";
+    ls->infoRewindNoNetwork     = "No es pot rebobinar mentre s'utilitza la xarxa o just després d'haver-la utilitzat.";
 
     ls->dlgAboutTitle           = "blueMSX+ - Al voltant de";
 

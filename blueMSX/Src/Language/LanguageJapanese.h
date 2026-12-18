@@ -274,6 +274,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "ビットマップファイル";
     
     ls->menuEthInterface        = "イーサネット インターフェース"; 
+    ls->menuEthAcceptOthers     = "他の機器からの接続を受け付ける";
 
     ls->menuHelpHelp            = "ヘルプ目次";
     ls->menuHelpAbout           = "blueMSX+ について";
@@ -464,6 +465,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "ドライブは Windows または他のプログラムが使用中です。使用しているファイルやウィンドウを閉じてから、もう一度お試しください。";
     ls->dlgPhysDriveFailed      = "ドライブを開けませんでした。";
     ls->infoRewindNoMedium      = "物理ドライブの挿入中、または MSX がディレクトリに加えた変更をまだ反映していない間は巻き戻し再生を使えません。";
+    ls->infoRewindNoNetwork     = "ネットワークで通信している間、または通信した直後は巻き戻し再生を使えません。";
 
     ls->dlgAboutTitle           = "blueMSX+ について";
 

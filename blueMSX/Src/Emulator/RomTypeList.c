@@ -137,6 +137,7 @@ static const RomTypeMapper mapperList[] = {
 
     { ROM_OBSONET,               ROMCAT_NETWORK       },
     { ROM_YAMAHANET,             ROMCAT_NETWORK       },
+    { ROM_SMXWIFI,               ROMCAT_NETWORK       },
 
     { ROM_FMDAS,                 ROMCAT_KANJI         },
     { ROM_KANJI,                 ROMCAT_KANJI         },
@@ -235,6 +236,8 @@ static const RomTypeCart cartList[] = {
     { SRAM_WAVESCSI256,          CARTNAME_WAVESCSI256,        ROMCAT_STORAGE,    0 },
     { SRAM_WAVESCSI512,          CARTNAME_WAVESCSI512,        ROMCAT_STORAGE,    0 },
     { SRAM_WAVESCSI1MB,          CARTNAME_WAVESCSI1MB,        ROMCAT_STORAGE,    0 },
+
+    { ROM_SMXWIFI,               CARTNAME_SMXWIFI,            ROMCAT_NETWORK,    0 },
 
     { ROM_GAMEREADER,            CARTNAME_GAMEREADER,         ROMCAT_OTHER,      0 },
     { ROM_GFX9000,               CARTNAME_GFX9000,            ROMCAT_OTHER,      0 },
@@ -362,6 +365,9 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
     }
     else if (romType == ROM_MSXAUDIO) {
         builtIn = machineHasRomType(machineName, ROM_MSXAUDIODEV) || machineHasRomType(machineName, ROM_MSXAUDIO);
+    }
+    else if (romType == ROM_SMXWIFI) {
+        builtIn = 0;
     }
     else {
         return CART_TWIN_NONE;

@@ -274,6 +274,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bittikarttatiedosto";
     
     ls->menuEthInterface        = "Verkkokortti"; 
+    ls->menuEthAcceptOthers     = "Hyväksy yhteydet muista laitteista";
 
     ls->menuHelpHelp            = "Ohjeen aiheet";
     ls->menuHelpAbout           = "Tietoja blueMSX+:stä";
@@ -461,6 +462,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Asema on Windowsin tai toisen ohjelman käytössä. Sulje sitä käyttävät tiedostot ja ikkunat ja yritä uudelleen.";
     ls->dlgPhysDriveFailed      = "Asemaa ei voitu avata.";
     ls->infoRewindNoMedium      = "Taaksepäin suoritus ei ole käytettävissä, kun asetettuna on fyysinen asema tai kun MSX:n hakemistoon tekemiä muutoksia ei ole vielä kirjoitettu siihen.";
+    ls->infoRewindNoNetwork     = "Taaksepäin suoritus ei ole käytettävissä, kun verkkoa käytetään tai heti sen käytön jälkeen.";
 
     ls->dlgAboutTitle           = "Tietoja blueMSX+:stä";
 

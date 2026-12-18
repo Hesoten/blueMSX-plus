@@ -272,6 +272,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->menuVideoInBitmap        = "Bitmap-File";                        
     
     ls->menuEthInterface         = "Ethernet"; // New in 2.6
+    ls->menuEthAcceptOthers      = "Verbindungen von anderen Geräten annehmen";
 
     ls->menuHelpHelp             = "Hilfethemen";
     ls->menuHelpAbout            = "Über blueMSX+";
@@ -460,6 +461,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Das Laufwerk wird von Windows oder einem anderen Programm verwendet. Schließen Sie die Dateien und Fenster, die es verwenden, und versuchen Sie es erneut.";
     ls->dlgPhysDriveFailed      = "Das Laufwerk konnte nicht geöffnet werden.";
     ls->infoRewindNoMedium      = "Zurückspulen ist nicht verfügbar, solange ein physisches Laufwerk eingefügt ist oder Änderungen des MSX an einem Directory noch nicht in das Directory geschrieben sind.";
+    ls->infoRewindNoNetwork     = "Zurückspulen ist nicht verfügbar, während das Netzwerk verwendet wird oder kurz danach.";
 
     ls->dlgAboutTitle            = "Über blueMSX+";
 

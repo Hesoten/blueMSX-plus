@@ -272,6 +272,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->menuVideoChipAutodetect = "Detecção automática"; 
     
     ls->menuEthInterface        = "Ethernet"; 
+    ls->menuEthAcceptOthers     = "Aceitar conexões de outros dispositivos";
 
     ls->menuHelpHelp            = "Tópicos Ajuda";
     ls->menuHelpAbout           = "Sobre o blueMSX+";
@@ -460,6 +461,7 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "A unidade está em uso pelo Windows ou por outro programa. Feche os arquivos e as janelas que a utilizam e tente novamente.";
     ls->dlgPhysDriveFailed      = "Não foi possível abrir a unidade.";
     ls->infoRewindNoMedium      = "Não é possível rebobinar enquanto uma unidade física estiver inserida, ou enquanto as alterações feitas pelo MSX em um diretório ainda não tiverem sido gravadas nele.";
+    ls->infoRewindNoNetwork     = "Não é possível rebobinar enquanto a rede estiver em uso ou logo após o seu uso.";
 
     ls->dlgAboutTitle           = "blueMSX+ - Sobre";
 

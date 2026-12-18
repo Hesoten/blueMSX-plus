@@ -273,6 +273,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->menuVideoInBitmap               = "Bitmap come ingresso video...";
 
     ls->menuEthInterface                = "Interfaccia di rete";                                   
+    ls->menuEthAcceptOthers             = "Accetta connessioni da altri dispositivi";
 
     ls->menuHelpHelp                    = "Guida in linea...";
     ls->menuHelpAbout                   = "Informazioni su blueMSX+...";
@@ -461,6 +462,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "L'unità è in uso da parte di Windows o di un altro programma. Chiudi i file e le finestre che la usano e riprova.";
     ls->dlgPhysDriveFailed      = "Impossibile aprire l'unità.";
     ls->infoRewindNoMedium      = "La riproduzione a ritroso non è disponibile mentre è inserita un'unità fisica o mentre le modifiche apportate dall'MSX a una cartella non vi sono ancora state scritte.";
+    ls->infoRewindNoNetwork     = "La riproduzione a ritroso non è disponibile mentre la rete è in uso o subito dopo averla usata.";
 
     ls->dlgAboutTitle                   = "blueMSX+ - Informazioni";
 

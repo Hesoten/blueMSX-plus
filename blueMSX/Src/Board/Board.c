@@ -61,6 +61,7 @@
 #include "FileHistory.h"
 #include "Utf8Conv.h"
 #include "ArchTimer.h"
+#include "ArchThread.h"
 
 #ifndef _WIN32
 /* Non-Windows: paths are already UTF-8, so just copy. */
@@ -1149,9 +1150,53 @@ static void rewindForgetAll(void)
     keyMatrixInputForgetDone();
 }
 
+typedef struct {
+    BoardRewindBlocker blocker;
+    void* ref;
+} RewindBlocker;
+
+/* Published as one pointer, so another thread sees the function with its ref or nothing. */
+static RewindBlocker rewindBlockerSet;
+static RewindBlocker* volatile rewindBlocker;
+
+void boardSetRewindBlocker(BoardRewindBlocker blocker, void* ref)
+{
+    rewindBlocker = NULL;
+    archMemoryBarrier();
+    if (blocker != NULL) {
+        rewindBlockerSet.blocker = blocker;
+        rewindBlockerSet.ref = ref;
+        archMemoryBarrier();
+        rewindBlocker = &rewindBlockerSet;
+    }
+}
+
+/* Written on the emulation thread only. Kept when the device that sent is removed. */
+static int hostUsed;
+
+void boardNoteHostUse(void)
+{
+    hostUsed = 1;
+}
+
+/* withUsed: also refuse after host traffic since the last call with forget. */
+static int rewindRefusal(int withUsed, int forget)
+{
+    RewindBlocker* set = rewindBlocker;
+    int network = set != NULL && set->blocker(set->ref);
+
+    if (withUsed) {
+        network |= hostUsed;
+        if (forget) {
+            hostUsed = 0;
+        }
+    }
+    return diskHasHostMedium() ? BOARD_SNAPSHOT_HOST_MEDIUM : network ? BOARD_SNAPSHOT_HOST_NETWORK : 0;
+}
+
 int boardRewindBlocked(void)
 {
-    return diskHasHostMedium() ? BOARD_SNAPSHOT_HOST_MEDIUM : 0;
+    return rewindRefusal(1, 0);
 }
 
 static void onStateSync(void* ref, UInt32 time)
@@ -1160,7 +1205,7 @@ static void onStateSync(void* ref, UInt32 time)
         return;
     }
     /* Host state that cannot be taken back with the MSX leaves nothing to rewind to. */
-    if (enableSnapshots && boardRewindBlocked()) {
+    if (enableSnapshots && rewindRefusal(1, 1)) {
         rewindForgetAll();
     }
     else if (enableSnapshots && !snapshotTooSoon()) {
@@ -1607,7 +1652,7 @@ int boardSnapshotTake(const char* name, Int32 pc)
     if (!snapshotCheckName(name, &name)) {
         return BOARD_SNAPSHOT_BAD_NAME;
     }
-    if ((refused = boardRewindBlocked()) != 0) {
+    if ((refused = rewindRefusal(0, 0)) != 0) {
         return refused;
     }
     snapshot = snapshotFind(name);
@@ -1670,7 +1715,7 @@ int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
         snapshotDrop(snapshot);
         return BOARD_SNAPSHOT_NONE;
     }
-    if ((refused = boardRewindBlocked()) != 0) {
+    if ((refused = rewindRefusal(0, 0)) != 0) {
         return refused;
     }
     /* First, as the load cannot be refused any more. */
@@ -2068,6 +2113,7 @@ int boardRun(Machine* machine,
         ** run would let boardRewind load a memN this run never saved. */
         ramStateCur   = 0;
         ramStateCount = 0;
+        hostUsed      = 0;
         ramMaxStates  = stateFrequency > 0 ? reverseBufferCnt : 0;
         /* More than the ring uses, so a snapshot never takes a slot from step back. */
         memZipFileSystemCreate(ramMaxStates + BOARD_SNAPSHOT_MAX);

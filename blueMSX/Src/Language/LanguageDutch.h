@@ -272,6 +272,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Afbeedingsbestand";
 
     ls->menuEthInterface        = "Ethernet koppeling";
+    ls->menuEthAcceptOthers     = "Verbindingen van andere apparaten accepteren";
 
     ls->menuHelpHelp            = "Help";
     ls->menuHelpAbout           = "Over blueMSX+";
@@ -460,6 +461,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Het station is in gebruik door Windows of een ander programma. Sluit de bestanden en vensters die het gebruiken en probeer het opnieuw.";
     ls->dlgPhysDriveFailed      = "Het station kon niet worden geopend.";
     ls->infoRewindNoMedium      = "Terugspoelen is niet beschikbaar zolang er een fysiek station is ingevoerd of zolang wijzigingen die de MSX in een map heeft aangebracht nog niet naar die map zijn geschreven.";
+    ls->infoRewindNoNetwork     = "Terugspoelen is niet beschikbaar terwijl het netwerk in gebruik is of vlak nadat het is gebruikt.";
 
     ls->dlgAboutTitle           = "Over blueMSX+";
 

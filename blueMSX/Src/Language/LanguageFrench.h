@@ -272,6 +272,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Fichier Bitmap";                        
     
     ls->menuEthInterface        = "Interface D'Ethernet"; 
+    ls->menuEthAcceptOthers     = "Accepter les connexions d'autres appareils";
 
     ls->menuHelpHelp            = "Rubriques d'aide";
     ls->menuHelpAbout           = "A propos de blueMSX+";
@@ -460,6 +461,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "Le lecteur est utilisé par Windows ou par un autre programme. Fermez les fichiers et les fenêtres qui l'utilisent, puis réessayez.";
     ls->dlgPhysDriveFailed      = "Impossible d'ouvrir le lecteur.";
     ls->infoRewindNoMedium      = "Le rembobinage n'est pas disponible tant qu'un lecteur physique est inséré, ou tant que les modifications faites par le MSX dans un répertoire n'y sont pas encore écrites.";
+    ls->infoRewindNoNetwork     = "Le rembobinage n'est pas disponible pendant l'utilisation du réseau ou juste après.";
 
     ls->dlgAboutTitle           = "blueMSX+ - A propos";
 

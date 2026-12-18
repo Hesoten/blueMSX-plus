@@ -272,6 +272,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "비트맵 파일";                        
     
     ls->menuEthInterface        = "이더넷 인터페이스"; 
+    ls->menuEthAcceptOthers     = "다른 기기의 연결 허용";
 
     ls->menuHelpHelp            = "도움말 항목";
     ls->menuHelpAbout           = "blueMSX+에 대하여";
@@ -460,6 +461,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->dlgPhysDriveInUse       = "드라이브를 Windows 또는 다른 프로그램이 사용 중입니다. 사용 중인 파일과 창을 닫은 다음 다시 시도하십시오.";
     ls->dlgPhysDriveFailed      = "드라이브를 열 수 없습니다.";
     ls->infoRewindNoMedium      = "물리 드라이브가 삽입되어 있거나 MSX가 디렉토리에 만든 변경 내용이 아직 기록되지 않은 동안에는 되감기를 사용할 수 없습니다.";
+    ls->infoRewindNoNetwork     = "네트워크를 사용하는 동안이나 사용한 직후에는 되감기를 사용할 수 없습니다.";
 
     ls->dlgAboutTitle           = "blueMSX+에 대하여";
 

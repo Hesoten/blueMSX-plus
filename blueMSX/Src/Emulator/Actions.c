@@ -1092,20 +1092,23 @@ void actionEmuStep() {
     }
 }
 
-/* A medium in a drive that a rewind cannot take back with the MSX. */
-static ActionRefusal mediumRefusal(void)
+/* A medium in a drive or a network connection that a rewind cannot take back with the MSX. */
+static ActionRefusal hostRefusal(void)
 {
-    if (emulatorGetState() != EMU_STOPPED && boardRewindBlocked()) {
-        return ACTION_REFUSED_HOST_MEDIUM;
-    }
-    return ACTION_OK;
+    int why = emulatorGetState() != EMU_STOPPED ? boardRewindBlocked() : 0;
+
+    return why == BOARD_SNAPSHOT_HOST_MEDIUM  ? ACTION_REFUSED_HOST_MEDIUM :
+           why == BOARD_SNAPSHOT_HOST_NETWORK ? ACTION_REFUSED_HOST_NETWORK : ACTION_OK;
 }
 
-/* True when refused; of the reasons, only a medium in a drive is told in a toast. */
+/* True when refused; of the reasons, only those of the host are told in a toast. */
 static int actionRefused(ActionRefusal why)
 {
     if (why == ACTION_REFUSED_HOST_MEDIUM) {
         archCaptureToastInfo(langInfoRewindNoMedium());
+    }
+    if (why == ACTION_REFUSED_HOST_NETWORK) {
+        archCaptureToastInfo(langInfoRewindNoNetwork());
     }
     return why != ACTION_OK;
 }
@@ -1171,7 +1174,7 @@ static ActionRefusal backStepRefusal(int pending)
     if (videoManagerActivePacesScreen()) {
         return ACTION_REFUSED_PACED;
     }
-    return mediumRefusal();
+    return hostRefusal();
 }
 
 ActionRefusal actionBackStepRefusal(void)
@@ -1194,7 +1197,7 @@ ActionRefusal actionHoldRefusal(int reverse)
     if (!state.properties->emulation.reverseEnable) {
         return ACTION_REFUSED_REWIND_OFF;
     }
-    return mediumRefusal();
+    return hostRefusal();
 }
 
 void actionEmuFrameAdvance(void) {
@@ -1328,7 +1331,7 @@ void actionMaxSpeedRelease() {
 /* Says why when a medium that cannot be taken back with the MSX is in a drive. */
 static int rewindAvailable(void)
 {
-    return !actionRefused(mediumRefusal());
+    return !actionRefused(hostRefusal());
 }
 
 void actionStartPlayReverse()

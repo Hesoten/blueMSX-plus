@@ -219,6 +219,7 @@ enum  {
     ** gave it, since their machine configurations, cartridge history and
     ** save states already store 188. */
     ROM_MAKOTO      = 188,           /* Makoto YM2608 (OPNA) cartridge */
+    ROM_SMXWIFI     = 189,           /* SM-X WiFi (ESP32 UNAPI) cartridge */
     /* The Y8960 cartridge keeps the number that builds released outside
     ** this repository gave it, since their cartridge history and save
     ** states already store 207. */
