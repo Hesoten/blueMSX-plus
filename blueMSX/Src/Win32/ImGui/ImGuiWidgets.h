@@ -353,7 +353,7 @@ void CanvasAspect(const CanvasState& state, int* ax, int* ay);
 ImVec2 CanvasScale(const CanvasState& state, float u);
 
 /* [-] [2x v] [+] [Fit] for a command bar's right end: what sizes the picture, the
-** zoom's menu holding the steps and the option check when given (e.g. colour 0 transparent). */
+** zoom's menu holding the steps and the option check when given (e.g. YS dots transparent). */
 float ZoomControlsWidth();
 void  ZoomControls(const char* id, CanvasState& state, bool* check = NULL, const char* checkLabel = NULL);
 /* [Grid], the last of the bar's left items. */

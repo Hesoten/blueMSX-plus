@@ -1258,10 +1258,16 @@ private:
 
     /* ---- Patterns: a layer's name table and pattern generator ---- */
 
-    /* Colour 0 of layer A lets layer B through where A is in front; else it is the backdrop unless asked to be clear. */
+    /* Colour 0 of layer A lets layer B through where A is in front, so it is always clear. */
+    bool patClear0Forced(const V9990DebugState* s) const
+    {
+        return s->mode == V9990_MODE_P1 && patShown == 0;
+    }
+
+    /* Colour 0 clear on layer A, else when asked; otherwise it is the backdrop. */
     bool patClear0(const V9990DebugState* s) const
     {
-        return transparent0 || (s->mode == V9990_MODE_P1 && patShown == 0);
+        return transparent0 || patClear0Forced(s);
     }
 
     /* The layer's dots and its generator's used rows, read again when VRAM or the layer changed. */
@@ -1498,9 +1504,15 @@ private:
             ui::CommandBarSeparator();
         }
         barToggle("##patnum", UI_ICON_NUMBERS, ts(TS_PAT_NUMBERS), ts(TS_V9_PAT_NUMBERS_TIP), &patNumbers);
+        /* On and unavailable while colour 0 is always clear. */
+        bool forced = patClear0Forced(s), clear0 = forced || transparent0;
+        ImGui::BeginDisabled(forced);
+        barClearToggle("##colour0", ts(forced ? TS_V9_COLOUR0_LAYER_A_TIP : TS_COLOUR0_TRANSPARENT), &clear0);
+        ImGui::EndDisabled();
+        if (!forced) transparent0 = clear0;
         ui::GridToggle(patCv);
         ui::CommandBarRight(ui::ZoomControlsWidth());
-        ui::ZoomControls("zoom", patCv, &transparent0, ts(TS_COLOUR0_TRANSPARENT));
+        ui::ZoomControls("zoom", patCv);
         ui::EndCommandBar();
         ovState = s;
         unsigned ver;
