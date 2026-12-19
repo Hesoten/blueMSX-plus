@@ -1176,6 +1176,33 @@ UInt8 v9990CmdPeekData(V9990Cmd* cmd)
     return (cmd->status & V9990_CMD_TR) ? cmd->data : 0xff;
 }
 
+UInt8 v9990CmdPeekRegister(V9990Cmd* cmd, int reg)
+{
+    switch (reg) {
+    case 32: return (UInt8)cmd->sx;
+    case 33: return (UInt8)(cmd->sx >> 8);
+    case 34: return (UInt8)cmd->sy;
+    case 35: return (UInt8)(cmd->sy >> 8);
+    case 36: return (UInt8)cmd->dx;
+    case 37: return (UInt8)(cmd->dx >> 8);
+    case 38: return (UInt8)cmd->dy;
+    case 39: return (UInt8)(cmd->dy >> 8);
+    case 40: return (UInt8)cmd->nx;
+    case 41: return (UInt8)(cmd->nx >> 8);
+    case 42: return (UInt8)cmd->ny;
+    case 43: return (UInt8)(cmd->ny >> 8);
+    case 44: return cmd->arg;
+    case 45: return cmd->lop;
+    case 46: return (UInt8)cmd->wm;
+    case 47: return (UInt8)(cmd->wm >> 8);
+    case 48: return (UInt8)cmd->fc;
+    case 49: return (UInt8)(cmd->fc >> 8);
+    case 50: return (UInt8)cmd->bc;
+    case 51: return (UInt8)(cmd->bc >> 8);
+    }
+    return 0xff;
+}
+
 static void clearState(V9990Cmd* cmd, UInt32 time)
 {
     UInt8* vram = cmd->vram;

@@ -1752,6 +1752,21 @@ static void powerOn(V9990* v9990)
 
 #define DBG_PALETTE_NAME "Palette"
 
+/* The registers for the views, without syncing the engine. regs[] has R#32-
+** R#51 as last written; the engine moves them as it runs, so they come from it. */
+static void debugRegisters(V9990* v9990, UInt8 out[64])
+{
+    UInt16 borderX = v9990CmdPeekBorderX(v9990->cmd);
+    int i;
+
+    memcpy(out, v9990->regs, 64);
+    for (i = 32; i < R_CMD_OPCODE; i++) {
+        out[i] = v9990CmdPeekRegister(v9990->cmd, i);
+    }
+    out[R_CMD_BORDER_LO] = (UInt8)borderX;
+    out[R_CMD_BORDER_HI] = (UInt8)(borderX >> 8);
+}
+
 /* What a read of P#port would return, without its side effects. The command
 ** engine is not synced, so its bits are as of the last access that synced it. */
 static UInt8 peekPort(V9990* v9990, int port, UInt32 time)
@@ -1780,7 +1795,7 @@ static void getDebugInfo(V9990* v9990, DbgDevice* dbgDevice)
         DBG_IO_WRITE,     DBG_IO_READ,      DBG_IO_READWRITE, DBG_IO_WRITE
     };
     UInt32 time = boardSystemTime();
-    UInt16 borderX = v9990CmdPeekBorderX(v9990->cmd);
+    UInt8 regs[64];
     UInt8 palette[64 * 3];
     DbgRegisterBank* regBank;
     DbgIoPorts* ioPorts;
@@ -1793,15 +1808,13 @@ static void getDebugInfo(V9990* v9990, DbgDevice* dbgDevice)
     }
     dbgDeviceAddMemoryBlock(dbgDevice, DBG_PALETTE_NAME, 0, 0, sizeof(palette), palette);
 
+    debugRegisters(v9990, regs);
     regBank = dbgDeviceAddRegisterBank(dbgDevice, langDbgRegs(), 64);
     for (i = 0; i < 64; i++) {
         char name[8];
-        UInt8 value = v9990->regs[i];
 
-        if (i == R_CMD_BORDER_LO) value = (UInt8)borderX;
-        if (i == R_CMD_BORDER_HI) value = (UInt8)(borderX >> 8);
         sprintf(name, "R%d", i);
-        dbgRegisterBankAddRegister(regBank, i, name, 8, value);
+        dbgRegisterBankAddRegister(regBank, i, name, 8, regs[i]);
     }
 
     ioPorts = dbgDeviceAddIoPorts(dbgDevice, "V9990", 16);
@@ -1865,7 +1878,6 @@ int v9990DebugCapture(int index, V9990DebugState* out)
 {
     V9990* v9990 = index == 0 ? theV9990 : NULL;
     UInt32 time = boardSystemTime();
-    UInt16 borderX;
     int pic;
     int i;
 
@@ -1879,7 +1891,6 @@ int v9990DebugCapture(int index, V9990DebugState* out)
         time = v9990->frameStartTime + v9990->lineZero +
                v9990->renderLine * v9990->lineTicks + commitTicks(v9990);
     }
-    borderX = v9990CmdPeekBorderX(v9990->cmd);
     pic = v9990->picValid && v9990->picMode == v9990->mode;
 
     out->valid       = 1;
@@ -1899,13 +1910,11 @@ int v9990DebugCapture(int index, V9990DebugState* out)
     out->scrollAYHi  = v9990->latchScrollAYHi;
     out->scrollBYHi  = v9990->latchScrollBYHi;
 
-    memcpy(out->regs, v9990->regs, sizeof(out->regs));
+    debugRegisters(v9990, out->regs);
     out->liveR13 = v9990->regs[R_PALETTE_CTRL];
     if (pic) {
         out->regs[R_PALETTE_CTRL] = v9990->picR13;
     }
-    out->regs[R_CMD_BORDER_LO] = (UInt8)borderX;
-    out->regs[R_CMD_BORDER_HI] = (UInt8)(borderX >> 8);
     for (i = 0; i < 16; i++) {
         out->ports[i] = peekPort(v9990, i, time);
     }
