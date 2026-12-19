@@ -238,8 +238,25 @@ static char* DpySizeFormat[2][2]  = { { "%d", "%.2X" }, { "%d", "%.4X" } };
 
 #define CHEAT_TIMER_ID 29
 
+#define CHEAT_DESCRIPTION_SIZE 128
+
+/* Copies a UTF-8 description, cut to fit without splitting a character. */
+static void copyDescription(char* dst, const char* src)
+{
+    size_t n = strlen(src);
+
+    if (n > CHEAT_DESCRIPTION_SIZE - 1) {
+        n = CHEAT_DESCRIPTION_SIZE - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xc0) == 0x80) {
+            n--;
+        }
+    }
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
 struct CheatInfo {
-    char description[128];
+    char description[CHEAT_DESCRIPTION_SIZE];
     UInt32      address;
     Int32       value;
     DataSize    dataSize;
@@ -247,8 +264,7 @@ struct CheatInfo {
     bool        enabled;
 
     CheatInfo(const char* d, UInt32 a, Int32 v, DataSize ds, DisplayType dt, bool e) : address(a), value(v), dataSize(ds), displayType(dt), enabled(e) {
-        strncpy(description, d, sizeof(description));
-        description[sizeof(description) - 1] = 0;
+        copyDescription(description, d);
     }
 };
 
@@ -1204,7 +1220,10 @@ static bool loadCheatFile(const char* filename)
             desc++;
         }
 
-        addCheat(desc, address, value, (DataSize)dataSize, (DisplayType)displayType, false);
+        /* Files written by older versions hold descriptions in the ANSI code page. */
+        char utf8[3 * 1024];
+        AnyToUtf8(desc, utf8, sizeof(utf8));
+        addCheat(utf8, address, value, (DataSize)dataSize, (DisplayType)displayType, false);
     }
 
     fclose(f);
@@ -1505,8 +1524,11 @@ static INT_PTR CALLBACK cheatDialogProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
             break;
 
         case IDC_DESCRIPTIONEDIT:
-            GetWindowText(GetDlgItem(hDlg, IDC_DESCRIPTIONEDIT), ci->description, sizeof(ci->description) - 1);
-            ci->description[sizeof(ci->description) - 1] = 0;
+            {
+                char text[3 * 1024];
+                GetWindowTextU(GetDlgItem(hDlg, IDC_DESCRIPTIONEDIT), text, sizeof(text));
+                copyDescription(ci->description, text);
+            }
         }
 
         switch (LOWORD(wParam)) {
