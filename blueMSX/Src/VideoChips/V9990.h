@@ -100,7 +100,7 @@ typedef struct {
     int    displayOn;
     UInt8  scrollAYHi;      /* R#18, which latches at frame start */
     UInt8  scrollBYHi;      /* R#22, which latches at frame start too */
-    UInt8  regs[64];        /* R#53/R#54 hold the command border X */
+    UInt8  regs[64];        /* R#32-R#51 as the command engine holds them; R#53/R#54 the border X */
     UInt8  liveR13;         /* R#13 now; regs[13] and palette are as the last displayed line drew them, when known */
     UInt8  ports[16];       /* what P#0-P#F reads would return */
     UInt8  palette[256];    /* 64 x R (bit 7 YS), G, B, unused */

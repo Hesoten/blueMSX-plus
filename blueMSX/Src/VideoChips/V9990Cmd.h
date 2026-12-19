@@ -78,10 +78,12 @@ void      v9990CmdWriteData(V9990Cmd* cmd, UInt8 value, UInt32 time);
 UInt8     v9990CmdReadData(V9990Cmd* cmd, UInt32 time);
 
 /* The engine as of its last sync, for the debugger: these change nothing.
-** PeekData is the byte P#2 would return. */
+** PeekData is the byte P#2 would return. PeekRegister is R#32-R#51 as
+** the engine holds them, moved by the commands it ran. */
 UInt8     v9990CmdPeekStatus(V9990Cmd* cmd);
 UInt16    v9990CmdPeekBorderX(V9990Cmd* cmd);
 UInt8     v9990CmdPeekData(V9990Cmd* cmd);
+UInt8     v9990CmdPeekRegister(V9990Cmd* cmd, int reg);
 
 void      v9990CmdSaveState(V9990Cmd* cmd);
 void      v9990CmdLoadState(V9990Cmd* cmd, UInt32 time);
