@@ -2084,8 +2084,8 @@ CanvasHit Canvas(const char* id, ImTextureID tex, int w, int h, CanvasState& sta
         xf.gutterMax = ImVec2(gw > 0 ? p0.x - Px(2) : p0.x, p1.y);
 
         /* The parts' screen rects within the view; the whole image without parts. */
-        int np = state.partCount > 0 ? ImMin(state.partCount, 2) : 1;
-        ImVec2 pa[2] = { va, va }, pb[2] = { vb, vb }, po[2] = { p0, p0 };
+        int np = state.partCount > 0 ? ImMin(state.partCount, CanvasState::MAX_PARTS) : 1;
+        ImVec2 pa[CanvasState::MAX_PARTS] = { va }, pb[CanvasState::MAX_PARTS] = { vb }, po[CanvasState::MAX_PARTS] = { p0 };
         for (int i = 0; i < np && state.partCount > 0; i++) {
             const CanvasState::Part& q = state.parts[i];
             po[i] = xf.toScreen(q.x0, q.y0);

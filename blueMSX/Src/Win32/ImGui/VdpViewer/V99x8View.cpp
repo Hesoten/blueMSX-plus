@@ -2903,7 +2903,7 @@ private:
         ui::ZoomControls("zoom", cv);
     }
 
-    /* [Colour 0 transparent] on the Patterns tab, before the grid. */
+    /* [Colour 0 transparent] on the Patterns and Bitmap tabs, before the grid. */
     void colour0Toggle()
     {
         barClearToggle("##colour0", ts(TS_COLOUR0_TRANSPARENT), &transparent0);
@@ -7168,17 +7168,18 @@ private:
         if (ui::IconButton("##pgrid", UI_ICON_PAGES_GRID, ts(TS_LAYOUT_TILES), ts(TS_LAYOUT_TILES_TIP), layout == 0)) layout = 0;
         ui::CommandBarItem(ui::IconButtonWidth("", ts(TS_LAYOUT_COLUMN)), ui::Px(24));
         if (ui::PixelIconButton("##pcol", ui::UI_ART_FILM, ui::DECOR_NONE, ts(TS_LAYOUT_COLUMN_TIP), layout == 1, ImVec2(28, 24), ts(TS_LAYOUT_COLUMN))) layout = 1;
+        colour0Toggle();
         ui::GridToggle(bitmapCv);
         zoomGroup(bitmapCv);
         ui::EndCommandBar();
         ovReadGroup = refG;
-        bitmapCv.checker = false;
+        bitmapCv.checker = transparent0;
         ovState = s;
         ovReadMode = rm;
 
         UInt32 size = vramSize(s);
         const VdpLayout& vl = br.vl;
-        VdpBitmapOptions o = { rm, -1, 256, 0, VDP_COLOR0_AUTO, false, false };
+        VdpBitmapOptions o = { rm, -1, 256, 0, color0(), false, false };
         grid.pages = vdpBitmapPageCount(s, rm);
         grid.tileW = vdpBitmapWidth(rm);
         grid.tileH = 256;
@@ -7186,9 +7187,17 @@ private:
         int ax, ay;
         ui::CanvasAspect(bitmapCv, &ax, &ay);
         grid.cols  = layout == 0 ? bestColumns(grid.pages, grid.tileW, 8, ax, ay) : 1;
+        /* Tiles: the checker and grid on the pages, not in the gaps between them. */
+        bool tiled = grid.gap > 0 && grid.pages <= ui::CanvasState::MAX_PARTS;
+        bitmapCv.partCount = tiled ? grid.pages : 0;
+        for (int p = 0; tiled && p < grid.pages; p++) {
+            int ox, oy;
+            grid.origin(p, &ox, &oy);
+            bitmapCv.parts[p] = { (float)ox, (float)oy, (float)(ox + grid.tileW), (float)(oy + grid.tileH), 1 };
+        }
         char key[64];
-        snprintf(key, sizeof(key), "v%d/%u/%d/%d/%d/%02X%02X/%08X", rm, size, grid.cols, grid.gap, refG, vl.regs[7], vl.regs[8] & 0x20,
-                 palHash(vl.rgb));
+        snprintf(key, sizeof(key), "v%d/%u/%d/%d/%d/%02X%02X/%08X/%d", rm, size, grid.cols, grid.gap, refG, vl.regs[7], vl.regs[8] & 0x20,
+                 palHash(vl.rgb), o.color0);
         bool decoded = bitmapPic.needsDecode(key);
         if (decoded) {
             if (grid.cols == 1 && grid.gap == 0) {

@@ -322,7 +322,8 @@ struct CanvasState {
     /* A picture composed of parts, in image px, stepX image px a dot across: the checker
     ** and the grid go on them only. None: on the whole image. */
     struct Part { float x0, y0, x1, y1; int stepX; };
-    Part   parts[2] = {};
+    static const int MAX_PARTS = 8;   /* a 256K V9968's eight SCREEN 5 pages */
+    Part   parts[MAX_PARTS] = {};
     int    partCount = 0;
 };
 
