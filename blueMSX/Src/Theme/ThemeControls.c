@@ -907,26 +907,57 @@ void activeTextDestroy(ActiveText* activeText)
     free(activeText);
 }
 
+static int activeTextHasGlyph(ActiveText* activeText, char code)
+{
+    int index = (UInt8)code - activeText->startChar;
+
+    return index >= 0 && index < activeText->charCount;
+}
+
+int activeTextCanDraw(ActiveText* activeText, const char* string)
+{
+    char codes[ACTIVE_TEXT_MAX_COLS + 1];
+    int i;
+
+    if (activeText->nativeText) {
+        return 1;
+    }
+    if (!archTextToFontCodes(string, codes, activeText->size + 1)) {
+        return 0;
+    }
+    for (i = 0; codes[i] != 0; i++) {
+        if (!activeTextHasGlyph(activeText, codes[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int activeTextSetText(ActiveText* activeText, const char* string)
 {
     char tmpString[ACTIVE_TEXT_MAX_COLS];
+    char codes[ACTIVE_TEXT_MAX_COLS + 1];
     int count;
+    int i;
 
     if (activeText->nativeText) {
         return activeNativeTextSetText(activeText->nativeText, string);
     }
-    
-    count = (int)strlen(string);
-    if (count > activeText->size) {
-        count = activeText->size;
+
+    archTextToFontCodes(string, codes, activeText->size + 1);
+    count = (int)strlen(codes);
+    for (i = 0; i < count; i++) {
+        if (!activeTextHasGlyph(activeText, codes[i])) {
+            codes[i] = activeTextHasGlyph(activeText, '?') ? '?' : (char)activeText->startChar;
+        }
     }
 
     memset(tmpString, 32, activeText->size);
     if (activeText->right) {
-        memcpy(tmpString + activeText->size - count, string, count);
+        memcpy(tmpString + activeText->size - count, codes, count);
     }
     else {
-        memcpy(tmpString, string, count);
+        memcpy(tmpString, codes, count);
     }
 
     if (memcmp(activeText->string, tmpString, activeText->size)) {

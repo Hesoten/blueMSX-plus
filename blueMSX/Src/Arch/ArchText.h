@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -34,5 +37,9 @@ ArchText* archTextCreate(int height, int color, int rightAligned);
 void archTextDestroy(ArchText* text);
 void archTextDraw(ArchText* text, void* dcDest, int xDest, int yDest, 
                   int width, int height, char* string);
+
+/* Converts UTF-8 text to the Windows-1252 codes the theme bitmap fonts use.
+** Returns 0 when a character has no such code; '?' takes its place. */
+int archTextToFontCodes(const char* utf8, char* codes, int size);
 
 #endif

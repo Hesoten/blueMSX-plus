@@ -238,8 +238,25 @@ static char* DpySizeFormat[2][2]  = { { "%d", "%.2X" }, { "%d", "%.4X" } };
 
 #define CHEAT_TIMER_ID 29
 
+#define CHEAT_DESCRIPTION_SIZE 128
+
+/* Copies a UTF-8 description, cut to fit without splitting a character. */
+static void copyDescription(char* dst, const char* src)
+{
+    size_t n = strlen(src);
+
+    if (n > CHEAT_DESCRIPTION_SIZE - 1) {
+        n = CHEAT_DESCRIPTION_SIZE - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xc0) == 0x80) {
+            n--;
+        }
+    }
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
 struct CheatInfo {
-    char description[128];
+    char description[CHEAT_DESCRIPTION_SIZE];
     UInt32      address;
     Int32       value;
     DataSize    dataSize;
@@ -247,8 +264,7 @@ struct CheatInfo {
     bool        enabled;
 
     CheatInfo(const char* d, UInt32 a, Int32 v, DataSize ds, DisplayType dt, bool e) : address(a), value(v), dataSize(ds), displayType(dt), enabled(e) {
-        strncpy(description, d, sizeof(description));
-        description[sizeof(description) - 1] = 0;
+        copyDescription(description, d);
     }
 };
 
@@ -771,7 +787,7 @@ void prepareAndShowAddCheatDialog(HWND hDlg)
             if (ListView_GetItem(hwnd, &lvi)) {
                 int address;
                 if (1 == sscanf(buffer, "%x", &address)) {
-                    CheatInfo ci(Language::newCheat, address, snapshotData.dataNew[address], 
+                    CheatInfo ci(Language::newCheat, address, getData(dataSize, snapshotData.dataNew, address),
                                  dataSize, displayType, true);
                     if (showCheatDialog(&ci)) {
                         addCheat(&ci);
@@ -1076,15 +1092,14 @@ void executeCheats()
         CheatInfo& ci = (*i);
 
         if (ci.enabled) {
-            int size = 1;
+            /* Low byte first; the high byte goes to address + 1, wrapping at 0xffff like getData. */
             UInt8 data[2];
             data[0] = (UInt8)(ci.value & 0xff);
+            data[1] = (UInt8)(ci.value >> 8);
+            DeviceWriteMemoryBlockMemory(memoryBlock, data, ci.address, 1);
             if (ci.dataSize == DATASIZE_16BIT) {
-                size = 2;
-                data[1] = data[0];
-                data[0] = (UInt8)(ci.value >> 8);
+                DeviceWriteMemoryBlockMemory(memoryBlock, data + 1, (ci.address + 1) & 0xffff, 1);
             }
-            DeviceWriteMemoryBlockMemory(memoryBlock, data, ci.address, size);
         }
     }
 }
@@ -1147,7 +1162,7 @@ static bool saveCheatFile(const char* filename)
         fname--;
     }
 
-    fprintf(f, "!cheats v2.0 for blueMSX: %s\n", fname);
+    fprintf(f, "!cheats v2.0 for blueMSX: %s\n", fname + 1);
 
     for (int index = 0; index < 2048; index++) {
         CheatInfo* ci = getCheat(index);
@@ -1204,7 +1219,10 @@ static bool loadCheatFile(const char* filename)
             desc++;
         }
 
-        addCheat(desc, address, value, (DataSize)dataSize, (DisplayType)displayType, false);
+        /* Files written by older versions hold descriptions in the ANSI code page. */
+        char utf8[3 * 1024];
+        AnyToUtf8(desc, utf8, sizeof(utf8));
+        addCheat(utf8, address, value, (DataSize)dataSize, (DisplayType)displayType, false);
     }
 
     fclose(f);
@@ -1467,6 +1485,7 @@ static INT_PTR CALLBACK cheatDialogProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
             setBtCheck(hDlg, IDC_VAL_8BIT,  ci->dataSize == DATASIZE_8BIT);
             setBtCheck(hDlg, IDC_VAL_16BIT, ci->dataSize == DATASIZE_16BIT);
 
+            SetWindowTextU(hDlg, Language::addCheatCaption);
             SetWindowTextU(GetDlgItem(hDlg, IDOK), Language::ok);
             SetWindowTextU(GetDlgItem(hDlg, IDCANCEL), Language::cancel);
             SetWindowTextU(GetDlgItem(hDlg, IDC_DESCRIPTIONTEXT), Language::description);
@@ -1505,8 +1524,11 @@ static INT_PTR CALLBACK cheatDialogProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
             break;
 
         case IDC_DESCRIPTIONEDIT:
-            GetWindowText(GetDlgItem(hDlg, IDC_DESCRIPTIONEDIT), ci->description, sizeof(ci->description) - 1);
-            ci->description[sizeof(ci->description) - 1] = 0;
+            {
+                char text[3 * 1024];
+                GetWindowTextU(GetDlgItem(hDlg, IDC_DESCRIPTIONEDIT), text, sizeof(text));
+                copyDescription(ci->description, text);
+            }
         }
 
         switch (LOWORD(wParam)) {
@@ -1730,6 +1752,7 @@ static INT_PTR CALLBACK trainerProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM 
     switch (iMsg) {
     case WM_INITDIALOG:
         ApplyDarkMode(hDlg);
+        SetWindowTextU(hDlg, Language::trainerCaption);
         if (hBrush == NULL) {
             hBrush = CreateSolidBrush(GetSysColor(COLOR_3DLIGHT));
         }

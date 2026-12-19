@@ -1722,6 +1722,22 @@ void propertiesGetOpllFilterHz(int mode, const SoundChip* chip,
     if (outHpfHz) *outHpfHz = hpf;
 }
 
+int propVideoFilterSupported(int driver, int monitorType)
+{
+    /* The Direct3D 12 shader has no Scale2x or Hq2x. */
+    return driver != P_VIDEO_DRVDIRECTX_D3D12 ||
+           (monitorType != P_VIDEO_PALSCALE2X && monitorType != P_VIDEO_PALHQ2X);
+}
+
+int propVideoFitFilter(Properties* properties)
+{
+    if (propVideoFilterSupported(properties->video.driver, properties->video.monitorType)) {
+        return 0;
+    }
+    properties->video.monitorType = P_VIDEO_PALNONE;
+    return 1;
+}
+
 int propertiesIsSpecialCartName(const char* name)
 {
     static const char* const kMarkers[] = {
@@ -1750,7 +1766,8 @@ int propertiesIsSpecialCartName(const char* name)
         CARTNAME_WAVESCSI128, CARTNAME_WAVESCSI256, CARTNAME_WAVESCSI512,
         CARTNAME_WAVESCSI1MB,
         CARTNAME_ESESCC128,   CARTNAME_ESESCC256,   CARTNAME_ESESCC512,
-        CARTNAME_Y8960,       CARTNAME_SMXWIFI,
+        CARTNAME_Y8960,       CARTNAME_SMXWIFI,     CARTNAME_SFG01,
+        CARTNAME_SFG05,
     };
     size_t i;
     if (!name || !*name) return 0;

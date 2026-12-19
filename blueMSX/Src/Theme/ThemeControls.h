@@ -114,6 +114,8 @@ typedef struct ActiveText ActiveText;
 
 ActiveText* activeTextCreate(int x, int y, int cols, ArchBitmap* bitmap, int startChar, int charCount, int width, int type, int color, int rightAligned);
 void activeTextDestroy(ActiveText* activeText);
+/* Whether the font can draw every character of the UTF-8 text. */
+int activeTextCanDraw(ActiveText* activeText, const char* string);
 int activeTextSetText(ActiveText* activeText, const char* string);
 void activeTextDraw(ActiveText* activeText, void* dc, ActiveRect* rect);
 int activeTextShow(ActiveText* activeText, int show);

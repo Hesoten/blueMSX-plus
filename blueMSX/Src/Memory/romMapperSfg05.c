@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -511,20 +514,31 @@ int romMapperSfg05Create(const char* filename, UInt8* romData,
     RomMapperSfg05* rm;
     int i;
     int pages = size / 0x2000;
-    
-    if (size != 0x4000 && size != 0x8000) {
+
+    if (size != SFG01_ROM_SIZE && size != SFG05_ROM_SIZE) {
         return 0;
     }
 
     rm = malloc(sizeof(RomMapperSfg05));
 
-    rm->deviceHandle = deviceManagerRegister(pages == 2 ? ROM_YAMAHASFG01 : ROM_YAMAHASFG05, &callbacks, rm);
-    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, langDbgDevSfg05(), &dbgCallbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(size == SFG01_ROM_SIZE ? ROM_YAMAHASFG01 : ROM_YAMAHASFG05, &callbacks, rm);
+    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, size == SFG01_ROM_SIZE ? langRomTypeSfg01() : langDbgDevSfg05(),
+                                          &dbgCallbacks, rm);
 
     slotRegister(slot, sslot, startPage, pages, read, peek, write, destroy, rm);
 
+    /* Without a ROM image the unit reads FFh outside its registers and ID. */
     rm->romData = malloc(size);
-    memcpy(rm->romData, romData, size);
+    if (romData != NULL) {
+        memcpy(rm->romData, romData, size);
+    }
+    else {
+        memset(rm->romData, 0xff, size);
+        /* The ID string and model byte that SFG drivers check, so that software
+        ** driving the YM2151 directly finds the unit; 0088h high nibble 0 is SFG-01. */
+        memcpy(rm->romData + 0x80, "MCHFM0", 6);
+        rm->romData[0x88] = size == SFG01_ROM_SIZE ? 0x00 : 0x10;
+    }
     rm->slot  = slot;
     rm->sslot = sslot;
     rm->startPage  = startPage;

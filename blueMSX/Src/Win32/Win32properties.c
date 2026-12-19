@@ -89,6 +89,7 @@ static HWND hDlgDirect3d  = NULL;
 static HWND hDlgGdi = NULL;
 static HWND hDlgVideoSoftware = NULL;
 static HWND hDlgVideo = NULL;
+static int dialogDriver;   /* the driver chosen in the dialog, before it applies */
 static HWND hDlgSound = NULL;
 static HWND hDlgSoundChips = NULL;   /* the page with the backends, while open */
 static Properties* dialogStart = NULL; /* what Cancel restores, while the dialog is open */
@@ -257,6 +258,27 @@ static void initDropList(HWND hDlg, int id, char** pList, int index) {
     }
 
     SendDlgItemMessage(hDlg, id, CB_SETCURSEL, index, 0);
+}
+
+/* Lists the filters driver can draw and selects type, or none when it cannot; returns the selection. */
+static int fillFilterList(HWND hDlg, int driver, int type) {
+    HWND combo = GetDlgItem(hDlg, IDC_PALEMU);
+    int i, sel = 0;
+
+    if (!propVideoFilterSupported(driver, type)) {
+        type = P_VIDEO_PALNONE;
+    }
+    SendMessage(combo, CB_RESETCONTENT, 0, 0);
+    for (i = 0; pVideoPalEmu[i] != NULL; i++) {
+        if (propVideoFilterSupported(driver, i)) {
+            LRESULT pos = ComboAddStringU(combo, pVideoPalEmu[i]);
+            if (i == type) {
+                sel = (int)pos;
+            }
+        }
+    }
+    SendMessage(combo, CB_SETCURSEL, sel, 0);
+    return type;
 }
 
 static int getDropListIndex(HWND hDlg, int id, char** pList) {
@@ -1238,6 +1260,7 @@ static BOOL_DLG_RET CALLBACK performanceDlgProc(HWND hDlg, UINT iMsg, WPARAM wPa
         case IDC_VIDEODRV:
             if (HIWORD(wParam) == CBN_SELCHANGE) {
                 int index = getDropListIndex(hDlg, IDC_VIDEODRV, pVideoDriver);
+                dialogDriver = index;
                 ShowWindow(hDlgDirectDraw, index < 2 ? SW_NORMAL : SW_HIDE);
                 ShowWindow(hDlgGdi,        index == 2 ? SW_NORMAL : SW_HIDE);
                 ShowWindow(hDlgDirect3d,   index == P_VIDEO_DRVDIRECTX_D3D12 ? SW_NORMAL : SW_HIDE);
@@ -1346,6 +1369,7 @@ static BOOL_DLG_RET CALLBACK videoSoftwareDlgProc(HWND hDlg, UINT iMsg, WPARAM w
     ** new value on PSN_APPLY, so we can't rely on it for live grey-out. */
     static int liveDriver;
     static int monitorType;
+    static int wantedType;   /* the filter last chosen, kept while the driver cannot draw it */
     static int monitorColor;
     static int oldMonitorColor;
     static int oldScanlinesEnable;
@@ -1368,7 +1392,7 @@ static BOOL_DLG_RET CALLBACK videoSoftwareDlgProc(HWND hDlg, UINT iMsg, WPARAM w
     switch (iMsg) {
     case WM_INITDIALOG:
         pProperties = pCurrentProperties;
-        liveDriver  = pProperties->video.driver;
+        liveDriver  = dialogDriver;
 
         /* Init language specific dialog items */
         SetDlgItemTextU(hDlg, IDC_MONGROUPBOX, langPropMonMonGB());
@@ -1383,9 +1407,12 @@ static BOOL_DLG_RET CALLBACK videoSoftwareDlgProc(HWND hDlg, UINT iMsg, WPARAM w
         
         /* Init dropdown lists */
         initDropList(hDlg, IDC_MONTYPE, pVideoMon, pProperties->video.monitorColor);
-        initDropList(hDlg, IDC_PALEMU, pVideoPalEmu, pProperties->video.monitorType);
-
-        monitorType             = pProperties->video.monitorType;
+        wantedType              = pProperties->video.monitorType;
+        monitorType             = fillFilterList(hDlg, liveDriver, wantedType);
+        if (monitorType != wantedType) {
+            videoSetPalMode(theVideo, monitorType);
+            updateEmuWindow();
+        }
         monitorColor            = pProperties->video.monitorColor;
         oldMonitorColor         = pProperties->video.monitorColor;
 
@@ -1561,6 +1588,9 @@ static BOOL_DLG_RET CALLBACK videoSoftwareDlgProc(HWND hDlg, UINT iMsg, WPARAM w
 
         case IDC_PALEMU:
             monitorType = getDropListIndex(hDlg, IDC_PALEMU, pVideoPalEmu);
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                wantedType = monitorType;
+            }
             videoSetPalMode(theVideo, monitorType);
             updateEmuWindow();
             break;
@@ -1612,6 +1642,9 @@ static BOOL_DLG_RET CALLBACK videoSoftwareDlgProc(HWND hDlg, UINT iMsg, WPARAM w
             updateScanlineDx12Controls(hDlg, dx12,
                                        pProperties->video.scanlinesEnable,
                                        pProperties->video.scanlinesBrightAuto);
+            monitorType = fillFilterList(hDlg, liveDriver, wantedType);
+            videoSetPalMode(theVideo, monitorType);
+            updateEmuWindow();
         }
         return TRUE;
 
@@ -3266,6 +3299,8 @@ int showProperties(Properties* pProperties, HWND hwndOwner, PropPage desiredStar
 
     centered = 0;
     hDlgSound = NULL;
+    hDlgVideo = NULL;
+    dialogDriver = pProperties->video.driver;
     theMixer = mixer;
     theVideo = video;
     

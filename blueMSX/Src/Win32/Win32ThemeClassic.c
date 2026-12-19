@@ -96,7 +96,6 @@ THEME_BUTTON0(actionCartInsert2)
 THEME_BUTTON0(actionDiskInsertA)
 THEME_BUTTON0(actionDiskInsertB)
 THEME_BUTTON0(actionCasInsert)
-THEME_BUTTON0(actionWindowSize1x)
 THEME_BUTTON0(actionWindowSize2x)
 THEME_BUTTON0(actionPropShowEmulation)
 THEME_BUTTON0(actionHelpShowHelp)
@@ -390,7 +389,7 @@ static ThemePage* themeCreateZoom(int z)
                                           actionMenuCassetteButton, SC(288), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(335), SCY(22), 5, 0, BMP(BTSIZE, 5),
-                                          actionWindowSize1xButton, 0, 0,
+                                          actionWindowSize2xButton, 0, 0,
                                           actionMenuZoomButton, SC(335), SCY(47), 0),
                            THEME_TRIGGER_NONE, THEME_TRIGGER_NONE, THEME_TRIGGER_NONE);
     themePageAddDualButton(theme, activeDualButtonCreate(SC(373), SCY(22), 5, 0, BMP(BTOPTIONS, 5),

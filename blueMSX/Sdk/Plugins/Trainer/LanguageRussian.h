@@ -36,6 +36,7 @@ public:
     LanguageRussian() {
         trainerName             = "Коды";
         trainerCaption          = "blueMSX+ - Коды";
+        addCheatCaption         = "blueMSX+ - Добавить код";
         saveCheatCaption        = "Сохранить код";
         loadCheatCaption        = "Загрузить код";
         pause                   = "Пауза";

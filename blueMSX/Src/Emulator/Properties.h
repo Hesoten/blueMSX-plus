@@ -73,6 +73,8 @@
 #define CARTNAME_MAKOTO      "Makoto"
 #define CARTNAME_MOONSOUND   "MoonSound"
 #define CARTNAME_MSXAUDIO    "MSX-AUDIO"
+#define CARTNAME_SFG01       "SFG-01"
+#define CARTNAME_SFG05       "SFG-05"
 #define CARTNAME_MEGASCSI128 "128kB MEGA-SCSI"
 #define CARTNAME_MEGASCSI256 "256kB MEGA-SCSI"
 #define CARTNAME_MEGASCSI512 "512kB MEGA-SCSI"
@@ -765,5 +767,11 @@ void propertiesGetOpllFilterHz(int mode, const SoundChip* chip,
 /* True when `name` is a CARTNAME_* Special-Cart marker rather than a
 ** real ROM file path. */
 int propertiesIsSpecialCartName(const char* name);
+
+/* True when the display driver can draw the video filter monitorType. */
+int propVideoFilterSupported(int driver, int monitorType);
+
+/* Sets a filter the driver cannot draw to none; 1 when it changed. */
+int propVideoFitFilter(Properties* properties);
 
 #endif

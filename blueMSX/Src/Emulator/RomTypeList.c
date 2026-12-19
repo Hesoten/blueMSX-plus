@@ -217,6 +217,8 @@ static const RomTypeCart cartList[] = {
     { ROM_SCCMIRRORED,           CARTNAME_SCCMIRRORED,        ROMCAT_SOUND,      0 },
     { ROM_SDSNATCHER,            CARTNAME_SDSNATCHER,         ROMCAT_SOUND,      0 },
     { ROM_SNATCHER,              CARTNAME_SNATCHER,           ROMCAT_SOUND,      0 },
+    { ROM_YAMAHASFG01,           CARTNAME_SFG01,              ROMCAT_SOUND,      0 },
+    { ROM_YAMAHASFG05,           CARTNAME_SFG05,              ROMCAT_SOUND,      0 },
     { ROM_Y8960,                 CARTNAME_Y8960,              ROMCAT_SOUND,      0 },
 
     { ROM_BEERIDE,               CARTNAME_BEERIDE,            ROMCAT_STORAGE,    0 },

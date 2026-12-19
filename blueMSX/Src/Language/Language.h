@@ -56,6 +56,9 @@ void langInit();
 
 int langSetLanguage(EmuLanguageType languageType);
 EmuLanguageType langGetLanguage();
+/* Makes the calling thread read the English lines, for text drawn with
+** fonts that have only Western characters. */
+void langUseEnglishOnThisThread(int english);
 EmuLanguageType langFromName(char* name, int translate);
 const char* langToName(EmuLanguageType languageType, int translate);
 EmuLanguageType langGetType(int i);
