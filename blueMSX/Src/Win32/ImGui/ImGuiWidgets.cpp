@@ -1910,7 +1910,7 @@ static int zoomStepFrom(const CanvasState& s, int dir)
     return z >= 1 && z <= CANVAS_ZOOM_MAX ? z : 0;
 }
 
-void ZoomControls(const char* id, CanvasState& s, bool* check, const char* checkLabel)
+void ZoomControls(const char* id, CanvasState& s)
 {
     char z[16];
     ImGui::PushID(id);
@@ -1931,10 +1931,6 @@ void ZoomControls(const char* id, CanvasState& s, bool* check, const char* check
                 c.zoom = step;
                 c.fit = false;
             }
-        }
-        if (check && checkLabel) {
-            MenuSeparator();
-            MenuCheck(checkLabel, check);
         }
         EndDropDownButton();
     }

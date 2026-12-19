@@ -648,7 +648,7 @@ TS(V9_BD16,                   "BD16 (16 bit direct)", "BD16（16" NB "ビット�
 TS(V9_FACTS_MODE,             "Mode %s", "モード" NB "%s")
 TS(CARD_OVERVIEW,             "Overview", "概要")
 TS(V9_DISPLAYED_AREA,         "Displayed area", "表示範囲")
-TS(YS_TRANSPARENT,            "YS dots transparent", "YS" NB "ドットを透明に")
+TS(YS_TRANSPARENT,            "Show YS dots as transparent", "YS" NB "ドットを透明で表示")
 TS(V9_STATUS_IMAGE,           "Image %d, %d    VRAM %05X (physical %05X) = %02X", "イメージ" NB "%d, %d    VRAM %05X（物理" NB "%05X）= %02X")
 TS(V9_STATUS_LOGICAL,         "VRAM %05X (physical %05X) = %02X", "VRAM %05X（物理" NB "%05X）= %02X")
 TS(V9_STATUS_PHYSICAL,        "Physical %05X = %02X", "物理" NB "%05X = %02X")
