@@ -35,6 +35,7 @@
 #include "Language.h"
 #include "Properties.h"
 #include "Actions.h"
+#include "Emulator.h"
 #include <stdlib.h>
 #include <math.h>
 
@@ -331,6 +332,16 @@ static void CALLBACK mouseEmuTimerCallback(HWND hwnd, UINT uMsg, UINT_PTR idEven
         }
         return;
     }
+    /* Paused, the cursor is released; as after a menu, the lock the user asked
+    ** for comes back on resume, with no movement carried over. */
+    if (mouseMode == AM_ENABLE_MOUSE && emulatorIsPausedForUser()) {
+        if (hasMouseLock) {
+            hasMouseLock = 0;
+            ReleaseCapture();
+            mouseReleaseCursor();
+        }
+        return;
+    }
     if (!mouseIsRunning) return;
 
     GetCursorPos(&pt);
@@ -372,7 +383,8 @@ static void mouseAcquireLock(void)
     /* Gate on isRunning so pre-emu-start clicks don't lock. Skip mouseActive
     ** (click implies activity); timer no longer force-releases on !running so
     ** a click that races the state flag will still take on the next tick. */
-    if (hasMouseLock || mouseMode != AM_ENABLE_MOUSE || !mouseIsRunning) return;
+    if (hasMouseLock || mouseMode != AM_ENABLE_MOUSE || !mouseIsRunning ||
+        emulatorIsPausedForUser()) return;
     mouseDX = 0;
     mouseDY = 0;
     mouseResidualX = 0;
