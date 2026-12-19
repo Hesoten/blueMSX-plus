@@ -787,7 +787,7 @@ void prepareAndShowAddCheatDialog(HWND hDlg)
             if (ListView_GetItem(hwnd, &lvi)) {
                 int address;
                 if (1 == sscanf(buffer, "%x", &address)) {
-                    CheatInfo ci(Language::newCheat, address, snapshotData.dataNew[address], 
+                    CheatInfo ci(Language::newCheat, address, getData(dataSize, snapshotData.dataNew, address),
                                  dataSize, displayType, true);
                     if (showCheatDialog(&ci)) {
                         addCheat(&ci);
@@ -1092,15 +1092,14 @@ void executeCheats()
         CheatInfo& ci = (*i);
 
         if (ci.enabled) {
-            int size = 1;
+            /* Low byte first; the high byte goes to address + 1, wrapping at 0xffff like getData. */
             UInt8 data[2];
             data[0] = (UInt8)(ci.value & 0xff);
+            data[1] = (UInt8)(ci.value >> 8);
+            DeviceWriteMemoryBlockMemory(memoryBlock, data, ci.address, 1);
             if (ci.dataSize == DATASIZE_16BIT) {
-                size = 2;
-                data[1] = data[0];
-                data[0] = (UInt8)(ci.value >> 8);
+                DeviceWriteMemoryBlockMemory(memoryBlock, data + 1, (ci.address + 1) & 0xffff, 1);
             }
-            DeviceWriteMemoryBlockMemory(memoryBlock, data, ci.address, size);
         }
     }
 }
