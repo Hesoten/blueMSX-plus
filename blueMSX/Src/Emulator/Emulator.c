@@ -242,6 +242,9 @@ static ARCH_THREAD_LOCAL UInt32 emuOwnStateSeq;
 /* Set while a question about the media is open: nothing may resume the machine meanwhile. */
 static int               emuHoldSuspended;
 static int               emuHoldStart;
+/* Set from a start until its thread first reaches WaitForSync or ends: building the machine,
+** that thread may send to this one's windows. */
+static volatile int      emuStartWaiting;
 /* A stop asked for at the next frame end, and that frame ended; both written under
 ** emuStateLock and cleared by a pause or a stop, not by a suspend. */
 static volatile int      frameStopReq;
@@ -1055,6 +1058,7 @@ static void emulatorThread() {
                        WaitForSync);
 
     archThreadEndEmulationProfile(mmcssHandle);
+    emuStartWaiting = 0;
 
     /* The recorder may have rendered on this thread; its buffers die with it. */
     frameBufferClearDeinterlace();
@@ -1183,6 +1187,7 @@ void emulatorStart(const char* stateName) {
     rwCut = 0;
     recStepBack = 0;
     emuWaitGen++;
+    emuStartWaiting = 1;
     writeState(EMU_PAUSED, 0);
     emulationStartFailure = 0;
 
@@ -1203,6 +1208,7 @@ void emulatorStart(const char* stateName) {
     /* A held start waits until the machine is parked or has failed; while it loads, the
     ** thread may send to this one's windows (building a video chip updates the menu). */
     if (emuThread == NULL) {
+        emuStartWaiting = 0;
         emulationStartFailure = 1;
     }
     else if (emuHoldStart) {
@@ -1350,16 +1356,38 @@ int emulatorWaitParked(int timeoutMs)
     return emuState == EMU_PAUSED;
 }
 
-void emulatorSuspend() {
+int emulatorSuspend() {
+    int signalled = 0;
+
     /* Whatever the state: what follows a suspend often changes the machine. */
     dbgChangeBegin();
-    if (emuState != EMU_RUNNING) {
-        return;
-    }
-    RACE_TEST_POINT(RACE_SUSPEND_CHECK);
-    /* Locked: a pause made since the look above stays, and nothing is suspended. */
-    if (!switchState(EMU_RUNNING, EMU_SUSPENDED, 0)) {
-        return;
+    for (;;) {
+        if (emuState == EMU_PAUSED || emuState == EMU_SUSPENDED) {
+            /* Paused or suspended a moment ago, the thread may still run guest code up to its next
+            ** WaitForSync. Not waited for on that thread, nor during a start: it may send to this one. */
+            if (emuOnThisThread || emuStartWaiting) {
+                return 0;
+            }
+            /* The flag read after the state read, so a flag seen set is one stayParked keeps. */
+            archMemoryBarrier();
+            if (emuSuspendFlag) {
+                return 0;
+            }
+            if (!signalled) {
+                archEmuSuspendSignal();
+                signalled = 1;
+            }
+            archThreadSleep(1);
+            continue;
+        }
+        if (emuState != EMU_RUNNING) {
+            return 0;
+        }
+        RACE_TEST_POINT(RACE_SUSPEND_CHECK);
+        /* Locked: a pause made since the look above is waited for as one. */
+        if (switchState(EMU_RUNNING, EMU_SUSPENDED, 0)) {
+            break;
+        }
     }
     /* An emu thread waiting for a present ack leaves the wait at once and parks
     ** at its next WaitForSync, instead of running out the ack timeout. */
@@ -1369,6 +1397,7 @@ void emulatorSuspend() {
     }
     archSoundSuspend();
     archMidiEnable(0);
+    return 1;
 }
 
 /* While the machine is parked, a tick only has to notice the resume: a 1 ms
@@ -2259,6 +2288,7 @@ static int WaitForSync(int maxSpeed, int stopCause) {
 
     RACE_TEST_POINT(RACE_PARK_DELAY);
     emuSuspendFlag = 1;
+    emuStartWaiting = 0;
 
     /* A breakpoint or watch hit during a step is the one stop to report. */
     if (stopCause == DBG_STOP_NONE && emuSingleStep) {

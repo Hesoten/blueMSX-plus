@@ -2626,13 +2626,11 @@ void enterDialogShow() {
     ** suspend cycle around it only causes a WASAPI click. */
     if (pProperties->video.driver != P_VIDEO_DRVGDI &&
         pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12) {
-        if (emulatorGetState() == EMU_RUNNING) {
-            emulatorSuspend();
-            DirectXSetGDISurface();
+        int suspended = emulatorSuspend();
+
+        DirectXSetGDISurface();
+        if (suspended) {
             emulatorResume();
-        }
-        else {
-            DirectXSetGDISurface();
         }
     }
     enterModalLoop();
@@ -2827,14 +2825,16 @@ void updateMenu(int show) {
                          && pProperties->video.driver != P_VIDEO_DRVGDI
                          && pProperties->video.driver != P_VIDEO_DRVDIRECTX_D3D12;
 
+    int suspended = 0;
+
     if (ddrawNeedsFlip) {
-        emulatorSuspend();
+        suspended = emulatorSuspend();
         DirectXSetGDISurface();
     }
 
     menuRebuild(show, emuState);
 
-    if (ddrawNeedsFlip) {
+    if (suspended) {
         emulatorResume();
     }
 

@@ -193,7 +193,7 @@ void ctrlMachineReset(int hard)
     resetNotes[0]  = 0;
 
     if (!hard) {
-        /* The emulator's soft reset starts a second machine over one that is not running. */
+        /* Checked again: the machine may have paused or stopped since the request. */
         if (emulatorGetState() != EMU_RUNNING) {
             resetOutcome = CTRL_MACHINE_RESET_NOT_RUNNING;
             return;

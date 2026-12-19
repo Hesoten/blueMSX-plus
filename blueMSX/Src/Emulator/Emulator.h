@@ -70,7 +70,10 @@ UInt32 emulatorGetMachineFrame(void);
 /* Frames drawn since the last one skipped while minimized; 0xFFFFFFFF if none was. */
 UInt32 emulatorGetFramesDrawnSinceMinimized(void);
 
-void emulatorSuspend();
+/* Returns once the emulation thread runs no guest code, also right after a pause; at once when
+** stopped, on that thread, or while a start builds the machine. Non-zero only when this call
+** suspended a running machine, so only then is the resume the caller's. */
+int  emulatorSuspend();
 void emulatorResume();
 /* While held, emulatorResume does nothing: whoever suspended the machine to
 ** ask a question keeps it suspended until the answer is acted on. */

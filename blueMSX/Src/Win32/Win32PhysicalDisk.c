@@ -283,14 +283,12 @@ static void closeAttachment(Attachment* attachment)
 static void release(int driveId)
 {
     Properties* properties = propGetGlobalProperties();
-    int running = emulatorGetState() == EMU_RUNNING;
+    int suspended;
 
     if (attachments[driveId].disk == NULL) {
         return;
     }
-    if (running) {
-        emulatorSuspend();
-    }
+    suspended = emulatorSuspend();
     diskSetHostMedium(driveId, NULL, NULL, 0);
     closeAttachment(&attachments[driveId]);
     if (diskIsHostMediumName(properties->media.disks[driveId].fileName)) {
@@ -298,7 +296,7 @@ static void release(int driveId)
         properties->media.disks[driveId].fileNameInZip[0] = 0;
         updateExtendedDiskName(driveId, properties->media.disks[driveId].fileName, properties->media.disks[driveId].fileNameInZip);
     }
-    if (running) {
+    if (suspended) {
         emulatorResume();
     }
 }

@@ -113,10 +113,9 @@ static int refuseHow(CtrlCall* call, char* how, int howLen, int* hard)
     }
     if (!*hard && emulatorGetState() == EMU_PAUSED) {
         return ctrlReplyError(call, "not_running",
-                              "a soft reset needs a running machine, and this one is paused: "
-                              "the emulator's own soft reset of a paused machine starts a "
-                              "second one over it. Resume it first (bmsx_run how=resume), "
-                              "or use how=hard. Nothing was reset.");
+                              "a soft reset needs a running machine, and this one is paused. "
+                              "Resume it first (bmsx_run how=resume), or use how=hard. "
+                              "Nothing was reset.");
     }
     return 0;
 }
