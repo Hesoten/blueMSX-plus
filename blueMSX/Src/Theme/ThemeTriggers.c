@@ -53,11 +53,14 @@
 #include "Language.h"
 
 
+#define IS_UTF8_CHAR_START(c) (((unsigned char)(c) & 0xc0) != 0x80)
+
 static void createAboutInfo(char* buffer, int length, unsigned int clk)
 {
     static char text[4096];
     static int  len = 0;
     static EmuLanguageType langType = EMU_LANG_UNKNOWN;
+    const char* from;
 
     if (langType != langGetLanguage()) {
         langType = langGetLanguage();
@@ -123,7 +126,10 @@ static void createAboutInfo(char* buffer, int length, unsigned int clk)
                 langAboutScrollThanksTo(),
                 langAboutScrollAndYou());
 
-        len = (int)strlen(text);
+        /* The scroller moves by characters; some characters take more than one byte. */
+        for (len = 0, from = text; *from != 0; from++) {
+            len += IS_UTF8_CHAR_START(*from);
+        }
     }
 
     {
@@ -131,12 +137,23 @@ static void createAboutInfo(char* buffer, int length, unsigned int clk)
         int pos = clk % (len + SHOW_VERSION_TIME - length);
         if (pos < SHOW_VERSION_TIME) {
             sprintf(buffer, "version %s  build %d", BLUE_MSX_VERSION, BUILD_NUMBER);
+            buffer[length] = 0;
         }
         else {
-            strncpy(buffer, text + pos - SHOW_VERSION_TIME, length);
+            int bytes = 0;
+            int chars;
+
+            from = text;
+            for (chars = pos - SHOW_VERSION_TIME; chars > 0 && *from != 0; chars--) {
+                do from++; while (!IS_UTF8_CHAR_START(*from));
+            }
+            for (chars = 0; chars < length && from[bytes] != 0; chars++) {
+                do bytes++; while (!IS_UTF8_CHAR_START(from[bytes]));
+            }
+            memcpy(buffer, from, bytes);
+            buffer[bytes] = 0;
         }
     }
-    buffer[length] = 0;
 }
 
 
