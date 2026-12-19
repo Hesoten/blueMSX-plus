@@ -32,6 +32,7 @@
 #include "Actions.h"
 #include "ArchNotifications.h"
 #include "ArchInput.h"
+#include "Language.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -281,6 +282,25 @@ static const char* actionTypeToStr(ThemeTrigger actionType)
     case THEME_TRIGGER_LANG_KBD_SELKEY:      str = themeTriggerLangKbdSelKey(); break;
     case THEME_TRIGGER_LANG_KBD_MAPPEDTO:    str = themeTriggerLangKbdMappedTo(); break;
     case THEME_TRIGGER_LANG_KBD_MAPSCHEME:   str = themeTriggerLangKbdMapSCheme(); break;
+    }
+    return str;
+}
+
+/* Triggers that show a language line switch to English when the font of
+** the text cannot draw the selected language; other texts stay unchanged. */
+static const char* actionTypeToDrawableStr(ThemeTrigger actionType, ActiveText* text, const char* str)
+{
+    switch (actionType & THEME_TRIGGER_MASK) {
+    case THEME_TRIGGER_TEXT_JOYPORT1:
+    case THEME_TRIGGER_TEXT_JOYPORT2:
+    case THEME_TRIGGER_TEXT_ROMMAPPER1:
+    case THEME_TRIGGER_TEXT_ROMMAPPER2:
+        if (str != NULL && !activeTextCanDraw(text, str)) {
+            langUseEnglishOnThisThread(1);
+            str = actionTypeToStr(actionType);
+            langUseEnglishOnThisThread(0);
+        }
+        break;
     }
     return str;
 }
@@ -798,6 +818,7 @@ void themePageUpdate(ThemePage* themePage, void* dc)
             break;
         case ITEM_TEXT:
             redraw |= activeTextShow(item->object, visible);
+            str = actionTypeToDrawableStr(item->trigger, item->object, str);
             if (str != NULL) redraw |= activeTextSetText(item->object, str);
             break;
         case ITEM_BUTTON:

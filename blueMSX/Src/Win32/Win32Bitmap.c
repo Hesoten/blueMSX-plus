@@ -91,6 +91,35 @@ void archTextDraw(ArchText* text, void* dcDest, int xDest, int yDest, int width,
     }
 }
 
+int archTextToFontCodes(const char* utf8, char* codes, int size)
+{
+    /* Only size - 1 characters are kept, so convert no more than they take. */
+    wchar_t wide[4 * 128];
+    char    converted[4 * 128];
+    int     bytes = (int)strlen(utf8);
+    int     length;
+    BOOL    lost = FALSE;
+
+    if (size > 128) {
+        size = 128 + 1;
+    }
+    if (bytes > 4 * (size - 1)) {
+        bytes = 4 * (size - 1);
+        while (bytes > 0 && ((unsigned char)utf8[bytes] & 0xc0) == 0x80) {
+            bytes--;
+        }
+    }
+    length = bytes > 0 ? Utf8ToWideN(utf8, bytes, wide, 4 * 128) : 0;
+    if (length > size - 1) {
+        length = size - 1;
+    }
+    length = length > 0 ? WideCharToMultiByte(1252, WC_NO_BEST_FIT_CHARS, wide, length,
+                                              converted, sizeof(converted), "?", &lost) : 0;
+    memcpy(codes, converted, length);
+    codes[length] = 0;
+    return !lost;
+}
+
 struct ArchBitmap {
     HBITMAP hBitmapOrig;
     HBITMAP hBitmap;

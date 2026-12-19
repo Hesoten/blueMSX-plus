@@ -30,6 +30,7 @@
 */
 #include "Language.h"
 #include "LanguageStrings.h"
+#include "ArchThread.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -68,7 +69,8 @@ static LanguageStrings langCatalan;
 static LanguageStrings langChineseSimplified;
 static LanguageStrings langChineseTraditional;
 
-static LanguageStrings* ls;
+static LanguageStrings* lsSelected;
+static ARCH_THREAD_LOCAL int englishOnThisThread;
 static EmuLanguageType  lType = EMU_LANG_UNKNOWN;
 
 typedef struct {
@@ -180,7 +182,7 @@ void langInit() {
     langInitEnglish(&langChineseTraditional);
     langInitChineseTraditional(&langChineseTraditional);
     
-    ls = &langEnglish;
+    lsSelected = &langEnglish;
 }
 
 EmuLanguageType langGetLanguage() {
@@ -190,56 +192,56 @@ EmuLanguageType langGetLanguage() {
 int langSetLanguage(EmuLanguageType languageType) {
     switch (languageType) {
     case EMU_LANG_ENGLISH:
-        ls = &langEnglish;
+        lsSelected = &langEnglish;
         break;
     case EMU_LANG_SWEDISH:
-        ls = &langSwedish;
+        lsSelected = &langSwedish;
         break;
     case EMU_LANG_SPANISH:
-        ls = &langSpanish;
+        lsSelected = &langSpanish;
         break;
     case EMU_LANG_JAPANESE:
-        ls = &langJapanese;
+        lsSelected = &langJapanese;
         break;
     case EMU_LANG_KOREAN:
-        ls = &langKorean;
+        lsSelected = &langKorean;
         break;
     case EMU_LANG_PORTUGUESE:
-        ls = &langPortuguese;
+        lsSelected = &langPortuguese;
         break;
     case EMU_LANG_RUSSIAN:
-        ls = &langRussian;
+        lsSelected = &langRussian;
         break;
     case EMU_LANG_FRENCH:
-        ls = &langFrench;
+        lsSelected = &langFrench;
         break;
     case EMU_LANG_DUTCH:
-        ls = &langDutch;
+        lsSelected = &langDutch;
         break;
     case EMU_LANG_ITALIAN:
-        ls = &langItalian;
+        lsSelected = &langItalian;
         break;
     case EMU_LANG_FINNISH:
-        ls = &langFinnish;
+        lsSelected = &langFinnish;
         break;
     case EMU_LANG_GERMAN:
-        ls = &langGerman;
+        lsSelected = &langGerman;
         break;
 
     case EMU_LANG_POLISH:
-        ls = &langPolish;
+        lsSelected = &langPolish;
         break;
 
     case EMU_LANG_CHINESESIMP:
-        ls = &langChineseSimplified;
+        lsSelected = &langChineseSimplified;
         break;
 
     case EMU_LANG_CHINESETRAD:
-        ls = &langChineseTraditional;
+        lsSelected = &langChineseTraditional;
         break;
 
     case EMU_LANG_CATALAN:
-        ls = &langCatalan;
+        lsSelected = &langCatalan;
         break;
 
     default:
@@ -250,6 +252,14 @@ int langSetLanguage(EmuLanguageType languageType) {
 
     return 1;
 }
+
+void langUseEnglishOnThisThread(int english) {
+    englishOnThisThread = english;
+}
+
+/* The language lines below read the selected language, or English while
+** langUseEnglishOnThisThread is on for the calling thread. */
+#define ls (englishOnThisThread ? &langEnglish : lsSelected)
 
 
 //----------------------
