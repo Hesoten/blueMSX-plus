@@ -1011,6 +1011,10 @@ Both kinds of `bmsx_reset` keep the breakpoints and the symbols, and end the
 hunt and the undo journal. If the machine was switched off and did not start
 again (`not_started`), no machine runs until a hard reset succeeds.
 
+A soft reset needs a running machine: on a paused one it answers
+`not_running` and resets nothing. Resume it first (`bmsx_run how=resume`), or
+use `how=hard`.
+
 The reply to a hard reset lists what was not reset or is out of date:
 
 - A directory inserted as a disk that the MSX has written to, and any
