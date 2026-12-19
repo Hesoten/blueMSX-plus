@@ -3362,7 +3362,6 @@ private:
             VdpBitmapOptions bo;
             VdpPixelInfo px;
             vdpBandBitmap(s, *b, &bo);
-            bo.color0 = color0();
             int x = dot * vdpBitmapWidth(b->mode) / dots;
             if (vdpBitmapPixel(s, l, bo, x, d, &px)) {
                 Focus hit = { f.chipId, FOCUS_PHYS, (UInt32)px.physical, 1, FOCUS_PIXEL, x, d, false };
@@ -7623,7 +7622,6 @@ private:
             /* A band's pin: b is a display line. */
             if (bi < 0) return;
             vdpBandBitmap(s, raster.bands[bi], &o);
-            o.color0 = color0();
             if (!vdpBitmapPixel(s, L, o, f.a, f.b, &px)) return;
             ui::ColorSwatch("##px", rgbaToCol(px.rgba | 0xff000000u), 40);
             ImGui::SameLine(0, ui::Px(12));
