@@ -1162,7 +1162,7 @@ static bool saveCheatFile(const char* filename)
         fname--;
     }
 
-    fprintf(f, "!cheats v2.0 for blueMSX: %s\n", fname);
+    fprintf(f, "!cheats v2.0 for blueMSX: %s\n", fname + 1);
 
     for (int index = 0; index < 2048; index++) {
         CheatInfo* ci = getCheat(index);
