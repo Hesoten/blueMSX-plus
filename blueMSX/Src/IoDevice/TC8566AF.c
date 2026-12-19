@@ -340,7 +340,7 @@ static void tc8566afCommandPhaseWrite(TC8566AF* tc, UInt8 value)
 	case CMD_WRITE_DATA:
 		switch (tc->phaseStep++) {
 		case 0:
-            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1);
+            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1 | ST0_EC);
             tc->status0 |= (diskPresent(tc->drive) ? 0 : ST0_DS0) | (value & (ST0_DS0 | ST0_DS1)) |
                            (diskEnabled(tc->drive) ? 0 : ST0_IC1);
             tc->status3  = (value & (ST3_DS0 | ST3_DS1)) | 
@@ -403,7 +403,7 @@ static void tc8566afCommandPhaseWrite(TC8566AF* tc, UInt8 value)
 	case CMD_FORMAT:
 		switch (tc->phaseStep++) {
 		case 0:
-            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1);
+            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1 | ST0_EC);
             tc->status0 |= (diskPresent(tc->drive) ? 0 : ST0_DS0) | (value & (ST0_DS0 | ST0_DS1)) |
                            (diskEnabled(tc->drive) ? 0 : ST0_IC1);
             tc->status3  = (value & (ST3_DS0 | ST3_DS1)) | 
@@ -432,7 +432,7 @@ static void tc8566afCommandPhaseWrite(TC8566AF* tc, UInt8 value)
 	case CMD_SEEK:
 		switch (tc->phaseStep++) {
 		case 0:
-            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1);
+            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1 | ST0_EC);
             tc->status0 |= (diskPresent(tc->drive) ? 0 : ST0_DS0) | (value & (ST0_DS0 | ST0_DS1)) |
                            (diskEnabled(tc->drive) ? 0 : ST0_IC1);
             tc->status3  = (value & (ST3_DS0 | ST3_DS1)) | 
@@ -452,10 +452,11 @@ static void tc8566afCommandPhaseWrite(TC8566AF* tc, UInt8 value)
 
 	case CMD_RECALIBRATE:
 		switch (tc->phaseStep++) {
-		case 0: 
-            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1);
+		case 0:
+            /* With no drive track 0 is never found: abnormal end with Equipment Check. */
+            tc->status0 &= ~(ST0_DS0 | ST0_DS1 | ST0_IC0 | ST0_IC1 | ST0_EC);
             tc->status0 |= (diskPresent(tc->drive) ? 0 : ST0_DS0) | (value & (ST0_DS0 | ST0_DS1)) |
-                           (diskEnabled(tc->drive) ? 0 : ST0_IC1);
+                           (diskEnabled(tc->drive) ? 0 : ST0_IC0 | ST0_EC);
             tc->status3  = (value & (ST3_DS0 | ST3_DS1)) | 
                            (tc->currentTrack == 0        ? ST3_TK0 : 0) | 
                            (diskGetSides(tc->drive) == 2 ? ST3_HD  : 0) |  

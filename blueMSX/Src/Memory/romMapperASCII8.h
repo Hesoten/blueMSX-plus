@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -30,7 +33,8 @@
  
 #include "MsxTypes.h"
 
-int romMapperASCII8Create(const char* filename, UInt8* romData, 
-                          int size, int slot, int sslot, int startPage);
+/* reversed: the register at 6000h switches A000h and the one at 7800h 4000h. */
+int romMapperASCII8Create(const char* filename, UInt8* romData,
+                          int size, int slot, int sslot, int startPage, int reversed);
 
 #endif

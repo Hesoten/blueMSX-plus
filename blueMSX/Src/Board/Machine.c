@@ -86,6 +86,9 @@
 #include "romMapperKorean80.h"
 #include "romMapperKorean90.h"
 #include "romMapperKorean126.h"
+#include "romMapperKorean128.h"
+#include "romMapperNamco.h"
+#include "romMapperWonderKid.h"
 #include "romMapperPAC.h"
 #include "romMapperFMPAC.h"
 #include "romMapperFMPAK.h"
@@ -1522,6 +1525,10 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             success &= romMapperPlainCreate(romName, buf, size, slot, subslot, startPage);
             break;
 
+        case ROM_NAMCO:
+            success &= romMapperNamcoCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
         case ROM_NETTOUYAKYUU:
             success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, subslot, startPage);
             break;
@@ -1686,7 +1693,11 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
             
         case ROM_ASCII8:
-            success &= romMapperASCII8Create(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII8Create(romName, buf, size, slot, subslot, startPage, 0);
+            break;
+
+        case ROM_ASCII8R:
+            success &= romMapperASCII8Create(romName, buf, size, slot, subslot, startPage, 1);
             break;
 
         case ROM_ASCII16:
@@ -1791,6 +1802,14 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             
         case ROM_KOREAN126:
             success &= romMapperKorean126Create(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_KOREAN128:
+            success &= romMapperKorean128Create(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_WONDERKID:
+            success &= romMapperWonderKidCreate(romName, buf, size, slot, subslot, startPage);
             break;
 
         case ROM_FMPAK:

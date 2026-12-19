@@ -561,11 +561,14 @@ void YMF262::advance()
 	for (i = 0; i < 18 * 2; i++) {
 		YMF262Channel &ch = channels[i / 2];
 		YMF262Slot &op = ch.slots[i & 1];
+		// The second channel of a 4-operator pair plays at the first one's frequency.
+		int n = (i / 2) % 9;
+		YMF262Channel &fc = (OPL3_mode && n >= 3 && n < 6 && channels[i / 2 - 3].extended) ? channels[i / 2 - 3] : ch;
 
-		// Phase Generator 
+		// Phase Generator
 		if (op.vib) {
 			byte block;
-			unsigned int block_fnum = ch.block_fnum;
+			unsigned int block_fnum = fc.block_fnum;
 			unsigned int fnum_lfo   = (block_fnum & 0x0380) >> 7;
 			signed int lfo_fn_table_index_offset = lfo_pm_table[LFO_PM + 16 * fnum_lfo];
 
@@ -1824,13 +1827,17 @@ void YMF262::reset(const EmuTime &time)
 	writeRegForce(0x03, 0, time); // Timer2
 	writeRegForce(0x04, 0, time); // IRQ mask clear
 
-	//FIX IT  registers 101, 104 and 105
-	//FIX IT (dont change CH.D, CH.C, CH.B and CH.A in C0-C8 registers)
+	// After a reset the chip is in OPL2 mode with 2-operator channels. This
+	// comes before the writes to C0-C8 below, which in OPL2 mode enable the
+	// outputs of all channels.
+	writeRegForce(0x105, 0, time); // OPL2 mode
+	writeRegForce(0x104, 0, time); // no 4-operator channels
+
+	//FIX IT  register 101
     int c;
 	for (c = 0xFF; c >= 0x20; c--) {
 		writeRegForce(c, 0, time);
 	}
-	//FIX IT (dont change CH.D, CH.C, CH.B and CH.A in C0-C8 registers)
 	for (c = 0x1FF; c >= 0x120; c--) {
 		writeRegForce(c, 0, time);
 	}
@@ -1860,7 +1867,7 @@ YMF262::YMF262(short volume, const EmuTime &time, void* ref)
 	status = status2 = statusMask = 0;
 	lastSampleRate = 0;
 	mixL = mixR = 96;	// OPL4 F8h reset value 0x1B = -9 dB
-	// power-on: all registers zero (reset() skips 0x101/0x104/0x105)
+	// power-on: all registers zero (reset() leaves 0x101 as it is)
 	for (int i = 0; i < 512; i++) {
 		reg[i] = 0;
 	}

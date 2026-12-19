@@ -102,6 +102,8 @@ void emulatorHoldBegin(int reverse);
 void emulatorHoldEnd(int reverse);
 /* Non-zero while a hold begun from a pause runs, or its rewind runs on to the frame to pause at. */
 int  emulatorHoldFromPause(void);
+/* Non-zero while paused, and while a step or a hold begun from a pause runs. */
+int  emulatorIsPausedForUser(void);
 /* Non-zero on the emulation thread while reverse play runs a snapshot on to a frame: the
 ** frames it passes are not flipped, counted or tapped. */
 int  emulatorRewindReplaying(void);

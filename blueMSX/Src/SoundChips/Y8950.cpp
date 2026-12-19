@@ -181,7 +181,9 @@ UInt8 y8950Peek(Y8950* y8950, UInt16 ioPort)
 
 UInt8 y8950Read(Y8950* y8950, UInt16 ioPort)
 {
-    if ((ioPort & 1) == 1 && y8950->address == 0x14) {
+    /* Reading R#0F moves the ADPCM, which may end a sample: the mixer
+    ** goes first, as for a write. */
+    if ((ioPort & 1) == 1 && (y8950->address == 0x0f || y8950->address == 0x14)) {
         mixerSync(y8950->mixer);
     }
     return y8950->backend->readIo(ioPort & 1);

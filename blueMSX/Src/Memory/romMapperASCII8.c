@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -43,6 +46,7 @@ typedef struct {
     int sslot;
     int startPage;
     UInt32 romMask;
+    int reversed;
     int romMapper[4];
     MapperBanks banks;
 } RomMapperASCII8;
@@ -122,6 +126,9 @@ static void write(RomMapperASCII8* rm, UInt16 address, UInt8 value)
     }
 
     bank = (address & 0x1800) >> 11;
+    if (rm->reversed) {
+        bank = 3 - bank;
+    }
 
     value &= rm->romMask;
     if (rm->romMapper[bank] != value) {
@@ -133,7 +140,7 @@ static void write(RomMapperASCII8* rm, UInt16 address, UInt8 value)
 }
 
 int romMapperASCII8Create(const char* filename, UInt8* romData, 
-                          int size, int slot, int sslot, int startPage) 
+                          int size, int slot, int sslot, int startPage, int reversed)
 {
     DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
     RomMapperASCII8* rm;
@@ -148,13 +155,14 @@ int romMapperASCII8Create(const char* filename, UInt8* romData,
 
     rm = malloc(sizeof(RomMapperASCII8));
 
-    rm->deviceHandle = deviceManagerRegister(ROM_ASCII8, &callbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(reversed ? ROM_ASCII8R : ROM_ASCII8, &callbacks, rm);
     slotSetSegmentSize(slot, sslot, 0x2000);
     slotRegister(slot, sslot, startPage, 4, NULL, NULL, write, destroy, rm);
 
     rm->romData = calloc(1, size);
     memcpy(rm->romData, romData, origSize);
     rm->romMask = size / 0x2000 - 1;
+    rm->reversed = reversed;
     rm->slot  = slot;
     rm->sslot = sslot;
     rm->startPage  = startPage;

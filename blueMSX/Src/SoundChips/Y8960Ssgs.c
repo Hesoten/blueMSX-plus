@@ -285,8 +285,8 @@ static void updateRegister(Y8960SsgsChip* chip, UInt8 address, UInt8 data)
 
     case 11:
     case 12:
-        period = 16 * (c->regs[11] | ((UInt32)c->regs[12] << 8));
-        c->envStep = BASE_PHASE_STEP / (period ? period : 8);
+        period = c->regs[11] | ((UInt32)c->regs[12] << 8);
+        c->envStep = BASE_PHASE_STEP / (16 * (period ? period : 1));
         break;
 
     case 13:

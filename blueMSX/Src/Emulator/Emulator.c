@@ -820,6 +820,11 @@ int emulatorHoldFromPause(void)
     return holdFromPause || rwPauseReq;
 }
 
+int emulatorIsPausedForUser(void)
+{
+    return emuState == EMU_PAUSED || stepActive || holdFromPause || rwPauseReq;
+}
+
 int emulatorChangeStepArmed(void)
 {
     return frameStopChange;

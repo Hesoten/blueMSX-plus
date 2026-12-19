@@ -513,15 +513,16 @@ static void updateRegister(AY8910* ay8910, UInt8 regIndex, UInt8 data)
 
     case 11:
     case 12:
-        period = 16 * (ay8910->regs[11] | ((UInt32)ay8910->regs[12] << 8));
-        ay8910->envStep = BASE_PHASE_STEP / (period ? period : 8);
+        period = ay8910->regs[11] | ((UInt32)ay8910->regs[12] << 8);
+        ay8910->envStep = BASE_PHASE_STEP / (16 * (period ? period : 1));
         break;
         
     case 13:
         if (data < 4) data = 0x09;
         if (data < 8) data = 0x0f;
         ay8910->envShape = data;
-        ay8910->envPhase = 0;
+        /* The envelope starts over, but the time already spent in the current step counts. */
+        ay8910->envPhase &= (1 << 23) - 1;
         break;
 
     case 14:

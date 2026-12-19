@@ -156,6 +156,10 @@ UInt8 OpenMsxY8950Backend::readIo(int port)
         mixerSync(boardGetMixer());
         inst->chip.readStatus((openmsx::EmuTime)boardSystemTime());
     }
+    else if (latchedAddr == 0x0F) {
+        /* Reads the sample memory, which moves its pointer. */
+        return inst->chip.readReg(0x0F, (openmsx::EmuTime)boardSystemTime());
+    }
     return peekIo(port);
 }
 

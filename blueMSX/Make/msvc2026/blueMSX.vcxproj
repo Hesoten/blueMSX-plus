@@ -983,6 +983,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperKonamiSynth.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperKonamiWordPro.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperKorean126.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperKorean128.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperKorean80.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperKorean90.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperLodeRunner.c" />
@@ -999,6 +1000,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperMsxMusic.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMsxPrn.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMsxRs232.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperNamco.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperNational.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperNationalFdc.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperNet.c" />
@@ -1039,6 +1041,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperTC8566AF.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperTurboRPcm.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperTurboRTimer.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperWonderKid.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Opllex.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Opl2ex.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Ssgs.c" />
@@ -1503,6 +1506,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperKonamiSynth.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperKonamiWordPro.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperKorean126.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperKorean128.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperKorean80.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperKorean90.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperLodeRunner.h" />
@@ -1516,6 +1520,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperMsxMusic.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperMsxPrn.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperMsxRs232.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperNamco.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperNational.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperNationalFdc.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperNms8280VideoDa.h" />
@@ -1548,6 +1553,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperSvi738Fdc.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSvi80Col.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperTC8566AF.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperWonderKid.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperTurboRPcm.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperTurboRTimer.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperY8960.h" />

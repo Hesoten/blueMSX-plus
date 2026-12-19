@@ -83,7 +83,7 @@ private:
     void restart(PlayData& pd) const;
 
     bool isPlaying() const;
-    void writeData(uint8_t data);
+    void writeData(uint8_t data, EmuTime time);
     uint8_t peekReg(uint8_t rg) const;
     uint8_t readData();
     uint8_t peekData() const;
@@ -112,6 +112,9 @@ private:
     uint8_t reg7;
     uint8_t reg15;
     bool romBank;
+    /* EOS after the last byte written to memory comes a little later. */
+    bool eosDelayed = false;
+    EmuTime eosTime = 0;
 
     /* The bytes the CPU fed, as the emu side took them, by memPtr / 2. */
     static constexpr unsigned FED_BYTES = 64;

@@ -40,19 +40,22 @@ extern "C" {
 Emu8950Backend::Emu8950Backend()
     : opl(NULL), voices(NULL), voicesActive(false), voicesMetered(false), mixerRate(SAMPLERATE),
       off(0), e1(0), e2(0), eosTimer(NULL),
-      curPlay(0), curDelta(0), curStart(0), curBase(boardSystemTime()), curRem(0)
+      curPlay(0), curDelta(0), curStart(0), curBase(boardSystemTime()), curRem(0),
+      memEosTimer(NULL), memEosPending(false), memEosTime(0)
 {
     memset(buffer, 0, sizeof(buffer));
     opl = (struct __OPL*)OPL_new((uint32_t)FREQUENCY, (uint32_t)SAMPLERATE);
     OPL_setChipType((OPL*)opl, 0);  /* 0 = Y8950 */
     OPL_reset((OPL*)opl);
     eosTimer = boardTimerCreate(onEosTimer, this);
+    memEosTimer = boardTimerCreate(onMemEosTimer, this);
     restartCursor();
 }
 
 Emu8950Backend::~Emu8950Backend()
 {
     if (eosTimer) boardTimerDestroy(eosTimer);
+    if (memEosTimer) boardTimerDestroy(memEosTimer);
     if (opl) OPL_delete((OPL*)opl);
 }
 
@@ -99,10 +102,7 @@ void Emu8950Backend::syncAdpcm()
         }
         else {
             curStart = 0;
-            a->status |= 0x10;
-            if (!(p->reg[0x04] & 0x10)) {
-                y8950BackendIrq(PROP_Y8950_BACKEND_EMU8950, 1);
-            }
+            raiseAdpcmEos();
         }
     }
 }
@@ -136,9 +136,29 @@ void Emu8950Backend::onEosTimer(void* ref, UInt32 /*time*/)
     self->armEos();
 }
 
+/* Sets EOS, and raises the interrupt unless it is masked. */
+void Emu8950Backend::raiseAdpcmEos()
+{
+    OPL* p = (OPL*)opl;
+    if (!p->adpcm) return;
+    p->adpcm->status |= 0x10;
+    if (!(p->reg[0x04] & 0x10)) {
+        y8950BackendIrq(PROP_Y8950_BACKEND_EMU8950, 1);
+    }
+}
+
+void Emu8950Backend::onMemEosTimer(void* ref, UInt32 /*time*/)
+{
+    Emu8950Backend* self = (Emu8950Backend*)ref;
+    self->memEosPending = false;
+    self->raiseAdpcmEos();
+}
+
 void Emu8950Backend::reset()
 {
     boardTimerRemove(eosTimer);
+    boardTimerRemove(memEosTimer);
+    memEosPending = false;
     OPL_reset((OPL*)opl);
     off = 0;
     e1  = 0;
@@ -252,6 +272,20 @@ void Emu8950Backend::writeIo(int port, UInt8 value)
         OPL_ADPCM* a = p->adpcm;
         /* Any write here without START stops the sample. */
         if (reg == 0x07) restartCursor();
+        if (reg == 0x07 && memEosPending) {
+            /* A pending EOS after the last byte written is set at once. */
+            boardTimerRemove(memEosTimer);
+            memEosPending = false;
+            raiseAdpcmEos();
+        }
+        if (reg == 0x0f && a->write_end) {
+            /* EOS comes 98 chip clocks after the last byte, so a flag reset
+            ** right after the write does not clear it. */
+            a->write_end = 0;
+            memEosPending = true;
+            memEosTime = boardSystemTime() + 98 * 6;
+            boardTimerAdd(memEosTimer, memEosTime);
+        }
         if (reg == 0x0f && (a->reg[0x07] & 0x60) == 0x60) {
             /* Without START the sound side stays where the write left it. */
             curPlay = a->reg[0x07] & 0x80 ? (curPlay + 2) & a->play_addr_mask : a->play_addr;
@@ -262,17 +296,29 @@ void Emu8950Backend::writeIo(int port, UInt8 value)
 
 UInt8 Emu8950Backend::readIo(int port)
 {
+    OPL* p = (OPL*)opl;
+    OPL_ADPCM* a = p->adpcm;
     if ((port & 1) == 0) syncAdpcm();
+    else if (p->adr == 0x0f && a && (a->reg[0x07] & 0xe0) == 0x20) {
+        UInt8 eos = a->status & 0x10;
+        UInt8 data = OPL_ADPCM_readData(a, p->reg[0x0f]);
+        if (!eos && (a->status & 0x10)) raiseAdpcmEos();
+        return data;
+    }
     return peekIo(port);
 }
 
 UInt8 Emu8950Backend::peekIo(int port)
 {
-    /* emu8950 exposes status via OPL_status (port 0) and register data
-    ** via OPL_readIO (port 1).  Port 0 reads must consult OPL_status to
-    ** include the ADPCM EOS / BUF-RDY bits. */
-    if ((port & 1) == 0) return (UInt8)OPL_status((OPL*)opl);
-    return (UInt8)OPL_readIO((OPL*)opl);
+    /* emu8950 exposes status via OPL_status (port 0), and register data via
+    ** OPL_readIO or, for $0F in the memory read mode, the sample memory (port 1).
+    ** Port 0 reads must consult OPL_status to include the ADPCM EOS / BUF-RDY bits. */
+    OPL* p = (OPL*)opl;
+    if ((port & 1) == 0) return (UInt8)OPL_status(p);
+    if (p->adr == 0x0f && p->adpcm && (p->adpcm->reg[0x07] & 0xe0) == 0x20) {
+        return OPL_ADPCM_peekData(p->adpcm, p->reg[0x0f]);
+    }
+    return (UInt8)OPL_readIO(p);
 }
 
 UInt8 Emu8950Backend::readReg(int reg)
@@ -407,6 +453,10 @@ void Emu8950Backend::saveState()
         saveStateSet      (s, "a_pamask", a->play_addr_mask);
         saveStateSet      (s, "a_pstart", curStart);
         saveStateSet      (s, "a_latch",  a->latch_start);
+        saveStateSet      (s, "a_rdelay", a->read_delay);
+        /* Board cycles left until a pending EOS after a memory write, 0 if none. */
+        Int32 eosLeft = (Int32)(memEosTime - boardSystemTime());
+        saveStateSet      (s, "mem_eos",  memEosPending ? (UInt32)(eosLeft > 0 ? eosLeft : 1) : 0);
         saveStateSet      (s, "au_valid",  1);
         saveStateSet      (s, "au_play",   a->play_addr);
         saveStateSet      (s, "au_delta",  a->delta_addr);
@@ -439,6 +489,8 @@ void Emu8950Backend::loadState()
     UInt32 now = boardSystemTime();
     UInt32 rem = 0, base = now;
 
+    boardTimerRemove(memEosTimer);
+    memEosPending = false;
     if (!saveStateGet(s, "hasChip", 0)) {
         saveStateClose(s);
         OPL_reset(p);
@@ -534,6 +586,8 @@ void Emu8950Backend::loadState()
         a->play_addr_mask = saveStateGet(s, "a_pamask", a->play_addr_mask);
         a->play_start     = (uint8_t)saveStateGet(s, "a_pstart", a->play_start);
         a->latch_start    = (uint8_t)saveStateGet(s, "a_latch", 0);
+        a->read_delay     = (uint8_t)saveStateGet(s, "a_rdelay", 0);
+        a->write_end      = 0;
         a->output[0]      = (int32_t)saveStateGet(s, "a_out0",   (UInt32)a->output[0]);
         a->output[1]      = (int32_t)saveStateGet(s, "a_out1",   (UInt32)a->output[1]);
         a->diff           = saveStateGet(s, "a_diff",   a->diff);
@@ -548,6 +602,12 @@ void Emu8950Backend::loadState()
             a->play_start = (uint8_t)saveStateGet(s, "au_pstart", a->play_start);
             rem  = saveStateGet(s, "cur_rem",  0);
             base = saveStateGet(s, "cur_base", now);
+        }
+        UInt32 eosLeft = saveStateGet(s, "mem_eos", 0);
+        if (eosLeft != 0) {
+            memEosPending = true;
+            memEosTime = now + eosLeft;
+            boardTimerAdd(memEosTimer, memEosTime);
         }
     }
 
