@@ -1722,6 +1722,22 @@ void propertiesGetOpllFilterHz(int mode, const SoundChip* chip,
     if (outHpfHz) *outHpfHz = hpf;
 }
 
+int propVideoFilterSupported(int driver, int monitorType)
+{
+    /* The Direct3D 12 shader has no Scale2x or Hq2x. */
+    return driver != P_VIDEO_DRVDIRECTX_D3D12 ||
+           (monitorType != P_VIDEO_PALSCALE2X && monitorType != P_VIDEO_PALHQ2X);
+}
+
+int propVideoFitFilter(Properties* properties)
+{
+    if (propVideoFilterSupported(properties->video.driver, properties->video.monitorType)) {
+        return 0;
+    }
+    properties->video.monitorType = P_VIDEO_PALNONE;
+    return 1;
+}
+
 int propertiesIsSpecialCartName(const char* name)
 {
     static const char* const kMarkers[] = {

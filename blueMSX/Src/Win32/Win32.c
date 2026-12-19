@@ -2484,6 +2484,8 @@ void archShowPropertiesDialog(PropPage  startPane) {
         if (muted) {
             *mute = before;
         }
+        /* After every page has applied: the driver and the filter come from different pages. */
+        propVideoFitFilter(pProperties);
         propSave(pProperties);
         *mute = now;
         emuCommandLineDropOverridesExcept(muted ? mute : NULL);
@@ -3433,6 +3435,11 @@ void archUpdateWindow() {
                 pProperties->video.driver = P_VIDEO_DRVGDI;
             }
         }
+    }
+
+    /* After the fallback above, so a run that ends up on GDI keeps its filter. */
+    if (propVideoFitFilter(pProperties)) {
+        videoUpdateAll(st.pVideo, pProperties);
     }
 
     if (st.rgnData != NULL) {

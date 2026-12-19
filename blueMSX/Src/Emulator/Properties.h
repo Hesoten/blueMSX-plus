@@ -768,4 +768,10 @@ void propertiesGetOpllFilterHz(int mode, const SoundChip* chip,
 ** real ROM file path. */
 int propertiesIsSpecialCartName(const char* name);
 
+/* True when the display driver can draw the video filter monitorType. */
+int propVideoFilterSupported(int driver, int monitorType);
+
+/* Sets a filter the driver cannot draw to none; 1 when it changed. */
+int propVideoFitFilter(Properties* properties);
+
 #endif

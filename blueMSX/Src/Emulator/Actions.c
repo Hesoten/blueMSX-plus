@@ -2052,7 +2052,12 @@ void actionVideoSetColorMode(int value) {
 }
 
 void actionVideoSetFilter(int value) {
-    state.properties->video.monitorType = (int)ceil((P_VIDEO_PALCOUNT - 1) * value / 100.0);
+    int type = (int)ceil((P_VIDEO_PALCOUNT - 1) * value / 100.0);
+    /* Past the last filter the driver can draw, the dial stays on that filter. */
+    while (type > 0 && !propVideoFilterSupported(state.properties->video.driver, type)) {
+        type--;
+    }
+    state.properties->video.monitorType = type;
     videoUpdateAll(state.video, state.properties);
     archUpdateEmuDisplayConfig();
 }
