@@ -36,6 +36,7 @@ public:
     LanguageFrench() {
         trainerName             = "Trainer";
         trainerCaption          = "blueMSX+ - Trainer";
+        addCheatCaption         = "blueMSX+ - Ajouter Triche";
         saveCheatCaption        = "Sauver Triches";
         loadCheatCaption        = "Charger Triches";
         pause                   = "Pause";

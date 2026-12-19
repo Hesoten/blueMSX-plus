@@ -1485,6 +1485,7 @@ static INT_PTR CALLBACK cheatDialogProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
             setBtCheck(hDlg, IDC_VAL_8BIT,  ci->dataSize == DATASIZE_8BIT);
             setBtCheck(hDlg, IDC_VAL_16BIT, ci->dataSize == DATASIZE_16BIT);
 
+            SetWindowTextU(hDlg, Language::addCheatCaption);
             SetWindowTextU(GetDlgItem(hDlg, IDOK), Language::ok);
             SetWindowTextU(GetDlgItem(hDlg, IDCANCEL), Language::cancel);
             SetWindowTextU(GetDlgItem(hDlg, IDC_DESCRIPTIONTEXT), Language::description);
@@ -1751,6 +1752,7 @@ static INT_PTR CALLBACK trainerProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM 
     switch (iMsg) {
     case WM_INITDIALOG:
         ApplyDarkMode(hDlg);
+        SetWindowTextU(hDlg, Language::trainerCaption);
         if (hBrush == NULL) {
             hBrush = CreateSolidBrush(GetSysColor(COLOR_3DLIGHT));
         }
