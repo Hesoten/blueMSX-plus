@@ -91,6 +91,8 @@ UInt8 amdFlashRead(AmdFlash* rm, UInt32 address);
 UInt8 amdFlashPeek(AmdFlash* rm, UInt32 address);
 void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value);
 UInt8* amdFlashGetPage(AmdFlash* rm, UInt32 address);
+/* WP# low locks the M29W640GB's two 8 kB boot sectors against erase and program. */
+void amdFlashSetWpPin(AmdFlash* rm, int low);
 /* Whether the sector holding address ignores erase and program. */
 int amdFlashIsProtected(AmdFlash* rm, UInt32 address);
 void amdFlashReset(AmdFlash* rm);

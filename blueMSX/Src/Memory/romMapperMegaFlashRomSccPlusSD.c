@@ -272,6 +272,7 @@ static void writeMemSubSlot1(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 value)
     if (!isConfigRegDisabled(rm) && addr == 0x7FFC) {
         UInt8 old = rm->configReg;
         rm->configReg = value;
+        amdFlashSetWpPin(rm->flash, value & 0x02);
         /* configReg bit 2 toggles the cart's internal subslot expander.
         ** Mirror this into the slotManager so BIOS slot scans see the
         ** correct expansion state on the next probe -- a launcher that
@@ -557,6 +558,7 @@ static void loadState(RomMapperMfrSccSd* rm)
     sccSetMode(rm->scc, (rm->sccMode & 0x20) ? SCC_PLUS : SCC_COMPATIBLE);
     if (rm->ay8910) ay8910LoadStateWithTag(rm->ay8910, "mfrSccSdPsg");
     amdFlashLoadState(rm->flash);
+    amdFlashSetWpPin(rm->flash, rm->configReg & 0x02);
     if (rm->sdCard[0]) sdCardLoadState(rm->sdCard[0], "mfrSccSd0");
     if (rm->sdCard[1]) sdCardLoadState(rm->sdCard[1], "mfrSccSd1");
 
@@ -610,6 +612,7 @@ static void reset(RomMapperMfrSccSd* rm)
     rm->mapperReg    = 0;
     rm->offsetReg    = 0;
     rm->configReg    = 3;       /* matches openMSX: FLASH_WE + VPP_WD set */
+    amdFlashSetWpPin(rm->flash, rm->configReg & 0x02);
     rm->sccMode      = 0;
     rm->selectedCard = 0;
     rm->psgLatch     = 0;
@@ -757,7 +760,7 @@ int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int st
         }
 
         persistName = (sramExists || seedData != NULL) ? sramPath : NULL;
-        rm->flash = amdFlashCreate(AMD_TYPE_2, FLASH_SIZE, 0x10000, 0,
+        rm->flash = amdFlashCreate(AMD_TYPE_5, FLASH_SIZE, 0x10000, 0,
                                    seedData, seedSize, persistName, 0);
         /* The MFRSD flash is an M29W640 which implements the 0x56
         ** Quadruple Byte Program command. */

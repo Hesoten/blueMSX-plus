@@ -76,6 +76,7 @@ struct AmdFlash
     int    persistMode;         /* PM_* below */
     UInt8* writtenMask;         /* one bit per byte the MSX erased or programmed */
     int    wroteThisSession;
+    int    wpPinLow;            /* WP# low: the M29W640GB's two boot sectors are locked */
 };
 
 #define PM_FULL     0           /* whole image in sramFilename */
@@ -120,10 +121,18 @@ static int isProtected(AmdFlash* rm, UInt32 address)
     return sector < 32 && ((rm->writeProtectMask >> sector) & 1);
 }
 
-/* M29W128 and M29W800DB take only reset and CFI query in autoselect. */
+/* Whether erase and program are refused at address now, the WP# pin included.
+** isProtected alone decides what a save file may hold. */
+static int isLocked(AmdFlash* rm, UInt32 address)
+{
+    return isProtected(rm, address) ||
+           (rm->wpPinLow && rm->amdType == AMD_TYPE_5 && (address & (rm->flashSize - 1)) < 0x4000);
+}
+
+/* M29W128, M29W800DB and M29W640GB take only reset and CFI query in autoselect. */
 static int ignoresCommandsInAutoselect(AmdFlash* rm)
 {
-    return rm->amdType == AMD_TYPE_3 || rm->amdType == AMD_TYPE_4;
+    return rm->amdType == AMD_TYPE_3 || rm->amdType == AMD_TYPE_4 || rm->amdType == AMD_TYPE_5;
 }
 
 /* A program or erase ends in read mode, also when it was given in autoselect. */
@@ -144,7 +153,7 @@ static int checkCommandEraseSector(AmdFlash* rm)
 
     if (rm->cmdIdx < 6) return 1;
 
-    if (!isProtected(rm, rm->cmd[5].address)) {
+    if (!isLocked(rm, rm->cmd[5].address)) {
         UInt32 size = rm->sectorSize;
         UInt32 base = rm->cmd[5].address & ~(size - 1) & (rm->flashSize - 1);
         UInt32 offset = rm->cmd[5].address & (rm->flashSize - 1);
@@ -179,10 +188,13 @@ static int checkCommandEraseChip(AmdFlash* rm)
 
     {
         int offset;
-        for (offset = 0; offset < rm->flashSize; offset += rm->sectorSize) {
-            if (!isProtected(rm, offset)) {
-                memset(rm->romData + offset, 0xff, rm->sectorSize);
-                markWritten(rm, offset, rm->sectorSize);
+        int size;
+        for (offset = 0; offset < rm->flashSize; offset += size) {
+            /* The M29W640GB's first 64 kB is 8 kB sectors, locked one by one. */
+            size = rm->amdType == AMD_TYPE_5 && offset < 0x10000 ? 0x2000 : rm->sectorSize;
+            if (!isLocked(rm, offset)) {
+                memset(rm->romData + offset, 0xff, size);
+                markWritten(rm, offset, size);
             }
         }
     }
@@ -197,7 +209,7 @@ static int checkCommandProgram(AmdFlash* rm)
 
     if (rm->cmdIdx < 4) return 1;
 
-    if (!isProtected(rm, rm->cmd[3].address)) {
+    if (!isLocked(rm, rm->cmd[3].address)) {
         UInt32 a = rm->cmd[3].address & (rm->flashSize - 1);
         rm->romData[a] &= rm->cmd[3].value;
         markWritten(rm, a, 1);
@@ -218,7 +230,7 @@ static int checkCommandQuadrupleByteProgram(AmdFlash* rm)
         int i;
         for (i = 1; i <= 4; i++) {
             UInt32 a = rm->cmd[i].address & (rm->flashSize - 1);
-            if (!isProtected(rm, a)) {
+            if (!isLocked(rm, a)) {
                 rm->romData[a] &= rm->cmd[i].value;
                 markWritten(rm, a, 1);
             }
@@ -321,7 +333,7 @@ static int checkCommandBufferProgram(AmdFlash* rm)
                 break;
             }
         }
-        if (j == 4 + dataCount && !isProtected(rm, addr)) {
+        if (j == 4 + dataCount && !isLocked(rm, addr)) {
             rm->romData[addr] &= rm->cmd[i].value;
             markWritten(rm, addr, 1);
         }
@@ -370,7 +382,7 @@ static UInt8 m29w640Id(AmdFlash* rm, UInt32 address)
         switch (word) {
         case 0x00: return 0x20;
         case 0x01: return 0x7e;
-        case 0x02: return (UInt8)isProtected(rm, address);
+        case 0x02: return (UInt8)isLocked(rm, address);
         case 0x03: return 0x08;
         case 0x0e: return 0x10;
         default:   return 0x00;
@@ -627,6 +639,11 @@ void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value)
             rm->cmdIdx = 0;
         }
     }
+}
+
+void amdFlashSetWpPin(AmdFlash* rm, int low)
+{
+    rm->wpPinLow = low != 0;
 }
 
 int amdFlashIsProtected(AmdFlash* rm, UInt32 address)
@@ -929,10 +946,9 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
     rm->cmdAddr1 = 0x555;
     rm->cmdAddr2 = 0x2aa;
 
-    /* 8 MB image size selects the x8/x16 dual-mode part MFR SCC+ SD
-    ** ships with; MSX wiring runs it in x8 mode so command and ID
-    ** addresses are word-shifted relative to the byte address the Z80
-    ** puts on the bus.  AMD_TYPE_3 (M29W128) is an x8/x16 part as well. */
+    /* An 8 MB flash is an x8/x16 part run in x8 mode, so command and ID
+    ** addresses are word addresses: the Z80 byte address shifted right
+    ** by one.  The M29W128 is an x8/x16 part as well. */
     rm->isX8X16 = (flashSize == 0x800000) || (type == AMD_TYPE_3) || (type == AMD_TYPE_5);
 
     if (sramFilename != NULL) {
