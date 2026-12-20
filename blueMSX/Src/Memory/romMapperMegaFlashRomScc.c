@@ -266,7 +266,7 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
     rm = calloc(1, sizeof(RomMapperMegaFlashRomScc));
 
     rm->deviceHandle = deviceManagerRegister(hasPsg ? ROM_MEGAFLSHSCCPLUS : ROM_MEGAFLSHSCC, &callbacks, rm);
-    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, "AY8910", &dbgCallbacks, rm);
+    rm->debugHandle = hasPsg ? debugDeviceRegister(DBGTYPE_AUDIO, "AY8910", &dbgCallbacks, rm) : -1;
     slotSetSegmentSize(slot, sslot, 0x2000);
     slotRegister(slot, sslot, startPage, 4, read, peek, write, destroy, rm);
 
