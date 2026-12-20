@@ -32,7 +32,6 @@ namespace sound {
 
 struct SoundColours {
     ImU32 card, plate, panelEdge, tile, tileEdge, well, hair;
-    ImU32 strip;                /* the mixer's ALL strip: nearer the card than a tile, apart from the header band */
     ImU32 text, dim, faint;
     ImU32 button, buttonEdge, buttonHover;
     ImU32 envelope, glow, output, rhythm, wave, adpcm;
@@ -43,8 +42,8 @@ struct SoundColours {
 };
 
 /* The window's theme colours made opaque; panelEdge and hair stay translucent as they cross several fills.
-** Tiles are a step above the header band to keep the two apart. Tiles and buttons are framed in the elevation
-** edge and a hovered button takes the subtle hover fill: the control stroke and hover fill hardly show here. */
+** Tiles, and the mixer's ALL strip, are lighter than the card and darker than the header band, with an edge around
+** them. Edges and buttons use the colours of a control on the header band. */
 inline SoundColours soundColours(const UiTokens& t)
 {
     bool  dark = t.dark;
@@ -56,15 +55,15 @@ inline SoundColours soundColours(const UiTokens& t)
     c.card        = card;
     c.plate       = ui::Over(t.cardStroke, card);
     c.panelEdge   = t.cardStroke;
-    c.tile        = ui::Over(t.controlFill, c.plate);
-    c.tileEdge    = ui::Over(t.elevationEdge, c.tile);
-    c.strip       = ui::Over(t.controlFillPressed, card);
+    ImU32 raised  = ui::Over(t.controlFill, c.plate);
+    c.tile        = ui::Over(t.controlFillPressed, card);
+    c.tileEdge    = ui::Over(t.elevationEdge, raised);
     c.well        = sink(dark ? 0.4f : 0.07f);
     c.hair        = t.divider;
     c.text        = ui::Over(t.text, t.layer);
     c.dim         = ui::Over(t.textSecondary, t.layer);
     c.faint       = ui::Over(t.textTertiary, t.layer);
-    c.button      = ui::Over(t.controlFill, c.tile);
+    c.button      = ui::Over(t.controlFill, raised);
     c.buttonEdge  = ui::Over(t.elevationEdge, c.button);
     c.buttonHover = ui::Over(t.subtleHover, c.button);
     c.envelope    = rgb(dark ? 0xf08ad0 : 0xb0478f);
