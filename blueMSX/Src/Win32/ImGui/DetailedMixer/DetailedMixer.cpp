@@ -483,7 +483,7 @@ static void drawAllStrip(const Pen& k, Mixer* mixer, Chip& c, ImVec2 a)
     ImU32  colour = colourOf(k, c, CLASS_MAIN);
     float  cx = (a.x + b.x) / 2, top = p.y + k.px(TRACK_Y), foot = top + k.px(TRACK_H);
 
-    k.dl->AddRectFilled(a, b, k.c.tile, k.px(5));
+    k.dl->AddRectFilled(a, b, k.c.strip, k.px(5));
     k.dl->AddRect(a, b, k.c.tileEdge, k.px(5));
     /* Pan above, where the voice strips have their group's name. */
     drawPan(k, mixer, c, cx, a.y + k.px(15));
@@ -931,7 +931,7 @@ static void draw(ImGuiToolWindow* window, void*)
     Pen k;
     k.dl    = ImGui::GetWindowDrawList();
     k.dark  = imguiHostIsDark(window);
-    k.c     = soundColours(k.dark);
+    k.c     = soundColours(uiTokens());
     k.scale = ImGui::GetStyle().FontScaleDpi * SIZE;
     /* Over the whole window, its padding included. */
     ImGui::PushClipRect(a, b, false);
