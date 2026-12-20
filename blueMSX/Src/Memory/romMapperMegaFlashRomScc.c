@@ -51,7 +51,6 @@ typedef struct {
     int slot;
     int sslot;
     int startPage;
-    int size;
     int romMask;
     int romMapper[4];
     int flashPage[4];
@@ -65,7 +64,7 @@ static void mapPage(RomMapperMegaFlashRomScc* rm, int bank, int page)
     int readEnable;
     UInt8* bankData;
 
-    rm->romMapper[bank] = page & (rm->size / 0x2000 - 1);
+    rm->romMapper[bank] = page & rm->romMask;
     rm->flashPage[bank] = page;
 
     if (rm->flashPage[bank] < 0) {
@@ -78,8 +77,8 @@ static void mapPage(RomMapperMegaFlashRomScc* rm, int bank, int page)
     readEnable = (bank == 2 && rm->sccEnable) || rm->flashPage[bank] >= 0 ? 0 : 1;
 
     slotMapPage(rm->slot, rm->sslot, rm->startPage + bank, bankData, readEnable, 0);
-    /* Counted in the flash, not romMapper, which is masked to 512kB. A negative
-    ** flash page means the loaded image answers, which is not the published storage. */
+    /* A negative flash page means the loaded image answers, which is not the
+    ** published storage. */
     slotSetBankSegment(rm->slot, rm->sslot, rm->startPage + bank,
                        rm->flashPage[bank] >= 0 ? rm->flashPage[bank] : -1);
 }
@@ -278,7 +277,6 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
     rm->romData = malloc(flashSize);
     memset(rm->romData, 0xff, flashSize);
     memcpy(rm->romData, romData, size);
-    rm->size = 0x80000;
     rm->slot  = slot;
     rm->sslot = sslot;
     rm->romMask = flashSize / 0x2000 - 1;
