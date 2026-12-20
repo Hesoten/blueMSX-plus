@@ -376,7 +376,8 @@ RomType romTypeListCartFromName(const char* cartName)
     return ROM_UNKNOWN;
 }
 
-CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, const char* machineName)
+CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, int otherWithoutFile,
+                             const char* machineName)
 {
     int builtIn;
 
@@ -392,6 +393,17 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
     else if (romType == ROM_OBSONET) {
         builtIn = machineHasRomType(machineName, ROM_OBSONET);
     }
+    else if (romType == ROM_MEGAFLSHSCCPLUS && withoutFile) {
+        /* Without an image it keeps its flash in MegaFlashRomSccPlus.sram. */
+        if (machineHasEmptyRomType(machineName, ROM_MEGAFLSHSCCPLUS)) {
+            return CART_TWIN_BUILT_IN;
+        }
+        return otherCart == romType && otherWithoutFile ? CART_TWIN_OTHER_SLOT : CART_TWIN_NONE;
+    }
+    else if (romType == ROM_MEGAFLSHSCCPLUS_SD) {
+        /* Two would share the I/O ports and the flash save file. */
+        builtIn = machineHasRomType(machineName, ROM_MEGAFLSHSCCPLUS_SD);
+    }
     else {
         return CART_TWIN_NONE;
     }
@@ -406,5 +418,6 @@ const char* romTypeListCartTwinText(RomType romType, CartTwin twin)
     if (twin == CART_TWIN_BUILT_IN) {
         return langErrorCartBuiltIn();
     }
-    return romType == ROM_OBSONET ? langErrorCartTwiceEthernet() : langErrorCartTwice();
+    return romType == ROM_OBSONET         ? langErrorCartTwiceEthernet() :
+           romType == ROM_MEGAFLSHSCCPLUS ? langErrorCartTwiceSaveFile() : langErrorCartTwice();
 }

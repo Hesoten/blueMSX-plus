@@ -822,7 +822,6 @@ static void endEditControls(HWND hDlg)
     case ROM_MANBOW2_V2:
     case ROM_HAMARAJANIGHT:
     case ROM_MEGAFLSHSCC:
-    case ROM_MEGAFLSHSCCPLUS_SD:
     case ROM_ASCII16X:
     case ROM_YAMANOOTO:
     case ROM_FLASHROMSCC:
@@ -933,6 +932,7 @@ static void endEditControls(HWND hDlg)
     case ROM_RETROHARD31:
     case ROM_ZEMINA25:
     case ROM_MEGAFLSHSCCPLUS:
+    case ROM_MEGAFLSHSCCPLUS_SD:
         editSlotInfo.startPage = 0;
         editSlotInfo.pageCount = 8;
         break;
@@ -1358,7 +1358,6 @@ static void setEditControls(HWND hDlg)
     case ROM_MANBOW2_V2:
     case ROM_HAMARAJANIGHT:
     case ROM_MEGAFLSHSCC:
-    case ROM_MEGAFLSHSCCPLUS_SD:
     case ROM_ASCII16X:
     case ROM_YAMANOOTO:
     case ROM_FLASHROMSCC:
@@ -1414,6 +1413,7 @@ static void setEditControls(HWND hDlg)
     case ROM_RETROHARD31:
     case ROM_ZEMINA25:
     case ROM_MEGAFLSHSCCPLUS:
+    case ROM_MEGAFLSHSCCPLUS_SD:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), "0x0000 - 0xFFFF");
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
@@ -1905,8 +1905,12 @@ static void addMachineEntry(HWND hwnd, int entry) {
             end   = 0xbfff;
         }
         else {
-            start = machine->slotInfo[entry].startPage * 0x2000;
-            end   = start + machine->slotInfo[entry].pageCount * 0x2000 - 1;
+            int startPage;
+            int pageCount;
+
+            machineSlotPages(&machine->slotInfo[entry], &startPage, &pageCount);
+            start = startPage * 0x2000;
+            end   = start + pageCount * 0x2000 - 1;
             if (end > 0xffff) end = 0xffff;
         }
         wsprintfW(wbuf, L"%.4X-%.4X", start, end);

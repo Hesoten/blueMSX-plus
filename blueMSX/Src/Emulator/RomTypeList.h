@@ -69,9 +69,11 @@ const char* romTypeListCartName(RomType romType);
 RomType     romTypeListCartFromName(const char* cartName);
 
 /* Whether a cartridge of romType (withoutFile: inserted by name) would be a second
-** one of a chip that the other slot or machineName already has. */
+** one of a chip that the other slot (otherWithoutFile: also by name) or machineName
+** already has. */
 typedef enum { CART_TWIN_NONE, CART_TWIN_OTHER_SLOT, CART_TWIN_BUILT_IN } CartTwin;
-CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, const char* machineName);
+CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, int otherWithoutFile,
+                             const char* machineName);
 /* The refusal for that answer, with %s for the cartridge's name. */
 const char* romTypeListCartTwinText(RomType romType, CartTwin twin);
 

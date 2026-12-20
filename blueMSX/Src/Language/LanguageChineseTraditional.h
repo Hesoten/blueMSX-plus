@@ -88,6 +88,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "V9968 卡匣無法與 GFX9000 或 Video9000 同時插入，因為兩者都會接管畫面。請先取出另一個卡匣。";
     ls->errorCartTwice          = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用相同的 I/O 埠。請先取出另一個卡匣。";
     ls->errorCartTwiceEthernet  = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用同一個乙太網路介面。請先取出另一個卡匣。";
+    ls->errorCartTwiceSaveFile  = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用同一個存檔檔案。請先取出另一個卡匣。";
     ls->errorCartBuiltIn        = "此機型已內建 %s，因此無法作為卡匣插入。";
     ls->errorCartBuiltInRemoved = "此機型已內建 %s，因此已移除該卡匣。";
     ls->errorDirDiskTooLarge    = "%d 個檔案無法放入磁碟，已被排除。";

@@ -6304,6 +6304,7 @@ int archCartClashRefused(Properties* pProperties, int cartNo, int romType, const
     ** could take the device from the first one when the machine is rebuilt. */
     int v9990 = (romType == ROM_GFX9000 || romType == ROM_VIDEO9000) && (other == ROM_GFX9000 || other == ROM_VIDEO9000);
     CartTwin chip = romTypeListCartTwin(romType, romTypeListCartFromName(cartName) == romType, other,
+                                        romTypeListCartFromName(pProperties->media.carts[cartNo ^ 1].fileName) == other,
                                         pProperties->emulation.machineName);
     int twin = (romType == ROM_Y8960 && other == ROM_Y8960) || v9990 || chip != CART_TWIN_NONE;
     if (clash || twin) {

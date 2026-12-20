@@ -88,6 +88,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "Kartridża V9968 nie można włożyć razem z GFX9000 ani Video9000, ponieważ oba przejmują obraz. Najpierw wyjmij drugi kartridż.";
     ls->errorCartTwice          = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tych samych portów I/O. Najpierw wyjmij drugi kartridż.";
     ls->errorCartTwiceEthernet  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego interfejsu Ethernet. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartTwiceSaveFile  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego pliku zapisu. Najpierw wyjmij drugi kartridż.";
     ls->errorCartBuiltIn        = "Ta maszyna ma wbudowany %s; nie można go włożyć jako kartridża.";
     ls->errorCartBuiltInRemoved = "Ta maszyna ma wbudowany %s; kartridż został wyjęty.";
     ls->errorDirDiskTooLarge    = "Liczba plików, które nie zmieściły się na dysku i zostały pominięte: %d.";

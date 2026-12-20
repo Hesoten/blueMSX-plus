@@ -571,6 +571,9 @@ static void loadState(RomMapperMfrSccSd* rm)
 
 /* ------------------- Lifecycle ------------------- */
 
+/* The one cartridge that exists; a second would share the flash file and I/O ports. */
+static int instances;
+
 static void destroy(RomMapperMfrSccSd* rm)
 {
     amdFlashDestroy(rm->flash);
@@ -597,6 +600,7 @@ static void destroy(RomMapperMfrSccSd* rm)
 
     free(rm->megaRam);
     free(rm);
+    instances--;
 }
 
 static void reset(RomMapperMfrSccSd* rm)
@@ -668,13 +672,18 @@ static void getDebugInfo(RomMapperMfrSccSd* rm, DbgDevice* dbgDevice)
 
 /* ------------------- Construction ------------------- */
 
-int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int startPage)
+int romMapperMegaFlashRomSccPlusSDCreate(int hdId, int slot, int sslot, int startPage)
 {
     DeviceCallbacks  callbacks    = { destroy, reset, saveState, loadState };
     DebugCallbacks   dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
     RomMapperMfrSccSd* rm;
     int hdId0, hdId1;
     char sramPath[512];
+
+    if (instances > 0) {
+        return 0;
+    }
+    instances++;
 
     rm = calloc(1, sizeof(RomMapperMfrSccSd));
 
@@ -768,8 +777,8 @@ int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int st
         free(seedData);
     }
 
-    hdId0 = diskGetHdDriveId(cartNo, 0);
-    hdId1 = diskGetHdDriveId(cartNo, 1);
+    hdId0 = diskGetHdDriveId(hdId, 0);
+    hdId1 = diskGetHdDriveId(hdId, 1);
     rm->sdDiskId[0] = hdId0;
     rm->sdDiskId[1] = hdId1;
     /* The HD disk-id slots are shared across cart types: if the user

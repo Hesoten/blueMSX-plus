@@ -2213,7 +2213,11 @@ void boardSetMachine(Machine* machine)
     for (i = FIRST_INTERNAL_HD_INDEX; i < MAX_HD_COUNT; i++) {
         hdType[i] = HD_NONE;
     }
-    for (i = 0; i < machine->slotInfoCount; i++) {
+    /* In the order machineInitialize hands out the drives, skipping the same entries. */
+    for (i = 0; i < machine->slotInfoCount && hdIndex < MAX_HD_COUNT; i++) {
+        if (machine->slotInfo[i].error) {
+            continue;
+        }
         switch (machine->slotInfo[i].romType) {
         case ROM_SUNRISEIDE:  hdType[hdIndex++] = HD_SUNRISEIDE; break;
         case ROM_BEERIDE:     hdType[hdIndex++] = HD_BEERIDE;    break;

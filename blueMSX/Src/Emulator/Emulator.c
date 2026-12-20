@@ -1094,7 +1094,7 @@ static void ejectBuiltInTwins(Properties* properties)
     for (i = 0; i < PROP_MAX_CARTS; i++) {
         RomType type = properties->media.carts[i].type;
         char* name = properties->media.carts[i].fileName;
-        if (name[0] != 0 && romTypeListCartTwin(type, romTypeListCartFromName(name) == type, ROM_UNKNOWN,
+        if (name[0] != 0 && romTypeListCartTwin(type, romTypeListCartFromName(name) == type, ROM_UNKNOWN, 0,
                                                 properties->emulation.machineName) == CART_TWIN_BUILT_IN) {
             char text[512];
             snprintf(text, sizeof(text), langErrorCartBuiltInRemoved(), romTypeToString(type));

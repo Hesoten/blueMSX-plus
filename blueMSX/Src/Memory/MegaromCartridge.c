@@ -217,6 +217,27 @@ static const char* oldSccPlusFlash(char* newName, int plus, UInt8** data, int* s
     return NULL;
 }
 
+int cartridgeCreateEmptySccPlus(int slot, int sslot)
+{
+    char sccPlusName[512];
+    int oldSize = 0;
+    UInt8* old;
+    const char* failed = oldSccPlusFlash(sccPlusName, 1, &old, &oldSize);
+    int success;
+
+    /* Saved under the new name when the cartridge is removed; a blank
+    ** saved there instead would leave the old data behind for good. */
+    if (failed != NULL) {
+        amdFlashReportProblem(AMDFLASH_PROBLEM_UNREADABLE, failed, "MegaFlashRomSccPlus");
+    }
+    success = romMapperMegaFlashRomSccPlusCreate("MegaFlashRomSccPlus.rom", old,
+                                                 old != NULL ? oldSize : 0, slot, sslot,
+                                                 failed != NULL ? AMDFLASH_PERSIST_NONE
+                                                                : AMDFLASH_PERSIST_FULL);
+    free(old);
+    return success;
+}
+
 void cartridgeSetSlotInfo(int cartNo, int slot, int sslot) 
 {
     cartridgeInfo.cart[cartNo].slot  = slot;
@@ -542,23 +563,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 break;
 
             case ROM_MEGAFLSHSCCPLUS:
-                {
-                    char sccPlusName[512];
-                    int oldSize = 0;
-                    UInt8* old;
-                    const char* failed = oldSccPlusFlash(sccPlusName, 1, &old, &oldSize);
-
-                    /* Saved under the new name when the cartridge is removed; a blank
-                    ** saved there instead would leave the old data behind for good. */
-                    if (failed != NULL) {
-                        amdFlashReportProblem(AMDFLASH_PROBLEM_UNREADABLE, failed, "MegaFlashRomSccPlus");
-                    }
-                    success &= romMapperMegaFlashRomSccPlusCreate("MegaFlashRomSccPlus.rom", old,
-                                                                  old != NULL ? oldSize : 0, slot, sslot,
-                                                                  failed != NULL ? AMDFLASH_PERSIST_NONE
-                                                                                 : AMDFLASH_PERSIST_FULL);
-                    free(old);
-                }
+                success &= cartridgeCreateEmptySccPlus(slot, sslot);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS_SD:
