@@ -546,6 +546,11 @@ static void mediaDbAddVampierSoftware(TiXmlElement* sw)
         if (a_sha1 == NULL) continue;
 
         RomType romType = (a_type != NULL) ? mediaDbStringToType(a_type) : ROM_PLAIN;
+        /* "Normal" here is a plain rom of any size with no start address; ROM_STANDARD
+        ** refuses roms under 32kB, so the mirrored plain mapper loads it instead. */
+        if (romType == ROM_STANDARD) {
+            romType = ROM_PLAIN;
+        }
         romType = mediaDbApplySystemType(romType, system);
 
         string remark = a_remark ? a_remark : "";
