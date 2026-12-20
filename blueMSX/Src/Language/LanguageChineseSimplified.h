@@ -105,7 +105,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->errorDirWriteHost       = "无法将 MSX 所做的更改写入此目录:\n%s\n\n目录可能是只读的，或者磁盘空间不足。\n\n要放弃这些更改吗？";
     ls->infoDirWriteState       = "MSX 正从已保存的状态运行。在关闭并重新打开 MSX 电源之前，对此目录的更改不会写回。";
     ls->infoDirMemory           = "保存对目录的更改所需的内存已超过 %d MB。";
-    ls->errorNoHelp             = "无法找到 blueMSX+ 帮助文件。";
+    ls->errorNoHelp             = "无法打开 blueMSX+ 手册。";
     ls->errorStartEmu           = "无法启动 MSX 模拟器。";
     ls->errorStartEmuNoMachine           = "尚未设置用于模拟的 MSX 机器。请在 选项 -> 模拟 -> MSX 机型 中选择一个。";
     ls->errorStartEmuMachinesDirMissing  = "找不到 Machines 文件夹。";
@@ -278,7 +278,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet"; 
     ls->menuEthAcceptOthers     = "接受来自其他设备的连接";
 
-    ls->menuHelpHelp            = "帮助主题";
+    ls->menuHelpHelp            = "在线手册";
     ls->menuHelpAbout           = "关于 blueMSX+";
 
     ls->menuFileCart            = "卡带插槽";

@@ -1,0 +1,235 @@
+# blueMSX+ user manual. From the repository root:
+#   pip install -r manual/requirements.txt
+#   mkdocs serve -f manual/mkdocs.yml    (build: mkdocs build -f manual/mkdocs.yml, output in manual/site/)
+
+site_name: blueMSX+ ユーザーズマニュアル
+site_description: blueMSX+ (Windows 11 向けにモダン化した MSX エミュレータ) のユーザーズマニュアル
+site_author: Hesoten
+site_url: https://hesoten.github.io/blueMSX-plus/
+repo_url: https://github.com/Hesoten/blueMSX-plus
+repo_name: Hesoten/blueMSX-plus
+
+# Report links to missing anchors too, so that --strict fails on them
+validation:
+  links:
+    anchors: warn
+
+theme:
+  name: material
+  # Replaces the header, the light/dark switch, the language switch and the page TOC
+  custom_dir: overrides
+  # The blueMSX+ application icon
+  favicon: assets/favicon.ico
+  language: ja
+  # Custom colours: the blue of the blueMSX+ icon, set in docs/stylesheets/extra.css (under manual/)
+  palette:
+    # Follows the browser's setting until the reader picks a scheme in the header
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: octicons/sun-16
+        name: ライトモード
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: octicons/moon-16
+        name: ダークモード
+  font:
+    text: Noto Sans JP
+    code: JetBrains Mono
+  icon:
+    repo: fontawesome/brands/github
+  # No glowing or blinking effects: only functional parts such as search and the TOC move
+  features:
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.share
+    - content.code.copy
+    - content.tabs.link
+
+hooks:
+  - hooks/manual_version.py
+  - hooks/image_size.py
+  - hooks/anchor_ids.py
+
+extra_javascript:
+  - javascripts/lang-switch.js
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/Hesoten/blueMSX-plus
+  # Version selector in the header; mike keeps the list in versions.json on gh-pages
+  version:
+    provider: mike
+
+plugins:
+  - search:
+      lang:
+        - ja
+        - en
+  # page.md is Japanese and page.en.md English; a page without
+  # an English file falls back to the Japanese one
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: ja
+          name: 日本語
+          build: true
+          default: true
+        - locale: en
+          name: English
+          build: true
+          site_name: blueMSX+ User Manual
+          theme:
+            palette:
+              - toggle:
+                  name: Light mode
+              - toggle:
+                  name: Dark mode
+          nav_translations:
+            blueMSX+ について: About blueMSX+
+            目的別索引: Find by Task
+            はじめに: Getting Started
+            インストール: Installation
+            初回起動とマシン選択: First Run & Machine Selection
+            C-BIOS について: About C-BIOS
+            基本操作: Basics
+            メインウィンドウ: Main Window
+            起動・リセット・一時停止: Run, Reset & Pause
+            ROM / ディスク / テープ: ROM, Disk & Tape
+            ステート保存・読込: Save & Load State
+            MSX2++ に向けた機能: Toward MSX2++
+            MSX2++ について: About MSX2++
+            V9968: V9968
+            Y8960: Y8960
+            設定リファレンス: Settings
+            設定の概要: Settings Overview
+            ビデオ: Video Settings
+            エフェクト: Effects Settings
+            サウンド: Sound Settings
+            入力: Input Settings
+            エミュレーション: Emulation Settings
+            ポート: Port Settings
+            ファイル: File Settings
+            MIDI: MIDI Settings
+            その他: Miscellaneous Settings
+            機能別ガイド: Feature Guides
+            ミキサーとオーディオビューア: Mixer & Audio Viewer
+            録画・録音: Recording
+            巻き戻し: Rewind
+            開発者向け: For Developers
+            デバッガ: Debugger
+            VDP ビューア: VDP Viewer
+            トレーナー (チート): Trainer (Cheats)
+            MCP サーバー: MCP Server
+            カセットテープ: Cassette Tape
+            周辺機器: Peripherals
+            周辺機器の概要: Peripherals Overview
+            IDE・SCSI カートリッジ: IDE and SCSI Cartridges
+            SD カード・USB メディアの準備: Preparing SD Cards and USB Media
+            音源カートリッジ: Sound Cartridges
+            VDP カートリッジ: VDP Cartridges
+            ネットワーク: Network
+            ビデオ入力: Video Input
+            プリンター・シリアルポート: Printer & Serial Port
+            ゲームリーダー: Game Reader
+            リファレンス: Reference
+            ショートカット一覧: Shortcuts
+            コマンドライン: Command Line
+            対応ファイル形式: File Formats
+            マシン構成と BIOS: Machines & BIOS
+            マシン構成編集: Machine Editor
+            トラブルシューティング: Troubleshooting
+            ライセンスと謝辞: License & Credits
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.keys
+  - pymdownx.mark
+  - attr_list
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+      # Keep Japanese in heading anchors; the default slugify drops non-ASCII characters
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+
+nav:
+  - はじめに:
+      - blueMSX+ について: index.md
+      - インストール: getting-started/install.md
+      - 初回起動とマシン選択: getting-started/first-run.md
+      - C-BIOS について: getting-started/cbios.md
+  - 基本操作:
+      - メインウィンドウ: basics/main-window.md
+      - 起動・リセット・一時停止: basics/running.md
+      - ROM / ディスク / テープ: basics/media.md
+      - カセットテープ: features/cassette.md
+      - ステート保存・読込: basics/save-states.md
+      - 巻き戻し: features/rewind.md
+  - 設定リファレンス:
+      - 設定の概要: settings/overview.md
+      - エミュレーション: settings/emulation.md
+      - ビデオ: settings/video.md
+      - エフェクト: settings/effects.md
+      - サウンド: settings/sound.md
+      - MIDI: settings/midi.md
+      - ポート: settings/ports.md
+      - ファイル: settings/files.md
+      - その他: settings/misc.md
+      - 入力: settings/input.md
+  - 機能別ガイド:
+      - 録画・録音: features/recording.md
+      - ミキサーとオーディオビューア: features/mixer.md
+      - トレーナー (チート): features/trainer.md
+  - 周辺機器:
+      - 周辺機器の概要: peripherals/overview.md
+      - IDE・SCSI カートリッジ: peripherals/ide-scsi.md
+      - MegaFlashROM SCC+ SD: peripherals/mfrsd.md
+      - Rookie Drive NX: peripherals/rookie-drive.md
+      - SD カード・USB メディアの準備: peripherals/sd-usb-setup.md
+      - 音源カートリッジ: peripherals/sound-cartridges.md
+      - VDP カートリッジ: peripherals/vdp-cartridges.md
+      - ネットワーク: peripherals/network.md
+      - ビデオ入力: peripherals/video-in.md
+      - プリンター・シリアルポート: peripherals/printer-serial.md
+      - ゲームリーダー: peripherals/game-reader.md
+  - MSX2++ に向けた機能:
+      - MSX2++ について: features/msx2pp.md
+      - V9968: features/v9968.md
+      - Y8960: features/y8960.md
+  - 開発者向け:
+      - デバッガ: features/debugger.md
+      - VDP ビューア: features/vdp-viewer.md
+      - MCP サーバー: features/mcp-server.md
+  - リファレンス:
+      - ショートカット一覧: reference/shortcuts.md
+      - コマンドライン: reference/command-line.md
+      - 対応ファイル形式: reference/file-formats.md
+      - マシン構成と BIOS: reference/machines-and-bios.md
+      - マシン構成編集: reference/machine-editor.md
+  - トラブルシューティング: troubleshooting/index.md
+  - ライセンスと謝辞: about/license-and-credits.md
+  - 目的別索引: guide.md

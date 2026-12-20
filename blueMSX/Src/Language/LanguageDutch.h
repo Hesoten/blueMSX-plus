@@ -105,7 +105,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorDirWriteHost       = "De wijzigingen van de MSX konden niet naar deze map worden geschreven:\n%s\n\nDe map is mogelijk alleen-lezen of de schijf is vol.\n\nDe wijzigingen verwerpen?";
     ls->infoDirWriteState       = "De MSX draait vanuit een opgeslagen status. Wijzigingen in deze map worden pas teruggeschreven nadat de MSX is uit- en weer ingeschakeld.";
     ls->infoDirMemory           = "Het geheugen voor de wijzigingen in de map is nu meer dan %d MB.";
-    ls->errorNoHelp             = "Het blueMSX+ helpbestand is niet gevonden.";
+    ls->errorNoHelp             = "De handleiding van blueMSX+ kon niet worden geopend.";
     ls->errorStartEmu           = "Het is niet gelukt om de MSX emulator te starten.";
     ls->errorStartEmuNoMachine           = "Er is geen MSX-machine ingesteld voor emulatie. Kies er een bij Opties -> Emulatie -> MSX-familie.";
     ls->errorStartEmuMachinesDirMissing  = "De map Machines is niet gevonden.";
@@ -278,7 +278,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet koppeling";
     ls->menuEthAcceptOthers     = "Verbindingen van andere apparaten accepteren";
 
-    ls->menuHelpHelp            = "Help";
+    ls->menuHelpHelp            = "Online handleiding";
     ls->menuHelpAbout           = "Over blueMSX+";
 
     ls->menuFileCart            = "Cartridgeslot";

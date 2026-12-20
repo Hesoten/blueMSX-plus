@@ -105,7 +105,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorDirWriteHost       = "Zmian wprowadzonych przez MSX nie udało się zapisać w tym folderze:\n%s\n\nFolder może być tylko do odczytu albo dysk jest pełny.\n\nOdrzucić zmiany?";
     ls->infoDirWriteState       = "MSX działa z zapisanego stanu. Zmiany w tym folderze nie będą zapisywane, dopóki MSX nie zostanie wyłączony i włączony ponownie.";
     ls->infoDirMemory           = "Pamięć potrzebna na zmiany w folderze przekracza już %d MB.";
-    ls->errorNoHelp             = "Nie znaleziono pliku pomocy blueMSX+.";
+    ls->errorNoHelp             = "Nie można otworzyć instrukcji obsługi blueMSX+.";
     ls->errorStartEmu           = "Nie udało się uruchomić emulatora MSX.";
     ls->errorStartEmuNoMachine           = "Nie ustawiono maszyny MSX do emulacji. Wybierz jedną w Opcje -> Emulacja -> Typ MSX.";
     ls->errorStartEmuMachinesDirMissing  = "Nie znaleziono folderu Machines.";
@@ -278,7 +278,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet Interface"; // New in 2.6
     ls->menuEthAcceptOthers     = "Akceptuj połączenia z innych urządzeń";
 
-    ls->menuHelpHelp            = "Tematy pomocy";
+    ls->menuHelpHelp            = "Instrukcja online";
     ls->menuHelpAbout           = "O blueMSX+...";
 
     ls->menuFileCart            = "Kartridż";

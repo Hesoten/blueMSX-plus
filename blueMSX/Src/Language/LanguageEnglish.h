@@ -105,7 +105,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->errorDirWriteHost       = "The changes the MSX made could not be written to this directory:\n%s\n\nThe directory may be read-only, or the disk may be full.\n\nDiscard the changes?";
     ls->infoDirWriteState       = "The MSX is running from a saved state. Changes to this directory will not be written back until the MSX has been powered off and on again.";
     ls->infoDirMemory           = "The memory needed to hold the changes to the directory now exceeds %d MB.";
-    ls->errorNoHelp             = "Could not locate the blueMSX+ help file.";
+    ls->errorNoHelp             = "Could not open the blueMSX+ manual.";
     ls->errorStartEmu           = "Failed to Start MSX emulator.";
     ls->errorStartEmuNoMachine           = "No machine has been set for emulation. Pick one from Options -> Emulation -> MSX machine.";
     ls->errorStartEmuMachinesDirMissing  = "The Machines folder could not be found.";
@@ -278,7 +278,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->menuEthInterface        = "Ethernet Interface"; 
     ls->menuEthAcceptOthers     = "Accept Connections from Other Devices";
 
-    ls->menuHelpHelp            = "Help Topics";
+    ls->menuHelpHelp            = "Online Manual";
     ls->menuHelpAbout           = "About blueMSX+";
 
     ls->menuFileCart            = "Cartridge Slot";
@@ -939,7 +939,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->shortcutShowMixer       = "Show Sound Mixer";
     ls->shortcutShowDebugger    = "Show Debugger";
     ls->shortcutShowTrainer     = "Show Trainer";
-    ls->shortcutShowHelp        = "Show Help Dialog";
+    ls->shortcutShowHelp        = "Show Online Manual";
     ls->shortcutShowAbout       = "Show About Dialog";    
     ls->shortcutShowFiles       = "Show Files Properties";
     ls->shortcutToggleSpriteEnable = "Show/Hide Sprites";

@@ -82,6 +82,7 @@
 #include "DiskFormat.h"
 #include "Win32file.h"
 #include "Win32Help.h"
+#include "version.h"
 #include "Win32Menu.h"
 #include "ImGui/ImGuiWindow.h"
 #include "ImGui/ControlDeck/ControlDeck.h"
@@ -6238,22 +6239,30 @@ void archShowCassettePosDialog()
     exitDialogShow();
 }
 
+/* Opens the online manual for this version: Japanese for the Japanese UI, English otherwise. */
 void archShowHelpDialog()
 {
-    HINSTANCE rv = 0;
-    /* NOTE: leaks 10 resource handles everytime ShellExecute is called, XP SP2 */
-    if (pProperties->language == EMU_LANG_JAPANESE) {
-         rv = ShellExecute(getMainHwnd(), "open", "blueMSXjp.chm", NULL, NULL, SW_SHOWNORMAL);
+    char url[128];
+    char text[512];
+
+    _snprintf(url, sizeof(url) - 1, "https://hesoten.github.io/blueMSX-plus/v%s/%s", BLUE_MSX_VERSION,
+              pProperties->language == EMU_LANG_JAPANESE ? "" : "en/");
+    url[sizeof(url) - 1] = 0;
+
+    if (st.hidden) {
+        commandLineReport(url);
+        return;
     }
-    if (pProperties->language == EMU_LANG_DUTCH) {
-         rv = ShellExecute(getMainHwnd(), "open", "blueMSXnl.chm", NULL, NULL, SW_SHOWNORMAL);
+    if ((INT_PTR)ShellExecuteA(getMainHwnd(), "open", url, NULL, NULL, SW_SHOWNORMAL) > 32) {
+        return;
     }
-    if (rv <= (HINSTANCE)32) {
-        rv = ShellExecute(getMainHwnd(), "open", "blueMSX.chm", NULL, NULL, SW_SHOWNORMAL);
-    }
-    if (rv <= (HINSTANCE)32) {
-        MessageBoxU(st.hwnd, langErrorNoHelp(), langErrorTitle(), MB_OK);
-    }
+
+    /* Shows the URL so it can be opened by hand. */
+    _snprintf(text, sizeof(text) - 1, "%s\r\n\r\n%s", langErrorNoHelp(), url);
+    text[sizeof(text) - 1] = 0;
+    enterDialogShow();
+    MessageBoxU(st.hwnd, text, langErrorTitle(), MB_OK);
+    exitDialogShow();
 }
 
 void archShowAboutDialog()

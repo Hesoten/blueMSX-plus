@@ -107,7 +107,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->errorDirWriteHost       = "MSX での変更をこのディレクトリへ書き込めませんでした:\n%s\n\nディレクトリが読み取り専用か、ディスクの空きが不足している可能性があります。\n\n変更を破棄しますか？";
     ls->infoDirWriteState       = "MSX は保存したステートから動作しています。MSX の電源を入れ直すまで、このディレクトリへの変更は反映されません。";
     ls->infoDirMemory           = "ディレクトリへの変更の保持に必要なメモリが %d MB を超えました。";
-    ls->errorNoHelp             = "blueMSX+ のヘルプファイルが見つかりません。";
+    ls->errorNoHelp             = "blueMSX+ のマニュアルを開けませんでした。";
     ls->errorStartEmu           = "blueMSX+ の開始に失敗しました。";
     ls->errorStartEmuNoMachine           = "エミュレートするマシンが設定されていません。 オプション → エミュレーション → マシン構成 から選択してください。";
     ls->errorStartEmuMachinesDirMissing  = "Machines フォルダが見つかりません。";
@@ -280,7 +280,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->menuEthInterface        = "イーサネット インターフェース"; 
     ls->menuEthAcceptOthers     = "他の機器からの接続を受け付ける";
 
-    ls->menuHelpHelp            = "ヘルプ目次";
+    ls->menuHelpHelp            = "オンラインマニュアル";
     ls->menuHelpAbout           = "blueMSX+ について";
 
     ls->menuFileCart            = "ROMスロット";
@@ -941,7 +941,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->shortcutShowMixer       = "ミキサーの表示"; 
 	ls->shortcutShowDebugger    = "デバッガ表示";
     ls->shortcutShowTrainer     = "トレーナー表示";
-    ls->shortcutShowHelp        = "ヘルプダイアログの表示";
+    ls->shortcutShowHelp        = "オンラインマニュアルの表示";
     ls->shortcutShowAbout       = "blueMSX+ についての表示";
     ls->shortcutShowFiles       = "ファイルダイアログを表示";
     ls->shortcutToggleSpriteEnable = "スプライトの表示/非表示";
