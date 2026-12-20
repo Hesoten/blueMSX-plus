@@ -35,7 +35,7 @@
 
 typedef struct AmdFlash AmdFlash;
 
-/* AMD_TYPE_1: 0xAAA/0x555 command addresses
+/* AMD_TYPE_1: 0x555/0x2AA command addresses, 512 kB x8, no write buffer (NoWind, Dumas, ObsoNET)
 ** AMD_TYPE_2: 0x555/0x2AA command addresses; at 8 MB an x8/x16 part in x8 mode
 ** AMD_TYPE_3: M29W128 in x8 mode (Flash-ROM SCC cartridge)
 ** AMD_TYPE_4: M29W800DB, bottom boot sectors, addressed as the CPU sees it
@@ -80,6 +80,8 @@ void amdFlashSetWriteBuffer(AmdFlash* rm, int bytes);
 void amdFlashSetCfiExitOnFF(AmdFlash* rm, int exits);
 
 int amdFlashCmdInProgress(AmdFlash* rm);
+/* Whether a read answers with the array, so pages may be mapped for reading. */
+int amdFlashReadsArray(AmdFlash* rm);
 
 /* The file that keeps what the MSX writes to the flash, or NULL when nothing is kept. */
 const char* amdFlashPersistFile(AmdFlash* rm);

@@ -645,6 +645,11 @@ int amdFlashCmdInProgress(AmdFlash* rm)
     return rm->cmdIdx != 0 || rm->resetIdx != 0;
 }
 
+int amdFlashReadsArray(AmdFlash* rm)
+{
+    return rm->state == ST_IDLE;
+}
+
 const char* amdFlashPersistFile(AmdFlash* rm)
 {
     if (rm->sramFilename[0] == 0 || rm->persistMode == PM_NONE) {
@@ -913,22 +918,16 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 
     rm->writeProtectMask = writeProtectMask;
     rm->amdType = type;
-    /* No write buffer on the AM29F040B (AMD_TYPE_1 and 7), M29W800DB and
-    ** AM29F016D; the M29W640GB's holds 32 bytes, the S29GL064S's 256. */
+    /* No write buffer on the 512 kB x8 chips (AMD_TYPE_1 and 7), the M29W800DB and
+    ** the AM29F016D; the M29W640GB's holds 32 bytes, the S29GL064S's 256. */
     rm->bufferBytes = type == AMD_TYPE_1 || type == AMD_TYPE_4 || type == AMD_TYPE_6 || type == AMD_TYPE_7 ? 0 :
                       type == AMD_TYPE_5 ? 32 : AMDFLASH_WBP_PAGE_BYTES;
     /* The M29W800DB, M29W640GB and AM29F016D leave CFI only with the reset command. */
     rm->cfiExitOnFF = type != AMD_TYPE_4 && type != AMD_TYPE_5 && type != AMD_TYPE_6;
 
-    if (type == AMD_TYPE_1) {
-        rm->cmdAddr1 = 0xaaa;
-        rm->cmdAddr2 = 0x555;
-    }
-    else {
-        /* AMD_TYPE_2 to 7: native word command addresses. */
-        rm->cmdAddr1 = 0x555;
-        rm->cmdAddr2 = 0x2aa;
-    }
+    /* Native word command addresses; only 11 address bits are decoded. */
+    rm->cmdAddr1 = 0x555;
+    rm->cmdAddr2 = 0x2aa;
 
     /* 8 MB image size selects the x8/x16 dual-mode part MFR SCC+ SD
     ** ships with; MSX wiring runs it in x8 mode so command and ID
