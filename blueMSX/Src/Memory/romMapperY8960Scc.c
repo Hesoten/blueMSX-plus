@@ -35,8 +35,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* 8kB x 32 banks. Banks 0-15 are ROM and 16-31 are RAM, which is what the
-** firmware assumes; the RTL carries no such split because it is unfinished. */
+/* 8kB x 32 banks: banks 0-15 are ROM and 16-31 are RAM. */
 #define Y8960_BANKS      32
 #define Y8960_BANK_SIZE  0x2000
 #define Y8960_ROM_BANKS  16
