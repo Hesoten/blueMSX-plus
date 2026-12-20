@@ -49,6 +49,7 @@ typedef struct {
     int sslot;
     int startPage;
     UInt32 romMask;
+    int generic;
     int romMapper[4];
     MapperBanks banks;
 } RomMapperASCII16nf;
@@ -83,7 +84,7 @@ static const char* neverSelected(void* ref, int segment)
     static char why[96];
     RomMapperASCII16nf* rm = (RomMapperASCII16nf*)ref;
 
-    if ((segment & ~rm->romMask) == 0) {
+    if (rm->generic || (segment & ~rm->romMask) == 0) {
         return NULL;
     }
     snprintf(why, sizeof(why), "the mapper keeps only the bits 0x%02X of a bank number",
@@ -128,6 +129,19 @@ static void loadState(RomMapperASCII16nf* rm)
     mapperBanksSync(&rm->banks);
 }
 
+/* Only the generic mapper goes back to its first segments on reset. */
+static void reset(RomMapperASCII16nf* rm)
+{
+    if (!rm->generic) {
+        return;
+    }
+    rm->romMapper[0] = 0;
+    rm->romMapper[2] = rm->romMask >= 1 ? 1 : 0;
+    mapBank(rm, 0);
+    mapBank(rm, 2);
+    mapperBanksSync(&rm->banks);
+}
+
 static void destroy(RomMapperASCII16nf* rm)
 {
     slotUnregister(rm->slot, rm->sslot, rm->startPage);
@@ -143,13 +157,21 @@ static void write(RomMapperASCII16nf* rm, UInt16 address, UInt8 value)
 
     address += 0x4000;
 
-    if (address & 0x0800) {
-        return;
+    if (rm->generic) {
+        /* Any write switches the 16kB page it lands in; a value past the
+        ** end of the ROM is masked only then. */
+        bank = (address & 0x8000) ? 2 : 0;
+        if (value > rm->romMask) {
+            value &= rm->romMask;
+        }
     }
-
-    bank = (address & 0x1000) >> 11;
-
-    value &= rm->romMask;
+    else {
+        if (address & 0x0800) {
+            return;
+        }
+        bank = (address & 0x1000) >> 11;
+        value &= rm->romMask;
+    }
 
     if (rm->romMapper[bank] != value) {
         rm->romMapper[bank] = value;
@@ -159,16 +181,16 @@ static void write(RomMapperASCII16nf* rm, UInt16 address, UInt8 value)
 }
 
 int romMapperASCII16nfCreate(const char* filename, UInt8* romData, 
-                             int size, int slot, int sslot, int startPage) 
+                             int size, int slot, int sslot, int startPage, int generic) 
 {
-    DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
+    DeviceCallbacks callbacks = { destroy, reset, saveState, loadState };
     RomMapperASCII16nf* rm;
     int origSize = size;
     int i;
 
     rm = malloc(sizeof(RomMapperASCII16nf));
 
-    rm->deviceHandle = deviceManagerRegister(ROM_ASCII16NF, &callbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(generic ? ROM_GENERIC16KB : ROM_ASCII16NF, &callbacks, rm);
     slotSetSegmentSize(slot, sslot, 0x4000);
     slotRegister(slot, sslot, startPage, 4, NULL, NULL, write, destroy, rm);
 
@@ -182,8 +204,9 @@ int romMapperASCII16nfCreate(const char* filename, UInt8* romData,
     rm->startPage  = startPage;
     slotSetStorage(slot, sslot, rm->romData, size, 0, SLOT_STORAGE_ROM);
 
+    rm->generic = generic;
     rm->romMapper[0] = 0;
-    rm->romMapper[2] = 0;
+    rm->romMapper[2] = generic && rm->romMask >= 1 ? 1 : 0;
 
     for (i = 0; i < 4; i += 2) {
         mapBank(rm, i);

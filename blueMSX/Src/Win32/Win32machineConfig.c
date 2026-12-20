@@ -842,6 +842,10 @@ static void endEditControls(HWND hDlg)
     case ROM_KOREAN90:
     case ROM_KOREAN126:
     case ROM_KOREAN128:
+    case ROM_GENERIC16KB:
+    case ROM_MSXWRITE:
+    case ROM_MATRACOMP:
+    case ROM_SUPERSWANGI:
     case ROM_HOLYQURAN:
     case ROM_SONYHBIV1:
     case ROM_PLAYBALL:
@@ -878,6 +882,11 @@ static void endEditControls(HWND hDlg)
     case ROM_OPCODESAVE:
         editSlotInfo.startPage = 4;
         editSlotInfo.pageCount = 4;
+        break;
+
+    case ROM_0x0000:
+        editSlotInfo.startPage = 0;
+        editSlotInfo.pageCount = 8;
         break;
 
     case ROM_0x4000:
@@ -917,6 +926,9 @@ static void endEditControls(HWND hDlg)
     case ROM_PANASONIC16:
     case ROM_PANASONIC32:
     case ROM_GAMEREADER:
+    case ROM_ALALAMIAH30:
+    case ROM_RETROHARD31:
+    case ROM_ZEMINA25:
         editSlotInfo.startPage = 0;
         editSlotInfo.pageCount = 8;
         break;
@@ -1298,6 +1310,17 @@ static void setEditControls(HWND hDlg)
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
         break;
 
+    case ROM_0x0000:
+        SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
+        if (romPages > 8) romPages = 8;
+        {
+            char buffer[32];
+            sprintf(buffer, "%.4X - %.4X", 0, romPages * 0x2000 - 1);
+            SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), buffer);
+        }
+        EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
+        break;
+
     case ROM_0x4000:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         if (romPages > 6) romPages = 6;
@@ -1351,6 +1374,10 @@ static void setEditControls(HWND hDlg)
     case ROM_KOREAN90:
     case ROM_KOREAN126:
     case ROM_KOREAN128:
+    case ROM_GENERIC16KB:
+    case ROM_MSXWRITE:
+    case ROM_MATRACOMP:
+    case ROM_SUPERSWANGI:
     case ROM_HOLYQURAN:
     case ROM_SONYHBIV1:
     case ROM_PLAYBALL:
@@ -1376,6 +1403,9 @@ static void setEditControls(HWND hDlg)
         break;
 
     case ROM_GAMEREADER:
+    case ROM_ALALAMIAH30:
+    case ROM_RETROHARD31:
+    case ROM_ZEMINA25:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), "0x0000 - 0xFFFF");
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
@@ -1534,6 +1564,7 @@ static RomType romTypeList[] = {
     
     /* normally used with games */
     ROM_PLAIN, /* mirror */
+    ROM_0x0000,
     ROM_0x4000,
     ROM_BASIC, /* 8000 */
     ROM_0xC000,
@@ -1584,10 +1615,17 @@ static RomType romTypeList[] = {
     ROM_DOOLY,
     ROM_ASCII16NF, /* super pierrot */
     ROM_WONDERKID,
+    ROM_GENERIC16KB,
+    ROM_MSXWRITE,
+    ROM_SUPERSWANGI,
     ROM_KOREAN80,
     ROM_KOREAN90,
     ROM_KOREAN126,
     ROM_KOREAN128,
+    ROM_MATRACOMP,
+    ROM_ALALAMIAH30,
+    ROM_RETROHARD31,
+    ROM_ZEMINA25,
     ROM_ARC,
     
     /* no msx */

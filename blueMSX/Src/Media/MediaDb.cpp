@@ -158,6 +158,13 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "Korean128in1"))     return ROM_KOREAN128;
     if (iequals(name, "WonderKid"))        return ROM_WONDERKID;
     if (iequals(name, "Namco"))            return ROM_NAMCO;
+    if (iequals(name, "16kB"))             return ROM_GENERIC16KB;
+    if (iequals(name, "MSXWrite"))         return ROM_MSXWRITE;
+    if (iequals(name, "MatraCompilation")) return ROM_MATRACOMP;
+    if (iequals(name, "AlAlamiah30-in-1")) return ROM_ALALAMIAH30;
+    if (iequals(name, "RetroHardMultiCart31in1")) return ROM_RETROHARD31;
+    if (iequals(name, "Zemina25in1"))      return ROM_ZEMINA25;
+    if (iequals(name, "SuperSwangi"))      return ROM_SUPERSWANGI;
     if (iequals(name, "Wizardry"))         return ROM_ASCII8SRAM;
     if (iequals(name, "GameMaster2"))      return ROM_GAMEMASTER2;
     if (iequals(name, "SuperLodeRunner"))  return ROM_LODERUNNER;
@@ -248,6 +255,7 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "NoWind"))       return ROM_NOWIND;
 
     // Roms not supproted in this format in the db
+    if (iequals(name, "0x0000"))       return ROM_0x0000;
     if (iequals(name, "0x4000"))       return ROM_0x4000;
     if (iequals(name, "0x8000"))       return ROM_BASIC;
     if (iequals(name, "0xC000"))       return ROM_0xC000;
@@ -713,6 +721,14 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_WONDERKID:   return "Wonder Kid";
     case ROM_KOREAN128:   return "Korean 128 in 1";
     case ROM_ASCII8R:     return "ASCII 8 (reversed)";
+    case ROM_0x0000:      return "Normal 0000h";
+    case ROM_GENERIC16KB: return "Generic 16kB";
+    case ROM_MSXWRITE:    return "MSX-Write";
+    case ROM_MATRACOMP:   return "Matra Compilation";
+    case ROM_ALALAMIAH30: return "Al Alamiah 30-in-1";
+    case ROM_RETROHARD31: return "RetroHard 31-in-1";
+    case ROM_ZEMINA25:    return "Zemina 25-in-1";
+    case ROM_SUPERSWANGI: return "Super Swangi";
     case ROM_DUMAS:       return langRomTypeDumas();
     case ROM_NOWIND:      return langRomTypeNoWind();
     case ROM_KONAMI4:     return langRomTypeKonami();
@@ -910,6 +926,14 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_WONDERKID:   return "WONDERKID";
     case ROM_KOREAN128:   return "KOREAN128";
     case ROM_ASCII8R:     return "ASCII8-R";
+    case ROM_0x0000:      return "0000h";
+    case ROM_GENERIC16KB: return "GENERIC16";
+    case ROM_MSXWRITE:    return "MSXWRITE";
+    case ROM_MATRACOMP:   return "MATRACOMP";
+    case ROM_ALALAMIAH30: return "ALALAMIAH30";
+    case ROM_RETROHARD31: return "RETROHARD31";
+    case ROM_ZEMINA25:    return "ZEMINA25";
+    case ROM_SUPERSWANGI: return "SUPERSWANGI";
     case ROM_DUMAS:       return "DUMAS";
     case ROM_NOWIND:      return "NOWIND";
     case ROM_KONAMI4:     return "KONAMI";
@@ -1087,6 +1111,7 @@ int romTypeIsRom(RomType romType) {
     case ROM_SCCEXTENDED: return 1;
     case ROM_PLAIN:       return 1;
     case ROM_NAMCO:       return 1;
+    case ROM_0x0000:      return 1;
     case ROM_NETTOUYAKYUU:return 1;
     case ROM_MATRAINK:    return 1;
     case ROM_FORTEII:     return 1;
@@ -1167,6 +1192,13 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_KOREAN128:   return 1;
     case ROM_WONDERKID:   return 1;
     case ROM_ASCII8R:     return 1;
+    case ROM_GENERIC16KB: return 1;
+    case ROM_MSXWRITE:    return 1;
+    case ROM_MATRACOMP:   return 1;
+    case ROM_ALALAMIAH30: return 1;
+    case ROM_RETROHARD31: return 1;
+    case ROM_ZEMINA25:    return 1;
+    case ROM_SUPERSWANGI: return 1;
     case ROM_KONAMI4NF:   return 1;
     case ROM_ASCII16NF:   return 1;
     case ROM_HOLYQURAN:   return 1;

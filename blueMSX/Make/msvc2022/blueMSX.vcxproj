@@ -989,6 +989,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperLodeRunner.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMajutsushi.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMatraINK.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperMatraCompilation.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMegaFlashRomScc.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMegaFlashRomSccPlusSD.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperMegaRAM.c" />
@@ -1017,6 +1018,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperPhilipsFdc.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPlain.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPlayBall.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperPortMulticart.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperRookieDrive.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSmxWifi.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperRType.c" />
@@ -1031,6 +1033,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperSonyHBIV1.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperStandard.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSunriseIDE.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperSuperSwangi.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSvi328Fdc.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSvi328Prn.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSvi328rs232.c" />
@@ -1042,6 +1045,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperTurboRPcm.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperTurboRTimer.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperWonderKid.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperZemina25.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Opllex.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Opl2ex.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperY8960Ssgs.c" />
@@ -1450,6 +1454,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperJoyrexPsg.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperMakoto.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperMatraINK.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperMatraCompilation.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperMegaFlashRomScc.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperMegaFlashRomSccPlusSD.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperNet.h" />
@@ -1531,6 +1536,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperPhilipsFdc.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperPlain.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperPlayBall.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperPortMulticart.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperRookieDrive.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSmxWifi.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperRType.h" />
@@ -1545,6 +1551,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperSonyHBIV1.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperStandard.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSunriseIDE.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperSuperSwangi.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSvi328Fdc.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSvi328Prn.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSvi328rs232.h" />
@@ -1554,6 +1561,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperSvi80Col.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperTC8566AF.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperWonderKid.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperZemina25.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperTurboRPcm.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperTurboRTimer.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperY8960.h" />

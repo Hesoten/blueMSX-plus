@@ -68,6 +68,7 @@ static const RomTypeMapper mapperList[] = {
     { ROM_0x4000,                ROMCAT_PLAIN         },
     { ROM_0xC000,                ROMCAT_PLAIN         },
     { ROM_NAMCO,                 ROMCAT_PLAIN         },
+    { ROM_0x0000,                ROMCAT_PLAIN         },
 
     { ROM_ASCII8,                ROMCAT_COMMON        },
     { ROM_ASCII8R,               ROMCAT_COMMON        },
@@ -105,12 +106,19 @@ static const RomTypeMapper mapperList[] = {
     { ROM_RTYPE,                 ROMCAT_ONEGAME       },
     { ROM_PLAYBALL,              ROMCAT_ONEGAME       },
     { ROM_WONDERKID,             ROMCAT_ONEGAME       },
+    { ROM_MSXWRITE,              ROMCAT_ONEGAME       },
+    { ROM_SUPERSWANGI,           ROMCAT_ONEGAME       },
     { ROM_ASCII16NF,             ROMCAT_ONEGAME       },
+    { ROM_GENERIC16KB,           ROMCAT_ONEGAME       },
 
     { ROM_KOREAN80,              ROMCAT_MULTIGAME     },
     { ROM_KOREAN90,              ROMCAT_MULTIGAME     },
     { ROM_KOREAN126,             ROMCAT_MULTIGAME     },
     { ROM_KOREAN128,             ROMCAT_MULTIGAME     },
+    { ROM_MATRACOMP,             ROMCAT_MULTIGAME     },
+    { ROM_ALALAMIAH30,           ROMCAT_MULTIGAME     },
+    { ROM_RETROHARD31,           ROMCAT_MULTIGAME     },
+    { ROM_ZEMINA25,              ROMCAT_MULTIGAME     },
 
     { ROM_FLASHROMSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCC,           ROMCAT_FLASH         },

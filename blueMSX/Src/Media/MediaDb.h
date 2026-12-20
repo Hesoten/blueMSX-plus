@@ -225,6 +225,14 @@ enum  {
     ROM_WONDERKID   = 191,           /* Wonder Kid */
     ROM_KOREAN128   = 192,           /* Korean 128-in-1 */
     ROM_ASCII8R     = 193,           /* ASCII8 with the registers reversed */
+    ROM_0x0000      = 194,           /* Plain ROM at 0x0000, not mirrored */
+    ROM_GENERIC16KB = 195,           /* Generic 16kB: a write switches its own page */
+    ROM_MSXWRITE    = 196,           /* ASCII16 with extra registers at 6FFF/7FFF */
+    ROM_MATRACOMP   = 197,           /* Matra Compilation */
+    ROM_ALALAMIAH30 = 198,           /* Al Alamiah 30-in-1 */
+    ROM_RETROHARD31 = 199,           /* RetroHard MultiCart 31-in-1 */
+    ROM_ZEMINA25    = 200,           /* Zemina 25-in-1 */
+    ROM_SUPERSWANGI = 201,           /* Super Swangi */
     /* The Y8960 cartridge keeps the number that builds released outside
     ** this repository gave it, since their cartridge history and save
     ** states already store 207. */

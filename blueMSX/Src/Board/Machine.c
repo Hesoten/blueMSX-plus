@@ -89,6 +89,10 @@
 #include "romMapperKorean128.h"
 #include "romMapperNamco.h"
 #include "romMapperWonderKid.h"
+#include "romMapperMatraCompilation.h"
+#include "romMapperPortMulticart.h"
+#include "romMapperZemina25.h"
+#include "romMapperSuperSwangi.h"
 #include "romMapperPAC.h"
 #include "romMapperFMPAC.h"
 #include "romMapperFMPAK.h"
@@ -1512,6 +1516,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
         }
 
         switch (machine->slotInfo[i].romType) {
+        case ROM_0x0000:
         case ROM_0x4000:
             success &= romMapperNormalCreate(romName, buf, size, slot, subslot, startPage);
             break;
@@ -1704,7 +1709,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_ASCII16:
-            success &= romMapperASCII16Create(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII16Create(romName, buf, size, slot, subslot, startPage, 0);
             break;
 
         case ROM_PANASONIC8:
@@ -1772,7 +1777,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
             
         case ROM_ASCII16NF:
-            success &= romMapperASCII16nfCreate(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, subslot, startPage, 0);
             break;
             
         case ROM_GAMEMASTER2:
@@ -1817,6 +1822,31 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
 
         case ROM_WONDERKID:
             success &= romMapperWonderKidCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_GENERIC16KB:
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, subslot, startPage, 1);
+            break;
+
+        case ROM_MSXWRITE:
+            success &= romMapperASCII16Create(romName, buf, size, slot, subslot, startPage, 1);
+            break;
+
+        case ROM_MATRACOMP:
+            success &= romMapperMatraCompilationCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_ALALAMIAH30:
+        case ROM_RETROHARD31:
+            success &= romMapperPortMulticartCreate(machine->slotInfo[i].romType, romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_ZEMINA25:
+            success &= romMapperZemina25Create(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_SUPERSWANGI:
+            success &= romMapperSuperSwangiCreate(romName, buf, size, slot, subslot, startPage);
             break;
 
         case ROM_FMPAK:
