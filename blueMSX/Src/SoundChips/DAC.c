@@ -248,6 +248,15 @@ void dacWriteLevelAt(DAC* dac, DacChannel channel, Int32 level, UInt32 time)
     dacWriteAtInternal(dac, channel, level, time);
 }
 
+void dacRestore(DAC* dac, DacChannel channel, UInt8 value)
+{
+    int endsBoost = dac->endsBoost;
+
+    dac->endsBoost = 0;
+    dacWrite(dac, channel, value);
+    dac->endsBoost = endsBoost;
+}
+
 static float outputScale(DAC* dac)
 {
     return dac->gain != NULL ? (float)dac->gain() / dac->gainOne : DAC_OUTPUT_SCALE;

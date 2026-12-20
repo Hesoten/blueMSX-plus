@@ -88,6 +88,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "V9968 卡匣無法與 GFX9000 或 Video9000 同時插入，因為兩者都會接管畫面。請先取出另一個卡匣。";
     ls->errorCartTwice          = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用相同的 I/O 埠。請先取出另一個卡匣。";
     ls->errorCartTwiceEthernet  = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用同一個乙太網路介面。請先取出另一個卡匣。";
+    ls->errorCartTwiceSaveFile  = "%s 卡匣無法同時插入兩個插槽，因為兩者會使用同一個存檔檔案。請先取出另一個卡匣。";
     ls->errorCartBuiltIn        = "此機型已內建 %s，因此無法作為卡匣插入。";
     ls->errorCartBuiltInRemoved = "此機型已內建 %s，因此已移除該卡匣。";
     ls->errorDirDiskTooLarge    = "%d 個檔案無法放入磁碟，已被排除。";
@@ -119,6 +120,8 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->errorFlashNotKept       = "仍可以啟動，但之後儲存的內容不會保留。";
     ls->errorFlashFixFile       = "若要解決，請刪除或移走下列檔案，然後重新啟動。";
     ls->errorFlashFixInUse      = "若要解決，請關閉正在使用下列檔案的程式，然後重新啟動。";
+    ls->errorFlashUnwritable    = "無法寫入「%s」的存檔。";
+    ls->errorFlashFixWritable   = "若要解決，請確認下列檔案可以寫入，然後重新啟動。";
     ls->errorPortableReadonly   = "可攜式裝置為唯讀屬性";        
     ls->errorMidiOpenFailed     = "無法開啟 MIDI 裝置 '%s'。可能有其他應用程式正在使用它。";
     ls->infoTitle               = "blueMSX+ 資訊";

@@ -88,6 +88,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "V9968 카트리지는 GFX9000 또는 Video9000과 함께 꽂을 수 없습니다. 둘 다 화면을 전환하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
     ls->errorCartTwice          = "%s 카트리지는 두 슬롯에 동시에 꽂을 수 없습니다. 둘 다 같은 I/O 포트를 사용하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
     ls->errorCartTwiceEthernet  = "%s 카트리지는 두 슬롯에 동시에 꽂을 수 없습니다. 둘 다 같은 이더넷 인터페이스를 사용하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
+    ls->errorCartTwiceSaveFile  = "%s 카트리지는 두 슬롯에 동시에 꽂을 수 없습니다. 둘 다 같은 세이브 파일을 사용하기 때문입니다. 먼저 다른 카트리지를 빼세요.";
     ls->errorCartBuiltIn        = "이 기종에는 %s이(가) 내장되어 있어 카트리지로 삽입할 수 없습니다.";
     ls->errorCartBuiltInRemoved = "이 기종에는 %s이(가) 내장되어 있어 카트리지를 제거했습니다.";
     ls->errorDirDiskTooLarge    = "%d개의 파일이 디스크에 들어가지 않아 제외되었습니다.";
@@ -119,6 +120,8 @@ void langInitKorean(LanguageStrings* ls)
     ls->errorFlashNotKept       = "이대로 시작할 수는 있지만 저장해도 남지 않습니다.";
     ls->errorFlashFixFile       = "해결하려면 아래 파일을 삭제하거나 옮긴 뒤 다시 시작하십시오.";
     ls->errorFlashFixInUse      = "해결하려면 아래 파일을 사용 중인 프로그램을 닫은 뒤 다시 시작하십시오.";
+    ls->errorFlashUnwritable    = "'%s'의 세이브 데이터를 쓰지 못했습니다.";
+    ls->errorFlashFixWritable   = "해결하려면 아래 파일에 쓸 수 있는지 확인한 뒤 다시 시작하십시오.";
     ls->errorPortableReadonly   = "이동 장치는 읽기 전용입니다.";        
     ls->errorMidiOpenFailed     = "MIDI 장치 '%s'을(를) 열 수 없습니다. 다른 응용 프로그램에서 사용 중일 수 있습니다.";
     ls->infoTitle               = "blueMSX+ 정보";

@@ -89,6 +89,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->errorUnknownFileType    = "ファイルを開けません。ファイルの種類が不明です。";
     ls->errorCartV9968WithV9990 = "V9968 カートリッジと GFX9000・Video9000 は、どちらも画面を切り換えるため同時には挿せません。先にもう一方のカートリッジを取り出してください。";
     ls->errorCartTwice          = "%s カートリッジは、どちらも同じ I/O ポートを使うため 2 本同時には挿せません。先にもう一方のカートリッジを取り出してください。";
+    ls->errorCartTwiceSaveFile  = "%s カートリッジは、どちらも同じセーブファイルを使うため 2 本同時には挿せません。先にもう一方のカートリッジを取り出してください。";
     ls->errorCartTwiceEthernet  = "%s カートリッジは、どちらも同じイーサネット インターフェースを使うため 2 本同時には挿せません。先にもう一方のカートリッジを取り出してください。";
     ls->errorCartBuiltIn        = "この機種は %s を内蔵しているため、カートリッジとしては挿入できません。";
     ls->errorCartBuiltInRemoved = "この機種は %s を内蔵しているため、カートリッジを取り外しました。";
@@ -121,6 +122,8 @@ void langInitJapanese(LanguageStrings* ls)
     ls->errorFlashNotKept       = "このまま起動はできますが、セーブしても保存されません。";
     ls->errorFlashFixFile       = "解決するには、以下のファイルを削除または退避してから、起動しなおしてください。";
     ls->errorFlashFixInUse      = "解決するには、以下のファイルを使っているプログラムを閉じてから、起動しなおしてください。";
+    ls->errorFlashUnwritable    = "「%s」のセーブデータを書き込めませんでした。";
+    ls->errorFlashFixWritable   = "解決するには、以下のファイルに書き込めるようにしてから、起動しなおしてください。";
     ls->errorPortableReadonly   = "ポータブルデバイスは読込専用です。";
     ls->errorMidiOpenFailed     = "MIDI デバイス '%s' の open に失敗しました。他のアプリケーションが使用中の可能性があります。";
     ls->infoTitle                  = "blueMSX+ 情報";

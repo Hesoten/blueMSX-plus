@@ -88,6 +88,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "La cartouche V9968 ne peut pas être insérée en même temps qu'une GFX9000 ou une Video9000, car toutes deux prennent le contrôle de l'écran. Retirez d'abord l'autre cartouche.";
     ls->errorCartTwice          = "La cartouche %s ne peut pas être insérée dans les deux emplacements en même temps, car toutes deux utiliseraient les mêmes ports d'E/S. Retirez d'abord l'autre cartouche.";
     ls->errorCartTwiceEthernet  = "La cartouche %s ne peut pas être insérée dans les deux emplacements en même temps, car toutes deux utiliseraient la même interface Ethernet. Retirez d'abord l'autre cartouche.";
+    ls->errorCartTwiceSaveFile  = "La cartouche %s ne peut pas être insérée dans les deux emplacements en même temps, car toutes deux utiliseraient le même fichier de sauvegarde. Retirez d'abord l'autre cartouche.";
     ls->errorCartBuiltIn        = "Cette machine intègre %s ; il ne peut pas être inséré comme cartouche.";
     ls->errorCartBuiltInRemoved = "Cette machine intègre %s ; la cartouche a été retirée.";
     ls->errorDirDiskTooLarge    = "%d fichier(s) ne tenaient pas sur le disque et ont été omis.";
@@ -119,6 +120,8 @@ void langInitFrench(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Le lancement reste possible, mais vos sauvegardes ne seront pas conservées.";
     ls->errorFlashFixFile       = "Pour corriger cela, supprimez ou déplacez le fichier ci-dessous, puis relancez.";
     ls->errorFlashFixInUse      = "Pour corriger cela, fermez le programme qui utilise le fichier ci-dessous, puis relancez.";
+    ls->errorFlashUnwritable    = "La sauvegarde de %s n'a pas pu être écrite.";
+    ls->errorFlashFixWritable   = "Pour corriger cela, vérifiez que le fichier ci-dessous est accessible en écriture, puis relancez.";
     ls->errorPortableReadonly   = "Ce dispositif portable est uniquement en mode écriture";        
     ls->errorMidiOpenFailed     = "Impossible d'ouvrir le périphérique MIDI '%s'. Une autre application l'utilise peut-être.";
     ls->infoTitle               = "Info blueMSX+";

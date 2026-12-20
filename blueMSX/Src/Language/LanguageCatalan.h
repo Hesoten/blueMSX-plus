@@ -88,6 +88,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "El cartutx V9968 no es pot inserir alhora que un GFX9000 o un Video9000, ja que tots dos prenen el control de la pantalla. Traieu primer l'altre cartutx.";
     ls->errorCartTwice          = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir els mateixos ports d'E/S. Traieu primer l'altre cartutx.";
     ls->errorCartTwiceEthernet  = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir la mateixa interfície Ethernet. Traieu primer l'altre cartutx.";
+    ls->errorCartTwiceSaveFile  = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir el mateix fitxer de dades desades. Traieu primer l'altre cartutx.";
     ls->errorCartBuiltIn        = "Aquesta màquina té %s integrat; no es pot inserir com a cartutx.";
     ls->errorCartBuiltInRemoved = "Aquesta màquina té %s integrat; s'ha tret el cartutx.";
     ls->errorDirDiskTooLarge    = "%d fitxer(s) no han cabut al disc i s'han omès.";
@@ -119,6 +120,8 @@ void langInitCatalan(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Es pot iniciar igualment, però el que deseu no es conservarà.";
     ls->errorFlashFixFile       = "Per solucionar-ho, elimineu o moveu el fitxer següent i torneu a iniciar.";
     ls->errorFlashFixInUse      = "Per solucionar-ho, tanqueu el programa que fa servir el fitxer següent i torneu a iniciar.";
+    ls->errorFlashUnwritable    = "No s'han pogut escriure les dades desades de %s.";
+    ls->errorFlashFixWritable   = "Per solucionar-ho, assegureu-vos que es pot escriure al fitxer següent i torneu a iniciar.";
     ls->errorPortableReadonly   = "El dispositiu portàtil és de només lectura";
     ls->errorMidiOpenFailed     = "No s'ha pogut obrir el dispositiu MIDI '%s'. Potser l'usa una altra aplicació.";
     ls->infoTitle               = "blueMSX+ Informació";

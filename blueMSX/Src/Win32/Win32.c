@@ -2087,24 +2087,35 @@ static void raceTestDumpActivity(void)
 
 /* Runs on the emulator thread while a cartridge is created, so the dialog is
 ** left to the window: a modal box here would stall the thread being waited on. */
-static void flashProblemPost(int problem, const char* fileName)
+static void flashProblemPost(int problem, const char* fileName, const char* softwareName)
 {
-    char* copy = (char*)malloc(strlen(fileName) + 1);
+    /* One block: the file name, then the software name (empty for none). */
+    size_t fileLen = strlen(fileName) + 1;
+    size_t nameLen = softwareName != NULL ? strlen(softwareName) + 1 : 1;
+    char* copy = (char*)malloc(fileLen + nameLen);
 
     if (copy == NULL) {
         return;
     }
-    strcpy(copy, fileName);
+    memcpy(copy, fileName, fileLen);
+    if (softwareName != NULL) {
+        memcpy(copy + fileLen, softwareName, nameLen);
+    }
+    else {
+        copy[fileLen] = 0;
+    }
     if (getMainHwnd() == NULL || !PostMessage(getMainHwnd(), WM_FLASHPROBLEM, problem, (LPARAM)copy)) {
         free(copy);
     }
 }
 
-/* Once per file: loading a state or resetting creates the cartridge again. */
+/* Once per file and problem: loading a state or resetting creates the cartridge again. */
 static void flashProblemShow(int problem, char* fileName)
 {
     static char* shown[32];
+    static int shownProblem[32];
     static int shownCount = 0;
+    const char* softwareName = fileName + strlen(fileName) + 1;
     const char* text;
     const char* fix;
     const char* base;
@@ -2116,23 +2127,26 @@ static void flashProblemShow(int problem, char* fileName)
     int i;
 
     for (i = 0; i < shownCount; i++) {
-        if (_stricmp(shown[i], fileName) == 0) {
+        if (shownProblem[i] == problem && _stricmp(shown[i], fileName) == 0) {
             free(fileName);
             return;
         }
     }
     if (shownCount < 32) {
+        shownProblem[shownCount] = problem;
         shown[shownCount++] = fileName;
         kept = 1;
     }
 
-    text = problem == AMDFLASH_PROBLEM_SRAM_SIZE   ? langErrorFlashSramSize() :
+    text = problem == AMDFLASH_PROBLEM_SRAM_SIZE     ? langErrorFlashSramSize() :
            problem == AMDFLASH_PROBLEM_FLASH_INVALID ? langErrorFlashInvalid() :
+           problem == AMDFLASH_PROBLEM_UNWRITABLE    ? langErrorFlashUnwritable() :
                                                        langErrorFlashUnreadable();
-    fix  = problem == AMDFLASH_PROBLEM_UNREADABLE ? langErrorFlashFixInUse() : langErrorFlashFixFile();
-    /* The save file is named after the ROM, so its name stands for the game. */
-    base = fileName;
-    for (i = 0; fileName[i]; i++) {
+    fix  = problem == AMDFLASH_PROBLEM_UNREADABLE ? langErrorFlashFixInUse() :
+           problem == AMDFLASH_PROBLEM_UNWRITABLE ? langErrorFlashFixWritable() : langErrorFlashFixFile();
+    /* The name given, else the save file's, which is named after the ROM. */
+    base = softwareName[0] ? softwareName : fileName;
+    for (i = 0; !softwareName[0] && fileName[i]; i++) {
         if (fileName[i] == '\\' || fileName[i] == '/') {
             base = fileName + i + 1;
         }
@@ -6290,6 +6304,7 @@ int archCartClashRefused(Properties* pProperties, int cartNo, int romType, const
     ** could take the device from the first one when the machine is rebuilt. */
     int v9990 = (romType == ROM_GFX9000 || romType == ROM_VIDEO9000) && (other == ROM_GFX9000 || other == ROM_VIDEO9000);
     CartTwin chip = romTypeListCartTwin(romType, romTypeListCartFromName(cartName) == romType, other,
+                                        romTypeListCartFromName(pProperties->media.carts[cartNo ^ 1].fileName) == other,
                                         pProperties->emulation.machineName);
     int twin = (romType == ROM_Y8960 && other == ROM_Y8960) || v9990 || chip != CART_TWIN_NONE;
     if (clash || twin) {

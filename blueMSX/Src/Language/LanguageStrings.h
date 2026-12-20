@@ -87,6 +87,7 @@ typedef struct {
     char* errorCartV9968WithV9990;
     char* errorCartTwice;
     char* errorCartTwiceEthernet;
+    char* errorCartTwiceSaveFile;
     char* errorCartBuiltIn;               /* %s = chip name */
     char* errorCartBuiltInRemoved;        /* %s = chip name */
     char* errorDirDiskTooLarge;
@@ -120,6 +121,8 @@ typedef struct {
     char* errorFlashNotKept;
     char* errorFlashFixFile;              /* after Invalid or SramSize */
     char* errorFlashFixInUse;             /* after Unreadable */
+    char* errorFlashUnwritable;           /* %s = software name */
+    char* errorFlashFixWritable;          /* after Unwritable */
     char* errorPortableReadonly;
     char* errorMidiOpenFailed;            /* %s = device name */
     char* infoColorDepth;

@@ -87,6 +87,7 @@ void langInitEnglish(LanguageStrings* ls)
     ls->errorUnknownFileType    = "Cannot open the file: its type is unknown.";
     ls->errorCartV9968WithV9990 = "The V9968 cartridge cannot be inserted together with a GFX9000 or a Video9000, as both take over the screen. Remove the other cartridge first.";
     ls->errorCartTwice          = "The %s cartridge cannot be inserted in both slots, as both would use the same I/O ports. Remove the other cartridge first.";
+    ls->errorCartTwiceSaveFile  = "The %s cartridge cannot be inserted in both slots, as both would use the same save file. Remove the other cartridge first.";
     ls->errorCartTwiceEthernet  = "The %s cartridge cannot be inserted in both slots, as both would use the same Ethernet interface. Remove the other cartridge first.";
     ls->errorCartBuiltIn        = "This machine has %s built in, so it cannot be inserted as a cartridge.";
     ls->errorCartBuiltInRemoved = "This machine has %s built in, so the cartridge was removed.";
@@ -119,6 +120,8 @@ void langInitEnglish(LanguageStrings* ls)
     ls->errorFlashNotKept       = "It will still start, but saves will not be kept.";
     ls->errorFlashFixFile       = "To fix this, delete or move the file below, then start again.";
     ls->errorFlashFixInUse      = "To fix this, close the program using the file below, then start again.";
+    ls->errorFlashUnwritable    = "The save data for %s could not be written.";
+    ls->errorFlashFixWritable   = "To fix this, make sure the file below can be written, then start again.";
     ls->errorPortableReadonly   = "Portable device is readonly";
     ls->errorMidiOpenFailed     = "Failed to open MIDI device '%s'. It may be in use by another application.";
     ls->infoTitle                  = "blueMSX+ Info";

@@ -136,7 +136,7 @@ static UInt8 read(RomMapperRookieDrive* rm, UInt16 address)
 
 static UInt8 peek(RomMapperRookieDrive* rm, UInt16 address)
 {
-    return *amdFlashGetPage(rm->flash, flashAddress(rm, address));
+    return amdFlashPeek(rm->flash, flashAddress(rm, address));
 }
 
 static void write(RomMapperRookieDrive* rm, UInt16 address, UInt8 value)
@@ -206,7 +206,7 @@ static AmdFlash* createFlash(void)
             romRejectShared(ROM_ROOKIEDRIVE, "RDFIRMWA.ROM");
         }
     }
-    flash = amdFlashCreate(AMD_TYPE_2, FLASH_SIZE, SECTOR_SIZE, 0, seed, hasContents ? seedSize : 0,
+    flash = amdFlashCreate(AMD_TYPE_7, FLASH_SIZE, SECTOR_SIZE, 0, seed, hasContents ? seedSize : 0,
                            hasContents ? sramPath : NULL, 0);
     free(seed);
 

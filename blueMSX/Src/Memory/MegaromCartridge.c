@@ -68,6 +68,11 @@
 #include "romMapperKorean128.h"
 #include "romMapperNamco.h"
 #include "romMapperWonderKid.h"
+#include "romMapperMatraCompilation.h"
+#include "romMapperPortMulticart.h"
+#include "romMapperZemina25.h"
+#include "romMapperSuperSwangi.h"
+#include "romMapperSccFlashCart.h"
 #include "romMapperKonamiSynth.h"
 #include "romMapperKonamiKeyboardMaster.h"
 #include "romMapperKonamiWordPro.h"
@@ -110,6 +115,8 @@
 #include "romMapperNoWind.h"
 #include "romMapperGoudaSCSI.h"
 #include "romMapperMegaFlashRomScc.h"
+#include "romMapperMegaFlashRomSccPlus.h"
+#include "AmdFlash.h"
 #include "romMapperMegaFlashRomSccPlusSD.h"
 #include "romMapperRookieDrive.h"
 #include "romMapperGfx9000.h"
@@ -132,6 +139,7 @@
 #include "romMapperY8960.h"
 #include "romMapperSmxWifi.h"
 #include "Properties.h"
+#include "sramLoader.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -167,6 +175,67 @@ static int sfgSharedRom(const char* cart, const char** file, int* size)
         return 1;
     }
     return 0;
+}
+
+/* The SCC+ empty cartridge once saved its 1 MB flash in the 512 kB one's
+** MegaFlashRomScc.sram. *data gets it while the SCC+ has no file of its own;
+** returns the file that could not be checked or read, else NULL. plus: for
+** the SCC+ cartridge, whose own file that is. */
+static const char* oldSccPlusFlash(char* newName, int plus, UInt8** data, int* size)
+{
+    static char oldName[512];
+    int newStatus;
+    int oldStatus;
+    int length;
+
+    *data = NULL;
+    strcpy(newName, sramCreateFilenameWithSuffix("MegaFlashRomSccPlus.rom", "", ".sram"));
+    strcpy(oldName, sramCreateFilenameWithSuffix("MegaFlashRomScc.rom", "", ".sram"));
+    newStatus = sramFileStatus(newName, &length);
+    if (newStatus == SRAM_FILE_PRESENT) {
+        return NULL;
+    }
+    if (newStatus == SRAM_FILE_ERROR && plus) {
+        return newName;
+    }
+    oldStatus = sramFileStatus(oldName, &length);
+    if (oldStatus == SRAM_FILE_ERROR) {
+        return oldName;
+    }
+    if (oldStatus != SRAM_FILE_PRESENT || length != 0x100000) {
+        return NULL;
+    }
+    if (newStatus == SRAM_FILE_ERROR) {
+        return newName;
+    }
+    *data = sramLoadFile(oldName, size);
+    if (*data == NULL || *size != 0x100000) {
+        free(*data);
+        *data = NULL;
+        return oldName;
+    }
+    return NULL;
+}
+
+int cartridgeCreateEmptySccPlus(int slot, int sslot)
+{
+    char sccPlusName[512];
+    int oldSize = 0;
+    UInt8* old;
+    const char* failed = oldSccPlusFlash(sccPlusName, 1, &old, &oldSize);
+    int success;
+
+    /* Saved under the new name when the cartridge is removed; a blank
+    ** saved there instead would leave the old data behind for good. */
+    if (failed != NULL) {
+        amdFlashReportProblem(AMDFLASH_PROBLEM_UNREADABLE, failed, "MegaFlashRomSccPlus");
+    }
+    success = romMapperMegaFlashRomSccPlusCreate("MegaFlashRomSccPlus.rom", old,
+                                                 old != NULL ? oldSize : 0, slot, sslot,
+                                                 failed != NULL ? AMDFLASH_PERSIST_NONE
+                                                                : AMDFLASH_PERSIST_FULL);
+    free(old);
+    return success;
 }
 
 void cartridgeSetSlotInfo(int cartNo, int slot, int sslot) 
@@ -469,11 +538,32 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 break;
 
             case ROM_MEGAFLSHSCC:
+                {
+                    char sccPlusName[512];
+                    int oldSize = 0;
+                    UInt8* old;
+                    const char* failed = oldSccPlusFlash(sccPlusName, 0, &old, &oldSize);
+
+                    /* This cartridge saves over the start of the old file, so it
+                    ** keeps nothing until the SCC+ data is safe under its own name. */
+                    int problem = AMDFLASH_PROBLEM_UNREADABLE;
+
+                    if (old != NULL && !sramSaveReplace(sccPlusName, old, oldSize)) {
+                        failed = sccPlusName;
+                        problem = AMDFLASH_PROBLEM_UNWRITABLE;
+                    }
+                    free(old);
+                    if (failed != NULL) {
+                        amdFlashReportProblem(problem, failed, "MegaFlashRomScc");
+                        success &= romMapperMegaFlashRomSccCreateUnsaved("MegaFlashRomScc.rom", slot, sslot, 2);
+                        break;
+                    }
+                }
                 success &= romMapperMegaFlashRomSccCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot, 2, 0, 0x80000, 0);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS:
-                success &= romMapperMegaFlashRomSccCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot, 2, 0, 0x100000, 1);
+                success &= cartridgeCreateEmptySccPlus(slot, sslot);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS_SD:
@@ -534,6 +624,10 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         }
 
         switch (romType) {
+        case ROM_0x0000:
+            success &= romMapperNormalCreate(romName, buf, size, slot, sslot, 0);
+            break;
+
         case ROM_0x4000:
             success &= romMapperNormalCreate(romName, buf, size, slot, sslot, 2);
             break;
@@ -597,11 +691,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MANBOW2_V2:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0x7f, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0x7f, 0x80000, 1);
             break;
 
         case ROM_HAMARAJANIGHT:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0xcf, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0xcf, 0x80000, 1);
             break;
 
         case ROM_MEGAFLSHSCC:
@@ -609,7 +703,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MEGAFLSHSCCPLUS:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, sslot,
+                                                          AMDFLASH_PERSIST_FULL);
             break;
 
         case ROM_MEGAFLSHSCCPLUS_SD:
@@ -751,7 +846,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII16:
-            success &= romMapperASCII16Create(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16Create(romName, buf, size, slot, sslot, 2, 0);
             break;
             
         case ROM_ASCII8SRAM:
@@ -759,7 +854,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII16SRAM:
-            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2, 0x800);
+            break;
+            
+        case ROM_ASCII16SRAM8:
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2, 0x2000);
             break;
             
         case ROM_KOEI:
@@ -771,7 +870,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII16NF:
-            success &= romMapperASCII16nfCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, sslot, 2, 0);
             break;
             
         case ROM_GAMEMASTER2:
@@ -816,6 +915,41 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 
         case ROM_WONDERKID:
             success &= romMapperWonderKidCreate(romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_GENERIC16KB:
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, sslot, 2, 1);
+            break;
+
+        case ROM_MSXWRITE:
+            success &= romMapperASCII16Create(romName, buf, size, slot, sslot, 2, 1);
+            break;
+
+        case ROM_MATRACOMP:
+            success &= romMapperMatraCompilationCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_ALALAMIAH30:
+        case ROM_RETROHARD31:
+            success &= romMapperPortMulticartCreate(romType, romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_ZEMINA25:
+            success &= romMapperZemina25Create(romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_SUPERSWANGI:
+            success &= romMapperSuperSwangiCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_RBSCFLASH:
+            success &= romMapperRbscFlashCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_REPRO1:
+        case ROM_REPRO2:
+        case ROM_KONAMIUC:
+            success &= romMapperSccFlashCartCreate(romType, romName, buf, size, slot, sslot, 2);
             break;
 
         case ROM_MSXAUDIO:

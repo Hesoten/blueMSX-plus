@@ -153,11 +153,8 @@ static UInt8 read(RomMapperASCII16X* rm, UInt16 address)
 
 static UInt8 peek(RomMapperASCII16X* rm, UInt16 address)
 {
-    /* Side-effect-free: bypass amdFlashRead's ident-state cmd-buffer reset by
-    ** reading directly from the flash's internal ROM buffer. */
     UInt16 msxAddr = address + 0x4000;
-    UInt8* p = amdFlashGetPage(rm->flash, addrToFlash(rm, msxAddr));
-    return *p;
+    return amdFlashPeek(rm->flash, addrToFlash(rm, msxAddr));
 }
 
 static void write(RomMapperASCII16X* rm, UInt16 address, UInt8 value)

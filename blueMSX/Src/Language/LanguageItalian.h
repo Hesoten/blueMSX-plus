@@ -89,6 +89,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "La cartuccia V9968 non può essere inserita insieme a una GFX9000 o a una Video9000, perché entrambe prendono il controllo dello schermo. Rimuovi prima l'altra cartuccia.";
     ls->errorCartTwice          = "La cartuccia %s non può essere inserita in entrambi gli slot, perché entrambe userebbero le stesse porte di I/O. Rimuovi prima l'altra cartuccia.";
     ls->errorCartTwiceEthernet  = "La cartuccia %s non può essere inserita in entrambi gli slot, perché entrambe userebbero la stessa interfaccia di rete. Rimuovi prima l'altra cartuccia.";
+    ls->errorCartTwiceSaveFile  = "La cartuccia %s non può essere inserita in entrambi gli slot, perché entrambe userebbero lo stesso file di salvataggio. Rimuovi prima l'altra cartuccia.";
     ls->errorCartBuiltIn        = "Questa macchina ha %s integrato; non può essere inserito come cartuccia.";
     ls->errorCartBuiltInRemoved = "Questa macchina ha %s integrato; la cartuccia è stata rimossa.";
     ls->errorDirDiskTooLarge    = "%d file non entravano nel disco e sono stati esclusi.";
@@ -120,6 +121,8 @@ void langInitItalian(LanguageStrings* ls)
     ls->errorFlashNotKept               = "L'avvio è comunque possibile, ma i salvataggi non verranno conservati.";
     ls->errorFlashFixFile               = "Per risolvere, elimina o sposta il file qui sotto, poi riavvia.";
     ls->errorFlashFixInUse              = "Per risolvere, chiudi il programma che usa il file qui sotto, poi riavvia.";
+    ls->errorFlashUnwritable            = "Non è stato possibile scrivere il salvataggio di %s.";
+    ls->errorFlashFixWritable           = "Per risolvere, assicurati che il file qui sotto sia scrivibile, poi riavvia.";
     ls->errorPortableReadonly           = "Il dispositivo rimovibile è di sola lettura";
     ls->errorMidiOpenFailed             = "Impossibile aprire il dispositivo MIDI '%s'. Potrebbe essere usato da un'altra applicazione.";
     ls->infoTitle                       = "Info blueMSX+";

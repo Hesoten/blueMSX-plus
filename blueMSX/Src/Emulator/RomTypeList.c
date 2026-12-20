@@ -68,12 +68,14 @@ static const RomTypeMapper mapperList[] = {
     { ROM_0x4000,                ROMCAT_PLAIN         },
     { ROM_0xC000,                ROMCAT_PLAIN         },
     { ROM_NAMCO,                 ROMCAT_PLAIN         },
+    { ROM_0x0000,                ROMCAT_PLAIN         },
 
     { ROM_ASCII8,                ROMCAT_COMMON        },
     { ROM_ASCII8R,               ROMCAT_COMMON        },
     { ROM_ASCII8SRAM,            ROMCAT_COMMON        },
     { ROM_ASCII16,               ROMCAT_COMMON        },
     { ROM_ASCII16SRAM,           ROMCAT_COMMON        },
+    { ROM_ASCII16SRAM8,          ROMCAT_COMMON        },
     { ROM_ASCII16X,              ROMCAT_COMMON        },
     { ROM_KOEI,                  ROMCAT_COMMON        },
     { ROM_KONAMI4,               ROMCAT_COMMON        },
@@ -104,16 +106,27 @@ static const RomTypeMapper mapperList[] = {
     { ROM_RTYPE,                 ROMCAT_ONEGAME       },
     { ROM_PLAYBALL,              ROMCAT_ONEGAME       },
     { ROM_WONDERKID,             ROMCAT_ONEGAME       },
+    { ROM_MSXWRITE,              ROMCAT_ONEGAME       },
+    { ROM_SUPERSWANGI,           ROMCAT_ONEGAME       },
     { ROM_ASCII16NF,             ROMCAT_ONEGAME       },
+    { ROM_GENERIC16KB,           ROMCAT_ONEGAME       },
 
     { ROM_KOREAN80,              ROMCAT_MULTIGAME     },
     { ROM_KOREAN90,              ROMCAT_MULTIGAME     },
     { ROM_KOREAN126,             ROMCAT_MULTIGAME     },
     { ROM_KOREAN128,             ROMCAT_MULTIGAME     },
+    { ROM_MATRACOMP,             ROMCAT_MULTIGAME     },
+    { ROM_ALALAMIAH30,           ROMCAT_MULTIGAME     },
+    { ROM_RETROHARD31,           ROMCAT_MULTIGAME     },
+    { ROM_ZEMINA25,              ROMCAT_MULTIGAME     },
 
     { ROM_FLASHROMSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCCPLUS,       ROMCAT_FLASH         },
+    { ROM_RBSCFLASH,             ROMCAT_FLASH         },
+    { ROM_REPRO1,                ROMCAT_FLASH         },
+    { ROM_REPRO2,                ROMCAT_FLASH         },
+    { ROM_KONAMIUC,              ROMCAT_FLASH         },
 
     { ROM_FMPAC,                 ROMCAT_SOUND         },
     { ROM_FMPAK,                 ROMCAT_SOUND         },
@@ -363,7 +376,8 @@ RomType romTypeListCartFromName(const char* cartName)
     return ROM_UNKNOWN;
 }
 
-CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, const char* machineName)
+CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, int otherWithoutFile,
+                             const char* machineName)
 {
     int builtIn;
 
@@ -379,6 +393,17 @@ CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart
     else if (romType == ROM_OBSONET) {
         builtIn = machineHasRomType(machineName, ROM_OBSONET);
     }
+    else if (romType == ROM_MEGAFLSHSCCPLUS && withoutFile) {
+        /* Without an image it keeps its flash in MegaFlashRomSccPlus.sram. */
+        if (machineHasEmptyRomType(machineName, ROM_MEGAFLSHSCCPLUS)) {
+            return CART_TWIN_BUILT_IN;
+        }
+        return otherCart == romType && otherWithoutFile ? CART_TWIN_OTHER_SLOT : CART_TWIN_NONE;
+    }
+    else if (romType == ROM_MEGAFLSHSCCPLUS_SD) {
+        /* Two would share the I/O ports and the flash save file. */
+        builtIn = machineHasRomType(machineName, ROM_MEGAFLSHSCCPLUS_SD);
+    }
     else {
         return CART_TWIN_NONE;
     }
@@ -393,5 +418,6 @@ const char* romTypeListCartTwinText(RomType romType, CartTwin twin)
     if (twin == CART_TWIN_BUILT_IN) {
         return langErrorCartBuiltIn();
     }
-    return romType == ROM_OBSONET ? langErrorCartTwiceEthernet() : langErrorCartTwice();
+    return romType == ROM_OBSONET         ? langErrorCartTwiceEthernet() :
+           romType == ROM_MEGAFLSHSCCPLUS ? langErrorCartTwiceSaveFile() : langErrorCartTwice();
 }

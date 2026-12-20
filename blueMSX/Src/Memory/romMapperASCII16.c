@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -43,6 +46,7 @@ typedef struct {
     int sslot;
     int startPage;
     UInt32 romMask;
+    int msxWrite;
     int romMapper[4];
     MapperBanks banks;
 } RomMapperASCII16;
@@ -72,6 +76,19 @@ static void setBank(void* ref, int reg, int segment)
 }
 
 static const MapperBanksType bankType = { 2, 2, 256, 0, getBank, setBank, NULL, NULL };
+
+/* Only MSX-Write goes back to its first segments on reset. */
+static void reset(RomMapperASCII16* rm)
+{
+    if (!rm->msxWrite) {
+        return;
+    }
+    rm->romMapper[0] = 0;
+    rm->romMapper[2] = 0;
+    mapBank(rm, 0);
+    mapBank(rm, 2);
+    mapperBanksSync(&rm->banks);
+}
 
 static void destroy(RomMapperASCII16* rm)
 {
@@ -122,7 +139,9 @@ static void write(RomMapperASCII16* rm, UInt16 address, UInt8 value)
     address += 0x4000;
 
     if (address < 0x6000 || address >= 0x7800 || (address & 0x0800)) {
-        return;
+        if (!rm->msxWrite || (address != 0x6fff && address != 0x7fff)) {
+            return;
+        }
     }
 
     bank = (address & 0x1000) >> 11;
@@ -137,9 +156,9 @@ static void write(RomMapperASCII16* rm, UInt16 address, UInt8 value)
 }
 
 int romMapperASCII16Create(const char* filename, UInt8* romData, 
-                           int size, int slot, int sslot, int startPage) 
+                           int size, int slot, int sslot, int startPage, int msxWrite) 
 {
-    DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
+    DeviceCallbacks callbacks = { destroy, reset, saveState, loadState };
     RomMapperASCII16* rm;
     int i;
     int origSize = size;
@@ -151,7 +170,7 @@ int romMapperASCII16Create(const char* filename, UInt8* romData,
 
     rm = malloc(sizeof(RomMapperASCII16));
 
-    rm->deviceHandle = deviceManagerRegister(ROM_ASCII16, &callbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(msxWrite ? ROM_MSXWRITE : ROM_ASCII16, &callbacks, rm);
     slotSetSegmentSize(slot, sslot, 0x4000);
     slotRegister(slot, sslot, startPage, 4, NULL, NULL, write, destroy, rm);
 
@@ -165,6 +184,7 @@ int romMapperASCII16Create(const char* filename, UInt8* romData,
     rm->startPage  = startPage;
     slotSetStorage(slot, sslot, rm->romData, size, 0, SLOT_STORAGE_ROM);
 
+    rm->msxWrite = msxWrite;
     rm->romMapper[0] = 0;
     rm->romMapper[2] = 0;
 

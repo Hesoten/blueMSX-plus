@@ -74,5 +74,8 @@ void dacWriteLevelAt(DAC* dac, DacChannel channel, Int32 level, UInt32 time);
 ** make clicks rather than sound. */
 void dacSetEndsBoost(DAC* dac, int endsBoost);
 
+/* dacWrite for a level read back from a saved state: it does not end a boost. */
+void dacRestore(DAC* dac, DacChannel channel, UInt8 value);
+
 #endif
 

@@ -88,6 +88,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "Kartridża V9968 nie można włożyć razem z GFX9000 ani Video9000, ponieważ oba przejmują obraz. Najpierw wyjmij drugi kartridż.";
     ls->errorCartTwice          = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tych samych portów I/O. Najpierw wyjmij drugi kartridż.";
     ls->errorCartTwiceEthernet  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego interfejsu Ethernet. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartTwiceSaveFile  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego pliku zapisu. Najpierw wyjmij drugi kartridż.";
     ls->errorCartBuiltIn        = "Ta maszyna ma wbudowany %s; nie można go włożyć jako kartridża.";
     ls->errorCartBuiltInRemoved = "Ta maszyna ma wbudowany %s; kartridż został wyjęty.";
     ls->errorDirDiskTooLarge    = "Liczba plików, które nie zmieściły się na dysku i zostały pominięte: %d.";
@@ -119,6 +120,8 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Uruchomienie jest nadal możliwe, ale zapisy nie zostaną zachowane.";
     ls->errorFlashFixFile       = "Aby to naprawić, usuń lub przenieś poniższy plik, a następnie uruchom ponownie.";
     ls->errorFlashFixInUse      = "Aby to naprawić, zamknij program używający poniższego pliku, a następnie uruchom ponownie.";
+    ls->errorFlashUnwritable    = "Nie udało się zapisać danych dla %s.";
+    ls->errorFlashFixWritable   = "Aby to naprawić, upewnij się, że do poniższego pliku można zapisywać, a następnie uruchom ponownie.";
     ls->errorPortableReadonly   = "Urządzenie przenośne - tylko do odczytu";        
     ls->errorMidiOpenFailed     = "Nie udało się otworzyć urządzenia MIDI '%s'. Może używać go inna aplikacja.";
     ls->infoTitle               = "Informacje blueMSX+";

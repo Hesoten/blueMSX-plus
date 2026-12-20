@@ -90,6 +90,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "V9968-moduulia ei voi asettaa yhtä aikaa GFX9000- tai Video9000-moduulin kanssa, koska molemmat ottavat näytön hallintaansa. Poista ensin toinen moduuli.";
     ls->errorCartTwice          = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samoja I/O-portteja. Poista ensin toinen moduuli.";
     ls->errorCartTwiceEthernet  = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samaa verkkokorttia. Poista ensin toinen moduuli.";
+    ls->errorCartTwiceSaveFile  = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samaa tallennustiedostoa. Poista ensin toinen moduuli.";
     ls->errorCartBuiltIn        = "Tässä koneessa on sisäänrakennettu %s, joten sitä ei voi asettaa moduulina.";
     ls->errorCartBuiltInRemoved = "Tässä koneessa on sisäänrakennettu %s, joten moduuli poistettiin.";
     ls->errorDirDiskTooLarge    = "%d tiedosto(a) ei mahtunut levylle, ja ne jätettiin pois.";
@@ -121,6 +122,8 @@ void langInitFinnish(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Ohjelma käynnistyy silti, mutta tallennukset eivät säily.";
     ls->errorFlashFixFile       = "Korjaa tilanne poistamalla tai siirtämällä alla oleva tiedosto ja käynnistämällä uudelleen.";
     ls->errorFlashFixInUse      = "Korjaa tilanne sulkemalla alla olevaa tiedostoa käyttävä ohjelma ja käynnistämällä uudelleen.";
+    ls->errorFlashUnwritable    = "Ohjelman %s tallennettuja tietoja ei voitu kirjoittaa.";
+    ls->errorFlashFixWritable   = "Korjaa tilanne varmistamalla, että alla olevaan tiedostoon voi kirjoittaa, ja käynnistämällä uudelleen.";
     ls->errorPortableReadonly   = "Kannettava laite tukee vain lukemista.";
     ls->errorMidiOpenFailed     = "MIDI-laitteen '%s' avaus epäonnistui. Toinen sovellus voi käyttää sitä.";
     ls->infoTitle               = "blueMSX+-tiedot";

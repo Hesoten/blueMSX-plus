@@ -82,6 +82,7 @@ struct SCC
     Int32 inR[95];         /* filter4's history for the right side; in[] is the left */
 
     MixerVoices* voices;        /* lent by the mixer; NULL leaves 1-5 alone */
+    Int32  outputGain;          /* 4096 is unity */
 
     Int32  buffer[AUDIO_STEREO_BUFFER_SIZE];
 };
@@ -458,6 +459,10 @@ UInt32 sccReadState(void* ref, SoundChipState* dst)
     scc->ownWave5 = from->mode == SCC_PLUS;
     scc->sccPlus  = from->mode != SCC_REAL;
     dst->voiceFull = SCC_LEVEL * 120.0f;    /* 128 * 15 / 16 */
+    /* An output gain above unity raises the loudest a voice can reach. */
+    if (from->outputGain > 4096) {
+        dst->voiceFull = dst->voiceFull * from->outputGain / 4096.0f;
+    }
     return SOUND_PART_SCC;
 }
 
@@ -469,6 +474,7 @@ static SCC* sccCreateAs(Mixer* mixer, int stereo, const char* name)
 
     scc->mixer  = mixer;
     scc->stereo = stereo;
+    scc->outputGain = 4096;
 
     /* Chip power-on contents: waveforms FFh, full volume, channels off. */
     memset(scc->wave, 0xff, sizeof(scc->wave));
@@ -841,6 +847,9 @@ static Int32* sccRender(SCC* scc, UInt32 count, int stereo)
                 /* The chip drops the low 4 bits of each product before the sum;
                 ** SCC_LEVEL = 25 * 16 keeps the output level the mixer is balanced for. */
                 term = SCC_LEVEL * ((scc->curWave[channel] * scc->volume[channel]) >> 4);
+                if (scc->outputGain != 4096) {
+                    term = (Int32)(((Int64)term * scc->outputGain) >> 12);
+                }
                 if (voicesActive) {
                     term = (Int32)(((Int64)term * voices->gain[channel]) >> 12);
                 }
@@ -877,6 +886,14 @@ static Int32* sccRender(SCC* scc, UInt32 count, int stereo)
 static Int32* sccSync(SCC* scc, UInt32 count)
 {
     return sccRender(scc, count, 0);
+}
+
+void sccSetOutputGain(SCC* scc, Int32 gain)
+{
+    if (scc->outputGain != gain) {
+        mixerSync(scc->mixer);
+        scc->outputGain = gain;
+    }
 }
 
 Int32* sccSyncStereo(SCC* scc, UInt32 count)

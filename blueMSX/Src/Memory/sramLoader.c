@@ -118,6 +118,18 @@ void sramSave(const char* filename, UInt8* sram, int length, void* header, int h
     }
 }
 
+void sramSaveOver(const char* filename, const UInt8* data, int length)
+{
+    FILE* file = fopen(filename, "r+b");
+
+    if (file == NULL) {
+        sramSave(filename, (UInt8*)data, length, NULL, 0);
+        return;
+    }
+    fwrite(data, 1, length, file);
+    fclose(file);
+}
+
 int sramFileStatus(const char* filename, int* size)
 {
 #ifdef _WIN32

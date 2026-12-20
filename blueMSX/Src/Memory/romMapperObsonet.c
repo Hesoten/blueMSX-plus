@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -50,6 +53,13 @@ typedef struct {
     UInt8* flashPage;
 } RomMapperObsonet;
 
+/* The flash reads straight from its pages only while it gives its array;
+** its ID mode answers through read(). */
+static void mapFlash(RomMapperObsonet* rm)
+{
+    slotMapPage(rm->slot, rm->sslot, rm->startPage + 0, rm->flashPage, amdFlashReadsArray(rm->amdFlash), 0);
+}
+
 
 
 static void saveState(RomMapperObsonet* rm)
@@ -79,7 +89,7 @@ static void loadState(RomMapperObsonet* rm)
 
     rm->flashPage = amdFlashGetPage(rm->amdFlash, rm->romMapper * 0x4000);
 
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 0, rm->flashPage, 1, 0);
+    mapFlash(rm);
 }
 
 static void destroy(RomMapperObsonet* rm)
@@ -99,7 +109,7 @@ static void reset(RomMapperObsonet* rm)
     amdFlashReset(rm->amdFlash);
     rtl8019Reset(rm->rtl8019);
     rm->flashPage = amdFlashGetPage(rm->amdFlash, rm->romMapper * 0x4000);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 0, rm->flashPage, 1, 0);
+    mapFlash(rm);
 }
 
 static UInt8 read(RomMapperObsonet* rm, UInt16 address) 
@@ -112,7 +122,7 @@ static UInt8 read(RomMapperObsonet* rm, UInt16 address)
 
     if (address < 0x4000) {
         // This is reads to 0x6000-0x7FDF, rest are directly mapped
-        return rm->flashPage[address];
+        return amdFlashRead(rm->amdFlash, address + 0x4000 * rm->romMapper);
     }
 
     return 0xff;
@@ -139,7 +149,7 @@ static void write(RomMapperObsonet* rm, UInt16 address, UInt8 value)
             if (rm->regBank == 3) {
                 rm->romMapper = value & 0x1f;
                 rm->flashPage = amdFlashGetPage(rm->amdFlash, rm->romMapper * 0x4000);
-                slotMapPage(rm->slot, rm->sslot, rm->startPage + 0, rm->flashPage, 1, 0);
+                mapFlash(rm);
             }
             break;
         }
@@ -147,6 +157,7 @@ static void write(RomMapperObsonet* rm, UInt16 address, UInt8 value)
     }
     else if (address < 0x4000) {
         amdFlashWrite(rm->amdFlash, address + 0x4000 * rm->romMapper, value);
+        mapFlash(rm);
     }
 }
 
@@ -170,7 +181,7 @@ int romMapperObsonetCreate(const char* filename, UInt8* romData,
 
     rm->flashPage = amdFlashGetPage(rm->amdFlash, 0);
 
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 0, rm->flashPage, 1, 0);
+    mapFlash(rm);
     slotMapPage(rm->slot, rm->sslot, rm->startPage + 1, NULL, 0, 0);
     slotMapPage(rm->slot, rm->sslot, rm->startPage + 2, NULL, 0, 0);
     slotMapPage(rm->slot, rm->sslot, rm->startPage + 3, NULL, 0, 0);

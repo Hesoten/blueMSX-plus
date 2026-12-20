@@ -315,6 +315,7 @@ char* langErrorUnknownFileType() { return ls->errorUnknownFileType; }
 char* langErrorCartV9968WithV9990() { return ls->errorCartV9968WithV9990; }
 char* langErrorCartTwice() { return ls->errorCartTwice; }
 char* langErrorCartTwiceEthernet() { return ls->errorCartTwiceEthernet; }
+char* langErrorCartTwiceSaveFile() { return ls->errorCartTwiceSaveFile; }
 char* langErrorCartBuiltIn() { return ls->errorCartBuiltIn; }
 char* langErrorCartBuiltInRemoved() { return ls->errorCartBuiltInRemoved; }
 char* langErrorDirDiskTooLarge() { return ls->errorDirDiskTooLarge; }
@@ -346,6 +347,8 @@ char* langErrorFlashUnreadable()   { return ls->errorFlashUnreadable; }
 char* langErrorFlashNotKept()      { return ls->errorFlashNotKept; }
 char* langErrorFlashFixFile()      { return ls->errorFlashFixFile; }
 char* langErrorFlashFixInUse()     { return ls->errorFlashFixInUse; }
+char* langErrorFlashUnwritable()   { return ls->errorFlashUnwritable; }
+char* langErrorFlashFixWritable()  { return ls->errorFlashFixWritable; }
 char* langErrorPortableReadonly()  {return ls->errorPortableReadonly; }
 char* langErrorMidiOpenFailed()    { return ls->errorMidiOpenFailed; }
 char* langInfoColorDepth()                 { return ls->infoColorDepth; }
@@ -1175,7 +1178,8 @@ char* langRomTypeAscii8() { return "ASCII 8"; }
 char* langRomTypeAscii16() { return "ASCII 16"; }
 char* langRomTypeGameMaster2() { return "Game Master 2 (SRAM)"; }
 char* langRomTypeAscii8Sram() { return "ASCII 8 (SRAM)"; }
-char* langRomTypeAscii16Sram() { return "ASCII 16 (SRAM)"; }
+char* langRomTypeAscii16Sram() { return "ASCII 16 (2kB SRAM)"; }
+char* langRomTypeAscii16Sram8() { return "ASCII 16 (8kB SRAM)"; }
 char* langRomTypeRtype() { return "R-Type"; }
 char* langRomTypeCrossblaim() { return "Cross Blaim"; }
 char* langRomTypeHarryFox() { return "Harry Fox"; }

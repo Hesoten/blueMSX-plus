@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -29,6 +32,7 @@
 #include "AmdFlash.h"
 #include "MediaDb.h"
 #include "SlotManager.h"
+#include "sramLoader.h"
 #include "DeviceManager.h"
 #include "SaveState.h"
 #include <stdlib.h>
@@ -63,6 +67,11 @@ static void destroy(RomMapperMatraINK* rm)
 }
 
 
+static void reset(RomMapperMatraINK* rm)
+{
+    amdFlashReset(rm->flash);
+}
+
 static UInt8 read(RomMapperMatraINK* rm, UInt16 address) 
 {
     return amdFlashRead(rm->flash, address);
@@ -70,31 +79,34 @@ static UInt8 read(RomMapperMatraINK* rm, UInt16 address)
 
 static UInt8 peek(RomMapperMatraINK* rm, UInt16 address) 
 {
-    return amdFlashRead(rm->flash, address);
+    return amdFlashPeek(rm->flash, address);
 }
 
+/* Reads come from the first 64kB sector, writes go to the second. */
 static void write(RomMapperMatraINK* rm, UInt16 address, UInt8 value) 
 {
-    amdFlashWrite(rm->flash, address, value);
+    amdFlashWrite(rm->flash, address + 0x10000, value);
 }
 
 int romMapperMatraINKCreate(const char* filename, UInt8* romData, 
                              int size, int slot, int sslot, int startPage) 
 {
-    DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
+    DeviceCallbacks callbacks = { destroy, reset, saveState, loadState };
     RomMapperMatraINK* rm;
     int i;
 
     rm = calloc(1, sizeof(RomMapperMatraINK));
 
-    rm->deviceHandle = deviceManagerRegister(ROM_MEGAFLSHSCC, &callbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(ROM_MATRAINK, &callbacks, rm);
     slotRegister(slot, sslot, startPage, 8, read, peek, write, destroy, rm);
 
     rm->slot  = slot;
     rm->sslot = sslot;
     rm->startPage  = startPage;
 
-    rm->flash = amdFlashCreate(AMD_TYPE_2, 0x10000, 0x10000, 0xff, romData, size, NULL, 0);
+    rm->flash = amdFlashCreate(AMD_TYPE_7, 0x80000, 0x10000, 0, romData, size,
+                               sramCreateFilenameWithSuffix(filename, "", ".sram"),
+                               AMDFLASH_PERSIST_OVERLAY);
 
     for (i = 0; i < 8; i++) {
         slotMapPage(slot, sslot, startPage + i, NULL, 0, 0);

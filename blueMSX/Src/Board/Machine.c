@@ -89,6 +89,11 @@
 #include "romMapperKorean128.h"
 #include "romMapperNamco.h"
 #include "romMapperWonderKid.h"
+#include "romMapperMatraCompilation.h"
+#include "romMapperPortMulticart.h"
+#include "romMapperZemina25.h"
+#include "romMapperSuperSwangi.h"
+#include "romMapperSccFlashCart.h"
 #include "romMapperPAC.h"
 #include "romMapperFMPAC.h"
 #include "romMapperFMPAK.h"
@@ -140,6 +145,10 @@
 #include "romMapperNoWind.h"
 #include "romMapperGoudaSCSI.h"
 #include "romMapperMegaFlashRomScc.h"
+#include "romMapperMegaFlashRomSccPlus.h"
+#include "romMapperMegaFlashRomSccPlusSD.h"
+#include "MegaromCartridge.h"
+#include "AmdFlash.h"
 #include "romMapperASCII16X.h"
 #include "romMapperNeo8.h"
 #include "romMapperNeo16.h"
@@ -819,6 +828,17 @@ void machineFillAvailable(ArrayList *list, int checkRoms)
     }
 }
 
+static int takesWholeSlot(const SlotInfo* si)
+{
+    return si->romType == ROM_MEGAFLSHSCCPLUS || si->romType == ROM_MEGAFLSHSCCPLUS_SD;
+}
+
+void machineSlotPages(const SlotInfo* si, int* startPage, int* pageCount)
+{
+    *startPage = takesWholeSlot(si) ? 0 : si->startPage;
+    *pageCount = takesWholeSlot(si) ? 8 : si->pageCount;
+}
+
 void machineUpdate(Machine* machine)
 {
     int entry;
@@ -829,23 +849,70 @@ void machineUpdate(Machine* machine)
         if (machine->slotInfo[entry].subslot && !machine->slot[machine->slotInfo[entry].slot].subslotted) {
             machine->slotInfo[entry].error = 1;
         }
-        if (machine->slotInfo[entry].pageCount > 0) {
+    }
+    for (entry = 0; entry < machine->slotInfoCount; entry++) {
+        int tstStart;
+        int tstEnd;
+
+        machineSlotPages(&machine->slotInfo[entry], &tstStart, &tstEnd);
+        tstEnd += tstStart;
+        if (tstEnd > tstStart) {
             for (i = 0; i < entry; i++) {
+                int start;
+                int end;
+
+                machineSlotPages(&machine->slotInfo[i], &start, &end);
+                end += start;
                 if (machine->slotInfo[i].slot    == machine->slotInfo[entry].slot &&
                     machine->slotInfo[i].subslot == machine->slotInfo[entry].subslot &&
-                    machine->slotInfo[i].pageCount > 0)
+                    end > start && tstStart < end && start < tstEnd)
                 {
-                    int tstStart = machine->slotInfo[entry].startPage;
-                    int tstEnd   = tstStart + machine->slotInfo[entry].pageCount;
-                    int start    = machine->slotInfo[i].startPage;
-                    int end      = start + machine->slotInfo[i].pageCount;
-                    if (tstStart >= start && tstStart < end) {
-                        machine->slotInfo[entry].error = 1;
-                    }
-                    if (tstEnd > start && tstEnd <= end) {
-                        machine->slotInfo[entry].error = 1;
-                    }
+                    /* The whole-slot cartridge gives way, so the entry it covers still loads. */
+                    machine->slotInfo[takesWholeSlot(&machine->slotInfo[i]) ? i : entry].error = 1;
                 }
+            }
+        }
+    }
+    /* The SD one expands its primary slot itself: it must be alone there, away
+    ** from the cartridge slots. */
+    for (entry = 0; entry < machine->slotInfoCount; entry++) {
+        SlotInfo* sd = &machine->slotInfo[entry];
+
+        if (sd->romType != ROM_MEGAFLSHSCCPLUS_SD) {
+            continue;
+        }
+        for (i = 0; i < 2; i++) {
+            if (machine->cart[i].slot == sd->slot) {
+                sd->error = 1;
+            }
+        }
+        /* Only one can exist: a second would share the flash file and the I/O ports. */
+        for (i = 0; i < entry; i++) {
+            if (machine->slotInfo[i].romType == ROM_MEGAFLSHSCCPLUS_SD && !machine->slotInfo[i].error) {
+                sd->error = 1;
+            }
+        }
+        for (i = 0; i < machine->slotInfoCount; i++) {
+            int start;
+            int count;
+
+            machineSlotPages(&machine->slotInfo[i], &start, &count);
+            if (i != entry && machine->slotInfo[i].slot == sd->slot && count > 0) {
+                sd->error = 1;
+            }
+        }
+    }
+    /* Without an image the SCC+ keeps its flash in MegaFlashRomSccPlus.sram: one such entry only. */
+    for (entry = 0; entry < machine->slotInfoCount; entry++) {
+        SlotInfo* si = &machine->slotInfo[entry];
+
+        if (si->romType != ROM_MEGAFLSHSCCPLUS || si->name[0] != 0) {
+            continue;
+        }
+        for (i = 0; i < entry; i++) {
+            if (machine->slotInfo[i].romType == ROM_MEGAFLSHSCCPLUS && machine->slotInfo[i].name[0] == 0 &&
+                !machine->slotInfo[i].error) {
+                si->error = 1;
             }
         }
     }
@@ -1443,6 +1510,12 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             success &= romMapperSvi328RsIdeCreate(hdId++);
             continue;
         }
+
+        /* It keeps its flash in its own file and reads no ROM image. */
+        if (machine->slotInfo[i].romType == ROM_MEGAFLSHSCCPLUS_SD) {
+            success &= hdId < MAX_HD_COUNT && romMapperMegaFlashRomSccPlusSDCreate(hdId++, slot, subslot, 2);
+            continue;
+        }
         
         // -------------------------------
         
@@ -1489,6 +1562,14 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
         if (buf == NULL) {
 
             switch (machine->slotInfo[i].romType) {
+            case ROM_MEGAFLSHSCCPLUS:
+                if (machine->slotInfo[i].name[0] == 0) {
+                    success &= cartridgeCreateEmptySccPlus(slot, subslot);
+                    break;
+                }
+                boardReportMissingFile(machine->slotInfo[i].name, machine->slotInfo[i].inZipName);
+                success = 0;
+                break;
             case ROM_MEGAFLSHSCC:
                 /* Falls back to Manbow2.rom -- not a fatal missing file. */
                 success &= romMapperMegaFlashRomSccCreate("Manbow2.rom", NULL, 0, slot, subslot, startPage, 0, 0x80000, 0);
@@ -1512,6 +1593,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
         }
 
         switch (machine->slotInfo[i].romType) {
+        case ROM_0x0000:
         case ROM_0x4000:
             success &= romMapperNormalCreate(romName, buf, size, slot, subslot, startPage);
             break;
@@ -1570,11 +1652,11 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_MANBOW2_V2:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, subslot, startPage, 0x7f, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, subslot, startPage, 0x7f, 0x80000, 1);
             break;
 
         case ROM_HAMARAJANIGHT:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, subslot, startPage, 0xcf, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, subslot, startPage, 0xcf, 0x80000, 1);
             break;
 
         case ROM_MEGAFLSHSCC:
@@ -1582,7 +1664,8 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_MEGAFLSHSCCPLUS:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, subslot, startPage, 0, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, subslot,
+                                                          AMDFLASH_PERSIST_FULL);
             break;
 
         case ROM_ASCII16X:
@@ -1704,7 +1787,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_ASCII16:
-            success &= romMapperASCII16Create(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII16Create(romName, buf, size, slot, subslot, startPage, 0);
             break;
 
         case ROM_PANASONIC8:
@@ -1732,7 +1815,11 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
             
         case ROM_ASCII16SRAM:
-            success &= romMapperASCII16sramCreate(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, subslot, startPage, 0x800);
+            break;
+
+        case ROM_ASCII16SRAM8:
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, subslot, startPage, 0x2000);
             break;
 
         case ROM_MSXAUDIO:
@@ -1768,7 +1855,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
             
         case ROM_ASCII16NF:
-            success &= romMapperASCII16nfCreate(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, subslot, startPage, 0);
             break;
             
         case ROM_GAMEMASTER2:
@@ -1813,6 +1900,41 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
 
         case ROM_WONDERKID:
             success &= romMapperWonderKidCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_GENERIC16KB:
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, subslot, startPage, 1);
+            break;
+
+        case ROM_MSXWRITE:
+            success &= romMapperASCII16Create(romName, buf, size, slot, subslot, startPage, 1);
+            break;
+
+        case ROM_MATRACOMP:
+            success &= romMapperMatraCompilationCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_ALALAMIAH30:
+        case ROM_RETROHARD31:
+            success &= romMapperPortMulticartCreate(machine->slotInfo[i].romType, romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_ZEMINA25:
+            success &= romMapperZemina25Create(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_SUPERSWANGI:
+            success &= romMapperSuperSwangiCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_RBSCFLASH:
+            success &= romMapperRbscFlashCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_REPRO1:
+        case ROM_REPRO2:
+        case ROM_KONAMIUC:
+            success &= romMapperSccFlashCartCreate(machine->slotInfo[i].romType, romName, buf, size, slot, subslot, startPage);
             break;
 
         case ROM_FMPAK:
@@ -2014,6 +2136,23 @@ void machineExpandPath(char* path, int size)
     }
 }
 
+int machineHasEmptyRomType(const char* machineName, RomType romType)
+{
+    Machine* machine = machineCreate(machineName);
+    int found = 0;
+    int i;
+
+    if (machine == NULL) {
+        return 0;
+    }
+    for (i = 0; i < machine->slotInfoCount; i++) {
+        found |= machine->slotInfo[i].romType == romType && !machine->slotInfo[i].error &&
+                 machine->slotInfo[i].name[0] == 0;
+    }
+    machineDestroy(machine);
+    return found;
+}
+
 int machineHasRomType(const char* machineName, RomType romType)
 {
     Machine* machine = machineCreate(machineName);
@@ -2024,7 +2163,8 @@ int machineHasRomType(const char* machineName, RomType romType)
         return 0;
     }
     for (i = 0; i < machine->slotInfoCount; i++) {
-        found |= machine->slotInfo[i].romType == romType;
+        /* An entry in error is not built. */
+        found |= machine->slotInfo[i].romType == romType && !machine->slotInfo[i].error;
     }
     machineDestroy(machine);
     return found;

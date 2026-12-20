@@ -111,9 +111,11 @@ RomType mediaDbStringToType(const char* romName)
     // Megaroms
     if (iequals(name, "ASCII16"))          return ROM_ASCII16;
     if (iequals(name, "ASCII16SRAM2"))     return ROM_ASCII16SRAM;
+    if (iequals(name, "ASCII16SRAM8"))     return ROM_ASCII16SRAM8;
     if (iequals(name, "ASCII8"))           return ROM_ASCII8;
     if (iequals(name, "ASCII8-R"))         return ROM_ASCII8R;
     if (iequals(name, "ASCII8SRAM8"))      return ROM_ASCII8SRAM;
+    if (iequals(name, "ASCII8SRAM2"))      return ROM_ASCII8SRAM; // emulated as 8kB SRAM without the 2kB mirrors
     if (iequals(name, "KoeiSRAM8"))        return ROM_KOEI;
     if (iequals(name, "KoeiSRAM32"))       return ROM_KOEI;
     if (iequals(name, "Konami"))           return ROM_KONAMI4;
@@ -156,6 +158,17 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "Korean128in1"))     return ROM_KOREAN128;
     if (iequals(name, "WonderKid"))        return ROM_WONDERKID;
     if (iequals(name, "Namco"))            return ROM_NAMCO;
+    if (iequals(name, "16kB"))             return ROM_GENERIC16KB;
+    if (iequals(name, "MSXWrite"))         return ROM_MSXWRITE;
+    if (iequals(name, "MatraCompilation")) return ROM_MATRACOMP;
+    if (iequals(name, "AlAlamiah30-in-1")) return ROM_ALALAMIAH30;
+    if (iequals(name, "RetroHardMultiCart31in1")) return ROM_RETROHARD31;
+    if (iequals(name, "Zemina25in1"))      return ROM_ZEMINA25;
+    if (iequals(name, "SuperSwangi"))      return ROM_SUPERSWANGI;
+    if (iequals(name, "RBSC_Flash_KonamiSCC")) return ROM_RBSCFLASH;
+    if (iequals(name, "ReproCartridgeV1")) return ROM_REPRO1;
+    if (iequals(name, "ReproCartridgeV2")) return ROM_REPRO2;
+    if (iequals(name, "KonamiUltimateCollection")) return ROM_KONAMIUC;
     if (iequals(name, "Wizardry"))         return ROM_ASCII8SRAM;
     if (iequals(name, "GameMaster2"))      return ROM_GAMEMASTER2;
     if (iequals(name, "SuperLodeRunner"))  return ROM_LODERUNNER;
@@ -246,6 +259,7 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "NoWind"))       return ROM_NOWIND;
 
     // Roms not supproted in this format in the db
+    if (iequals(name, "0x0000"))       return ROM_0x0000;
     if (iequals(name, "0x4000"))       return ROM_0x4000;
     if (iequals(name, "0x8000"))       return ROM_BASIC;
     if (iequals(name, "0xC000"))       return ROM_0xC000;
@@ -545,6 +559,11 @@ static void mediaDbAddVampierSoftware(TiXmlElement* sw)
         if (a_sha1 == NULL) continue;
 
         RomType romType = (a_type != NULL) ? mediaDbStringToType(a_type) : ROM_PLAIN;
+        /* "Normal" here is a plain rom of any size with no start address; ROM_STANDARD
+        ** refuses roms under 32kB, so the mirrored plain mapper loads it instead. */
+        if (romType == ROM_STANDARD) {
+            romType = ROM_PLAIN;
+        }
         romType = mediaDbApplySystemType(romType, system);
 
         string remark = a_remark ? a_remark : "";
@@ -652,7 +671,8 @@ static void mediaDbAddFromXmlFile(const char* fileName)
 
 extern MediaType* mediaDbLookup(MediaDb* mediaDb, const void *buffer, int size)
 {
-    if (size > 2 * 1024 * 1024) {
+    /* Flash cartridge images reach 16MB; disk and tape images stay hashed only up to 2MB. */
+    if (size > (mediaDb == romdb ? 16 : 2) * 1024 * 1024) {
         return NULL;
     }
 
@@ -705,6 +725,18 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_WONDERKID:   return "Wonder Kid";
     case ROM_KOREAN128:   return "Korean 128 in 1";
     case ROM_ASCII8R:     return "ASCII 8 (reversed)";
+    case ROM_0x0000:      return "Normal 0000h";
+    case ROM_GENERIC16KB: return "Generic 16kB";
+    case ROM_MSXWRITE:    return "MSX-Write";
+    case ROM_MATRACOMP:   return "Matra Compilation";
+    case ROM_ALALAMIAH30: return "Al Alamiah 30-in-1";
+    case ROM_RETROHARD31: return "RetroHard 31-in-1";
+    case ROM_ZEMINA25:    return "Zemina 25-in-1";
+    case ROM_SUPERSWANGI: return "Super Swangi";
+    case ROM_RBSCFLASH:   return "RBSC Flash Konami SCC";
+    case ROM_REPRO1:      return "Repro Cartridge V1";
+    case ROM_REPRO2:      return "Repro Cartridge V2";
+    case ROM_KONAMIUC:    return "Konami Ultimate Collection";
     case ROM_DUMAS:       return langRomTypeDumas();
     case ROM_NOWIND:      return langRomTypeNoWind();
     case ROM_KONAMI4:     return langRomTypeKonami();
@@ -713,6 +745,7 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_GAMEMASTER2: return langRomTypeGameMaster2();
     case ROM_ASCII8SRAM:  return langRomTypeAscii8Sram();
     case ROM_ASCII16SRAM: return langRomTypeAscii16Sram();
+    case ROM_ASCII16SRAM8: return langRomTypeAscii16Sram8();
     case ROM_RTYPE:       return langRomTypeRtype();
     case ROM_CROSSBLAIM:  return langRomTypeCrossblaim();
     case ROM_HARRYFOX:    return langRomTypeHarryFox();
@@ -901,6 +934,18 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_WONDERKID:   return "WONDERKID";
     case ROM_KOREAN128:   return "KOREAN128";
     case ROM_ASCII8R:     return "ASCII8-R";
+    case ROM_0x0000:      return "0000h";
+    case ROM_GENERIC16KB: return "GENERIC16";
+    case ROM_MSXWRITE:    return "MSXWRITE";
+    case ROM_MATRACOMP:   return "MATRACOMP";
+    case ROM_ALALAMIAH30: return "ALALAMIAH30";
+    case ROM_RETROHARD31: return "RETROHARD31";
+    case ROM_ZEMINA25:    return "ZEMINA25";
+    case ROM_SUPERSWANGI: return "SUPERSWANGI";
+    case ROM_RBSCFLASH:   return "RBSCFLASH";
+    case ROM_REPRO1:      return "REPRO1";
+    case ROM_REPRO2:      return "REPRO2";
+    case ROM_KONAMIUC:    return "KONAMIUC";
     case ROM_DUMAS:       return "DUMAS";
     case ROM_NOWIND:      return "NOWIND";
     case ROM_KONAMI4:     return "KONAMI";
@@ -909,6 +954,7 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_GAMEMASTER2: return "GMASTER2";
     case ROM_ASCII8SRAM:  return "ASCII8SRAM";
     case ROM_ASCII16SRAM: return "ASCII16SRAM";
+    case ROM_ASCII16SRAM8: return "ASCII16SRAM8";
     case ROM_RTYPE:       return "R-TYPE";
     case ROM_CROSSBLAIM:  return "CROSSBLAIM";
     case ROM_HARRYFOX:    return "HARRYFOX";
@@ -1077,6 +1123,7 @@ int romTypeIsRom(RomType romType) {
     case ROM_SCCEXTENDED: return 1;
     case ROM_PLAIN:       return 1;
     case ROM_NAMCO:       return 1;
+    case ROM_0x0000:      return 1;
     case ROM_NETTOUYAKYUU:return 1;
     case ROM_MATRAINK:    return 1;
     case ROM_FORTEII:     return 1;
@@ -1148,6 +1195,7 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_TC8566AF:    return 1;
     case ROM_TC8566AF_TR: return 1;
     case ROM_ASCII16SRAM: return 1;
+    case ROM_ASCII16SRAM8: return 1;
     case ROM_RTYPE:       return 1;
     case ROM_CROSSBLAIM:  return 1;
     case ROM_HARRYFOX:    return 1;
@@ -1156,6 +1204,17 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_KOREAN128:   return 1;
     case ROM_WONDERKID:   return 1;
     case ROM_ASCII8R:     return 1;
+    case ROM_GENERIC16KB: return 1;
+    case ROM_MSXWRITE:    return 1;
+    case ROM_MATRACOMP:   return 1;
+    case ROM_ALALAMIAH30: return 1;
+    case ROM_RETROHARD31: return 1;
+    case ROM_ZEMINA25:    return 1;
+    case ROM_SUPERSWANGI: return 1;
+    case ROM_RBSCFLASH:   return 1;
+    case ROM_REPRO1:      return 1;
+    case ROM_REPRO2:      return 1;
+    case ROM_KONAMIUC:    return 1;
     case ROM_KONAMI4NF:   return 1;
     case ROM_ASCII16NF:   return 1;
     case ROM_HOLYQURAN:   return 1;

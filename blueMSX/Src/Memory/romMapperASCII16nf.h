@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -30,7 +33,9 @@
  
 #include "MsxTypes.h"
 
+/* generic: any write to 4000-BFFF switches the 16kB page it lands in,
+** and 8000-BFFF starts on segment 1. */
 int romMapperASCII16nfCreate(const char* filename, UInt8* romData, 
-                             int size, int slot, int sslot, int startPage);
+                             int size, int slot, int sslot, int startPage, int generic);
 
 #endif

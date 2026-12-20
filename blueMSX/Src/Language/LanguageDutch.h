@@ -88,6 +88,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorCartV9968WithV9990 = "De V9968-cartridge kan niet samen met een GFX9000 of Video9000 worden ingevoerd, omdat beide het beeld overnemen. Verwijder eerst de andere cartridge.";
     ls->errorCartTwice          = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide dezelfde I/O-poorten zouden gebruiken. Verwijder eerst de andere cartridge.";
     ls->errorCartTwiceEthernet  = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide dezelfde Ethernet-koppeling zouden gebruiken. Verwijder eerst de andere cartridge.";
+    ls->errorCartTwiceSaveFile  = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide hetzelfde opslagbestand zouden gebruiken. Verwijder eerst de andere cartridge.";
     ls->errorCartBuiltIn        = "Deze machine heeft %s ingebouwd; het kan niet als cartridge worden geplaatst.";
     ls->errorCartBuiltInRemoved = "Deze machine heeft %s ingebouwd; de cartridge is verwijderd.";
     ls->errorDirDiskTooLarge    = "%d bestand(en) pasten niet op de schijf en zijn weggelaten.";
@@ -119,6 +120,8 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Het start wel, maar wat je opslaat blijft niet bewaard.";
     ls->errorFlashFixFile       = "Verwijder of verplaats het onderstaande bestand en start opnieuw om dit op te lossen.";
     ls->errorFlashFixInUse      = "Sluit het programma dat het onderstaande bestand gebruikt en start opnieuw om dit op te lossen.";
+    ls->errorFlashUnwritable    = "De opgeslagen gegevens van %s konden niet worden geschreven.";
+    ls->errorFlashFixWritable   = "Zorg dat er naar het onderstaande bestand kan worden geschreven en start opnieuw om dit op te lossen.";
     ls->errorPortableReadonly   = "Het draagbare apparaat is Alleen-Lezen";
     ls->errorMidiOpenFailed     = "Kon MIDI-apparaat '%s' niet openen. Mogelijk in gebruik door andere toepassing.";
     ls->infoTitle               = "blueMSX+ Info";

@@ -1580,8 +1580,10 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
 
     {
         const char* machine = strlen(machineName) ? machineName : properties->emulation.machineName;
-        CartTwin twin1 = romTypeListCartTwin(romType1, specialType1 != ROM_UNKNOWN, romType2, machine);
-        CartTwin twin2 = romTypeListCartTwin(romType2, specialType2 != ROM_UNKNOWN, romType1, machine);
+        CartTwin twin1 = romTypeListCartTwin(romType1, specialType1 != ROM_UNKNOWN, romType2,
+                                             specialType2 != ROM_UNKNOWN, machine);
+        CartTwin twin2 = romTypeListCartTwin(romType2, specialType2 != ROM_UNKNOWN, romType1,
+                                             specialType1 != ROM_UNKNOWN, machine);
         if (twin1 != CART_TWIN_NONE || twin2 != CART_TWIN_NONE) {
             CartTwin twin = twin1 != CART_TWIN_NONE ? twin1 : twin2;
             char text[1024];

@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -123,10 +126,11 @@ static void updateMapper(RomMapperNoWind* rm, UInt8 page)
 
     slotMapPage(rm->slot, rm->sslot, rm->startPage + 0, NULL, 0, 0);
     slotMapPage(rm->slot, rm->sslot, rm->startPage + 1, NULL, 0, 0);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 2, rm->flashPage, 1, 0);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 3, rm->flashPage + 0x2000, 1, 0);
+    /* Straight from the pages only while the flash gives its array; its ID mode answers through read(). */
+    slotMapPage(rm->slot, rm->sslot, rm->startPage + 2, rm->flashPage, amdFlashReadsArray(rm->amdFlash), 0);
+    slotMapPage(rm->slot, rm->sslot, rm->startPage + 3, rm->flashPage + 0x2000, amdFlashReadsArray(rm->amdFlash), 0);
     slotMapPage(rm->slot, rm->sslot, rm->startPage + 4, NULL,          0, 0);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 5, rm->flashPage + 0x2000, 1, 0);
+    slotMapPage(rm->slot, rm->sslot, rm->startPage + 5, rm->flashPage + 0x2000, amdFlashReadsArray(rm->amdFlash), 0);
 }
 
 
@@ -186,12 +190,24 @@ static UInt8 read(RomMapperNoWind* rm, UInt16 address)
         }
 #endif
     }
+    if (address >= 0x4000 && address < 0x8000) {
+        return amdFlashRead(rm->amdFlash, rm->romMapper * 0x4000 + (address & 0x3fff));
+    }
+    if (address >= 0xa000 && address < 0xc000) {
+        return amdFlashRead(rm->amdFlash, rm->romMapper * 0x4000 + 0x2000 + (address & 0x1fff));
+    }
 
     return 0xff;
 }
 
 static UInt8 peek(RomMapperNoWind* rm, UInt16 address) 
 {
+    if (address >= 0x4000 && address < 0x8000) {
+        return amdFlashPeek(rm->amdFlash, rm->romMapper * 0x4000 + (address & 0x3fff));
+    }
+    if (address >= 0xa000 && address < 0xc000) {
+        return amdFlashPeek(rm->amdFlash, rm->romMapper * 0x4000 + 0x2000 + (address & 0x1fff));
+    }
     return 0xff;
 }
 
@@ -199,6 +215,7 @@ static void write(RomMapperNoWind* rm, UInt16 address, UInt8 value)
 {   
     if (address < 0x4000) {
         amdFlashWrite(rm->amdFlash, address + 0x4000 * rm->romMapper, value);
+        updateMapper(rm, rm->romMapper);
         return;
     }
 
