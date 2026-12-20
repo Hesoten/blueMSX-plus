@@ -74,6 +74,7 @@ struct AmdFlash
     char   sramFilename[512];
     char   flashFilename[520];
     int    persistMode;         /* PM_* below */
+    int    keepTail;            /* the whole-image file is larger: save over its start only */
     UInt8* writtenMask;         /* one bit per byte the MSX erased or programmed */
     int    wroteThisSession;
     int    wpPinLow;            /* WP# low: the M29W640GB's two boot sectors are locked */
@@ -976,6 +977,13 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
             loadWritten(rm);
         }
         else {
+            int fileSize;
+            int status = sramFileStatus(rm->sramFilename, &fileSize);
+
+            /* A file saved when the flash was larger, or one whose size is unknown,
+            ** is saved over its start only, so the rest is never lost. */
+            rm->keepTail = status == SRAM_FILE_ERROR ||
+                           (status == SRAM_FILE_PRESENT && fileSize > rm->flashSize);
             sramLoad(rm->sramFilename, rm->romData, rm->flashSize, NULL, 0);
             if (persistMode == AMDFLASH_PERSIST_NONE) {
                 rm->persistMode = PM_NONE;
@@ -989,7 +997,12 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 void amdFlashDestroy(AmdFlash* rm)
 {
     if (rm->sramFilename[0] && rm->persistMode == PM_FULL) {
-        sramSave(rm->sramFilename, rm->romData, rm->flashSize, NULL, 0);
+        if (rm->keepTail) {
+            sramSaveOver(rm->sramFilename, rm->romData, rm->flashSize);
+        }
+        else {
+            sramSave(rm->sramFilename, rm->romData, rm->flashSize, NULL, 0);
+        }
     }
     if (rm->persistMode == PM_OVERLAY && rm->wroteThisSession) {
         flashFileSave(rm);

@@ -69,7 +69,7 @@ static void mapPage(RomMapperMegaFlashRomScc* rm, int bank, int page)
     UInt8* bankData;
 
     rm->romMapper[bank] = page & rm->romMask;
-    rm->flashPage[bank] = page;
+    rm->flashPage[bank] = page >= 0 ? page & rm->romMask : page;
 
     if (rm->flashPage[bank] < 0) {
         bankData = rm->romData + page * 0x2000;

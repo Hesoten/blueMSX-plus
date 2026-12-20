@@ -37,6 +37,8 @@ const char* sramCreateFilename(const char* romFilename);
 const char* sramCreateFilenameWithSuffix(const char* romFilename, char* suffix, char* ext);
 void sramLoad(const char* filename, UInt8* sram, int length, void* header, int headerLength);
 void sramSave(const char* filename, UInt8* sram, int length, void* header, int headerLength);
+/* Writes data over the start of a file, leaving the rest as it was; a missing file is created. */
+void sramSaveOver(const char* filename, const UInt8* data, int length);
 
 #define SRAM_FILE_MISSING  0
 #define SRAM_FILE_PRESENT  1
