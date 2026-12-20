@@ -114,6 +114,7 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "ASCII8"))           return ROM_ASCII8;
     if (iequals(name, "ASCII8-R"))         return ROM_ASCII8R;
     if (iequals(name, "ASCII8SRAM8"))      return ROM_ASCII8SRAM;
+    if (iequals(name, "ASCII8SRAM2"))      return ROM_ASCII8SRAM; // emulated as 8kB SRAM without the 2kB mirrors
     if (iequals(name, "KoeiSRAM8"))        return ROM_KOEI;
     if (iequals(name, "KoeiSRAM32"))       return ROM_KOEI;
     if (iequals(name, "Konami"))           return ROM_KONAMI4;
