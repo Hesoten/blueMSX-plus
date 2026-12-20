@@ -114,6 +114,7 @@
 #include "romMapperNoWind.h"
 #include "romMapperGoudaSCSI.h"
 #include "romMapperMegaFlashRomScc.h"
+#include "romMapperMegaFlashRomSccPlus.h"
 #include "romMapperMegaFlashRomSccPlusSD.h"
 #include "romMapperRookieDrive.h"
 #include "romMapperGfx9000.h"
@@ -477,7 +478,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 break;
 
             case ROM_MEGAFLSHSCCPLUS:
-                success &= romMapperMegaFlashRomSccCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot, 2, 0, 0x100000, 1);
+                success &= romMapperMegaFlashRomSccPlusCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS_SD:
@@ -617,7 +618,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MEGAFLSHSCCPLUS:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, sslot);
             break;
 
         case ROM_MEGAFLSHSCCPLUS_SD:

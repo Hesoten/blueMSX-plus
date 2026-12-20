@@ -144,6 +144,7 @@
 #include "romMapperNoWind.h"
 #include "romMapperGoudaSCSI.h"
 #include "romMapperMegaFlashRomScc.h"
+#include "romMapperMegaFlashRomSccPlus.h"
 #include "romMapperASCII16X.h"
 #include "romMapperNeo8.h"
 #include "romMapperNeo16.h"
@@ -1587,7 +1588,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_MEGAFLSHSCCPLUS:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, subslot, startPage, 0, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, subslot);
             break;
 
         case ROM_ASCII16X:

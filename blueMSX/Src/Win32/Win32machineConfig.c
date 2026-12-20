@@ -822,7 +822,6 @@ static void endEditControls(HWND hDlg)
     case ROM_MANBOW2_V2:
     case ROM_HAMARAJANIGHT:
     case ROM_MEGAFLSHSCC:
-    case ROM_MEGAFLSHSCCPLUS:
     case ROM_MEGAFLSHSCCPLUS_SD:
     case ROM_ASCII16X:
     case ROM_YAMANOOTO:
@@ -929,6 +928,7 @@ static void endEditControls(HWND hDlg)
     case ROM_ALALAMIAH30:
     case ROM_RETROHARD31:
     case ROM_ZEMINA25:
+    case ROM_MEGAFLSHSCCPLUS:
         editSlotInfo.startPage = 0;
         editSlotInfo.pageCount = 8;
         break;
@@ -1354,7 +1354,6 @@ static void setEditControls(HWND hDlg)
     case ROM_MANBOW2_V2:
     case ROM_HAMARAJANIGHT:
     case ROM_MEGAFLSHSCC:
-    case ROM_MEGAFLSHSCCPLUS:
     case ROM_MEGAFLSHSCCPLUS_SD:
     case ROM_ASCII16X:
     case ROM_YAMANOOTO:
@@ -1406,6 +1405,7 @@ static void setEditControls(HWND hDlg)
     case ROM_ALALAMIAH30:
     case ROM_RETROHARD31:
     case ROM_ZEMINA25:
+    case ROM_MEGAFLSHSCCPLUS:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), "0x0000 - 0xFFFF");
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);

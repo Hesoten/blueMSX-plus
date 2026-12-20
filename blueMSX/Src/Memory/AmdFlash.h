@@ -37,8 +37,10 @@ typedef struct AmdFlash AmdFlash;
 
 /* AMD_TYPE_1: 0xAAA/0x555 command addresses
 ** AMD_TYPE_2: 0x555/0x2AA command addresses (Am29F040 style)
-** AMD_TYPE_3: M29W128 in x8 mode (Flash-ROM SCC cartridge) */
-typedef enum { AMD_TYPE_1, AMD_TYPE_2, AMD_TYPE_3 } AmdType;
+** AMD_TYPE_3: M29W128 in x8 mode (Flash-ROM SCC cartridge)
+** AMD_TYPE_4: M29W800DB, bottom boot sectors, addressed as the CPU sees it
+**             (MegaFlashROM SCC+) */
+typedef enum { AMD_TYPE_1, AMD_TYPE_2, AMD_TYPE_3, AMD_TYPE_4 } AmdType;
 
 
 /* How the flash survives a restart: the whole image in sramFilename, or only

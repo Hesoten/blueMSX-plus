@@ -116,10 +116,10 @@ static int isProtected(AmdFlash* rm, UInt32 address)
     return sector < 32 && ((rm->writeProtectMask >> sector) & 1);
 }
 
-/* M29W128 takes only reset and CFI query in autoselect. */
+/* M29W128 and M29W800DB take only reset and CFI query in autoselect. */
 static int ignoresCommandsInAutoselect(AmdFlash* rm)
 {
-    return rm->amdType == AMD_TYPE_3;
+    return rm->amdType == AMD_TYPE_3 || rm->amdType == AMD_TYPE_4;
 }
 
 /* A program or erase ends in read mode, also when it was given in autoselect. */
@@ -141,9 +141,18 @@ static int checkCommandEraseSector(AmdFlash* rm)
     if (rm->cmdIdx < 6) return 1;
 
     if (!isProtected(rm, rm->cmd[5].address)) {
-        UInt32 base = rm->cmd[5].address & ~(rm->sectorSize - 1) & (rm->flashSize - 1);
-        memset(rm->romData + base, 0xff, rm->sectorSize);
-        markWritten(rm, base, rm->sectorSize);
+        UInt32 size = rm->sectorSize;
+        UInt32 base = rm->cmd[5].address & ~(size - 1) & (rm->flashSize - 1);
+        UInt32 offset = rm->cmd[5].address & (rm->flashSize - 1);
+        /* M29W800DB: the first 64 kB is split into 16, 8, 8 and 32 kB sectors. */
+        if (rm->amdType == AMD_TYPE_4 && base == 0) {
+            if      (offset < 0x4000) { base = 0x0000; size = 0x4000; }
+            else if (offset < 0x6000) { base = 0x4000; size = 0x2000; }
+            else if (offset < 0x8000) { base = 0x6000; size = 0x2000; }
+            else                      { base = 0x8000; size = 0x8000; }
+        }
+        memset(rm->romData + base, 0xff, size);
+        markWritten(rm, base, size);
     }
     return finishInReadMode(rm);
 }
@@ -226,7 +235,8 @@ static int checkCommandManifacturer(AmdFlash* rm)
 ** ASCII16-X bank select) would flip reads into CFI query mode. */
 static int checkCommandCfi(AmdFlash* rm)
 {
-    if (rm->isX8X16 && rm->cmdIdx == 1 && rm->cmd[0].value == 0x98 &&
+    if ((rm->isX8X16 || rm->amdType == AMD_TYPE_4) &&
+        rm->cmdIdx == 1 && rm->cmd[0].value == 0x98 &&
         (cmdAddrBits(rm, rm->cmd[0].address) & 0xFF) == 0x55) {
         rm->state = ST_CFI;
     }
@@ -246,6 +256,7 @@ static int checkCommandBufferProgram(AmdFlash* rm)
     int    dataCount;
     int    i;
 
+    if (rm->amdType == AMD_TYPE_4) return 0;    /* the M29W800DB has no buffer */
     if (rm->cmdIdx > 0 && (cmdAddrBits(rm, rm->cmd[0].address) != rm->cmdAddr1 || rm->cmd[0].value != 0xaa)) return 0;
     if (rm->cmdIdx > 1 && (cmdAddrBits(rm, rm->cmd[1].address) != rm->cmdAddr2 || rm->cmd[1].value != 0x55)) return 0;
     if (rm->cmdIdx > 2 && rm->cmd[2].value != 0x25) return 0;
@@ -284,10 +295,33 @@ static int checkCommandBufferProgram(AmdFlash* rm)
     return finishInReadMode(rm);
 }
 
+/* CFI query words 10h-50h; the rest read FFFFh. */
+static const UInt16 m29w800Cfi[0x41] = {
+    'Q',  'R',  'Y',  0x02, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x36, 0x00, 0x00, 0x04,
+    0x00, 0x0a, 0x00, 0x04, 0x00, 0x03, 0x00, 0x14, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x40,
+    0x00, 0x01, 0x00, 0x20, 0x00, 0x00, 0x00, 0x80, 0x00, 0x0e, 0x00, 0x00, 0x01, 0xffff, 0xffff, 0xffff,
+    'P',  'R',  'I',  '1',  '0',  0x00, 0x02, 0x01, 0x01, 0x04, 0x00, 0x00, 0x00, 0xffff, 0xffff, 0xffff,
+    0xffff
+};
+
 /* What a read at address answers, with no change to the command state. */
 static UInt8 readValue(AmdFlash* rm, UInt32 address)
 {
     if (rm->state == ST_IDENT || rm->state == ST_CFI) {
+        if (rm->amdType == AMD_TYPE_4 && rm->state == ST_CFI) {
+            /* CPU A0-A11 give the word, A12 the byte of it. */
+            UInt32 word = address & 0x7f;
+            UInt16 value = word >= 0x10 && word <= 0x50 ? m29w800Cfi[word - 0x10] : 0xffff;
+            return (UInt8)((address & 0x1000) ? value >> 8 : value);
+        }
+        if (rm->amdType == AMD_TYPE_4) {
+            switch (address & 0x03) {
+            case 0:  return 0x20;    /* Manufacturer: ST */
+            case 1:  return 0x5b;    /* M29W800DB */
+            case 2:  return (address & 0x40) ? 0xff : (UInt8)isProtected(rm, address);
+            default: return 0x00;
+            }
+        }
         /* M29W128 autoselect in x8 mode: even/odd byte pairs return the
         ** word's low byte (20 20 7E 7E ... 21 21 01 01).  In CFI mode the
         ** IDs fill the first 20h bytes, the CFI structure follows. */
@@ -706,14 +740,15 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 
     rm->writeProtectMask = writeProtectMask;
     rm->amdType = type;
-    rm->cfiExitOnFF = 1;
+    /* The M29W800DB leaves CFI only with the reset command. */
+    rm->cfiExitOnFF = type != AMD_TYPE_4;
 
     if (type == AMD_TYPE_1) {
         rm->cmdAddr1 = 0xaaa;
         rm->cmdAddr2 = 0x555;
     }
     else {
-        /* AMD_TYPE_2 and AMD_TYPE_3: native word command addresses. */
+        /* AMD_TYPE_2, 3 and 4: native word command addresses. */
         rm->cmdAddr1 = 0x555;
         rm->cmdAddr2 = 0x2aa;
     }
