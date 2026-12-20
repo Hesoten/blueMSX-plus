@@ -362,7 +362,7 @@ static void draw(ImGuiToolWindow* window, void*)
         return;
     }
     bool           dark = imguiHostIsDark(window);
-    SoundColours  colours = soundColours(dark);
+    SoundColours  colours = soundColours(uiTokens());
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImVec2 a = vp->Pos, b(a.x + vp->Size.x, a.y + vp->Size.y);
     float  top = ui::Px(TOP_ROW_HEIGHT), gap = px(look::GAP);

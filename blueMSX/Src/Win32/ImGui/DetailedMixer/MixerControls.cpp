@@ -166,7 +166,7 @@ bool pushButton(const Pen& k, const char* id, const char* label, ImVec2 p, ImVec
     ImVec2 q(p.x + size.x, p.y + size.y);
     drawBox(k, p, q, k.px(3), on ? rgb(onFill, dim ? 90 : 255) : hover ? k.c.buttonHover : k.c.button,
             on ? IM_COL32(0, 0, 0, 90) : k.c.buttonEdge);
-    k.centred((p.x + q.x) / 2, (p.y + q.y) / 2, em, on && !dim ? rgb(onText) : ui::WithAlpha(k.c.buttonText, enabled ? 255 : 110), label);
+    k.centred((p.x + q.x) / 2, (p.y + q.y) / 2, em, on && !dim ? rgb(onText) : ui::WithAlpha(k.c.text, enabled ? 255 : 110), label);
     return clicked;
 }
 
@@ -176,26 +176,26 @@ static void drawThumb(const Pen& k, ImVec2 a, ImVec2 b, bool horizontal)
     if (drawPicture(k.dl, look, a, b, NULL, [&](Canvas& canvas, ImVec2 p, ImVec2 q) {
             float u = k.px(1);
             canvas.fillRounded(ImVec2(p.x, p.y + u), ImVec2(q.x, q.y + 2 * u), 2 * u, IM_COL32(0, 0, 0, k.dark ? 160 : 70));
-            canvas.fillRounded(p, q, 2 * u, rgb(0xb4bcc6));
+            canvas.fillRounded(p, q, 2 * u, rgb(0xbcbcbc));
             if (horizontal) {
-                canvas.fillRounded(ImVec2(p.x + u, p.y + u), ImVec2(q.x - u, q.y - u), 0, rgb(0xe4e8ee));
+                canvas.fillRounded(ImVec2(p.x + u, p.y + u), ImVec2(q.x - u, q.y - u), 0, rgb(0xe8e8e8));
             }
             for (float y = p.y + u; !horizontal && y < q.y - u; y += 3 * u) {
-                canvas.fillRounded(ImVec2(p.x + u, y), ImVec2(q.x - u, y + 2 * u), 0, rgb(0xf1f4f7));
+                canvas.fillRounded(ImVec2(p.x + u, y), ImVec2(q.x - u, y + 2 * u), 0, rgb(0xf4f4f4));
             }
-            canvas.outline(p, q, 2 * u, rgb(0x6c7480), 1);
+            canvas.outline(p, q, 2 * u, rgb(0x747474), 1);
         })) {
         return;
     }
     k.dl->AddRectFilled(ImVec2(a.x, a.y + k.px(1)), ImVec2(b.x, b.y + k.px(2)), IM_COL32(0, 0, 0, k.dark ? 160 : 70), k.px(2));
-    k.dl->AddRectFilled(a, b, rgb(0xb4bcc6), k.px(2));
+    k.dl->AddRectFilled(a, b, rgb(0xbcbcbc), k.px(2));
     if (horizontal) {
-        k.dl->AddRectFilled(ImVec2(a.x + k.px(1), a.y + k.px(1)), ImVec2(b.x - k.px(1), b.y - k.px(1)), rgb(0xe4e8ee));
+        k.dl->AddRectFilled(ImVec2(a.x + k.px(1), a.y + k.px(1)), ImVec2(b.x - k.px(1), b.y - k.px(1)), rgb(0xe8e8e8));
     }
     for (float y = a.y + k.px(1); !horizontal && y < b.y - k.px(1); y += k.px(3)) {
-        k.dl->AddRectFilled(ImVec2(a.x + k.px(1), y), ImVec2(b.x - k.px(1), y + k.px(2)), rgb(0xf1f4f7));
+        k.dl->AddRectFilled(ImVec2(a.x + k.px(1), y), ImVec2(b.x - k.px(1), y + k.px(2)), rgb(0xf4f4f4));
     }
-    k.dl->AddRect(a, b, rgb(0x6c7480), k.px(2));
+    k.dl->AddRect(a, b, rgb(0x747474), k.px(2));
 }
 
 bool fader(const Pen& k, const char* id, ImVec2 a, ImVec2 b, bool horizontal, float thumb, int* value, bool enabled,
@@ -226,8 +226,7 @@ bool fader(const Pen& k, const char* id, ImVec2 a, ImVec2 b, bool horizontal, fl
     ImVec2 u = horizontal ? ImVec2(t.x + thumb, b.y) : ImVec2(b.x, t.y + thumb);
     if (!horizontal) {
         float cx = (a.x + b.x) / 2;
-        drawBox(k, ImVec2(cx - k.px(2), a.y), ImVec2(cx + k.px(2), b.y), k.px(2), k.dark ? rgb(0x0e1012) : rgb(0xc3c9d1),
-                k.dark ? rgb(0x3a4048) : rgb(0xa8b0ba));
+        drawBox(k, ImVec2(cx - k.px(2), a.y), ImVec2(cx + k.px(2), b.y), k.px(2), k.c.slot, k.c.slotEdge);
     }
     drawThumb(k, t, u, horizontal);
     if (!enabled) {
@@ -270,7 +269,7 @@ bool panKnob(const Pen& k, const char* id, ImVec2 c, float r, int* pan, ImU32 ma
         resetHeld = item;
     }
     k.dl->AddCircleFilled(c, r, k.c.button);
-    k.dl->AddCircle(c, r, k.dark ? rgb(0x59626d) : k.c.buttonEdge, 0, k.px(1.5f));
+    k.dl->AddCircle(c, r, k.c.buttonEdge, 0, k.px(1.5f));
     float angle = (-135 + 270 * *pan / 100.0f) * 3.14159265f / 180;
     ImVec2 way(sinf(angle), -cosf(angle));
     k.dl->AddLine(ImVec2(c.x + way.x * k.px(2), c.y + way.y * k.px(2)), ImVec2(c.x + way.x * (r - k.px(2)), c.y + way.y * (r - k.px(2))),
