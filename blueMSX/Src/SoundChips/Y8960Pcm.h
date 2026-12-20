@@ -38,8 +38,13 @@ typedef struct Y8960Pcm Y8960Pcm;
 Y8960Pcm* y8960PcmCreate(Mixer* mixer);
 void      y8960PcmDestroy(Y8960Pcm* pcm);
 void      y8960PcmReset(Y8960Pcm* pcm, UInt32 time);
-/* port 0 is A4h, the sample, and 1 is A5h, the control. Neither is read. */
+/* port 0 is A4h, the sample, and 1 is A5h, the control. Read, they give the
+** count of the clock's ticks in bits 0-1, and the comparator in bit 7 over the
+** control. */
 void      y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time);
+UInt8     y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time);
+/* What y8960PcmRead would give, changing nothing. */
+UInt8     y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time);
 /* Whether a sample waits in the first stage of the double buffer. If so,
 ** *time is the clock tick that passes it on, and y8960PcmTick is to be called
 ** then. */

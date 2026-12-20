@@ -118,12 +118,19 @@ void romMapperY8960OpmDestroy(void);
 /* Answers on the switched I/O (40h-4Fh), which no enabler gates. */
 int  romMapperY8960SysCtrlCreate(void);
 void romMapperY8960SysCtrlDestroy(void);
-/* Write only and ungated: the turboR PCM on A4h-A5h, and the 1-bit sound on
-** AAh-ABh, beside the MSX's own devices there. */
+/* The ports are write only and ungated: the turboR PCM on A4h-A5h, and the
+** 1-bit sound on AAh-ABh, beside the MSX's own devices there. */
 int  romMapperY8960PcmCreate(void);
 void romMapperY8960PcmDestroy(void);
 int  romMapperY8960KeyclickCreate(void);
 void romMapperY8960KeyclickDestroy(void);
+
+/* The turboR PCM's two registers in the memory mapped window, 7FE0h (as A4h,
+** port 0) and 7FE1h (as A5h, port 1), which the SCC block hands over. Only
+** here does the cartridge answer their reads. */
+void  y8960PcmWindowWrite(int port, UInt8 value);
+UInt8 y8960PcmWindowRead(int port);
+UInt8 y8960PcmWindowPeek(int port);
 
 /* The whole card: the SCC block plus the nine other blocks, as a cartridge.
 ** romData may be NULL, which is the card with no firmware in it. */

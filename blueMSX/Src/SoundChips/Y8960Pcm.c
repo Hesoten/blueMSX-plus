@@ -50,7 +50,8 @@
 ** Bit 3 (SEL) picks the input instead of the samples. The cartridge leaves the
 ** input unconnected and means it to be silent; its RTL puts out 127, a direct
 ** level, which is not emulated. Bits 2 and 4 serve only the comparator, which
-** the cartridge cannot be read through.
+** bit 7 of a read of A5h gives. The cartridge leaves reads of the ports to the
+** machine and answers them in its memory mapped window alone.
 */
 /* Mixed in the card's units at its master gain, without the DAC's low-pass.
 ** It keeps its pitch at other speeds, as the turboR's own PCM does. */
@@ -61,36 +62,54 @@ static const DacOptions pcmDac = {
 struct Y8960Pcm {
     DAC*      dac;
     UInt32    tickTime;     /* the last tick at or before the last sync */
+    UInt8     counter;      /* the ticks from the reset, modulo 4 */
     UInt8     sample;       /* A4h, the first stage of the double buffer */
     UInt8     buffered;     /* the second stage */
     UInt8     control;      /* A5h */
+    UInt8     held;         /* the comparator's sample, while bit 4 of A5h holds it */
 };
 
 /* The second stage takes the sample on every tick. The sample only changes in
 ** a write, which syncs first, so it is still the same as at the last sync.
 **
-** The board time wraps after 200 seconds; a PCM left alone that long loses
-** the phase of its clock. Nothing can tell: the clock is not read on the
-** cartridge, and it runs apart from any other. */
+** The board time wraps after 200 seconds; a PCM neither written nor read for
+** that long loses the phase of its clock, which runs apart from any other. */
 static void pcmSync(Y8960Pcm* pcm, UInt32 time)
 {
     UInt32 ticks = (time - pcm->tickTime) / Y8960_PCM_PERIOD;
 
     if (ticks != 0) {
         pcm->buffered  = pcm->sample;
+        pcm->counter   = (UInt8)((pcm->counter + ticks) & 3);
         pcm->tickTime += ticks * Y8960_PCM_PERIOD;
     }
 }
 
-static Int32 pcmOutput(Y8960Pcm* pcm)
+static UInt8 pcmActive(const Y8960Pcm* pcm)
 {
-    UInt8 value;
+    return (pcm->control & 0x01) ? pcm->sample : pcm->buffered;
+}
 
+static Int32 pcmOutput(const Y8960Pcm* pcm)
+{
     if (!(pcm->control & 0x02) || (pcm->control & 0x08)) {
         return 0;
     }
-    value = (pcm->control & 0x01) ? pcm->sample : pcm->buffered;
-    return (127 - (Int32)value) * PCM_FACTOR;
+    return (127 - (Int32)pcmActive(pcm)) * PCM_FACTOR;
+}
+
+/* What the comparator sets the active sample against: the input, whose silence
+** is 127, when SEL picks it and bit 2 is 0, and the PCM's own output otherwise.
+** The output wraps in 8 bits, as in the RTL. */
+static UInt8 pcmHeld(const Y8960Pcm* pcm)
+{
+    if (pcm->control & 0x10) {
+        return pcm->held;
+    }
+    if ((pcm->control & 0x0c) == 0x08) {
+        return 127;
+    }
+    return (UInt8)(127 - pcmActive(pcm));
 }
 
 Y8960Pcm* y8960PcmCreate(Mixer* mixer)
@@ -113,9 +132,11 @@ void y8960PcmDestroy(Y8960Pcm* pcm)
 void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
 {
     pcm->tickTime = time;
+    pcm->counter  = 0;
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
+    pcm->held     = 0;
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
@@ -123,6 +144,7 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
 {
     pcmSync(pcm, time);
     if (port) {
+        pcm->held    = pcmHeld(pcm);
         pcm->control = value & 0x1f;
     }
     else {
@@ -146,6 +168,24 @@ void y8960PcmTick(Y8960Pcm* pcm, UInt32 time)
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
+UInt8 y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time)
+{
+    Y8960Pcm now = *pcm;
+
+    pcmSync(&now, time);
+    if (!port) {
+        return now.counter;
+    }
+    return (UInt8)((pcmActive(&now) > pcmHeld(&now) ? 0x00 : 0x80) | now.control);
+}
+
+UInt8 y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time)
+{
+    /* The instruction that reads can pass a tick before its timer has run. */
+    y8960PcmTick(pcm, time);
+    return y8960PcmPeekPort(pcm, port, time);
+}
+
 UInt8 y8960PcmPeek(Y8960Pcm* pcm, int reg)
 {
     switch (reg) {
@@ -164,6 +204,8 @@ void y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time)
     saveStateSet(state, "buffered", pcm->buffered);
     saveStateSet(state, "control",  pcm->control);
     saveStateSet(state, "phase",    time - pcm->tickTime);
+    saveStateSet(state, "counter",  pcm->counter);
+    saveStateSet(state, "held",     pcm->held);
 
     saveStateClose(state);
 }
@@ -180,6 +222,8 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
     pcm->control  = (UInt8)saveStateGet(state, "control",  0) & 0x1f;
     phase         = saveStateGet(state, "phase", 0) % Y8960_PCM_PERIOD;
     pcm->tickTime = time - phase;
+    pcm->counter  = (UInt8)saveStateGet(state, "counter", 0) & 3;
+    pcm->held     = (UInt8)saveStateGet(state, "held", 0);
 
     saveStateClose(state);
 

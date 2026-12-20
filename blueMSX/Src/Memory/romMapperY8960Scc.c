@@ -44,9 +44,11 @@
 #define Y8960_REGIONS    4
 #define Y8960_START_PAGE 2
 
-/* The memory mapped window, 7FF0h-7FFFh: the offsets of what it holds, and
-** the bits of the two enablers. The layout has moved with each revision of
-** the specification, so these sit together rather than in the decoder. */
+/* The memory mapped window, 7FF0h-7FFFh with the turboR PCM's 7FE0h-7FE1h
+** below it: the offsets of what it holds, and the bits of the two enablers.
+** The layout has moved with each revision of the specification, so these sit
+** together rather than in the decoder. */
+#define Y8960_WIN_PCM       0x1FE0  /* 7FE0h as A4h, 7FE1h as A5h */
 #define Y8960_WIN_BASE      0x1FF0
 #define Y8960_WIN_SSGS      0x0     /* 7FF0h register, 7FF1h value */
 #define Y8960_WIN_OPL2      0x2     /* 7FF2h address,  7FF3h data  */
@@ -185,12 +187,18 @@ static int mmioVisible(RomMapperY8960Scc* rm)
     return !(rm->ramMode && (rm->bankReg[1] & 0x1F) >= Y8960_ROM_BANKS);
 }
 
-/* 7FFFh is the one address in the window that also answers a read. The rest
-** of the window is write only, and a read there reaches the bank behind it. */
+/* 7FFFh and the PCM's 7FE0h-7FE1h are the addresses of the window that also
+** answer a read. The rest is write only, and a read there reaches the bank
+** behind it. */
 static int enable2Readable(RomMapperY8960Scc* rm, UInt16 address)
 {
     return (address >> 13) == 1 && (address & 0x1FFF) == Y8960_WIN_BASE + Y8960_WIN_ENABLE2 &&
            mmioVisible(rm);
+}
+
+static int pcmAddress(RomMapperY8960Scc* rm, UInt16 address)
+{
+    return (address >> 13) == 1 && (address & 0x1FFE) == Y8960_WIN_PCM && mmioVisible(rm);
 }
 
 static int mirrorPage(int region)
@@ -208,9 +216,9 @@ static void bankSwitch(RomMapperY8960Scc* rm, int region)
     int    writable = !scc && rm->ramMode && region != 0 && bank >= Y8960_ROM_BANKS;
     int    readable = !scc && !(region == 1 && mmioVisible(rm));
 
-    /* The SCC window covers only 1800-1FFF of the region, and 7FFFh is a
-    ** single byte, but a mapped page is all or nothing, so the whole region
-    ** goes through the callback. */
+    /* The SCC window covers only 1800-1FFF of the region, and the window's
+    ** readable addresses are three bytes, but a mapped page is all or nothing,
+    ** so the whole region goes through the callback. */
     slotMapPage(rm->slot, rm->sslot, rm->startPage + region, bankData, readable, writable);
 
     /* Each bank also shows four pages away: 4000-7FFF again at C000-FFFF and
@@ -328,6 +336,10 @@ static UInt8 read(RomMapperY8960Scc* rm, UInt16 address)
         return rm->ioEnable2 & Y8960_ENABLE2_READ;
     }
 
+    if (pcmAddress(rm, address)) {
+        return y8960PcmWindowRead(address & 1);
+    }
+
     if ((address & 0x1800) == 0x1800 && sccVisible(rm, region)) {
         return y8960SccRead(rm->scc, (UInt8)(address & 0xFF));
     }
@@ -341,6 +353,10 @@ static UInt8 peek(RomMapperY8960Scc* rm, UInt16 address)
 
     if (enable2Readable(rm, address)) {
         return rm->ioEnable2 & Y8960_ENABLE2_READ;
+    }
+
+    if (pcmAddress(rm, address)) {
+        return y8960PcmWindowPeek(address & 1);
     }
 
     if ((address & 0x1800) == 0x1800 && sccVisible(rm, region)) {
@@ -386,6 +402,11 @@ static void write(RomMapperY8960Scc* rm, UInt16 address, UInt8 value)
         case Y8960_WIN_OPM:      tunnelWrite(Y8960_TUN_OPM,  0, value); break;
         case Y8960_WIN_OPM + 1:  tunnelWrite(Y8960_TUN_OPM,  1, value); break;
         }
+        return;
+    }
+
+    if (pcmAddress(rm, address)) {
+        y8960PcmWindowWrite(address & 1, value);
         return;
     }
 
