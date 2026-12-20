@@ -128,7 +128,8 @@ static void tellResetLeftovers(const UInt8* keptFolder)
         int overlaySize = type == ROM_FLASHROMSCC ? 0x1000000
                         : type == ROM_ASCII16X || type == ROM_YAMANOOTO ||
                           type == ROM_REPRO1 || type == ROM_REPRO2 ||
-                          type == ROM_KONAMIUC ? 0x800000 : 0;
+                          type == ROM_KONAMIUC ? 0x800000
+                        : type == ROM_MATRAINK ? 0x80000 : 0;
         const char* saved;
 
         if (rom[0] == 0 || propertiesIsSpecialCartName(rom)) {
