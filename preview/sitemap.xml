@@ -1,0 +1,675 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/guide/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/guide/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/guide/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/about/license-and-credits/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/about/license-and-credits/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/about/license-and-credits/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/basics/main-window/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/basics/main-window/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/basics/main-window/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/basics/media/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/basics/media/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/basics/media/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/basics/running/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/basics/running/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/basics/running/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/basics/save-states/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/basics/save-states/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/basics/save-states/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/cassette/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/cassette/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/cassette/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/debugger/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/debugger/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/debugger/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/mcp-server/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/mcp-server/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/mcp-server/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/mixer/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/mixer/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/mixer/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/msx2pp/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/msx2pp/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/msx2pp/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/recording/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/recording/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/recording/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/rewind/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/rewind/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/rewind/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/trainer/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/trainer/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/trainer/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/v9968/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/v9968/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/v9968/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/vdp-viewer/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/vdp-viewer/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/vdp-viewer/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/features/y8960/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/features/y8960/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/features/y8960/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/getting-started/cbios/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/getting-started/cbios/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/getting-started/cbios/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/getting-started/first-run/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/getting-started/first-run/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/getting-started/first-run/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/getting-started/install/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/getting-started/install/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/getting-started/install/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/game-reader/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/game-reader/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/game-reader/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/ide-scsi/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/ide-scsi/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/ide-scsi/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/mfrsd/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/mfrsd/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/mfrsd/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/network/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/network/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/network/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/overview/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/overview/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/overview/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/printer-serial/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/printer-serial/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/printer-serial/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/rookie-drive/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/rookie-drive/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/rookie-drive/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/sd-usb-setup/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/sd-usb-setup/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/sd-usb-setup/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/sound-cartridges/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/sound-cartridges/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/sound-cartridges/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/vdp-cartridges/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/vdp-cartridges/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/vdp-cartridges/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/peripherals/video-in/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/peripherals/video-in/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/peripherals/video-in/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/reference/command-line/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/reference/command-line/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/reference/command-line/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/reference/file-formats/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/reference/file-formats/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/reference/file-formats/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/reference/machine-editor/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/reference/machine-editor/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/reference/machine-editor/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/reference/machines-and-bios/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/reference/machines-and-bios/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/reference/machines-and-bios/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/reference/shortcuts/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/reference/shortcuts/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/reference/shortcuts/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/effects/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/effects/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/effects/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/emulation/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/emulation/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/emulation/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/files/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/files/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/files/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/input/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/input/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/input/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/midi/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/midi/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/midi/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/misc/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/misc/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/misc/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/overview/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/overview/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/overview/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/ports/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/ports/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/ports/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/sound/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/sound/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/sound/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/settings/video/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/settings/video/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/settings/video/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/troubleshooting/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview/troubleshooting/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/previewen/troubleshooting/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/preview"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/guide/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/guide/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewguide/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/about/license-and-credits/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/about/license-and-credits/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewabout/license-and-credits/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/basics/main-window/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/basics/main-window/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewbasics/main-window/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/basics/media/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/basics/media/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewbasics/media/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/basics/running/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/basics/running/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewbasics/running/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/basics/save-states/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/basics/save-states/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewbasics/save-states/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/cassette/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/cassette/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/cassette/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/debugger/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/debugger/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/debugger/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/mcp-server/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/mcp-server/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/mcp-server/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/mixer/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/mixer/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/mixer/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/msx2pp/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/msx2pp/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/msx2pp/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/recording/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/recording/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/recording/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/rewind/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/rewind/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/rewind/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/trainer/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/trainer/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/trainer/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/v9968/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/v9968/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/v9968/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/vdp-viewer/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/vdp-viewer/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/vdp-viewer/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/features/y8960/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/features/y8960/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewfeatures/y8960/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/getting-started/cbios/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/getting-started/cbios/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewgetting-started/cbios/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/getting-started/first-run/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/getting-started/first-run/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewgetting-started/first-run/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/getting-started/install/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/getting-started/install/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewgetting-started/install/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/game-reader/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/game-reader/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/game-reader/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/ide-scsi/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/ide-scsi/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/ide-scsi/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/mfrsd/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/mfrsd/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/mfrsd/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/network/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/network/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/network/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/overview/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/overview/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/overview/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/printer-serial/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/printer-serial/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/printer-serial/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/rookie-drive/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/rookie-drive/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/rookie-drive/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/sd-usb-setup/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/sd-usb-setup/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/sd-usb-setup/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/sound-cartridges/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/sound-cartridges/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/sound-cartridges/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/vdp-cartridges/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/vdp-cartridges/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/vdp-cartridges/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/video-in/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/peripherals/video-in/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewperipherals/video-in/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/reference/command-line/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/reference/command-line/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewreference/command-line/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/reference/file-formats/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/reference/file-formats/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewreference/file-formats/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/reference/machine-editor/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/reference/machine-editor/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewreference/machine-editor/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/reference/machines-and-bios/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/reference/machines-and-bios/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewreference/machines-and-bios/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/reference/shortcuts/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/reference/shortcuts/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewreference/shortcuts/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/effects/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/effects/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/effects/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/emulation/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/emulation/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/emulation/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/files/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/files/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/files/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/input/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/input/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/input/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/midi/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/midi/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/midi/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/misc/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/misc/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/misc/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/overview/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/overview/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/overview/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/ports/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/ports/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/ports/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/sound/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/sound/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/sound/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/settings/video/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/settings/video/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewsettings/video/"/>
+    </url>
+    <url>
+        <loc>https://hesoten.github.io/blueMSX-plus/preview/en/troubleshooting/</loc>
+        <lastmod>2026-12-20</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://hesoten.github.io/blueMSX-plus/preview/en/troubleshooting/"/>
+        <xhtml:link rel="alternate" hreflang="ja" href="https://hesoten.github.io/blueMSX-plus/previewtroubleshooting/"/>
+    </url>
+</urlset>
