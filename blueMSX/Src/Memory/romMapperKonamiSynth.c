@@ -44,6 +44,7 @@ typedef struct {
     int deviceHandle;
     UInt8* romData;
 	DAC* dac;
+    UInt8 dacValue;
     int slot;
     int sslot;
     int startPage;
@@ -59,11 +60,29 @@ static void destroy(RomMapperKonamiSynth* rm)
     free(rm);
 }
 
+static void saveState(RomMapperKonamiSynth* rm)
+{
+    SaveState* state = saveStateOpenForWrite("mapperKonamiSynth");
+
+    saveStateSet(state, "dacValue", rm->dacValue);
+    saveStateClose(state);
+}
+
+static void loadState(RomMapperKonamiSynth* rm)
+{
+    SaveState* state = saveStateOpenForRead("mapperKonamiSynth");
+
+    rm->dacValue = (UInt8)saveStateGet(state, "dacValue", 0x80);
+    saveStateClose(state);
+    dacRestore(rm->dac, DAC_CH_MONO, rm->dacValue);
+}
+
 static void write(RomMapperKonamiSynth* rm, UInt16 address, UInt8 value) 
 {
 	address += 0x4000;
 
 	if ((address & 0xc010) == 0x4000) {
+        rm->dacValue = value;
         dacWrite(rm->dac, DAC_CH_MONO, value);
 	}
 }
@@ -71,7 +90,7 @@ static void write(RomMapperKonamiSynth* rm, UInt16 address, UInt8 value)
 int romMapperKonamiSynthCreate(const char* filename, UInt8* romData, 
                                int size, int slot, int sslot, int startPage) 
 {
-    DeviceCallbacks callbacks = { destroy, NULL, NULL, NULL };
+    DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
     RomMapperKonamiSynth* rm;
     int i;
 
@@ -87,6 +106,7 @@ int romMapperKonamiSynthCreate(const char* filename, UInt8* romData,
     rm->romData = malloc(size);
     memcpy(rm->romData, romData, size);
     rm->dac   = dacCreate(boardGetMixer(), DAC_MONO);
+    rm->dacValue = 0x80;
     dacSetEndsBoost(rm->dac, 1);
     rm->slot  = slot;
     rm->sslot = sslot;

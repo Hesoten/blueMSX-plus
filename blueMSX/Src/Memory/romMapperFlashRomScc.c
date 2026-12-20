@@ -62,6 +62,7 @@ typedef struct {
     AmdFlash* flash;
     SCC*      scc;
     DAC*      dac;
+    UInt8     dacValue;
     int       slot;
     int       sslot;
     int       startPage;           /* first registered slot page (2000h) */
@@ -133,6 +134,7 @@ static void reset(RomMapperFlashRomScc* rm)
     rm->dacCtrl   = 0;
     amdFlashReset(rm->flash);
     sccReset(rm->scc);
+    rm->dacValue = 0x80;
     dacReset(rm->dac);
     mapAllBanks(rm);
 }
@@ -150,6 +152,7 @@ static void saveState(RomMapperFlashRomScc* rm)
     saveStateSet(state, "offsetReg", rm->offsetReg);
     saveStateSet(state, "modeReg",   rm->modeReg);
     saveStateSet(state, "dacCtrl",   rm->dacCtrl);
+    saveStateSet(state, "dacValue",  rm->dacValue);
     saveStateClose(state);
 
     sccSaveState(rm->scc);
@@ -169,10 +172,12 @@ static void loadState(RomMapperFlashRomScc* rm)
     rm->offsetReg = (UInt16)saveStateGet(state, "offsetReg", 0);
     rm->modeReg   = (UInt8)saveStateGet(state, "modeReg",   0);
     rm->dacCtrl   = (UInt8)saveStateGet(state, "dacCtrl",   0);
+    rm->dacValue  = (UInt8)saveStateGet(state, "dacValue",  0x80);
     saveStateClose(state);
 
     sccLoadState(rm->scc);
     amdFlashLoadState(rm->flash);
+    dacRestore(rm->dac, DAC_CH_MONO, rm->dacValue);
 
     mapAllBanks(rm);
 }
@@ -245,6 +250,7 @@ static void write(RomMapperFlashRomScc* rm, UInt16 address, UInt8 value)
             rm->dacCtrl = value;
         }
         else if (reg == 0xFC) {
+            rm->dacValue = value;
             dacWrite(rm->dac, DAC_CH_MONO, value);
         }
         else {
@@ -256,6 +262,7 @@ static void write(RomMapperFlashRomScc* rm, UInt16 address, UInt8 value)
     ** the DAC instead of the flash command decoder.  All other writes
     ** reach the flash through the current bank mapping, as on hardware. */
     if ((rm->dacCtrl & KNM_DAC_EN) && msxAddr < 0x5000) {
+        rm->dacValue = value;
         dacWrite(rm->dac, DAC_CH_MONO, value);
     }
     else {
