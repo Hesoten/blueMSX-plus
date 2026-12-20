@@ -401,9 +401,7 @@ static int emuUseSynchronousUpdate()
 
     if (properties->emulation.speed == 50 &&
         enableSynchronousUpdate &&
-        emulatorGetMaxSpeed() == 0 &&
-        !boardGetFdcActive() &&
-        !boardGetCasActive())
+        !emulatorIsFastForwarding())
     {
         return properties->emulation.syncMethod;
     }
