@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>blueMSX+ User Manual</title>
+<script>
+// /blueMSX-plus/<version>/[en/]... that was never published: go to the same language of latest.
+(function () {
+  var m = location.pathname.match(/^\/([^\/]+)\/([^\/]+)\/(en\/)?/);
+  if (m && m[2] !== "latest") {
+    location.replace("/" + m[1] + "/latest/" + (m[3] || ""));
+  }
+})();
+</script>
+</head>
+<body>
+<p>ページが見つかりません。 / Page not found.</p>
+<p><a href="/blueMSX-plus/latest/">blueMSX+ ユーザーズマニュアル</a> / <a href="/blueMSX-plus/latest/en/">blueMSX+ User Manual</a></p>
+</body>
+</html>
