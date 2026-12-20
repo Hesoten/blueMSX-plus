@@ -293,7 +293,7 @@ static void getDebugInfo(RomMapperMegaFlashRomScc* rm, DbgDevice* dbgDevice)
 
 static int create(const char* filename, UInt8* romData, int size, int slot, int sslot,
                   int startPage, UInt32 writeProtectMask, int flashSize, int hasPsg,
-                  int hasScc, RomType romType)
+                  int hasScc, RomType romType, int persistMode)
 {
     DeviceCallbacks callbacks = { destroy, reset, saveState, loadState };
     DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
@@ -329,7 +329,7 @@ static int create(const char* filename, UInt8* romData, int size, int slot, int 
     }
 
     rm->flash = amdFlashCreate(romType == ROM_RBSCFLASH ? AMD_TYPE_6 : AMD_TYPE_2, flashSize, 0x10000, writeProtectMask, romData, size, sramCreateFilenameWithSuffix(filename, "", ".sram"),
-                               romType == ROM_RBSCFLASH ? AMDFLASH_PERSIST_OVERLAY : AMDFLASH_PERSIST_FULL);
+                               persistMode);
 
     /* The flash the banks are cut from, not romData, the loaded image it may differ from. */
     slotSetStorage(slot, sslot, amdFlashGetPage(rm->flash, 0), flashSize, 0, SLOT_STORAGE_ROM);
@@ -353,11 +353,19 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
                                    int flashSize, int hasPsg) 
 {
     return create(filename, romData, size, slot, sslot, startPage, writeProtectMask,
-                  flashSize, hasPsg, 1, hasPsg ? ROM_MEGAFLSHSCCPLUS : ROM_MEGAFLSHSCC);
+                  flashSize, hasPsg, 1, hasPsg ? ROM_MEGAFLSHSCCPLUS : ROM_MEGAFLSHSCC,
+                  AMDFLASH_PERSIST_FULL);
+}
+
+int romMapperMegaFlashRomSccCreateUnsaved(const char* filename, int slot, int sslot, int startPage)
+{
+    return create(filename, NULL, 0, slot, sslot, startPage, 0, 0x80000, 0, 1, ROM_MEGAFLSHSCC,
+                  AMDFLASH_PERSIST_NONE);
 }
 
 int romMapperRbscFlashCreate(const char* filename, UInt8* romData,
                              int size, int slot, int sslot, int startPage)
 {
-    return create(filename, romData, size, slot, sslot, startPage, 0, 0x200000, 0, 0, ROM_RBSCFLASH);
+    return create(filename, romData, size, slot, sslot, startPage, 0, 0x200000, 0, 0, ROM_RBSCFLASH,
+                  AMDFLASH_PERSIST_OVERLAY);
 }

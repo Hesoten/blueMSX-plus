@@ -119,6 +119,8 @@ void langInitFrench(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Le lancement reste possible, mais vos sauvegardes ne seront pas conservées.";
     ls->errorFlashFixFile       = "Pour corriger cela, supprimez ou déplacez le fichier ci-dessous, puis relancez.";
     ls->errorFlashFixInUse      = "Pour corriger cela, fermez le programme qui utilise le fichier ci-dessous, puis relancez.";
+    ls->errorFlashUnwritable    = "La sauvegarde de %s n'a pas pu être écrite.";
+    ls->errorFlashFixWritable   = "Pour corriger cela, vérifiez que le fichier ci-dessous est accessible en écriture, puis relancez.";
     ls->errorPortableReadonly   = "Ce dispositif portable est uniquement en mode écriture";        
     ls->errorMidiOpenFailed     = "Impossible d'ouvrir le périphérique MIDI '%s'. Une autre application l'utilise peut-être.";
     ls->infoTitle               = "Info blueMSX+";

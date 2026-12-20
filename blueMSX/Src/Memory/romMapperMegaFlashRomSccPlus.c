@@ -535,7 +535,7 @@ static void getDebugInfo(RomMapperMfrSccPlus* rm, DbgDevice* dbgDevice)
 }
 
 int romMapperMegaFlashRomSccPlusCreate(const char* filename, UInt8* romData,
-                                       int size, int slot, int sslot)
+                                       int size, int slot, int sslot, int persistMode)
 {
     DeviceCallbacks callbacks    = { destroy, reset, saveState, loadState };
     DebugCallbacks  dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
@@ -554,8 +554,7 @@ int romMapperMegaFlashRomSccPlusCreate(const char* filename, UInt8* romData,
     rm->psg = ay8910Create(boardGetMixer(), AY8910_NONE, PSGTYPE_AY8910, 0, NULL);
 
     rm->flash = amdFlashCreate(AMD_TYPE_4, FLASH_SIZE, 0x10000, 0, romData, size,
-                               sramCreateFilenameWithSuffix(filename, "", ".sram"),
-                               AMDFLASH_PERSIST_FULL);
+                               sramCreateFilenameWithSuffix(filename, "", ".sram"), persistMode);
 
     slotSetSegmentSize(slot, sslot, SEG_SIZE);
     slotSetStorage(slot, sslot, amdFlashGetPage(rm->flash, 0), FLASH_SIZE, 0, SLOT_STORAGE_ROM);

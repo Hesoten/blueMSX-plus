@@ -119,6 +119,8 @@ void langInitCatalan(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Es pot iniciar igualment, però el que deseu no es conservarà.";
     ls->errorFlashFixFile       = "Per solucionar-ho, elimineu o moveu el fitxer següent i torneu a iniciar.";
     ls->errorFlashFixInUse      = "Per solucionar-ho, tanqueu el programa que fa servir el fitxer següent i torneu a iniciar.";
+    ls->errorFlashUnwritable    = "No s'han pogut escriure les dades desades de %s.";
+    ls->errorFlashFixWritable   = "Per solucionar-ho, assegureu-vos que es pot escriure al fitxer següent i torneu a iniciar.";
     ls->errorPortableReadonly   = "El dispositiu portàtil és de només lectura";
     ls->errorMidiOpenFailed     = "No s'ha pogut obrir el dispositiu MIDI '%s'. Potser l'usa una altra aplicació.";
     ls->infoTitle               = "blueMSX+ Informació";

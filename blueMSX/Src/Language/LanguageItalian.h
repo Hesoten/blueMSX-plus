@@ -120,6 +120,8 @@ void langInitItalian(LanguageStrings* ls)
     ls->errorFlashNotKept               = "L'avvio è comunque possibile, ma i salvataggi non verranno conservati.";
     ls->errorFlashFixFile               = "Per risolvere, elimina o sposta il file qui sotto, poi riavvia.";
     ls->errorFlashFixInUse              = "Per risolvere, chiudi il programma che usa il file qui sotto, poi riavvia.";
+    ls->errorFlashUnwritable            = "Non è stato possibile scrivere il salvataggio di %s.";
+    ls->errorFlashFixWritable           = "Per risolvere, assicurati che il file qui sotto sia scrivibile, poi riavvia.";
     ls->errorPortableReadonly           = "Il dispositivo rimovibile è di sola lettura";
     ls->errorMidiOpenFailed             = "Impossibile aprire il dispositivo MIDI '%s'. Potrebbe essere usato da un'altra applicazione.";
     ls->infoTitle                       = "Info blueMSX+";

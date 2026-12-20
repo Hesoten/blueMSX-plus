@@ -119,6 +119,8 @@ void langInitSwedish(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Det går ändå att starta, men det du sparar behålls inte.";
     ls->errorFlashFixFile       = "Ta bort eller flytta filen nedan och starta om för att åtgärda detta.";
     ls->errorFlashFixInUse      = "Stäng programmet som använder filen nedan och starta om för att åtgärda detta.";
+    ls->errorFlashUnwritable    = "Sparade data för %s kunde inte skrivas.";
+    ls->errorFlashFixWritable   = "Se till att filen nedan går att skriva till och starta om för att åtgärda detta.";
     ls->errorPortableReadonly   = "Flyttbar enhet är inte skrivbar";
     ls->errorMidiOpenFailed     = "Det gick inte att öppna MIDI-enheten '%s'. Kan användas av annan applikation.";
     ls->infoTitle               = "blueMSX+ Info";

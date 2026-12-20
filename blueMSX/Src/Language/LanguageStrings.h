@@ -120,6 +120,8 @@ typedef struct {
     char* errorFlashNotKept;
     char* errorFlashFixFile;              /* after Invalid or SramSize */
     char* errorFlashFixInUse;             /* after Unreadable */
+    char* errorFlashUnwritable;           /* %s = software name */
+    char* errorFlashFixWritable;          /* after Unwritable */
     char* errorPortableReadonly;
     char* errorMidiOpenFailed;            /* %s = device name */
     char* infoColorDepth;

@@ -119,6 +119,8 @@ void langInitPortuguese(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Ainda é possível iniciar, mas o que salvar não será mantido.";
     ls->errorFlashFixFile       = "Para resolver, apague ou mova o arquivo abaixo e inicie novamente.";
     ls->errorFlashFixInUse      = "Para resolver, feche o programa que está usando o arquivo abaixo e inicie novamente.";
+    ls->errorFlashUnwritable    = "Não foi possível gravar os dados salvos de %s.";
+    ls->errorFlashFixWritable   = "Para resolver, verifique se o arquivo abaixo pode ser gravado e inicie novamente.";
     ls->errorPortableReadonly   = "O dispositivo portátil é somente leitura";        
     ls->errorMidiOpenFailed     = "Não foi possível abrir o dispositivo MIDI '%s'. Pode estar em uso por outra aplicação.";
     ls->infoTitle               = "Info blueMSX+";

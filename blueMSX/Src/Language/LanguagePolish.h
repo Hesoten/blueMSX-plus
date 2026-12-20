@@ -119,6 +119,8 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Uruchomienie jest nadal możliwe, ale zapisy nie zostaną zachowane.";
     ls->errorFlashFixFile       = "Aby to naprawić, usuń lub przenieś poniższy plik, a następnie uruchom ponownie.";
     ls->errorFlashFixInUse      = "Aby to naprawić, zamknij program używający poniższego pliku, a następnie uruchom ponownie.";
+    ls->errorFlashUnwritable    = "Nie udało się zapisać danych dla %s.";
+    ls->errorFlashFixWritable   = "Aby to naprawić, upewnij się, że do poniższego pliku można zapisywać, a następnie uruchom ponownie.";
     ls->errorPortableReadonly   = "Urządzenie przenośne - tylko do odczytu";        
     ls->errorMidiOpenFailed     = "Nie udało się otworzyć urządzenia MIDI '%s'. Może używać go inna aplikacja.";
     ls->infoTitle               = "Informacje blueMSX+";

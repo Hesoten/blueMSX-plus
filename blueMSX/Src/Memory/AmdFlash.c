@@ -84,7 +84,7 @@ struct AmdFlash
 #define FLASHFILE_HEADER  24
 #define FLASHFILE_RECORD  (4 + FLASHFILE_MASK + FLASHFILE_BLOCK)
 
-static void (*problemHandler)(int problem, const char* fileName);
+static void (*problemHandler)(int problem, const char* fileName, const char* softwareName);
 
 static void markWritten(AmdFlash* rm, UInt32 offset, UInt32 length)
 {
@@ -648,17 +648,22 @@ void amdFlashLoadState(AmdFlash* rm)
     saveStateClose(state);
 }
 
-void amdFlashSetProblemHandler(void (*handler)(int problem, const char* fileName))
+void amdFlashSetProblemHandler(void (*handler)(int problem, const char* fileName, const char* softwareName))
 {
     problemHandler = handler;
+}
+
+void amdFlashReportProblem(int problem, const char* fileName, const char* softwareName)
+{
+    if (problemHandler != NULL) {
+        problemHandler(problem, fileName, softwareName);
+    }
 }
 
 static void reportProblem(AmdFlash* rm, int problem, const char* fileName)
 {
     rm->persistMode = PM_NONE;
-    if (problemHandler != NULL) {
-        problemHandler(problem, fileName);
-    }
+    amdFlashReportProblem(problem, fileName, NULL);
 }
 
 static UInt32 getLe32(const UInt8* p)
@@ -878,6 +883,9 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
         }
         else {
             sramLoad(rm->sramFilename, rm->romData, rm->flashSize, NULL, 0);
+            if (persistMode == AMDFLASH_PERSIST_NONE) {
+                rm->persistMode = PM_NONE;
+            }
         }
     }
 

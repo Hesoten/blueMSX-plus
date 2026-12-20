@@ -119,6 +119,8 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->errorFlashNotKept       = "仍可以啟動，但之後儲存的內容不會保留。";
     ls->errorFlashFixFile       = "若要解決，請刪除或移走下列檔案，然後重新啟動。";
     ls->errorFlashFixInUse      = "若要解決，請關閉正在使用下列檔案的程式，然後重新啟動。";
+    ls->errorFlashUnwritable    = "無法寫入「%s」的存檔。";
+    ls->errorFlashFixWritable   = "若要解決，請確認下列檔案可以寫入，然後重新啟動。";
     ls->errorPortableReadonly   = "可攜式裝置為唯讀屬性";        
     ls->errorMidiOpenFailed     = "無法開啟 MIDI 裝置 '%s'。可能有其他應用程式正在使用它。";
     ls->infoTitle               = "blueMSX+ 資訊";

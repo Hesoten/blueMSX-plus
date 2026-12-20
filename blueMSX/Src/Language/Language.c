@@ -346,6 +346,8 @@ char* langErrorFlashUnreadable()   { return ls->errorFlashUnreadable; }
 char* langErrorFlashNotKept()      { return ls->errorFlashNotKept; }
 char* langErrorFlashFixFile()      { return ls->errorFlashFixFile; }
 char* langErrorFlashFixInUse()     { return ls->errorFlashFixInUse; }
+char* langErrorFlashUnwritable()   { return ls->errorFlashUnwritable; }
+char* langErrorFlashFixWritable()  { return ls->errorFlashFixWritable; }
 char* langErrorPortableReadonly()  {return ls->errorPortableReadonly; }
 char* langErrorMidiOpenFailed()    { return ls->errorMidiOpenFailed; }
 char* langInfoColorDepth()                 { return ls->infoColorDepth; }

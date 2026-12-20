@@ -121,6 +121,8 @@ void langInitJapanese(LanguageStrings* ls)
     ls->errorFlashNotKept       = "このまま起動はできますが、セーブしても保存されません。";
     ls->errorFlashFixFile       = "解決するには、以下のファイルを削除または退避してから、起動しなおしてください。";
     ls->errorFlashFixInUse      = "解決するには、以下のファイルを使っているプログラムを閉じてから、起動しなおしてください。";
+    ls->errorFlashUnwritable    = "「%s」のセーブデータを書き込めませんでした。";
+    ls->errorFlashFixWritable   = "解決するには、以下のファイルに書き込めるようにしてから、起動しなおしてください。";
     ls->errorPortableReadonly   = "ポータブルデバイスは読込専用です。";
     ls->errorMidiOpenFailed     = "MIDI デバイス '%s' の open に失敗しました。他のアプリケーションが使用中の可能性があります。";
     ls->infoTitle                  = "blueMSX+ 情報";

@@ -50,6 +50,8 @@ typedef enum { AMD_TYPE_1, AMD_TYPE_2, AMD_TYPE_3, AMD_TYPE_4, AMD_TYPE_5, AMD_T
 ** a ROM rebuilt under the same name shows through everywhere else. */
 #define AMDFLASH_PERSIST_FULL     0
 #define AMDFLASH_PERSIST_OVERLAY  1
+/* As AMDFLASH_PERSIST_FULL, but nothing is written back. */
+#define AMDFLASH_PERSIST_NONE     2
 
 AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 writeProtectMask,
                          void* romData, int size, const char* sramFilename, int persistMode);
@@ -58,8 +60,12 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 #define AMDFLASH_PROBLEM_FLASH_INVALID  1
 #define AMDFLASH_PROBLEM_SRAM_SIZE      2
 #define AMDFLASH_PROBLEM_UNREADABLE     3
+#define AMDFLASH_PROBLEM_UNWRITABLE     4
 
-void amdFlashSetProblemHandler(void (*handler)(int problem, const char* fileName));
+/* softwareName: what the dialog names, or NULL for the save file's own name. */
+void amdFlashSetProblemHandler(void (*handler)(int problem, const char* fileName, const char* softwareName));
+/* For a mapper that finds a problem with a save file before creating the flash. */
+void amdFlashReportProblem(int problem, const char* fileName, const char* softwareName);
 void amdFlashDestroy(AmdFlash* rm);
 
 /* Enable the M29W640-family fast program commands (Quadruple Byte Program

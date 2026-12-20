@@ -119,6 +119,8 @@ void langInitGerman(LanguageStrings* ls)
     ls->errorFlashNotKept        = "Der Start ist trotzdem möglich, aber Gespeichertes bleibt nicht erhalten.";
     ls->errorFlashFixFile        = "Löschen oder verschieben Sie die unten genannte Datei und starten Sie dann neu.";
     ls->errorFlashFixInUse       = "Schließen Sie das Programm, das die unten genannte Datei verwendet, und starten Sie dann neu.";
+    ls->errorFlashUnwritable     = "Die Speicherdaten von %s konnten nicht geschrieben werden.";
+    ls->errorFlashFixWritable    = "Stellen Sie sicher, dass die unten genannte Datei beschreibbar ist, und starten Sie dann neu.";
     ls->errorPortableReadonly    = "Austauschbarer Datenträger ist nur lesbar"; // "Portable device is readonly";        
     ls->errorMidiOpenFailed      = "MIDI-Gerät '%s' konnte nicht geöffnet werden. Wird evtl. von anderer Anwendung genutzt.";
     ls->infoTitle                = "blueMSX+ Info";

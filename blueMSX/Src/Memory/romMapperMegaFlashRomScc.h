@@ -37,6 +37,9 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
                                    int size, int slot, int sslot, int startPage, 
                                    UInt32 writeProtectMask, int flashSize, int hasPsg);
 
+/* An empty 512 kB cartridge that loads its save file but keeps no writes. */
+int romMapperMegaFlashRomSccCreateUnsaved(const char* filename, int slot, int sslot, int startPage);
+
 /* The same Konami SCC style banks over a 2MB flash, with no SCC and no PSG. */
 int romMapperRbscFlashCreate(const char* filename, UInt8* romData,
                              int size, int slot, int sslot, int startPage);

@@ -148,6 +148,8 @@ char* langErrorFlashUnreadable();
 char* langErrorFlashNotKept();
 char* langErrorFlashFixFile();
 char* langErrorFlashFixInUse();
+char* langErrorFlashUnwritable();
+char* langErrorFlashFixWritable();
 char* langErrorPortableReadonly();
 char* langErrorMidiOpenFailed();
 char* langInfoColorDepth();

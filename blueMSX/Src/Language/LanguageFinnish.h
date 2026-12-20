@@ -121,6 +121,8 @@ void langInitFinnish(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Ohjelma käynnistyy silti, mutta tallennukset eivät säily.";
     ls->errorFlashFixFile       = "Korjaa tilanne poistamalla tai siirtämällä alla oleva tiedosto ja käynnistämällä uudelleen.";
     ls->errorFlashFixInUse      = "Korjaa tilanne sulkemalla alla olevaa tiedostoa käyttävä ohjelma ja käynnistämällä uudelleen.";
+    ls->errorFlashUnwritable    = "Ohjelman %s tallennettuja tietoja ei voitu kirjoittaa.";
+    ls->errorFlashFixWritable   = "Korjaa tilanne varmistamalla, että alla olevaan tiedostoon voi kirjoittaa, ja käynnistämällä uudelleen.";
     ls->errorPortableReadonly   = "Kannettava laite tukee vain lukemista.";
     ls->errorMidiOpenFailed     = "MIDI-laitteen '%s' avaus epäonnistui. Toinen sovellus voi käyttää sitä.";
     ls->infoTitle               = "blueMSX+-tiedot";

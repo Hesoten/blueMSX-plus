@@ -25,8 +25,8 @@
 
 #include "MsxTypes.h"
 
-/* The cartridge takes all of 0000-FFFF in its slot. */
+/* The cartridge takes all of 0000-FFFF in its slot. persistMode is an AMDFLASH_PERSIST_ value. */
 int romMapperMegaFlashRomSccPlusCreate(const char* filename, UInt8* romData,
-                                       int size, int slot, int sslot);
+                                       int size, int slot, int sslot, int persistMode);
 
 #endif

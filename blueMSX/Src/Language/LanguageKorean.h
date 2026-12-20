@@ -119,6 +119,8 @@ void langInitKorean(LanguageStrings* ls)
     ls->errorFlashNotKept       = "이대로 시작할 수는 있지만 저장해도 남지 않습니다.";
     ls->errorFlashFixFile       = "해결하려면 아래 파일을 삭제하거나 옮긴 뒤 다시 시작하십시오.";
     ls->errorFlashFixInUse      = "해결하려면 아래 파일을 사용 중인 프로그램을 닫은 뒤 다시 시작하십시오.";
+    ls->errorFlashUnwritable    = "'%s'의 세이브 데이터를 쓰지 못했습니다.";
+    ls->errorFlashFixWritable   = "해결하려면 아래 파일에 쓸 수 있는지 확인한 뒤 다시 시작하십시오.";
     ls->errorPortableReadonly   = "이동 장치는 읽기 전용입니다.";        
     ls->errorMidiOpenFailed     = "MIDI 장치 '%s'을(를) 열 수 없습니다. 다른 응용 프로그램에서 사용 중일 수 있습니다.";
     ls->infoTitle               = "blueMSX+ 정보";

@@ -116,6 +116,7 @@
 #include "romMapperGoudaSCSI.h"
 #include "romMapperMegaFlashRomScc.h"
 #include "romMapperMegaFlashRomSccPlus.h"
+#include "AmdFlash.h"
 #include "romMapperMegaFlashRomSccPlusSD.h"
 #include "romMapperRookieDrive.h"
 #include "romMapperGfx9000.h"
@@ -138,6 +139,7 @@
 #include "romMapperY8960.h"
 #include "romMapperSmxWifi.h"
 #include "Properties.h"
+#include "sramLoader.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -173,6 +175,46 @@ static int sfgSharedRom(const char* cart, const char** file, int* size)
         return 1;
     }
     return 0;
+}
+
+/* The SCC+ empty cartridge once saved its 1 MB flash in the 512 kB one's
+** MegaFlashRomScc.sram. *data gets it while the SCC+ has no file of its own;
+** returns the file that could not be checked or read, else NULL. plus: for
+** the SCC+ cartridge, whose own file that is. */
+static const char* oldSccPlusFlash(char* newName, int plus, UInt8** data, int* size)
+{
+    static char oldName[512];
+    int newStatus;
+    int oldStatus;
+    int length;
+
+    *data = NULL;
+    strcpy(newName, sramCreateFilenameWithSuffix("MegaFlashRomSccPlus.rom", "", ".sram"));
+    strcpy(oldName, sramCreateFilenameWithSuffix("MegaFlashRomScc.rom", "", ".sram"));
+    newStatus = sramFileStatus(newName, &length);
+    if (newStatus == SRAM_FILE_PRESENT) {
+        return NULL;
+    }
+    if (newStatus == SRAM_FILE_ERROR && plus) {
+        return newName;
+    }
+    oldStatus = sramFileStatus(oldName, &length);
+    if (oldStatus == SRAM_FILE_ERROR) {
+        return oldName;
+    }
+    if (oldStatus != SRAM_FILE_PRESENT || length != 0x100000) {
+        return NULL;
+    }
+    if (newStatus == SRAM_FILE_ERROR) {
+        return newName;
+    }
+    *data = sramLoadFile(oldName, size);
+    if (*data == NULL || *size != 0x100000) {
+        free(*data);
+        *data = NULL;
+        return oldName;
+    }
+    return NULL;
 }
 
 void cartridgeSetSlotInfo(int cartNo, int slot, int sslot) 
@@ -475,11 +517,48 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 break;
 
             case ROM_MEGAFLSHSCC:
+                {
+                    char sccPlusName[512];
+                    int oldSize = 0;
+                    UInt8* old;
+                    const char* failed = oldSccPlusFlash(sccPlusName, 0, &old, &oldSize);
+
+                    /* This cartridge saves over the start of the old file, so it
+                    ** keeps nothing until the SCC+ data is safe under its own name. */
+                    int problem = AMDFLASH_PROBLEM_UNREADABLE;
+
+                    if (old != NULL && !sramSaveReplace(sccPlusName, old, oldSize)) {
+                        failed = sccPlusName;
+                        problem = AMDFLASH_PROBLEM_UNWRITABLE;
+                    }
+                    free(old);
+                    if (failed != NULL) {
+                        amdFlashReportProblem(problem, failed, "MegaFlashRomScc");
+                        success &= romMapperMegaFlashRomSccCreateUnsaved("MegaFlashRomScc.rom", slot, sslot, 2);
+                        break;
+                    }
+                }
                 success &= romMapperMegaFlashRomSccCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot, 2, 0, 0x80000, 0);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS:
-                success &= romMapperMegaFlashRomSccPlusCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot);
+                {
+                    char sccPlusName[512];
+                    int oldSize = 0;
+                    UInt8* old;
+                    const char* failed = oldSccPlusFlash(sccPlusName, 1, &old, &oldSize);
+
+                    /* Saved under the new name when the cartridge is removed; a blank
+                    ** saved there instead would leave the old data behind for good. */
+                    if (failed != NULL) {
+                        amdFlashReportProblem(AMDFLASH_PROBLEM_UNREADABLE, failed, "MegaFlashRomSccPlus");
+                    }
+                    success &= romMapperMegaFlashRomSccPlusCreate("MegaFlashRomSccPlus.rom", old,
+                                                                  old != NULL ? oldSize : 0, slot, sslot,
+                                                                  failed != NULL ? AMDFLASH_PERSIST_NONE
+                                                                                 : AMDFLASH_PERSIST_FULL);
+                    free(old);
+                }
                 break;
 
             case ROM_MEGAFLSHSCCPLUS_SD:
@@ -619,7 +698,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MEGAFLSHSCCPLUS:
-            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, sslot);
+            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, sslot,
+                                                          AMDFLASH_PERSIST_FULL);
             break;
 
         case ROM_MEGAFLSHSCCPLUS_SD:

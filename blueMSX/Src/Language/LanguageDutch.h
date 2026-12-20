@@ -119,6 +119,8 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorFlashNotKept       = "Het start wel, maar wat je opslaat blijft niet bewaard.";
     ls->errorFlashFixFile       = "Verwijder of verplaats het onderstaande bestand en start opnieuw om dit op te lossen.";
     ls->errorFlashFixInUse      = "Sluit het programma dat het onderstaande bestand gebruikt en start opnieuw om dit op te lossen.";
+    ls->errorFlashUnwritable    = "De opgeslagen gegevens van %s konden niet worden geschreven.";
+    ls->errorFlashFixWritable   = "Zorg dat er naar het onderstaande bestand kan worden geschreven en start opnieuw om dit op te lossen.";
     ls->errorPortableReadonly   = "Het draagbare apparaat is Alleen-Lezen";
     ls->errorMidiOpenFailed     = "Kon MIDI-apparaat '%s' niet openen. Mogelijk in gebruik door andere toepassing.";
     ls->infoTitle               = "blueMSX+ Info";
