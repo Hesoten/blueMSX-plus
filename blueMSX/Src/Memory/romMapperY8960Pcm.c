@@ -62,17 +62,22 @@ static void onTick(RomMapperY8960Pcm* rm, UInt32 time)
     schedule(rm);
 }
 
+static void writePcm(RomMapperY8960Pcm* rm, int port, UInt8 value)
+{
+    y8960PcmWrite(rm->pcm, port, value, boardSystemTime());
+    y8960MixerSetMute(y8960PcmMutesCard(rm->pcm));
+    schedule(rm);
+}
+
 static void writeIo(RomMapperY8960Pcm* rm, UInt16 port, UInt8 value)
 {
-    y8960PcmWrite(rm->pcm, port == Y8960_PCM_CONTROL, value, boardSystemTime());
-    schedule(rm);
+    writePcm(rm, port == Y8960_PCM_CONTROL, value);
 }
 
 void y8960PcmWindowWrite(int port, UInt8 value)
 {
     if (thePcm != NULL) {
-        y8960PcmWrite(thePcm->pcm, port, value, boardSystemTime());
-        schedule(thePcm);
+        writePcm(thePcm, port, value);
     }
 }
 
@@ -95,6 +100,7 @@ UInt8 y8960PcmWindowPeek(int port)
 static void reset(RomMapperY8960Pcm* rm)
 {
     y8960PcmReset(rm->pcm, boardSystemTime());
+    y8960MixerSetMute(y8960PcmMutesCard(rm->pcm));
     schedule(rm);
 }
 
@@ -106,6 +112,7 @@ static void saveState(RomMapperY8960Pcm* rm)
 static void loadState(RomMapperY8960Pcm* rm)
 {
     y8960PcmLoadState(rm->pcm, boardSystemTime());
+    y8960MixerSetMute(y8960PcmMutesCard(rm->pcm));
     schedule(rm);
 }
 

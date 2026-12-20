@@ -94,6 +94,9 @@ Int32 y8960MixerGain(Y8960Volume channel);
 ** and the 1-bit sound, which have no volume register: the master only, 4.12
 ** fixed point. */
 Int32 y8960MixerMixUnitGain(void);
+/* Silences the whole card: every gain above is then 0. The PCM block decides
+** it and keeps it. */
+void  y8960MixerSetMute(int muted);
 
 /* The blocks are separate devices, which the whole card below creates
 ** together.

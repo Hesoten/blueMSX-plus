@@ -47,6 +47,7 @@ typedef struct {
     int   debugHandle;
     UInt8 volume[Y8960_VOL_COUNT];
     UInt8 master;
+    int   muted;    /* the PCM block's, which sets it again on a reset or a load */
 } RomMapperY8960Mixer;
 
 static RomMapperY8960Mixer* theMixer = NULL;
@@ -68,6 +69,19 @@ void y8960MixerWriteMaster(UInt8 value)
     }
     mixerSync(boardGetMixer());
     theMixer->master = value;
+}
+
+void y8960MixerSetMute(int muted)
+{
+    if (theMixer == NULL || theMixer->muted == muted) {
+        return;
+    }
+    mixerSync(boardGetMixer());
+    theMixer->muted = muted;
+    if (!muted) {
+        /* It can bring back sound that is already playing. */
+        boardEndBoost();
+    }
 }
 
 /* How loud each block is against the others, on top of the factor its own
@@ -98,6 +112,9 @@ Int32 y8960MixerGain(Y8960Volume channel)
     if (theMixer == NULL) {
         return blockLevel[channel];
     }
+    if (theMixer->muted) {
+        return 0;
+    }
     return (Int32)((Int64)y8960VolumeGain(theMixer->volume[channel])
          * y8960VolumeGain(theMixer->master) / Y8960_GAIN_ONE
          * blockLevel[channel] / Y8960_GAIN_ONE);
@@ -114,6 +131,9 @@ Int32 y8960MixerMixUnitGain(void)
 {
     Int64 master = theMixer != NULL ? y8960VolumeGain(theMixer->master) : Y8960_GAIN_ONE;
 
+    if (theMixer != NULL && theMixer->muted) {
+        return 0;
+    }
     return (Int32)(master * blockLevel[Y8960_VOL_SSGS] * 9842 * 2896 * 9
                    / ((Int64)Y8960_GAIN_ONE * 4096 * 723 * 16));
 }

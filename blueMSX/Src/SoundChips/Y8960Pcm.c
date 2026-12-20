@@ -52,16 +52,18 @@
 **  - the comparator, bit 7 of a read of A5h, sets the sample that is out
 **    against the input. There is none, so that is silence, 127, whatever
 **    bits 2 to 4 say
-** The RTL of v0.9.21 (tr_pcm.v) differs in all three: bit 0 is the other way
-** around, the clock ticks every 1364 and no write touches its count, and the
+**  - bit 1 of A5h clear mutes the whole card, as it mutes all of a turboR. The
+**    turboR starts muted and its BIOS turns the sound on, which no other MSX
+**    does for a cartridge, so here the card is not muted before A5h is written
+** The RTL of v0.9.21 (tr_pcm.v) differs in all four: bit 0 is the other way
+** around, the clock ticks every 1364 and no write touches its count, the
 ** comparator mostly takes the PCM's own output, which the hardware side means
-** to fix.
+** to fix, and the mute is the PCM's alone.
 **
-** Bit 1 silences the PCM only, since the cartridge cannot reach the rest of the
-** machine, and reads are answered in the memory mapped window alone, the ports
-** being the machine's. Bit 3 (SEL) picks the input instead of the samples. The
-** cartridge leaves it unconnected and means it to be silent; its RTL puts out
-** 127, a direct level, which is not emulated.
+** Reads are answered in the memory mapped window alone, the ports being the
+** machine's. Bit 3 (SEL) picks the input instead of the samples. The cartridge
+** leaves it unconnected and means it to be silent; its RTL puts out 127, a
+** direct level, which is not emulated.
 */
 /* Mixed in the card's units at its master gain, without the DAC's low-pass.
 ** It keeps its pitch at other speeds, as the turboR's own PCM does. */
@@ -76,6 +78,7 @@ struct Y8960Pcm {
     UInt8     sample;       /* A4h, the first stage of the double buffer */
     UInt8     buffered;     /* the second stage, which is what is out */
     UInt8     control;      /* A5h */
+    UInt8     cardMuted;    /* A5h was written, with bit 1 clear */
 };
 
 /* The second stage takes the sample on every tick. The sample only changes in
@@ -126,6 +129,7 @@ void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
+    pcm->cardMuted = 0;
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
@@ -133,7 +137,8 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
 {
     pcmSync(pcm, time);
     if (port) {
-        pcm->control = value & 0x1f;
+        pcm->control   = value & 0x1f;
+        pcm->cardMuted = !(value & 0x02);
     }
     else {
         pcm->sample = value;
@@ -160,6 +165,11 @@ void y8960PcmTick(Y8960Pcm* pcm, UInt32 time)
 {
     pcmSync(pcm, time);
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
+}
+
+int y8960PcmMutesCard(const Y8960Pcm* pcm)
+{
+    return pcm->cardMuted;
 }
 
 UInt8 y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time)
@@ -199,6 +209,7 @@ void y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time)
     saveStateSet(state, "control",  pcm->control);
     saveStateSet(state, "phase",    time - pcm->tickTime);
     saveStateSet(state, "counter",  pcm->counter);
+    saveStateSet(state, "cardMuted", pcm->cardMuted);
 
     saveStateClose(state);
 }
@@ -216,6 +227,7 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
     phase         = saveStateGet(state, "phase", 0) % Y8960_PCM_PERIOD;
     pcm->tickTime = time - phase;
     pcm->counter  = (UInt8)saveStateGet(state, "counter", 0) & 3;
+    pcm->cardMuted = saveStateGet(state, "cardMuted", 0) ? 1 : 0;
 
     saveStateClose(state);
 
