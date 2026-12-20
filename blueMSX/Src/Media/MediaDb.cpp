@@ -659,7 +659,8 @@ static void mediaDbAddFromXmlFile(const char* fileName)
 
 extern MediaType* mediaDbLookup(MediaDb* mediaDb, const void *buffer, int size)
 {
-    if (size > 2 * 1024 * 1024) {
+    /* Flash cartridge images reach 16MB; disk and tape images stay hashed only up to 2MB. */
+    if (size > (mediaDb == romdb ? 16 : 2) * 1024 * 1024) {
         return NULL;
     }
 
