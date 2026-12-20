@@ -47,10 +47,13 @@ typedef struct {
     int   debugHandle;
     UInt8 volume[Y8960_VOL_COUNT];
     UInt8 master;
-    int   muted;    /* the PCM block's, which sets it again on a reset or a load */
 } RomMapperY8960Mixer;
 
 static RomMapperY8960Mixer* theMixer = NULL;
+
+/* The PCM block's mute. It is kept outside this block, which is created after
+** the PCM, and is set again on every reset and load. */
+static int cardMuted = 0;
 
 void y8960MixerWrite(Y8960Volume channel, UInt8 value)
 {
@@ -73,11 +76,11 @@ void y8960MixerWriteMaster(UInt8 value)
 
 void y8960MixerSetMute(int muted)
 {
-    if (theMixer == NULL || theMixer->muted == muted) {
+    if (cardMuted == muted) {
         return;
     }
     mixerSync(boardGetMixer());
-    theMixer->muted = muted;
+    cardMuted = muted;
     if (!muted) {
         /* It can bring back sound that is already playing. */
         boardEndBoost();
@@ -109,11 +112,11 @@ Int32 y8960MixerGain(Y8960Volume channel)
     if (channel >= Y8960_VOL_COUNT) {
         return Y8960_GAIN_ONE;
     }
+    if (cardMuted) {
+        return 0;
+    }
     if (theMixer == NULL) {
         return blockLevel[channel];
-    }
-    if (theMixer->muted) {
-        return 0;
     }
     return (Int32)((Int64)y8960VolumeGain(theMixer->volume[channel])
          * y8960VolumeGain(theMixer->master) / Y8960_GAIN_ONE
@@ -131,7 +134,7 @@ Int32 y8960MixerMixUnitGain(void)
 {
     Int64 master = theMixer != NULL ? y8960VolumeGain(theMixer->master) : Y8960_GAIN_ONE;
 
-    if (theMixer != NULL && theMixer->muted) {
+    if (cardMuted) {
         return 0;
     }
     return (Int32)(master * blockLevel[Y8960_VOL_SSGS] * 9842 * 2896 * 9

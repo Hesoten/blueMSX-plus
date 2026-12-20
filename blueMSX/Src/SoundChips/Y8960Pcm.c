@@ -52,13 +52,14 @@
 **  - the comparator, bit 7 of a read of A5h, sets the sample that is out
 **    against the input. There is none, so that is silence, 127, whatever
 **    bits 2 to 4 say
-**  - bit 1 of A5h clear mutes the whole card, as it mutes all of a turboR. The
-**    turboR starts muted and its BIOS turns the sound on, which no other MSX
-**    does for a cartridge, so here the card is not muted before A5h is written
+**  - bit 1 of A5h clear mutes the whole card, as it mutes all of a turboR, and
+**    it is clear after a reset. A turboR's BIOS sets it on its way up; in any
+**    other MSX the software that uses the card has to
 ** The RTL of v0.9.21 (tr_pcm.v) differs in all four: bit 0 is the other way
 ** around, the clock ticks every 1364 and no write touches its count, the
 ** comparator mostly takes the PCM's own output, which the hardware side means
-** to fix, and the mute is the PCM's alone.
+** to fix, and the mute, though set from the reset there too, is the PCM's
+** alone.
 **
 ** Reads are answered in the memory mapped window alone, the ports being the
 ** machine's. Bit 3 (SEL) picks the input instead of the samples. The cartridge
@@ -78,7 +79,7 @@ struct Y8960Pcm {
     UInt8     sample;       /* A4h, the first stage of the double buffer */
     UInt8     buffered;     /* the second stage, which is what is out */
     UInt8     control;      /* A5h */
-    UInt8     cardMuted;    /* A5h was written, with bit 1 clear */
+    UInt8     cardMuted;    /* bit 1 of A5h clear, but for a state from before the mute */
 };
 
 /* The second stage takes the sample on every tick. The sample only changes in
@@ -129,7 +130,7 @@ void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
-    pcm->cardMuted = 0;
+    pcm->cardMuted = 1;
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
@@ -215,7 +216,8 @@ void y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time)
 }
 
 /* A state without the section is one from before the PCM: the PCM loads as
-** after a reset. */
+** after a reset. One without cardMuted is from before the mute covered the
+** card, whose sound goes on. */
 void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
 {
     SaveState* state = saveStateOpenForRead("y8960pcm");

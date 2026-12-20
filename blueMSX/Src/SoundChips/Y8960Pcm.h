@@ -45,7 +45,7 @@ void      y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time);
 UInt8     y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time);
 /* What y8960PcmRead would give, changing nothing. */
 UInt8     y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time);
-/* Whether bit 1 of A5h has been written to mute the whole card. */
+/* Whether bit 1 of A5h mutes the whole card, as it does from the reset on. */
 int       y8960PcmMutesCard(const Y8960Pcm* pcm);
 /* Whether a sample waits in the first stage of the double buffer. If so,
 ** *time is the clock tick that passes it on, and y8960PcmTick is to be called
