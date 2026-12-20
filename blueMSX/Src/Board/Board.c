@@ -46,6 +46,7 @@
 #include "DebugDeviceManager.h"
 #include "DebugTrace.h"
 #include "V9938.h"
+#include "VdpDebug.h"
 #include "MegaromCartridge.h"
 #include "Disk.h"
 #include "VideoManager.h"
@@ -118,6 +119,7 @@ static Machine* boardMachine;
 static BoardInfo boardInfo;
 static UInt32 boardRamSize;
 static UInt32 boardVramSize;
+static UInt32 boardVramBanks = 1;
 static int boardRunning = 0;
 /* Set while the machine is created: the cartridges go in one at a time, so
 ** removed chips are forgotten once boardRun has built everything. */
@@ -2228,6 +2230,7 @@ void boardSetMachine(Machine* machine)
     // Update RAM info
     boardRamSize  = 0;
     boardVramSize = machine->video.vramSize;
+    boardVramBanks = machine->video.vdpVersion == VDP_V9968 ? VDP_DEBUG_BANKS : 1;
 
     for (i = 0; i < machine->slotInfoCount; i++) {
         if (machine->slotInfo[i].romType == RAM_1KB_MIRRORED) {
@@ -2630,6 +2633,12 @@ UInt32 boardGetRamSize()
 UInt32 boardGetVramSize()
 {
     return boardVramSize;
+}
+
+/* All of the VRAM: on a V9968, every bank. Taken from the machine, so it holds while no VDP exists. */
+UInt32 boardGetVramTotalSize()
+{
+    return boardVramSize * boardVramBanks;
 }
 
 int boardUseRom()

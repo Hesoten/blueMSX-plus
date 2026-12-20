@@ -398,7 +398,7 @@ Every tool that takes an address accepts these forms:
 | `slot1.0:seg5+0x100` | Offset 0x100 in segment 5 of slot 1, subslot 0, whether or not it is paged in. |
 | `slot0.0+0x0100` | Z80 address 0x0100 in a slot that reports no segments; readable only while that slot is paged into that Z80 page. |
 | `ram:seg12+0x1A30` | Offset 0x1A30 in segment 12 of a memory mapper: the one in the slot that page 3 (0xC000-0xFFFF) shows or, if that slot has none, the machine's built-in one. Machines without a memory mapper (most MSX1) cannot use it. The reply says which slot was used. |
-| `vram:0x1B00` | Video memory, at the address the program uses through the VDP (R#14 and ports 0x98/0x99, or a VDP command). In SCREEN 7, 8 and 10-12 the VDP interleaves its two 64 kB banks, so vram:0x8001 is byte 0x14000 of the chips; the tools still use the program's address. A V9968 does not interleave them in SP3, and with 256 kB interleaves each 128 kB half on its own. |
+| `vram:0x1B00` | Video memory, at the address the program uses through the VDP (R#14 and ports 0x98/0x99, or a VDP command). In SCREEN 7, 8 and 10-12 the VDP interleaves its two 64 kB banks, so vram:0x8001 is byte 0x14000 of the chips; the tools still use the program's address. A V9968 does not interleave them in SP3, and in each 256 kB bank interleaves each 128 kB half on its own. |
 
 A segment is what the part "For users" calls a bank. Every address the tools
 print is in one of these forms and can be passed back unchanged. A Z80
@@ -438,11 +438,11 @@ an undo puts the bytes back where they were written, even after a screen mode
 change (the V9968's SP3 included), and says so. On a 64 kB VDP in SCREEN 7 or 8
 an odd `vram:` address has no video memory behind it and is refused
 (`out_of_range`). Expansion video memory (vram:0x20000-0x2FFFF, the V9938 MXC
-expansion) is numbered as the chips are, in every screen mode. A 256 kB V9968
-instead takes `vram:` up to 0x3FFFF, and its upper 128 kB follows the same rule
-as the lower, numbered the same even while V58 in R#21 prevents the program
-from accessing it. Its 16 VRAM banks (R#28-R#30) are reached through `vram:`
-too: bank n starts at vram:n*0x40000 (for example bank 9 at vram:0x240000),
+expansion) is numbered as the chips are, in every screen mode. On a V9968, each
+256 kB VRAM bank takes 0x40000 addresses of `vram:`, and its upper 128 kB
+follows the same rule as the lower, numbered the same even while V58 in R#21
+prevents the program from accessing it. The 16 banks (R#28-R#30) follow one
+another: bank n starts at vram:n*0x40000 (for example bank 9 at vram:0x240000),
 whatever V58 is, each laid out like bank 0.
 
 `vram:` is always the VDP's video memory. A V9990 (GFX9000, Video9000) and a

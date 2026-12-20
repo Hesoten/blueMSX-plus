@@ -2259,15 +2259,17 @@ static void updateVramList(HWND hDlg) {
         maxVram = 256;
     }
 
-    /* Kept apart from the V9958, whose 192kB comes from the rewrite below. */
+    /* The V9968 always has sixteen 256kB banks: list their total; vramSize holds one bank. */
     if (machine->video.vdpVersion == VDP_V9968) {
-        vram    = 256;
-        maxVram = 256;
+        ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VRAM), "4 MB");
+        SendDlgItemMessage(hDlg, IDC_CONF_VRAM, CB_SETCURSEL, 0, 0);
+        machine->video.vramSize = 256 * 1024;
+        return;
     }
 
     for (i = 0; vram <= maxVram; i++) {
         char buffer[128];
-        if (vram == 256 && machine->video.vdpVersion != VDP_V9968) vram = 192;
+        if (vram == 256) vram = 192;
         if (vram == 32) vram = 64;
         sprintf(buffer, "%d kB", vram);
         ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VRAM), buffer);
@@ -2299,7 +2301,7 @@ static int getVramList(HWND hDlg) {
     if (0 == strcmp(vramSel, "192 kB")) {
         machine->video.vramSize = 192 * 1024;
     }
-    if (0 == strcmp(vramSel, "256 kB")) {
+    if (0 == strcmp(vramSel, "4 MB")) {
         machine->video.vramSize = 256 * 1024;
     }
 

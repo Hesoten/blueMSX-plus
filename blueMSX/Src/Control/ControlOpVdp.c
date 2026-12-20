@@ -128,7 +128,7 @@ static void vdpRegisters(CtrlText* text, const VdpDebugState* s)
                     s->vramBanks, s->vramSize / 1024,
                     s->regs[21] & 0x01 ? "; R#28-R#30 stay 0 while V58 is set" : "");
     }
-    ctrlTextAdd(text, "vram:    %d kB, %s\n", s->vramSize / 1024,
+    ctrlTextAdd(text, "vram:    %d kB, %s\n", s->vramSize / 1024 * s->vramBanks,
                 s->bitmapLinear ? "SCREEN 7-12 in address order (SP3)" :
                 !s->interleaved ? "in address order" :
                 s->vramA17      ? "interleaved, each 128 kB half on its own" :

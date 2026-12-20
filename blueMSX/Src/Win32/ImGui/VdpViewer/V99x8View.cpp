@@ -7908,7 +7908,8 @@ private:
         if (!ui::BeginKeyValue("disp")) return;
         ui::KeyValue(ts(TS_KV_CHIP), "%s", vdpVersionName(s->version));
         ui::KeyValue(ts(TS_KV_MODE), "%s", vdpModeName(s->screenMode));
-        ui::KeyValue("VRAM", "%d KB", s->vramSize / 1024);
+        if (s->vramBanks > 1) ui::KeyValue("VRAM", "%d MB", s->vramSize / 1024 * s->vramBanks / 1024);
+        else                  ui::KeyValue("VRAM", "%d KB", s->vramSize / 1024);
         ui::KeyValue(ts(TS_KV_DISPLAY), "%s", ts(s->screenOn ? TS_ON : TS_DISPLAY_OFF_BLANKED));
         if (!msx1) {
             if (vdpIsFlatInterlace(s, s->regs)) ui::KeyValue(ts(TS_KV_INTERLACE), "%s", ts(vdpIsBitmapMode(s->screenMode) ? TS_INTERLACE_FLAT : TS_INTERLACE_FLAT_RASTER));
