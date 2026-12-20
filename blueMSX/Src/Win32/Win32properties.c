@@ -3097,8 +3097,6 @@ static BOOL_DLG_RET CALLBACK portsDlgProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
         SetDlgItemTextU(hDlg, IDC_PORTSCOMGROUPBOX, langPropPortsComGB());
         SetDlgItemTextU(hDlg, IDC_PORTSLPTTEXT, langPropPortsLptText());
         SetDlgItemTextU(hDlg, IDC_PORTSCOM1TEXT, langPropPortsCom1Text());
-        SetWindowTextU(GetDlgItem(GetParent(hDlg), IDOK), langDlgOK());
-        SetWindowTextU(GetDlgItem(GetParent(hDlg), IDCANCEL), langDlgCancel());
         SetWindowTextU(GetDlgItem(hDlg, IDC_LPTFILENAMETEXT), langTextFilename());
         SetWindowTextU(GetDlgItem(hDlg, IDC_COM1FILENAMETEXT), langTextFilename());
         SetWindowTextU(GetDlgItem(hDlg, IDC_LPTEMULATIONTEXT), langPropPortsEmulateMsxPrn());
@@ -3275,7 +3273,7 @@ static LRESULT CALLBACK propSheetCenterSubclassProc(HWND hwnd, UINT msg,
 /* PropertySheet callback: PropertySheet adds WS_EX_CONTEXTHELP by default but
 ** no help is wired up, so the title-bar '?' button only generates dead
 ** clicks. Strip it on PSCB_INITIALIZED. Also schedule the sheet to center
-** on its owner via the deferred subclass above. */
+** on its owner via the deferred subclass above, and label OK and Cancel. */
 static int CALLBACK propSheetInitCallback(HWND hwnd, UINT uMsg, LPARAM lParam)
 {
     (void)lParam;
@@ -3283,6 +3281,8 @@ static int CALLBACK propSheetInitCallback(HWND hwnd, UINT uMsg, LPARAM lParam)
         LONG_PTR exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle & ~WS_EX_CONTEXTHELP);
         SetWindowSubclass(hwnd, propSheetCenterSubclassProc, 0xA8B7, 0);
+        SetWindowTextU(GetDlgItem(hwnd, IDOK), langDlgOK());
+        SetWindowTextU(GetDlgItem(hwnd, IDCANCEL), langDlgCancel());
     }
     return 0;
 }
