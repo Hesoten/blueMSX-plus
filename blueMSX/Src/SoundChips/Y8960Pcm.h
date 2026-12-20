@@ -29,9 +29,9 @@
 /* Both are mono, sound equally on the left and the right, and have no volume
 ** register of their own: only the master applies. Times are board times. */
 
-/* The board clocks between two ticks of the PCM's clock: 1364 clocks of the
-** cartridge's 21.47727MHz, which is the board's own frequency, so 15746Hz. */
-#define Y8960_PCM_PERIOD 1364
+/* The board clocks between two ticks of the PCM's clock, as in the turboR's own
+** PCM: 15700Hz. */
+#define Y8960_PCM_PERIOD 1368
 
 typedef struct Y8960Pcm Y8960Pcm;
 

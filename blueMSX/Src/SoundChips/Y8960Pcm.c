@@ -40,24 +40,28 @@
 /*****************************************************************************
 ** The turboR PCM
 **
-** As the cartridge's RTL (tr_pcm.v) has it, which differs from the turboR's
-** own PCM (romMapperTurboRPcm.c) in three things:
-**  - bit 0 of A5h is the other way around: 0 is the double buffer, which
-**    passes the sample on at the next tick, and 1 puts it out at once
-**  - the clock ticks every 1364 board clocks and runs on from the reset,
-**    whatever is written
-**  - bit 1 of A5h silences the PCM only, not the whole machine
-** Bit 3 (SEL) picks the input instead of the samples. The cartridge leaves the
-** input unconnected and means it to be silent; its RTL puts out 127, a direct
-** level, which is not emulated. Bits 2 and 4 serve only the comparator, which
-** bit 7 of a read of A5h gives. The cartridge leaves reads of the ports to the
-** machine and answers them in its memory mapped window alone.
+** It works as the turboR's own PCM does (romMapperTurboRPcm.c), which is what
+** the cartridge is expected to come to:
+**  - bit 0 of A5h set is the double buffer, which passes a sample on at the
+**    next tick of the clock; clear, a sample goes out at once
+**  - the clock ticks every 1368 board clocks and runs on from the reset. A
+**    write to A4h sets the count of its ticks to 0 and leaves its phase, but
+**    not while bit 3 picks the input: the turboR's BIOS counts from the write
+**    when it plays (PCMPLY), and on through its writes when it records
+**    (PCMREC)
+**  - the comparator, bit 7 of a read of A5h, sets the sample that is out
+**    against the input. There is none, so that is silence, 127, whatever
+**    bits 2 to 4 say
+** The RTL of v0.9.21 (tr_pcm.v) differs in all three: bit 0 is the other way
+** around, the clock ticks every 1364 and no write touches its count, and the
+** comparator mostly takes the PCM's own output, which the hardware side means
+** to fix.
 **
-** The comparator sets the sample that is out against silence, 127, whatever
-** bits 2 to 4 say: there is no input to pick, and the turboR's own PCM reads
-** so here as well. The RTL of v0.9.21 compares with the PCM's own output unless
-** SEL is 1 and bit 2 is 0, signed against unsigned, which the hardware side
-** takes for a fault and means to fix.
+** Bit 1 silences the PCM only, since the cartridge cannot reach the rest of the
+** machine, and reads are answered in the memory mapped window alone, the ports
+** being the machine's. Bit 3 (SEL) picks the input instead of the samples. The
+** cartridge leaves it unconnected and means it to be silent; its RTL puts out
+** 127, a direct level, which is not emulated.
 */
 /* Mixed in the card's units at its master gain, without the DAC's low-pass.
 ** It keeps its pitch at other speeds, as the turboR's own PCM does. */
@@ -68,9 +72,9 @@ static const DacOptions pcmDac = {
 struct Y8960Pcm {
     DAC*      dac;
     UInt32    tickTime;     /* the last tick at or before the last sync */
-    UInt8     counter;      /* the ticks from the reset, modulo 4 */
+    UInt8     counter;      /* the ticks from the reset or the last write to A4h, modulo 4 */
     UInt8     sample;       /* A4h, the first stage of the double buffer */
-    UInt8     buffered;     /* the second stage */
+    UInt8     buffered;     /* the second stage, which is what is out */
     UInt8     control;      /* A5h */
 };
 
@@ -90,17 +94,12 @@ static void pcmSync(Y8960Pcm* pcm, UInt32 time)
     }
 }
 
-static UInt8 pcmActive(const Y8960Pcm* pcm)
-{
-    return (pcm->control & 0x01) ? pcm->sample : pcm->buffered;
-}
-
 static Int32 pcmOutput(const Y8960Pcm* pcm)
 {
     if (!(pcm->control & 0x02) || (pcm->control & 0x08)) {
         return 0;
     }
-    return (127 - (Int32)pcmActive(pcm)) * PCM_FACTOR;
+    return (127 - (Int32)pcm->buffered) * PCM_FACTOR;
 }
 
 Y8960Pcm* y8960PcmCreate(Mixer* mixer)
@@ -138,6 +137,12 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
     }
     else {
         pcm->sample = value;
+        if (!(pcm->control & 0x08)) {
+            pcm->counter = 0;
+        }
+    }
+    if (!(pcm->control & 0x01)) {
+        pcm->buffered = pcm->sample;
     }
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
@@ -165,7 +170,7 @@ UInt8 y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time)
     if (!port) {
         return now.counter;
     }
-    return (UInt8)((pcmActive(&now) > 127 ? 0x00 : 0x80) | now.control);
+    return (UInt8)((now.buffered > 127 ? 0x00 : 0x80) | now.control);
 }
 
 UInt8 y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time)
