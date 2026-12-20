@@ -977,6 +977,7 @@ char* langRomTypeAscii16();
 char* langRomTypeGameMaster2();
 char* langRomTypeAscii8Sram();
 char* langRomTypeAscii16Sram();
+char* langRomTypeAscii16Sram8();
 char* langRomTypeRtype();
 char* langRomTypeCrossblaim();
 char* langRomTypeHarryFox();

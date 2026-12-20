@@ -759,7 +759,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII16SRAM:
-            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2, 0x800);
+            break;
+            
+        case ROM_ASCII16SRAM8:
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2, 0x2000);
             break;
             
         case ROM_KOEI:

@@ -1732,7 +1732,11 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
             
         case ROM_ASCII16SRAM:
-            success &= romMapperASCII16sramCreate(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, subslot, startPage, 0x800);
+            break;
+
+        case ROM_ASCII16SRAM8:
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, subslot, startPage, 0x2000);
             break;
 
         case ROM_MSXAUDIO:

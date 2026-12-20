@@ -111,6 +111,7 @@ RomType mediaDbStringToType(const char* romName)
     // Megaroms
     if (iequals(name, "ASCII16"))          return ROM_ASCII16;
     if (iequals(name, "ASCII16SRAM2"))     return ROM_ASCII16SRAM;
+    if (iequals(name, "ASCII16SRAM8"))     return ROM_ASCII16SRAM8;
     if (iequals(name, "ASCII8"))           return ROM_ASCII8;
     if (iequals(name, "ASCII8-R"))         return ROM_ASCII8R;
     if (iequals(name, "ASCII8SRAM8"))      return ROM_ASCII8SRAM;
@@ -719,6 +720,7 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_GAMEMASTER2: return langRomTypeGameMaster2();
     case ROM_ASCII8SRAM:  return langRomTypeAscii8Sram();
     case ROM_ASCII16SRAM: return langRomTypeAscii16Sram();
+    case ROM_ASCII16SRAM8: return langRomTypeAscii16Sram8();
     case ROM_RTYPE:       return langRomTypeRtype();
     case ROM_CROSSBLAIM:  return langRomTypeCrossblaim();
     case ROM_HARRYFOX:    return langRomTypeHarryFox();
@@ -915,6 +917,7 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_GAMEMASTER2: return "GMASTER2";
     case ROM_ASCII8SRAM:  return "ASCII8SRAM";
     case ROM_ASCII16SRAM: return "ASCII16SRAM";
+    case ROM_ASCII16SRAM8: return "ASCII16SRAM8";
     case ROM_RTYPE:       return "R-TYPE";
     case ROM_CROSSBLAIM:  return "CROSSBLAIM";
     case ROM_HARRYFOX:    return "HARRYFOX";
@@ -1154,6 +1157,7 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_TC8566AF:    return 1;
     case ROM_TC8566AF_TR: return 1;
     case ROM_ASCII16SRAM: return 1;
+    case ROM_ASCII16SRAM8: return 1;
     case ROM_RTYPE:       return 1;
     case ROM_CROSSBLAIM:  return 1;
     case ROM_HARRYFOX:    return 1;

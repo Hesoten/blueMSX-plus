@@ -1175,7 +1175,8 @@ char* langRomTypeAscii8() { return "ASCII 8"; }
 char* langRomTypeAscii16() { return "ASCII 16"; }
 char* langRomTypeGameMaster2() { return "Game Master 2 (SRAM)"; }
 char* langRomTypeAscii8Sram() { return "ASCII 8 (SRAM)"; }
-char* langRomTypeAscii16Sram() { return "ASCII 16 (SRAM)"; }
+char* langRomTypeAscii16Sram() { return "ASCII 16 (2kB SRAM)"; }
+char* langRomTypeAscii16Sram8() { return "ASCII 16 (8kB SRAM)"; }
 char* langRomTypeRtype() { return "R-Type"; }
 char* langRomTypeCrossblaim() { return "Cross Blaim"; }
 char* langRomTypeHarryFox() { return "Harry Fox"; }

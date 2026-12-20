@@ -815,6 +815,7 @@ static void endEditControls(HWND hDlg)
     case ROM_TC8566AF:
     case ROM_TC8566AF_TR:
     case ROM_ASCII16SRAM:
+    case ROM_ASCII16SRAM8:
     case ROM_KONAMI4:
     case ROM_KONAMI5:
     case ROM_MANBOW2:
@@ -1323,6 +1324,7 @@ static void setEditControls(HWND hDlg)
     case ROM_TC8566AF:
     case ROM_TC8566AF_TR:
     case ROM_ASCII16SRAM:
+    case ROM_ASCII16SRAM8:
     case ROM_KONAMI4:
     case ROM_KONAMI5:
     case ROM_MANBOW2:
@@ -1541,6 +1543,7 @@ static RomType romTypeList[] = {
     ROM_ASCII8SRAM,
     ROM_ASCII16,
     ROM_ASCII16SRAM,
+    ROM_ASCII16SRAM8,
     ROM_KOEI,
     ROM_GAMEMASTER2,
     ROM_KONAMI4NF,

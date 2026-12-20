@@ -74,6 +74,7 @@ static const RomTypeMapper mapperList[] = {
     { ROM_ASCII8SRAM,            ROMCAT_COMMON        },
     { ROM_ASCII16,               ROMCAT_COMMON        },
     { ROM_ASCII16SRAM,           ROMCAT_COMMON        },
+    { ROM_ASCII16SRAM8,          ROMCAT_COMMON        },
     { ROM_ASCII16X,              ROMCAT_COMMON        },
     { ROM_KOEI,                  ROMCAT_COMMON        },
     { ROM_KONAMI4,               ROMCAT_COMMON        },

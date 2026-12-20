@@ -215,6 +215,7 @@ enum  {
     ROM_VIDEO9000   = 182,           /* Video9000 (V9990 with superimpose) */
     ROM_V9968CART   = 183,           /* V9968 cartridge with geo3d */
     ROM_MSXMUSIC_WX = 184,           /* MSX-MUSIC with the FS-A1WX control register */
+    ROM_ASCII16SRAM8 = 185,          /* ASCII16 with 8kB SRAM */
     /* Makoto keeps the number that builds released outside this repository
     ** gave it, since their machine configurations, cartridge history and
     ** save states already store 188. */
