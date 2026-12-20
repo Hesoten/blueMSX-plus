@@ -537,7 +537,8 @@ int romMapperYamanootoCreate(const char* filename, UInt8* romData,
                                0, romData, size,
                                sramCreateFilenameWithSuffix(filename, "", ".sram"),
                                AMDFLASH_PERSIST_OVERLAY);
-    /* An S29GL064N: FF does not end CFI. */
+    /* An S29GL064N: its write buffer holds 32 bytes, and FF does not end CFI. */
+    amdFlashSetWriteBuffer(rm->flash, 32);
     amdFlashSetCfiExitOnFF(rm->flash, 0);
 
     /* The flash the banks are cut from, not the loaded image it may differ from. */

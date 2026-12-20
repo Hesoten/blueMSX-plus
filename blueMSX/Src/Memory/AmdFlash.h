@@ -36,13 +36,14 @@
 typedef struct AmdFlash AmdFlash;
 
 /* AMD_TYPE_1: 0xAAA/0x555 command addresses
-** AMD_TYPE_2: 0x555/0x2AA command addresses (Am29F040 style)
+** AMD_TYPE_2: 0x555/0x2AA command addresses; at 8 MB an x8/x16 part in x8 mode
 ** AMD_TYPE_3: M29W128 in x8 mode (Flash-ROM SCC cartridge)
 ** AMD_TYPE_4: M29W800DB, bottom boot sectors, addressed as the CPU sees it
 **             (MegaFlashROM SCC+)
 ** AMD_TYPE_5: M29W640GB in x8 mode, 8 x 8 kB bottom boot sectors
-** AMD_TYPE_6: AM29F016D, as AMD_TYPE_2 with its own device ID */
-typedef enum { AMD_TYPE_1, AMD_TYPE_2, AMD_TYPE_3, AMD_TYPE_4, AMD_TYPE_5, AMD_TYPE_6 } AmdType;
+** AMD_TYPE_6: AM29F016D, as AMD_TYPE_2 without the write buffer, with its own IDs and CFI
+** AMD_TYPE_7: AM29F040B, as AMD_TYPE_2 without the write buffer */
+typedef enum { AMD_TYPE_1, AMD_TYPE_2, AMD_TYPE_3, AMD_TYPE_4, AMD_TYPE_5, AMD_TYPE_6, AMD_TYPE_7 } AmdType;
 
 
 /* How the flash survives a restart: the whole image in sramFilename, or only
@@ -73,6 +74,8 @@ void amdFlashDestroy(AmdFlash* rm);
 ** treating a data value of 0x56 as a command corrupts the flash contents. */
 void amdFlashEnableFastCommands(AmdFlash* rm);
 
+/* The write buffer page size in bytes, for a chip its type does not tell; 0: none. */
+void amdFlashSetWriteBuffer(AmdFlash* rm, int bytes);
 /* Whether FF ends CFI, for a chip its type does not tell. */
 void amdFlashSetCfiExitOnFF(AmdFlash* rm, int exits);
 

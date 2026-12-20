@@ -97,7 +97,7 @@ int romMapperMatraINKCreate(const char* filename, UInt8* romData,
     rm->sslot = sslot;
     rm->startPage  = startPage;
 
-    rm->flash = amdFlashCreate(AMD_TYPE_2, 0x10000, 0x10000, 0xff, romData, size, NULL, 0);
+    rm->flash = amdFlashCreate(AMD_TYPE_7, 0x10000, 0x10000, 0xff, romData, size, NULL, 0);
 
     for (i = 0; i < 8; i++) {
         slotMapPage(slot, sslot, startPage + i, NULL, 0, 0);

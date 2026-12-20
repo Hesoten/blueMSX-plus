@@ -328,7 +328,7 @@ static int create(const char* filename, UInt8* romData, int size, int slot, int 
         rm->ay8910 = ay8910Create(boardGetMixer(), AY8910_NONE, PSGTYPE_AY8910, 0, NULL);
     }
 
-    rm->flash = amdFlashCreate(romType == ROM_RBSCFLASH ? AMD_TYPE_6 : AMD_TYPE_2, flashSize, 0x10000, writeProtectMask, romData, size, sramCreateFilenameWithSuffix(filename, "", ".sram"),
+    rm->flash = amdFlashCreate(romType == ROM_RBSCFLASH ? AMD_TYPE_6 : AMD_TYPE_7, flashSize, 0x10000, writeProtectMask, romData, size, sramCreateFilenameWithSuffix(filename, "", ".sram"),
                                persistMode);
 
     /* The flash the banks are cut from, not romData, the loaded image it may differ from. */

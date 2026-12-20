@@ -46,6 +46,7 @@ typedef struct {
 #define ST_IDLE     0
 #define ST_IDENT    1
 #define ST_CFI      2
+#define ST_ERROR    3           /* an aborted buffer program: reads give the status */
 
 /* WBP for S29GL064S uses a 256-byte page + 4 setup + 1 confirm = 261 slots.
 ** Round up for future headroom. */
@@ -66,7 +67,10 @@ struct AmdFlash
     int    cmdIdx;
     UInt32 writeProtectMask;
     int    fastCommands;        /* M29W640-family 0x56 quad program enabled */
+    int    bufferBytes;         /* write buffer page size; 0: no write buffer */
     int    cfiExitOnFF;         /* FF also ends CFI, besides the reset command */
+    UInt8  status;              /* DQ7 data polling, DQ6 toggle, DQ1 abort */
+    int    resetIdx;            /* AA 55 F0 cycles seen in ST_ERROR */
     char   sramFilename[512];
     char   flashFilename[520];
     int    persistMode;         /* PM_* below */
@@ -250,14 +254,21 @@ static int checkCommandCfi(AmdFlash* rm)
     return 0;
 }
 
+/* A buffer program that breaks off leaves the chip reading its status, DQ1
+** set, until the reset command. */
+static int abortBufferProgram(AmdFlash* rm)
+{
+    rm->state = ST_ERROR;
+    rm->status |= 0x02;
+    rm->resetIdx = 0;
+    return 0;
+}
+
 /* Write Buffer Program: aa/55, SA/25, SA/(N-1), N data bytes within one
-** buffer page of one sector, then SA/29 confirm.  S29GL064S accepts up
-** to 256-byte pages per WBP; smaller batches (e.g. 32 bytes) still work
-** because the tool controls the count. */
+** buffer page (bufferBytes) of one sector, then SA/29 confirm. */
 static int checkCommandBufferProgram(AmdFlash* rm)
 {
-    /* The M29W640GB buffer holds 32 bytes. */
-    const UInt32 pageBytes = rm->amdType == AMD_TYPE_5 ? 32 : AMDFLASH_WBP_PAGE_BYTES;
+    const UInt32 pageBytes = (UInt32)rm->bufferBytes;
     const UInt32 pageMask = pageBytes - 1;
     UInt32 sectorMask;
     UInt32 sectorOfSetup;
@@ -265,11 +276,11 @@ static int checkCommandBufferProgram(AmdFlash* rm)
     int    dataCount;
     int    i;
 
-    /* The M29W800DB and AM29F016D have no buffer. */
-    if (rm->amdType == AMD_TYPE_4 || rm->amdType == AMD_TYPE_6) return 0;
+    if (pageBytes == 0) return 0;
     if (rm->cmdIdx > 0 && (cmdAddrBits(rm, rm->cmd[0].address) != rm->cmdAddr1 || rm->cmd[0].value != 0xaa)) return 0;
     if (rm->cmdIdx > 1 && (cmdAddrBits(rm, rm->cmd[1].address) != rm->cmdAddr2 || rm->cmd[1].value != 0x55)) return 0;
     if (rm->cmdIdx > 2 && rm->cmd[2].value != 0x25) return 0;
+    if (rm->cmdIdx == 3) rm->status = 0;
     if (rm->cmdIdx < 4) return 1;
 
     sectorMask    = ~((UInt32)rm->sectorSize - 1);
@@ -280,28 +291,37 @@ static int checkCommandBufferProgram(AmdFlash* rm)
     sectorOfSetup = rm->cmd[2].address & sectorMask;
     dataCount     = rm->cmd[3].value + 1;
 
-    if (dataCount > (int)pageBytes) return 0;
-    if ((rm->cmd[3].address & sectorMask) != sectorOfSetup) return 0;
+    if (dataCount > (int)pageBytes) return abortBufferProgram(rm);
+    if ((rm->cmd[3].address & sectorMask) != sectorOfSetup) return abortBufferProgram(rm);
     if (rm->cmdIdx < 5) return 1;
 
-    if ((rm->cmd[4].address & sectorMask) != sectorOfSetup) return 0;
+    if ((rm->cmd[4].address & sectorMask) != sectorOfSetup) return abortBufferProgram(rm);
     pageBase = rm->cmd[4].address & ~pageMask;
 
     if (rm->cmdIdx <= 4 + dataCount) {
         /* Still filling data buffer; each byte must stay in the same buffer page. */
         UInt32 lastAddr = rm->cmd[rm->cmdIdx - 1].address;
-        if ((lastAddr & ~pageMask) != pageBase) return 0;
+        if ((lastAddr & ~pageMask) != pageBase) return abortBufferProgram(rm);
+        rm->status = (UInt8)((rm->status & 0x7f) | (~rm->cmd[rm->cmdIdx - 1].value & 0x80));
         return 1;
     }
 
     /* Confirm cycle: cmd[4+dataCount] value must be 0x29 within the setup sector. */
-    if (rm->cmdIdx > 5 + dataCount) return 0;
-    if (rm->cmd[rm->cmdIdx - 1].value != 0x29) return 0;
-    if ((rm->cmd[rm->cmdIdx - 1].address & sectorMask) != sectorOfSetup) return 0;
+    if (rm->cmdIdx > 5 + dataCount) return abortBufferProgram(rm);
+    if (rm->cmd[rm->cmdIdx - 1].value != 0x29) return abortBufferProgram(rm);
+    if ((rm->cmd[rm->cmdIdx - 1].address & sectorMask) != sectorOfSetup) return abortBufferProgram(rm);
 
     for (i = 4; i < 4 + dataCount; i++) {
         UInt32 addr = rm->cmd[i].address & (rm->flashSize - 1);
-        if (!isProtected(rm, addr)) {
+        int    j;
+
+        /* A byte loaded twice into the buffer keeps the later value. */
+        for (j = i + 1; j < 4 + dataCount; j++) {
+            if ((rm->cmd[j].address & (rm->flashSize - 1)) == addr) {
+                break;
+            }
+        }
+        if (j == 4 + dataCount && !isProtected(rm, addr)) {
             rm->romData[addr] &= rm->cmd[i].value;
             markWritten(rm, addr, 1);
         }
@@ -389,6 +409,9 @@ static UInt8 am29f016Id(AmdFlash* rm, UInt32 address)
 /* What a read at address answers, with no change to the command state. */
 static UInt8 readValue(AmdFlash* rm, UInt32 address)
 {
+    if (rm->state == ST_ERROR) {
+        return rm->status;
+    }
     if (rm->state == ST_IDENT || rm->state == ST_CFI) {
         if (rm->amdType == AMD_TYPE_4 && rm->state == ST_CFI) {
             /* CPU A0-A11 give the word, A12 the byte of it. */
@@ -409,6 +432,14 @@ static UInt8 readValue(AmdFlash* rm, UInt32 address)
         }
         if (rm->amdType == AMD_TYPE_6) {
             return am29f016Id(rm, address);
+        }
+        if (rm->amdType == AMD_TYPE_7) {
+            switch (address & 0x03) {
+            case 0:  return 0x01;    /* AMD */
+            case 1:  return 0xa4;    /* AM29F040B */
+            case 2:  return (address & 0x40) ? 0xff : (UInt8)isProtected(rm, address);
+            default: return 0x01;
+            }
         }
         /* M29W128 autoselect in x8 mode: even/odd byte pairs return the
         ** word's low byte (20 20 7E 7E ... 21 21 01 01).  In CFI mode the
@@ -474,7 +505,11 @@ static UInt8 readValue(AmdFlash* rm, UInt32 address)
                 }
                 case 0x50: return 0x02;      /* interface: x8/x16 async */
                 case 0x52: return 0x00;
-                case 0x54: return 0x08;      /* max write buffer = 2^8 = 256 bytes (S29GL064S) */
+                case 0x54: {                 /* max write buffer = 2^N bytes */
+                    int n = 0, s = rm->bufferBytes;
+                    while (s > 1) { s >>= 1; n++; }
+                    return (UInt8)n;
+                }
                 case 0x56: return 0x00;
                 case 0x58: return 0x01;      /* one uniform erase region */
                 case 0x5A: return (UInt8)((rm->flashSize / rm->sectorSize - 1) & 0xFF);
@@ -506,7 +541,13 @@ static UInt8 readValue(AmdFlash* rm, UInt32 address)
 
 UInt8 amdFlashRead(AmdFlash* rm, UInt32 address)
 {
-    return readValue(rm, address);
+    UInt8 value = readValue(rm, address);
+
+    /* DQ6 toggles on each read while the chip reports a failure. */
+    if (rm->state == ST_ERROR) {
+        rm->status ^= 0x40;
+    }
+    return value;
 }
 
 UInt8 amdFlashPeek(AmdFlash* rm, UInt32 address)
@@ -516,6 +557,29 @@ UInt8 amdFlashPeek(AmdFlash* rm, UInt32 address)
 
 void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value)
 {
+    /* After an aborted buffer program only the reset command is taken: AA 55 F0,
+    ** or F0 alone on the chips that allow it (not the S29GL064). */
+    if (rm->state == ST_ERROR) {
+        static const UInt8 resetSeq[3] = { 0xaa, 0x55, 0xf0 };
+        UInt32 want = rm->resetIdx == 1 ? rm->cmdAddr2 : rm->cmdAddr1;
+
+        if (value == 0xf0 && rm->resetIdx == 0 && rm->amdType != AMD_TYPE_2) {
+            rm->resetIdx = 3;
+        }
+        else if (cmdAddrBits(rm, address) == want && value == resetSeq[rm->resetIdx]) {
+            rm->resetIdx++;
+        }
+        else {
+            rm->resetIdx = cmdAddrBits(rm, address) == rm->cmdAddr1 && value == 0xaa ? 1 : 0;
+        }
+        if (rm->resetIdx == 3) {
+            rm->state = ST_IDLE;
+            rm->status = 0;
+            rm->resetIdx = 0;
+        }
+        return;
+    }
+
     /* CFI ends only with the reset command (also with FF on some chips); other
     ** writes, bank switches included, are ignored. */
     if (rm->state == ST_CFI) {
@@ -578,7 +642,7 @@ UInt8* amdFlashGetPage(AmdFlash* rm, UInt32 address)
 
 int amdFlashCmdInProgress(AmdFlash* rm)
 {
-    return rm->cmdIdx != 0;
+    return rm->cmdIdx != 0 || rm->resetIdx != 0;
 }
 
 const char* amdFlashPersistFile(AmdFlash* rm)
@@ -587,6 +651,11 @@ const char* amdFlashPersistFile(AmdFlash* rm)
         return NULL;
     }
     return rm->persistMode == PM_OVERLAY ? rm->flashFilename : rm->sramFilename;
+}
+
+void amdFlashSetWriteBuffer(AmdFlash* rm, int bytes)
+{
+    rm->bufferBytes = bytes;
 }
 
 void amdFlashSetCfiExitOnFF(AmdFlash* rm, int exits)
@@ -603,6 +672,8 @@ void amdFlashReset(AmdFlash* rm)
 {
     rm->cmdIdx = 0;
     rm->state = ST_IDLE;
+    rm->status = 0;
+    rm->resetIdx = 0;
 }
 
 void amdFlashSaveState(AmdFlash* rm)
@@ -620,6 +691,8 @@ void amdFlashSaveState(AmdFlash* rm)
 
     saveStateSet(state, "cmdIdx",   rm->cmdIdx);
     saveStateSet(state, "state",    rm->state);
+    saveStateSet(state, "status",   rm->status);
+    saveStateSet(state, "resetIdx", rm->resetIdx);
 
     saveStateClose(state);
 }
@@ -641,9 +714,11 @@ void amdFlashLoadState(AmdFlash* rm)
     /* Older save states have no "state" field; ST_IDLE (0) matches the
     ** behavior they were saved with. */
     rm->state = saveStateGet(state, "state", ST_IDLE);
-    if (rm->state == ST_CFI) {
+    if (rm->state == ST_CFI || rm->state == ST_ERROR) {
         rm->cmdIdx = 0;
     }
+    rm->status   = (UInt8)saveStateGet(state, "status",   0);
+    rm->resetIdx = saveStateGet(state, "resetIdx", 0);
 
     saveStateClose(state);
 }
@@ -838,6 +913,10 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 
     rm->writeProtectMask = writeProtectMask;
     rm->amdType = type;
+    /* No write buffer on the AM29F040B (AMD_TYPE_1 and 7), M29W800DB and
+    ** AM29F016D; the M29W640GB's holds 32 bytes, the S29GL064S's 256. */
+    rm->bufferBytes = type == AMD_TYPE_1 || type == AMD_TYPE_4 || type == AMD_TYPE_6 || type == AMD_TYPE_7 ? 0 :
+                      type == AMD_TYPE_5 ? 32 : AMDFLASH_WBP_PAGE_BYTES;
     /* The M29W800DB, M29W640GB and AM29F016D leave CFI only with the reset command. */
     rm->cfiExitOnFF = type != AMD_TYPE_4 && type != AMD_TYPE_5 && type != AMD_TYPE_6;
 
@@ -846,7 +925,7 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
         rm->cmdAddr2 = 0x555;
     }
     else {
-        /* AMD_TYPE_2 to 6: native word command addresses. */
+        /* AMD_TYPE_2 to 7: native word command addresses. */
         rm->cmdAddr1 = 0x555;
         rm->cmdAddr2 = 0x2aa;
     }
