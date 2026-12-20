@@ -30,6 +30,7 @@
 */
 #include "Board.h"
 #include "MSX.h"
+#include "MsxPPI.h"
 #include "SVI.h"
 #include "SG1000.h"
 #include "Coleco.h"
@@ -902,13 +903,6 @@ int boardGetFdcTimingEnable() {
     return fdcTimingEnable;
 }
 
-/* True while the FDC/HDD access boost is engaged. Used by the emulator core
-** to decouple the display during the boost (same as user max-speed) so the
-** per-frame present is not on the fast-forward critical path. */
-int boardGetFdcActive(void) {
-    return fdcActive;
-}
-
 void boardSetFdcTimingEnable(int enable) {
     fdcTimingEnable = enable;
 }
@@ -993,10 +987,6 @@ void boardSetCasActive(void) {
     }
 }
 
-int boardGetCasActive(void) {
-    return casActive;
-}
-
 void boardSetCasBoostEnable(int enable) {
     casBoostEnable = enable;
 }
@@ -1041,6 +1031,20 @@ static void onFdcDone(void* ref, UInt32 time)
     fdcActive = 0;
 }
 
+/* A key held on the MSX keyboard holds the boost off, so the machine sees the
+** key down only as long as it really is down. A .cap playback gives the
+** machine its recorded keys instead, so the host's keys do not count then. */
+static int boostLevel(void)
+{
+    if (!fdcActive && !casActive) {
+        return BOARD_BOOST_NONE;
+    }
+    if (cap.state != CAPTURE_PLAY && msxPPIKeyHeld()) {
+        return BOARD_BOOST_NONE;
+    }
+    return casActive ? BOARD_BOOST_TAPE : BOARD_BOOST_DISK;
+}
+
 void boardSetReplaySlice(int replay)
 {
     replaySlice = replay;
@@ -1062,9 +1066,7 @@ static void doSync(UInt32 time, int cause)
         if (mixerIsLogging(boardMixer) || mixerIsTapped(boardMixer)) {
             mixerSync(boardMixer);
         }
-        execTime = syncToRealClock(casActive ? BOARD_BOOST_TAPE :
-                                   fdcActive ? BOARD_BOOST_DISK : BOARD_BOOST_NONE,
-                                   cause);
+        execTime = syncToRealClock(boostLevel(), cause);
     }
     /* A replay of time already run stays out of a WAV capture and a recording;
     ** a step back runs its replay with the sync skipped. */

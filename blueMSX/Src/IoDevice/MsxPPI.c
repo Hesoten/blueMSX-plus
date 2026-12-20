@@ -51,6 +51,9 @@
 
 static UInt8 getKeyState(int row);
 
+/* Set while a PPI that reads the keyboard exists. */
+static int keyboardRead;
+
 
 typedef struct {
     int    deviceHandle;
@@ -67,6 +70,8 @@ typedef struct {
 
 static void destroy(MsxPPI* ppi)
 {
+    keyboardRead = 0;
+
     ioPortUnregister(0xa8, ppi->i8255);
     ioPortUnregister(0xa9, ppi->i8255);
     ioPortUnregister(0xaa, ppi->i8255);
@@ -220,6 +225,7 @@ void msxPPICreate(int ignoreKeyboard)
                                  ppi);
     }
     else {
+        keyboardRead = 1;
         ppi->i8255 = i8255Create(NULL,  NULL,  writeA,
                                  peekB, readB, NULL,
                                  NULL,  NULL,  writeCLo,
@@ -297,6 +303,18 @@ static UInt8 getKeyState(int row)
 	
 	    return keyrow[row];
     }
+}
+
+int msxPPIKeyHeld(void)
+{
+    if (!keyboardRead) {
+        return 0;
+    }
+#define X(r,k7,k6,k5,k4,k3,k2,k1,k0) \
+    if ((UInt8)MSX_KEY_ROW(r,k7,k6,k5,k4,k3,k2,k1,k0) != 0xff) return 1;
+    MSX_KEY_MATRIX(X)
+#undef X
+    return 0;
 }
 
 #undef MSX_KEY_ROW
