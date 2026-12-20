@@ -290,6 +290,7 @@ int    boardGetIntUnitCount(UInt32 irq);
 UInt8* boardGetRamPage(int page);
 UInt32 boardGetRamSize();
 UInt32 boardGetVramSize();
+UInt32 boardGetVramTotalSize();
 
 int boardUseRom();
 int boardUseMegaRom();

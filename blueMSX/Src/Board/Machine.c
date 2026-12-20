@@ -287,7 +287,9 @@ static int readMachine(Machine* machine, const char* machineName, const char* fi
     else { iniFileClose(configIni); return 0; }
 
     iniFileGetString(configIni, "Video", "vram size", "none", buffer, 10000);
-    if (0 == strcmp(buffer, "16kB")) machine->video.vramSize = 16 * 1024;
+    /* A V9968 always has its 4MB, whatever the file says; vramSize holds one 256kB bank. */
+    if (machine->video.vdpVersion == VDP_V9968) machine->video.vramSize = 256 * 1024;
+    else if (0 == strcmp(buffer, "16kB")) machine->video.vramSize = 16 * 1024;
     else if (0 == strcmp(buffer, "64kB")) machine->video.vramSize = 64 * 1024;
     else if (0 == strcmp(buffer, "128kB")) machine->video.vramSize = 128 * 1024;
     else if (0 == strcmp(buffer, "192kB")) machine->video.vramSize = 192 * 1024;
@@ -544,7 +546,8 @@ void machineSave(Machine* machine)
     case VDP_V9968:     iniFileWriteString(configIni, "Video", "version", "V9968"); break;
     }
 
-    sprintf(buffer, "%dkB", machine->video.vramSize / 0x400);
+    if (machine->video.vdpVersion == VDP_V9968) strcpy(buffer, "4MB");
+    else sprintf(buffer, "%dkB", machine->video.vramSize / 0x400);
     iniFileWriteString(configIni, "Video", "vram size", buffer);
 
     // Write subslot info
@@ -897,7 +900,7 @@ void machineUpdate(Machine* machine)
         }
     }
     else if (machine->video.vdpVersion == VDP_V9968) {
-        /* The part carries its 256kB on the die. */
+        /* vramSize holds one of its sixteen 256kB banks. */
         machine->video.vramSize = 256 * 1024;
     }
     else if (machine->video.vdpVersion == VDP_V9958) {

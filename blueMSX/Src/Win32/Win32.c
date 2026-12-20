@@ -7809,7 +7809,7 @@ char* archFilenameGetOpenRom(Properties* properties, int cartSlot, RomType* romT
         (strcasestr(properties->emulation.machineName, "SVI-328")!=0)) {
         defaultDir = properties->cartridge.defDirSVI; }
 
-    sprintf(extensionList, "%s   (*.rom, *.ri, *.mx1, *.mx2, *.col, *.sms, *.sg, *.sc, *.zip)#*.rom; *.ri; *.mx1; *.mx2; *.col; *.sg; *.sc; *.zip#%s   (*.*)#*.*#", langFileRom(), langFileAll());
+    sprintf(extensionList, "%s   (*.rom, *.ri, *.mx1, *.mx2, *.col, *.sms, *.sg, *.sc, *.zip)#*.rom; *.ri; *.mx1; *.mx2; *.col; *.sms; *.sg; *.sc; *.zip#%s   (*.*)#*.*#", langFileRom(), langFileAll());
     replaceCharInString(extensionList, '#', 0);
 
     enterDialogShow();
