@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -33,5 +36,9 @@
 int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData, 
                                    int size, int slot, int sslot, int startPage, 
                                    UInt32 writeProtectMask, int flashSize, int hasPsg);
+
+/* The same Konami SCC style banks over a 2MB flash, with no SCC and no PSG. */
+int romMapperRbscFlashCreate(const char* filename, UInt8* romData,
+                             int size, int slot, int sslot, int startPage);
 
 #endif

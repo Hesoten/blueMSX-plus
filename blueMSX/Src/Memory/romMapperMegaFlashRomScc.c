@@ -57,6 +57,7 @@ typedef struct {
     int romMapper[4];
     int flashPage[4];
     int sccEnable;
+    int hasScc;
     SCC* scc;
     AY8910* ay8910;
     MapperBanks banks;
@@ -127,7 +128,8 @@ static void saveState(RomMapperMegaFlashRomScc* rm)
 
     saveStateClose(state);
 
-    sccSaveState(rm->scc);
+    if (rm->scc)
+        sccSaveState(rm->scc);
     if (rm->ay8910)
         ay8910SaveState(rm->ay8910);
     amdFlashSaveState(rm->flash);
@@ -144,11 +146,12 @@ static void loadState(RomMapperMegaFlashRomScc* rm)
         rm->romMapper[i] = saveStateGet(state, tag, 0);
     }
     
-    rm->sccEnable = saveStateGet(state, "sccEnable", 0);
+    rm->sccEnable = rm->hasScc && saveStateGet(state, "sccEnable", 0);
 
     saveStateClose(state);
 
-    sccLoadState(rm->scc);    
+    if (rm->scc)
+        sccLoadState(rm->scc);
     if (rm->ay8910)
         ay8910LoadState(rm->ay8910);
     amdFlashLoadState(rm->flash);
@@ -167,7 +170,8 @@ static void destroy(RomMapperMegaFlashRomScc* rm)
     debugDeviceUnregister(rm->debugHandle);
     if (rm->ay8910)
         ay8910Destroy(rm->ay8910);
-    sccDestroy(rm->scc);
+    if (rm->scc)
+        sccDestroy(rm->scc);
 
     ioPortUnregister(0x10, rm);
     ioPortUnregister(0x11, rm);
@@ -187,7 +191,8 @@ static void reset(RomMapperMegaFlashRomScc* rm)
         mapPage(rm, i, i);
     }
     mapperBanksSync(&rm->banks);
-    sccReset(rm->scc);
+    if (rm->scc)
+        sccReset(rm->scc);
     if (rm->ay8910)
         ay8910Reset(rm->ay8910);
 }
@@ -247,7 +252,7 @@ static void write(RomMapperMegaFlashRomScc* rm, UInt16 address, UInt8 value)
         return;
     }
 
-    if (bank == 2) {
+    if (bank == 2 && rm->hasScc) {
         int newEnable = (value & 0x3F) == 0x3F;
         change = rm->sccEnable != newEnable;
         rm->sccEnable = newEnable;
@@ -286,9 +291,9 @@ static void getDebugInfo(RomMapperMegaFlashRomScc* rm, DbgDevice* dbgDevice)
     dbgIoPortsAddPort(ioPorts, 2, 0x12, DBG_IO_READ,  peek(rm, 0x12));
 }
 
-int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData, 
-                                   int size, int slot, int sslot, int startPage, UInt32 writeProtectMask, 
-                                   int flashSize, int hasPsg) 
+static int create(const char* filename, UInt8* romData, int size, int slot, int sslot,
+                  int startPage, UInt32 writeProtectMask, int flashSize, int hasPsg,
+                  int hasScc, RomType romType)
 {
     DeviceCallbacks callbacks = { destroy, reset, saveState, loadState };
     DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
@@ -297,7 +302,7 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
 
     rm = calloc(1, sizeof(RomMapperMegaFlashRomScc));
 
-    rm->deviceHandle = deviceManagerRegister(hasPsg ? ROM_MEGAFLSHSCCPLUS : ROM_MEGAFLSHSCC, &callbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(romType, &callbacks, rm);
     rm->debugHandle = hasPsg ? debugDeviceRegister(DBGTYPE_AUDIO, "AY8910", &dbgCallbacks, rm) : -1;
     slotSetSegmentSize(slot, sslot, 0x2000);
     slotRegister(slot, sslot, startPage, 4, read, peek, write, destroy, rm);
@@ -313,14 +318,18 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
     rm->sslot = sslot;
     rm->romMask = flashSize / 0x2000 - 1;
     rm->startPage  = startPage;
-    rm->scc = sccCreate(boardGetMixer());
-    sccSetMode(rm->scc, SCC_REAL);
+    rm->hasScc = hasScc;
+    if (hasScc) {
+        rm->scc = sccCreate(boardGetMixer());
+        sccSetMode(rm->scc, SCC_REAL);
+    }
     rm->sccEnable = 0;
     if (hasPsg) {
         rm->ay8910 = ay8910Create(boardGetMixer(), AY8910_NONE, PSGTYPE_AY8910, 0, NULL);
     }
 
-    rm->flash = amdFlashCreate(AMD_TYPE_2, flashSize, 0x10000, writeProtectMask, romData, size, sramCreateFilenameWithSuffix(filename, "", ".sram"), AMDFLASH_PERSIST_FULL);
+    rm->flash = amdFlashCreate(romType == ROM_RBSCFLASH ? AMD_TYPE_6 : AMD_TYPE_2, flashSize, 0x10000, writeProtectMask, romData, size, sramCreateFilenameWithSuffix(filename, "", ".sram"),
+                               romType == ROM_RBSCFLASH ? AMDFLASH_PERSIST_OVERLAY : AMDFLASH_PERSIST_FULL);
 
     /* The flash the banks are cut from, not romData, the loaded image it may differ from. */
     slotSetStorage(slot, sslot, amdFlashGetPage(rm->flash, 0), flashSize, 0, SLOT_STORAGE_ROM);
@@ -337,4 +346,18 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
     }
 
     return 1;
+}
+
+int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData, 
+                                   int size, int slot, int sslot, int startPage, UInt32 writeProtectMask, 
+                                   int flashSize, int hasPsg) 
+{
+    return create(filename, romData, size, slot, sslot, startPage, writeProtectMask,
+                  flashSize, hasPsg, 1, hasPsg ? ROM_MEGAFLSHSCCPLUS : ROM_MEGAFLSHSCC);
+}
+
+int romMapperRbscFlashCreate(const char* filename, UInt8* romData,
+                             int size, int slot, int sslot, int startPage)
+{
+    return create(filename, romData, size, slot, sslot, startPage, 0, 0x200000, 0, 0, ROM_RBSCFLASH);
 }

@@ -123,6 +123,10 @@ static const RomTypeMapper mapperList[] = {
     { ROM_FLASHROMSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCCPLUS,       ROMCAT_FLASH         },
+    { ROM_RBSCFLASH,             ROMCAT_FLASH         },
+    { ROM_REPRO1,                ROMCAT_FLASH         },
+    { ROM_REPRO2,                ROMCAT_FLASH         },
+    { ROM_KONAMIUC,              ROMCAT_FLASH         },
 
     { ROM_FMPAC,                 ROMCAT_SOUND         },
     { ROM_FMPAK,                 ROMCAT_SOUND         },

@@ -94,6 +94,7 @@ struct AY8910 {
     Int16  voltEnvTable[32];
 
     MixerVoices* voices;        /* lent by the mixer; NULL leaves A/B/C alone */
+    Int32  outputGain;          /* 4096 is unity */
 
     Int32  buffer[AUDIO_STEREO_BUFFER_SIZE];
 };
@@ -278,6 +279,10 @@ static UInt32 ay8910ReadState(void* ref, SoundChipState* dst)
     psg->envStep   = ay8910->envStep;
     memcpy(psg->amplitude, ay8910->voltEnvTable, sizeof(psg->amplitude));
     dst->voiceFull = psg->amplitude[31] / 2.0f;
+    /* An output gain above unity raises the loudest a voice can reach. */
+    if (ay8910->outputGain > 4096) {
+        dst->voiceFull = dst->voiceFull * ay8910->outputGain / 4096.0f;
+    }
     psg->stereo    = ay8910->stereo != 0;
     psg->clock      = SOUND_MSX_TONE_CLOCK;
     psg->noise      = ay8910->noiseBefore;
@@ -324,6 +329,7 @@ AY8910* ay8910Create(Mixer* mixer, Ay8910Connector connector, PsgType type, Int3
 
     ay8910->mixer = mixer;
     ay8910->connector = connector;
+    ay8910->outputGain = 4096;
     ay8910->noise.shift = 1;
     ay8910->noise.bit = 1;
     ay8910->stereo = stereo;
@@ -625,6 +631,11 @@ static Int32* ay8910Sync(void* ref, UInt32 count)
             }
         }
 
+        if (ay8910->outputGain != 4096) {
+            for (channel = 0; channel < 3; channel++) {
+                sampleVolume[channel] = (Int32)(((Int64)sampleVolume[channel] * ay8910->outputGain) >> 12);
+            }
+        }
         if (voicesActive) {
             for (channel = 0; channel < 3; channel++) {
                 sampleVolume[channel] = (Int32)(((Int64)sampleVolume[channel] * voices->gain[channel]) >> 12);
@@ -681,4 +692,20 @@ static Int32* ay8910Sync(void* ref, UInt32 count)
     }
 
     return ay8910->buffer;
+}
+
+void ay8910SetDebugName(AY8910* ay8910, const char* name)
+{
+    DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, dbgWriteRegister, NULL };
+
+    debugDeviceUnregister(ay8910->debugHandle);
+    ay8910->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, name, &dbgCallbacks, ay8910);
+}
+
+void ay8910SetOutputGain(AY8910* ay8910, Int32 gain)
+{
+    if (ay8910->outputGain != gain) {
+        mixerSync(ay8910->mixer);
+        ay8910->outputGain = gain;
+    }
 }

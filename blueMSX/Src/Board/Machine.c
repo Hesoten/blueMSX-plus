@@ -93,6 +93,7 @@
 #include "romMapperPortMulticart.h"
 #include "romMapperZemina25.h"
 #include "romMapperSuperSwangi.h"
+#include "romMapperSccFlashCart.h"
 #include "romMapperPAC.h"
 #include "romMapperFMPAC.h"
 #include "romMapperFMPAK.h"
@@ -1848,6 +1849,16 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
 
         case ROM_SUPERSWANGI:
             success &= romMapperSuperSwangiCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_RBSCFLASH:
+            success &= romMapperRbscFlashCreate(romName, buf, size, slot, subslot, startPage);
+            break;
+
+        case ROM_REPRO1:
+        case ROM_REPRO2:
+        case ROM_KONAMIUC:
+            success &= romMapperSccFlashCartCreate(machine->slotInfo[i].romType, romName, buf, size, slot, subslot, startPage);
             break;
 
         case ROM_FMPAK:

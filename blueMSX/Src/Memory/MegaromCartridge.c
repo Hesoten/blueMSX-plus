@@ -72,6 +72,7 @@
 #include "romMapperPortMulticart.h"
 #include "romMapperZemina25.h"
 #include "romMapperSuperSwangi.h"
+#include "romMapperSccFlashCart.h"
 #include "romMapperKonamiSynth.h"
 #include "romMapperKonamiKeyboardMaster.h"
 #include "romMapperKonamiWordPro.h"
@@ -854,6 +855,16 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 
         case ROM_SUPERSWANGI:
             success &= romMapperSuperSwangiCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_RBSCFLASH:
+            success &= romMapperRbscFlashCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_REPRO1:
+        case ROM_REPRO2:
+        case ROM_KONAMIUC:
+            success &= romMapperSccFlashCartCreate(romType, romName, buf, size, slot, sslot, 2);
             break;
 
         case ROM_MSXAUDIO:

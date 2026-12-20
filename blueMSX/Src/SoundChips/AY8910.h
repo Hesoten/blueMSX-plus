@@ -56,6 +56,12 @@ UInt8 ay8910PeekData(AY8910* ay8910, UInt16 ioPort);
 UInt8 ay8910ReadData(AY8910* ay8910, UInt16 ioPort);
 void ay8910WriteData(AY8910* ay8910, UInt16 ioPort, UInt8 data);
 
+/* The name the debugger lists the chip under, for a machine with several. */
+void ay8910SetDebugName(AY8910* ay8910, const char* name);
+
+/* Scales what the chip sends to the mixer; 4096 is unity, the default. */
+void ay8910SetOutputGain(AY8910* ay8910, Int32 gain);
+
 /* Whether writing value to PSG register reg makes a channel audible; regs are
 ** the registers before the write. A level with tone and noise both off in R7
 ** is silent DC, and an R7 write that turns one on makes that level audible. */

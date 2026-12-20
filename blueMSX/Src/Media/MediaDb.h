@@ -233,6 +233,10 @@ enum  {
     ROM_RETROHARD31 = 199,           /* RetroHard MultiCart 31-in-1 */
     ROM_ZEMINA25    = 200,           /* Zemina 25-in-1 */
     ROM_SUPERSWANGI = 201,           /* Super Swangi */
+    ROM_RBSCFLASH   = 202,           /* RBSC 2MB flash with Konami SCC banks */
+    ROM_REPRO1      = 203,           /* Repro Cartridge V1 (8MB flash, SCC, PSG) */
+    ROM_REPRO2      = 204,           /* Repro Cartridge V2 (8MB flash, SCC, PSG) */
+    ROM_KONAMIUC    = 205,           /* Konami Ultimate Collection (8MB flash, SCC, DAC) */
     /* The Y8960 cartridge keeps the number that builds released outside
     ** this repository gave it, since their cartridge history and save
     ** states already store 207. */

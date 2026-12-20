@@ -165,6 +165,10 @@ RomType mediaDbStringToType(const char* romName)
     if (iequals(name, "RetroHardMultiCart31in1")) return ROM_RETROHARD31;
     if (iequals(name, "Zemina25in1"))      return ROM_ZEMINA25;
     if (iequals(name, "SuperSwangi"))      return ROM_SUPERSWANGI;
+    if (iequals(name, "RBSC_Flash_KonamiSCC")) return ROM_RBSCFLASH;
+    if (iequals(name, "ReproCartridgeV1")) return ROM_REPRO1;
+    if (iequals(name, "ReproCartridgeV2")) return ROM_REPRO2;
+    if (iequals(name, "KonamiUltimateCollection")) return ROM_KONAMIUC;
     if (iequals(name, "Wizardry"))         return ROM_ASCII8SRAM;
     if (iequals(name, "GameMaster2"))      return ROM_GAMEMASTER2;
     if (iequals(name, "SuperLodeRunner"))  return ROM_LODERUNNER;
@@ -729,6 +733,10 @@ extern "C" const char* romTypeToString(RomType romType)
     case ROM_RETROHARD31: return "RetroHard 31-in-1";
     case ROM_ZEMINA25:    return "Zemina 25-in-1";
     case ROM_SUPERSWANGI: return "Super Swangi";
+    case ROM_RBSCFLASH:   return "RBSC Flash Konami SCC";
+    case ROM_REPRO1:      return "Repro Cartridge V1";
+    case ROM_REPRO2:      return "Repro Cartridge V2";
+    case ROM_KONAMIUC:    return "Konami Ultimate Collection";
     case ROM_DUMAS:       return langRomTypeDumas();
     case ROM_NOWIND:      return langRomTypeNoWind();
     case ROM_KONAMI4:     return langRomTypeKonami();
@@ -934,6 +942,10 @@ extern "C" const char* romTypeToShortString(RomType romType)
     case ROM_RETROHARD31: return "RETROHARD31";
     case ROM_ZEMINA25:    return "ZEMINA25";
     case ROM_SUPERSWANGI: return "SUPERSWANGI";
+    case ROM_RBSCFLASH:   return "RBSCFLASH";
+    case ROM_REPRO1:      return "REPRO1";
+    case ROM_REPRO2:      return "REPRO2";
+    case ROM_KONAMIUC:    return "KONAMIUC";
     case ROM_DUMAS:       return "DUMAS";
     case ROM_NOWIND:      return "NOWIND";
     case ROM_KONAMI4:     return "KONAMI";
@@ -1199,6 +1211,10 @@ int romTypeIsMegaRom(RomType romType) {
     case ROM_RETROHARD31: return 1;
     case ROM_ZEMINA25:    return 1;
     case ROM_SUPERSWANGI: return 1;
+    case ROM_RBSCFLASH:   return 1;
+    case ROM_REPRO1:      return 1;
+    case ROM_REPRO2:      return 1;
+    case ROM_KONAMIUC:    return 1;
     case ROM_KONAMI4NF:   return 1;
     case ROM_ASCII16NF:   return 1;
     case ROM_HOLYQURAN:   return 1;

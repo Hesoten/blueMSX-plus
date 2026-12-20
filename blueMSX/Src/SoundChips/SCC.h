@@ -63,6 +63,9 @@ void sccWrite(SCC* scc, UInt8 address, UInt8 value);
 
 /* Channel 0-4's gain on each side of a stereo SCC; 4096 is unity. */
 void sccSetPanGain(SCC* scc, int channel, Int32 left, Int32 right);
+
+/* Scales every channel of the SCC; 4096 is unity, the default. */
+void sccSetOutputGain(SCC* scc, Int32 gain);
 /* count left/right pairs from a stereo SCC. */
 Int32* sccSyncStereo(SCC* scc, UInt32 count);
 /* Owner of a stereo SCC, after registering it: lend channels 1-5 to the

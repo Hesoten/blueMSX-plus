@@ -1024,6 +1024,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperSmxWifi.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperRType.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperS1990.c" />
+    <ClCompile Include="..\..\Src\Memory\romMapperSccFlashCart.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSCCplus.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSegaBasic.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperSf7000Ipl.c" />
@@ -1543,6 +1544,7 @@
     <ClInclude Include="..\..\Src\Memory\romMapperSmxWifi.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperRType.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperS1990.h" />
+    <ClInclude Include="..\..\Src\Memory\romMapperSccFlashCart.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSCCplus.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSegaBasic.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSf7000Ipl.h" />

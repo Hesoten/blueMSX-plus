@@ -845,6 +845,10 @@ static void endEditControls(HWND hDlg)
     case ROM_MSXWRITE:
     case ROM_MATRACOMP:
     case ROM_SUPERSWANGI:
+    case ROM_RBSCFLASH:
+    case ROM_REPRO1:
+    case ROM_REPRO2:
+    case ROM_KONAMIUC:
     case ROM_HOLYQURAN:
     case ROM_SONYHBIV1:
     case ROM_PLAYBALL:
@@ -1377,6 +1381,10 @@ static void setEditControls(HWND hDlg)
     case ROM_MSXWRITE:
     case ROM_MATRACOMP:
     case ROM_SUPERSWANGI:
+    case ROM_RBSCFLASH:
+    case ROM_REPRO1:
+    case ROM_REPRO2:
+    case ROM_KONAMIUC:
     case ROM_HOLYQURAN:
     case ROM_SONYHBIV1:
     case ROM_PLAYBALL:
@@ -1618,6 +1626,10 @@ static RomType romTypeList[] = {
     ROM_GENERIC16KB,
     ROM_MSXWRITE,
     ROM_SUPERSWANGI,
+    ROM_RBSCFLASH,
+    ROM_REPRO1,
+    ROM_REPRO2,
+    ROM_KONAMIUC,
     ROM_KOREAN80,
     ROM_KOREAN90,
     ROM_KOREAN126,
