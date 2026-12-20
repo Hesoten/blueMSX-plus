@@ -61,11 +61,13 @@
 #define Y8960_ENABLE2_OPL2  0x01
 #define Y8960_ENABLE2_SSGS  0x02
 #define Y8960_ENABLE2_OPM   0x04
+#define Y8960_ENABLE2_OPL2_2ND 0x10 /* the OPL2 on C2h-C3h, not C0h-C1h */
 #define Y8960_ENABLE2_TIMER 0x80
 /* The cartridge keeps only these bits, so only these come back on a read of
 ** 7FFFh, and the others read as 0. */
 #define Y8960_ENABLE2_READ  (Y8960_ENABLE2_OPL2 | Y8960_ENABLE2_SSGS | \
-                             Y8960_ENABLE2_OPM  | Y8960_ENABLE2_TIMER)
+                             Y8960_ENABLE2_OPM  | Y8960_ENABLE2_OPL2_2ND | \
+                             Y8960_ENABLE2_TIMER)
 
 typedef struct {
     int    deviceHandle;
@@ -124,14 +126,19 @@ int y8960IoEnabled(Y8960IoBlock block)
 
     /* The enablers live in the memory mapped window, which belongs to the
     ** SCC block. Without it there is no way to reach them, and the blocks
-    ** answer rather than stay shut for good. */
+    ** answer rather than stay shut for good, the OPL2 on its usual ports. */
     if (rm == NULL) {
-        return 1;
+        return block != Y8960_IO_OPL2_2ND;
     }
 
     switch (block) {
     case Y8960_IO_OPLL:  return (rm->ioEnable1 & Y8960_ENABLE1_OPLL)  != 0;
-    case Y8960_IO_OPL2:  return (rm->ioEnable2 & Y8960_ENABLE2_OPL2)  != 0;
+    case Y8960_IO_OPL2:
+        return (rm->ioEnable2 & (Y8960_ENABLE2_OPL2 | Y8960_ENABLE2_OPL2_2ND)) ==
+               Y8960_ENABLE2_OPL2;
+    case Y8960_IO_OPL2_2ND:
+        return (rm->ioEnable2 & (Y8960_ENABLE2_OPL2 | Y8960_ENABLE2_OPL2_2ND)) ==
+               (Y8960_ENABLE2_OPL2 | Y8960_ENABLE2_OPL2_2ND);
     case Y8960_IO_SSGS:  return (rm->ioEnable2 & Y8960_ENABLE2_SSGS)  != 0;
     case Y8960_IO_OPM:   return (rm->ioEnable2 & Y8960_ENABLE2_OPM)   != 0;
     case Y8960_IO_TIMER: return (rm->ioEnable2 & Y8960_ENABLE2_TIMER) != 0;

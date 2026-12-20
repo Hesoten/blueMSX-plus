@@ -37,7 +37,8 @@
 ** the enabler bits are gathered at the top of romMapperY8960Scc.c. */
 typedef enum {
     Y8960_IO_OPLL,      /* 7CH-7DH, enabler 1 bit 0 */
-    Y8960_IO_OPL2,      /* C0H-C1H, enabler 2 bit 0 */
+    Y8960_IO_OPL2,      /* C0H-C1H, enabler 2 bit 0, with bit 4 at 0 */
+    Y8960_IO_OPL2_2ND,  /* C2H-C3H, enabler 2 bit 0, with bit 4 at 1 */
     Y8960_IO_SSGS,      /* A0H-A2H, enabler 2 bit 1 */
     Y8960_IO_OPM,       /* 7EH-7FH, enabler 2 bit 2 */
     Y8960_IO_TIMER     /* B0H-B3H, enabler 2 bit 7 */
