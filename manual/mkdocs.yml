@@ -55,6 +55,10 @@ theme:
 hooks:
   - hooks/manual_version.py
   - hooks/image_size.py
+  - hooks/anchor_ids.py
+
+extra_javascript:
+  - javascripts/lang-switch.js
 
 extra_css:
   - stylesheets/extra.css
@@ -112,14 +116,15 @@ plugins:
             Y8960: Y8960
             設定リファレンス: Settings
             設定の概要: Settings Overview
-            ビデオ: Video
-            エフェクト: Effects
-            サウンド: Sound
-            入力: Input
-            エミュレーション: Emulation
-            ポート: Ports
-            ファイル: Files
-            その他: Miscellaneous
+            ビデオ: Video Settings
+            エフェクト: Effects Settings
+            サウンド: Sound Settings
+            入力: Input Settings
+            エミュレーション: Emulation Settings
+            ポート: Port Settings
+            ファイル: File Settings
+            MIDI: MIDI Settings
+            その他: Miscellaneous Settings
             機能別ガイド: Feature Guides
             ミキサーとオーディオビューア: Mixer & Audio Viewer
             録画・録音: Recording
