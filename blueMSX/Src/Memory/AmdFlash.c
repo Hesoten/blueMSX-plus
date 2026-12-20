@@ -66,6 +66,7 @@ struct AmdFlash
     int    cmdIdx;
     UInt32 writeProtectMask;
     int    fastCommands;        /* M29W640-family 0x56 quad program enabled */
+    int    cfiExitOnFF;         /* FF also ends CFI, besides the reset command */
     char   sramFilename[512];
     char   flashFilename[520];
     int    persistMode;         /* PM_* below */
@@ -115,6 +116,19 @@ static int isProtected(AmdFlash* rm, UInt32 address)
     return sector < 32 && ((rm->writeProtectMask >> sector) & 1);
 }
 
+/* M29W128 takes only reset and CFI query in autoselect. */
+static int ignoresCommandsInAutoselect(AmdFlash* rm)
+{
+    return rm->amdType == AMD_TYPE_3;
+}
+
+/* A program or erase ends in read mode, also when it was given in autoselect. */
+static int finishInReadMode(AmdFlash* rm)
+{
+    rm->state = ST_IDLE;
+    return 0;
+}
+
 static int checkCommandEraseSector(AmdFlash* rm)
 {
     if (rm->cmdIdx > 0 && (cmdAddrBits(rm, rm->cmd[0].address) != rm->cmdAddr1 || rm->cmd[0].value != 0xaa)) return 0;
@@ -131,7 +145,7 @@ static int checkCommandEraseSector(AmdFlash* rm)
         memset(rm->romData + base, 0xff, rm->sectorSize);
         markWritten(rm, base, rm->sectorSize);
     }
-    return 0;
+    return finishInReadMode(rm);
 }
 
 static int checkCommandEraseChip(AmdFlash* rm) 
@@ -154,7 +168,7 @@ static int checkCommandEraseChip(AmdFlash* rm)
             }
         }
     }
-    return 0;
+    return finishInReadMode(rm);
 }
 
 static int checkCommandProgram(AmdFlash* rm) 
@@ -170,7 +184,7 @@ static int checkCommandProgram(AmdFlash* rm)
         rm->romData[a] &= rm->cmd[3].value;
         markWritten(rm, a, 1);
     }
-    return 0;
+    return finishInReadMode(rm);
 }
 
 /* Quadruple-Byte fast Program: 0x56 at the first command address, no unlock,
@@ -192,7 +206,7 @@ static int checkCommandQuadrupleByteProgram(AmdFlash* rm)
             }
         }
     }
-    return 0;
+    return finishInReadMode(rm);
 }
 
 static int checkCommandManifacturer(AmdFlash* rm) 
@@ -201,11 +215,9 @@ static int checkCommandManifacturer(AmdFlash* rm)
     if (rm->cmdIdx > 1 && (cmdAddrBits(rm, rm->cmd[1].address) != rm->cmdAddr2 || rm->cmd[1].value != 0x55)) return 0;
     if (rm->cmdIdx > 2 && (cmdAddrBits(rm, rm->cmd[2].address) != rm->cmdAddr1 || rm->cmd[2].value != 0x90)) return 0;
 
-    if (rm->cmdIdx == 3) {
-        rm->state = ST_IDENT;
-    }
-    if (rm->cmdIdx < 4) return 1;
+    if (rm->cmdIdx < 3) return 1;
 
+    rm->state = ST_IDENT;
     return 0;
 }
 
@@ -217,8 +229,6 @@ static int checkCommandCfi(AmdFlash* rm)
     if (rm->isX8X16 && rm->cmdIdx == 1 && rm->cmd[0].value == 0x98 &&
         (cmdAddrBits(rm, rm->cmd[0].address) & 0xFF) == 0x55) {
         rm->state = ST_CFI;
-        rm->cmdIdx = 0;
-        return 1;
     }
     return 0;
 }
@@ -271,13 +281,13 @@ static int checkCommandBufferProgram(AmdFlash* rm)
             markWritten(rm, addr, 1);
         }
     }
-    return 0;
+    return finishInReadMode(rm);
 }
 
-UInt8 amdFlashRead(AmdFlash* rm, UInt32 address)
+/* What a read at address answers, with no change to the command state. */
+static UInt8 readValue(AmdFlash* rm, UInt32 address)
 {
     if (rm->state == ST_IDENT || rm->state == ST_CFI) {
-        rm->cmdIdx = 0;
         /* M29W128 autoselect in x8 mode: even/odd byte pairs return the
         ** word's low byte (20 20 7E 7E ... 21 21 01 01).  In CFI mode the
         ** IDs fill the first 20h bytes, the CFI structure follows. */
@@ -372,8 +382,42 @@ UInt8 amdFlashRead(AmdFlash* rm, UInt32 address)
     return rm->romData[address];
 }
 
+UInt8 amdFlashRead(AmdFlash* rm, UInt32 address)
+{
+    return readValue(rm, address);
+}
+
+UInt8 amdFlashPeek(AmdFlash* rm, UInt32 address)
+{
+    return readValue(rm, address);
+}
+
 void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value)
 {
+    /* CFI ends only with the reset command (also with FF on some chips); other
+    ** writes, bank switches included, are ignored. */
+    if (rm->state == ST_CFI) {
+        if (value == 0xf0 || (value == 0xff && rm->cfiExitOnFF)) {
+            rm->state = ST_IDLE;
+        }
+        rm->cmdIdx = 0;
+        return;
+    }
+
+    if (rm->state == ST_IDENT && ignoresCommandsInAutoselect(rm)) {
+        if (value == 0xf0) {
+            rm->state = ST_IDLE;
+        }
+        else {
+            rm->cmd[0].address = address;
+            rm->cmd[0].value   = value;
+            rm->cmdIdx = 1;
+            checkCommandCfi(rm);
+        }
+        rm->cmdIdx = 0;
+        return;
+    }
+
     if (rm->cmdIdx < sizeof(rm->cmd) / sizeof(rm->cmd[0])) {
         int stateValid = 0;
 
@@ -388,8 +432,12 @@ void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value)
         stateValid |= checkCommandCfi(rm);
         stateValid |= checkCommandBufferProgram(rm);
 
+        /* A finished or broken command holds nothing. Autoselect ends with an F0 that
+        ** no command takes; other writes, bank switches included, leave it as it is. */
         if (!stateValid) {
-            rm->state = ST_IDLE;
+            if (rm->state == ST_IDENT && value == 0xf0) {
+                rm->state = ST_IDLE;
+            }
             rm->cmdIdx = 0;
         }
     }
@@ -412,6 +460,11 @@ const char* amdFlashPersistFile(AmdFlash* rm)
         return NULL;
     }
     return rm->persistMode == PM_OVERLAY ? rm->flashFilename : rm->sramFilename;
+}
+
+void amdFlashSetCfiExitOnFF(AmdFlash* rm, int exits)
+{
+    rm->cfiExitOnFF = exits;
 }
 
 void amdFlashEnableFastCommands(AmdFlash* rm)
@@ -461,6 +514,9 @@ void amdFlashLoadState(AmdFlash* rm)
     /* Older save states have no "state" field; ST_IDLE (0) matches the
     ** behavior they were saved with. */
     rm->state = saveStateGet(state, "state", ST_IDLE);
+    if (rm->state == ST_CFI) {
+        rm->cmdIdx = 0;
+    }
 
     saveStateClose(state);
 }
@@ -650,6 +706,7 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 
     rm->writeProtectMask = writeProtectMask;
     rm->amdType = type;
+    rm->cfiExitOnFF = 1;
 
     if (type == AMD_TYPE_1) {
         rm->cmdAddr1 = 0xaaa;

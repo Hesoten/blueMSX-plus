@@ -406,10 +406,7 @@ static UInt8 peek(RomMapperYamanooto* rm, UInt16 address)
     if (rm->configReg & ROMDIS) {
         return 0xFF;
     }
-    {
-        UInt8* p = amdFlashGetPage(rm->flash, msxAddrToFlashAddr(rm, msxAddr));
-        return *p;
-    }
+    return amdFlashPeek(rm->flash, msxAddrToFlashAddr(rm, msxAddr));
 }
 
 static void write(RomMapperYamanooto* rm, UInt16 address, UInt8 value)
@@ -540,6 +537,8 @@ int romMapperYamanootoCreate(const char* filename, UInt8* romData,
                                0, romData, size,
                                sramCreateFilenameWithSuffix(filename, "", ".sram"),
                                AMDFLASH_PERSIST_OVERLAY);
+    /* An S29GL064N: FF does not end CFI. */
+    amdFlashSetCfiExitOnFF(rm->flash, 0);
 
     /* The flash the banks are cut from, not the loaded image it may differ from. */
     slotSetStorage(slot, sslot, amdFlashGetPage(rm->flash, 0), YAMANOOTO_FLASH_SIZE,

@@ -136,7 +136,7 @@ static UInt8 read(RomMapperRookieDrive* rm, UInt16 address)
 
 static UInt8 peek(RomMapperRookieDrive* rm, UInt16 address)
 {
-    return *amdFlashGetPage(rm->flash, flashAddress(rm, address));
+    return amdFlashPeek(rm->flash, flashAddress(rm, address));
 }
 
 static void write(RomMapperRookieDrive* rm, UInt16 address, UInt8 value)

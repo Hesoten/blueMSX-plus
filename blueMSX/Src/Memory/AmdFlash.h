@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -60,12 +63,17 @@ void amdFlashDestroy(AmdFlash* rm);
 ** treating a data value of 0x56 as a command corrupts the flash contents. */
 void amdFlashEnableFastCommands(AmdFlash* rm);
 
+/* Whether FF ends CFI, for a chip its type does not tell. */
+void amdFlashSetCfiExitOnFF(AmdFlash* rm, int exits);
+
 int amdFlashCmdInProgress(AmdFlash* rm);
 
 /* The file that keeps what the MSX writes to the flash, or NULL when nothing is kept. */
 const char* amdFlashPersistFile(AmdFlash* rm);
 
 UInt8 amdFlashRead(AmdFlash* rm, UInt32 address);
+/* As amdFlashRead, for a debugger: a command in progress stays as it was. */
+UInt8 amdFlashPeek(AmdFlash* rm, UInt32 address);
 void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value);
 UInt8* amdFlashGetPage(AmdFlash* rm, UInt32 address);
 void amdFlashReset(AmdFlash* rm);

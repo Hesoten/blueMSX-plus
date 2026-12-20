@@ -189,7 +189,7 @@ static UInt8 peek(RomMapperMegaFlashRomScc* rm, UInt16 address)
     }
 
     if (rm->flashPage[bank] >= 0) {
-        return amdFlashRead(rm->flash, (address & 0x1fff) + 0x2000 * rm->flashPage[bank]);
+        return amdFlashPeek(rm->flash, (address & 0x1fff) + 0x2000 * rm->flashPage[bank]);
     }
 
     return rm->romData[rm->romMapper[2] * 0x2000 + (address & 0x1fff)];

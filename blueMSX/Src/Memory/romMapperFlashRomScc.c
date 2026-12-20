@@ -208,8 +208,7 @@ static UInt8 peek(RomMapperFlashRomScc* rm, UInt16 address)
     if (isSCCAccess(rm, msxAddr)) {
         return sccPeek(rm->scc, (UInt8)(msxAddr & 0xFF));
     }
-    /* amdFlashGetPage has no side effects on the flash command state. */
-    return *amdFlashGetPage(rm->flash, msxAddrToFlashAddr(rm, msxAddr));
+    return amdFlashPeek(rm->flash, msxAddrToFlashAddr(rm, msxAddr));
 }
 
 static void write(RomMapperFlashRomScc* rm, UInt16 address, UInt8 value)

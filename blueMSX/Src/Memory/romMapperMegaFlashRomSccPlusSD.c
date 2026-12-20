@@ -162,11 +162,9 @@ static void writeToFlash(RomMapperMfrSccSd* rm, UInt32 flashAddr, UInt8 value)
     }
 }
 
-/* amdFlashRead drops the command buffer while the chip answers in ident
-** or CFI mode, so observers take the stored image instead. */
 static UInt8 peekFlash(RomMapperMfrSccSd* rm, UInt32 flashAddr)
 {
-    return (flashAddr != 0xFFFFFFFFu) ? *amdFlashGetPage(rm->flash, flashAddr) : 0xFF;
+    return (flashAddr != 0xFFFFFFFFu) ? amdFlashPeek(rm->flash, flashAddr) : 0xFF;
 }
 
 
