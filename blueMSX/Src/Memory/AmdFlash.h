@@ -78,6 +78,8 @@ UInt8 amdFlashRead(AmdFlash* rm, UInt32 address);
 UInt8 amdFlashPeek(AmdFlash* rm, UInt32 address);
 void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value);
 UInt8* amdFlashGetPage(AmdFlash* rm, UInt32 address);
+/* Whether the sector holding address ignores erase and program. */
+int amdFlashIsProtected(AmdFlash* rm, UInt32 address);
 void amdFlashReset(AmdFlash* rm);
 void amdFlashSaveState(AmdFlash* rm);
 void amdFlashLoadState(AmdFlash* rm);

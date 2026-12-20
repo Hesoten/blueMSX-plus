@@ -39,8 +39,10 @@
 #include "SCC.h"
 #include "Board.h"
 #include "SaveState.h"
+#include "MapperDebugBanks.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 
 typedef struct {
@@ -57,6 +59,7 @@ typedef struct {
     int sccEnable;
     SCC* scc;
     AY8910* ay8910;
+    MapperBanks banks;
 } RomMapperMegaFlashRomScc;
 
 static void mapPage(RomMapperMegaFlashRomScc* rm, int bank, int page)
@@ -82,6 +85,32 @@ static void mapPage(RomMapperMegaFlashRomScc* rm, int bank, int page)
     slotSetBankSegment(rm->slot, rm->sslot, rm->startPage + bank,
                        rm->flashPage[bank] >= 0 ? rm->flashPage[bank] : -1);
 }
+
+static int getBank(void* ref, int reg)
+{
+    return ((RomMapperMegaFlashRomScc*)ref)->romMapper[reg];
+}
+
+static void setBank(void* ref, int reg, int segment)
+{
+    mapPage((RomMapperMegaFlashRomScc*)ref, reg, segment);
+}
+
+/* Every write to 4000-BFFF also reaches the flash. */
+static const char* switchNote(void* ref, int reg)
+{
+    static char note[800];
+    RomMapperMegaFlashRomScc* rm = (RomMapperMegaFlashRomScc*)ref;
+
+    snprintf(note, sizeof(note), "%s%s", reg == 2 && rm->sccEnable ?
+             "9800-9FFF still answers with the SCC registers; " : "",
+             amdFlashIsProtected(rm->flash, rm->romMapper[reg] * 0x2000) ?
+             "the flash sector of that segment is write protected" :
+             mapperBanksFlashNote(&rm->banks, reg, amdFlashPersistFile(rm->flash)));
+    return note;
+}
+
+static const MapperBanksType bankType = { 4, 1, 256, 0, getBank, setBank, NULL, switchNote };
 
 static void saveState(RomMapperMegaFlashRomScc* rm)
 {
@@ -127,6 +156,7 @@ static void loadState(RomMapperMegaFlashRomScc* rm)
     for (i = 0; i < 4; i++) {   
         mapPage(rm, i, rm->romMapper[i]);
     }    
+    mapperBanksSync(&rm->banks);
 }
 
 static void destroy(RomMapperMegaFlashRomScc* rm)
@@ -156,6 +186,7 @@ static void reset(RomMapperMegaFlashRomScc* rm)
     for (i = 0; i < 4; i++) {
         mapPage(rm, i, i);
     }
+    mapperBanksSync(&rm->banks);
     sccReset(rm->scc);
     if (rm->ay8910)
         ay8910Reset(rm->ay8910);
@@ -226,6 +257,7 @@ static void write(RomMapperMegaFlashRomScc* rm, UInt16 address, UInt8 value)
     if (rm->romMapper[bank] != value || change) {
         mapPage(rm, bank, value);
     }
+    mapperBanksProgramWrote(&rm->banks, bank);
 }
 
 static UInt8 ioRead(RomMapperMegaFlashRomScc* rm, UInt16 ioPort)
@@ -296,6 +328,7 @@ int romMapperMegaFlashRomSccCreate(const char* filename, UInt8* romData,
     for (i = 0; i < 4; i++) {
         mapPage(rm, i, i);
     }
+    mapperBanksInit(&rm->banks, &bankType, rm, slot, sslot, startPage);
     
     if (hasPsg) {
         ioPortRegister(0x10, NULL, ioWrite, rm);

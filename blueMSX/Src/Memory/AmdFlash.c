@@ -477,6 +477,11 @@ void amdFlashWrite(AmdFlash* rm, UInt32 address, UInt8 value)
     }
 }
 
+int amdFlashIsProtected(AmdFlash* rm, UInt32 address)
+{
+    return isProtected(rm, address);
+}
+
 UInt8* amdFlashGetPage(AmdFlash* rm, UInt32 address)
 {
     address &= rm->flashSize - 1;
