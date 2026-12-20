@@ -36,6 +36,38 @@
 
 namespace parts {
 
+/* A square in front of another, its inside a checkerboard and its edge dashed, so the one
+** behind shows through; em is the icon font's size, so it matches the glyphs beside it. */
+static void drawSeeThrough(ImDrawList* dl, ImVec2 c, float em, ImU32 col)
+{
+    float u = em / 16, t =fmaxf(1.0f, u), s = floorf(9 * u), o = floorf(5 * u);
+    ImVec2 b0(floorf(c.x - 7 * u), floorf(c.y - 7 * u)), b1(b0.x + s, b0.y + s);
+    ImVec2 f0(b0.x + o, b0.y + o), f1(f0.x + s, f0.y + s);
+    float cell = fmaxf(2.0f, floorf(2 * u)), dash = fmaxf(2.0f, roundf(2 * u));
+    ImU32 dim = (col & ~IM_COL32_A_MASK) | ((((col >> IM_COL32_A_SHIFT) & 0xff) * 115 / 255) << IM_COL32_A_SHIFT);
+    for (int j = 0; f0.y + j * cell < f1.y; j++) {
+        for (int i = (j & 1); f0.x + i * cell < f1.x; i += 2) {
+            ImVec2 a(f0.x + i * cell, f0.y + j * cell);
+            dl->AddRectFilled(a, ImVec2(fminf(a.x + cell, f1.x), fminf(a.y + cell, f1.y)), dim);
+        }
+    }
+    float h = t / 2;
+    dl->AddRect(ImVec2(b0.x + h, b0.y + h), ImVec2(b1.x - h, b1.y - h), col, 2 * u, t);
+    for (float d = 0; d < s; d += 2 * dash) {
+        float e = fminf(d + dash, s);
+        dl->AddRectFilled(ImVec2(f0.x + d, f0.y), ImVec2(f0.x + e, f0.y + t), col);
+        dl->AddRectFilled(ImVec2(f0.x + d, f1.y - t), ImVec2(f0.x + e, f1.y), col);
+        dl->AddRectFilled(ImVec2(f0.x, f0.y + d), ImVec2(f0.x + t, f0.y + e), col);
+        dl->AddRectFilled(ImVec2(f1.x - t, f0.y + d), ImVec2(f1.x, f0.y + e), col);
+    }
+}
+
+void barClearToggle(const char* id, const char* tip, bool* on)
+{
+    ui::CommandBarItem(ui::Px(28), ui::Px(24));
+    if (ui::DrawnIconButton(id, drawSeeThrough, tip, *on)) *on = !*on;
+}
+
 void barToggle(const char* id, const char* glyph, const char* label, const char* tip, bool* on)
 {
     ui::CommandBarItem(ui::IconButtonWidth(glyph, label), ui::Px(24));

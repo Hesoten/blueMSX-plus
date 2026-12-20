@@ -800,11 +800,15 @@ private:
             outCv.lineRows = half ? 2 : 1;
         }
         ui::BeginCommandBar("bar");
-        if (pattern || cursors) spriteToggles(cursors);
+        if (pattern || cursors) {
+            spriteToggles(cursors);
+            ui::CommandBarSeparator();
+        }
+        ysToggle();
         ui::GridToggle(outCv);
-        zoomGroup(outCv, true);
+        zoomGroup(outCv);
         ui::EndCommandBar();
-        outCv.checker = outCv.checker || layer == SL_ONLY;
+        outCv.checker = ysClear || layer == SL_ONLY;
 
         /* Without a new picture the last one stays, dimmed. */
         if (o != NULL) {
@@ -876,12 +880,17 @@ private:
                        (rgb >> 16) & 0xff, (c & 0x8000) ? ts(TS_V9_OUT_YS) : "");
     }
 
-    /* The zoom at the bar's right end; with ys, YS dots transparent in its menu. */
-    void zoomGroup(ui::CanvasState& cv, bool ys)
+    /* The zoom at the bar's right end. */
+    void zoomGroup(ui::CanvasState& cv)
     {
         ui::CommandBarRight(ui::ZoomControlsWidth());
-        ui::ZoomControls("zoom", cv, ys ? &ysClear : NULL, ts(TS_YS_TRANSPARENT));
-        cv.checker = ys && ysClear;
+        ui::ZoomControls("zoom", cv);
+    }
+
+    /* [YS dots transparent] on the Screen and Bitmap tabs, before the grid. */
+    void ysToggle()
+    {
+        barClearToggle("##ys", ts(TS_YS_TRANSPARENT), &ysClear);
     }
 
     /* ---- Pieces: the image space cut into screen-high pieces ---- */
@@ -1223,10 +1232,12 @@ private:
         dotAspect(s, &bitmapCv.aspectX, &bitmapCv.aspectY);
         bitmapCv.lineRows = lineRows(s);
         ui::BeginCommandBar("bar");
-        ui::GridToggle(bitmapCv);
         /* The image decodes YS too, so its option is here as well as on the Screen. */
-        zoomGroup(bitmapCv, true);
+        ysToggle();
+        ui::GridToggle(bitmapCv);
+        zoomGroup(bitmapCv);
         ui::EndCommandBar();
+        bitmapCv.checker = ysClear;
         int iw = imageWidth(s), rows = imageRows(s), bpp = bitsPerDot(s);
         ovState = s;
         /* The shown area as on the Pages; the Screen tab's copy is not kept up to date here. */
@@ -1258,10 +1269,16 @@ private:
 
     /* ---- Patterns: a layer's name table and pattern generator ---- */
 
-    /* Colour 0 of layer A lets layer B through where A is in front; else it is the backdrop unless asked to be clear. */
+    /* Colour 0 of layer A lets layer B through where A is in front, so it is always clear. */
+    bool patClear0Forced(const V9990DebugState* s) const
+    {
+        return s->mode == V9990_MODE_P1 && patShown == 0;
+    }
+
+    /* Colour 0 clear on layer A, else when asked; otherwise it is the backdrop. */
     bool patClear0(const V9990DebugState* s) const
     {
-        return transparent0 || (s->mode == V9990_MODE_P1 && patShown == 0);
+        return transparent0 || patClear0Forced(s);
     }
 
     /* The layer's dots and its generator's used rows, read again when VRAM or the layer changed. */
@@ -1498,9 +1515,15 @@ private:
             ui::CommandBarSeparator();
         }
         barToggle("##patnum", UI_ICON_NUMBERS, ts(TS_PAT_NUMBERS), ts(TS_V9_PAT_NUMBERS_TIP), &patNumbers);
+        /* On and unavailable while colour 0 is always clear. */
+        bool forced = patClear0Forced(s), clear0 = forced || transparent0;
+        ImGui::BeginDisabled(forced);
+        barClearToggle("##colour0", ts(forced ? TS_V9_COLOUR0_LAYER_A_TIP : TS_COLOUR0_TRANSPARENT), &clear0);
+        ImGui::EndDisabled();
+        if (!forced) transparent0 = clear0;
         ui::GridToggle(patCv);
         ui::CommandBarRight(ui::ZoomControlsWidth());
-        ui::ZoomControls("zoom", patCv, &transparent0, ts(TS_COLOUR0_TRANSPARENT));
+        ui::ZoomControls("zoom", patCv);
         ui::EndCommandBar();
         ovState = s;
         unsigned ver;
@@ -2628,7 +2651,7 @@ private:
         ui::CommandBarItem(ui::IconButtonWidth(UI_ICON_TABLES, ts(TS_CARD_TABLES)), ui::Px(24));
         if (ui::IconButton("##tint", UI_ICON_TABLES, ts(TS_CARD_TABLES), ts(TS_VRAM_TABLES_TIP), vramTint)) vramTint = !vramTint;
         ui::GridToggle(vramCv);
-        zoomGroup(vramCv, false);
+        zoomGroup(vramCv);
         ui::EndCommandBar();
         ovState = s;
         char key[64];

@@ -2896,12 +2896,17 @@ private:
         ImGui::PopStyleColor();
     }
 
-    /* The zoom at the bar's right end; with colour0, Colour 0 transparent in its menu. */
-    void zoomGroup(ui::CanvasState& cv, bool colour0)
+    /* The zoom at the bar's right end. */
+    void zoomGroup(ui::CanvasState& cv)
     {
         ui::CommandBarRight(ui::ZoomControlsWidth());
-        ui::ZoomControls("zoom", cv, colour0 ? &transparent0 : NULL, ts(TS_COLOUR0_TRANSPARENT));
-        if (colour0) cv.checker = transparent0;
+        ui::ZoomControls("zoom", cv);
+    }
+
+    /* [Colour 0 transparent] on the Patterns and Bitmap tabs, before the grid. */
+    void colour0Toggle()
+    {
+        barClearToggle("##colour0", ts(TS_COLOUR0_TRANSPARENT), &transparent0);
     }
 
     /* ---- Output: the picture the VDP drew ---- */
@@ -3362,7 +3367,6 @@ private:
             VdpBitmapOptions bo;
             VdpPixelInfo px;
             vdpBandBitmap(s, *b, &bo);
-            bo.color0 = color0();
             int x = dot * vdpBitmapWidth(b->mode) / dots;
             if (vdpBitmapPixel(s, l, bo, x, d, &px)) {
                 Focus hit = { f.chipId, FOCUS_PHYS, (UInt32)px.physical, 1, FOCUS_PIXEL, x, d, false };
@@ -3416,7 +3420,7 @@ private:
             textf(field, sizeof(field), mixed ? ts(TS_OUT_FIELD_ABOVE) : "%s", name);
             barText(field);
         }
-        zoomGroup(outCv, false);
+        zoomGroup(outCv);
         ui::EndCommandBar();
 
         /* Without a new picture the last one stays, dimmed; one copied for another tab has no samples. */
@@ -5084,8 +5088,10 @@ private:
         ui::BeginCommandBar("bar");
         if (patGroupChooser(s, g)) ui::CommandBarSeparator();
         barToggle("##patnum", UI_ICON_NUMBERS, ts(TS_PAT_NUMBERS), ts(TS_PAT_NUMBERS_TIP), &patNumbers);
+        colour0Toggle();
         ui::GridToggle(sheetCv);
-        zoomGroup(sheetCv, true);
+        zoomGroup(sheetCv);
+        sheetCv.checker = transparent0;
         ui::EndCommandBar();
         ovState = s;
         ovLayout = l;
@@ -6686,7 +6692,7 @@ private:
         /* The Screen tab's Boxes: one setting, the two tabs are never seen together. */
         barArtToggle("##sprboxes", ui::DECOR_FRAME, ts(TS_BOXES_TIP), &boxes);
         ui::GridToggle(sprCv);
-        zoomGroup(sprCv, false);
+        zoomGroup(sprCv);
         ui::EndCommandBar();
         beginPartHeader();
         sprHeader(s);
@@ -7162,17 +7168,18 @@ private:
         if (ui::IconButton("##pgrid", UI_ICON_PAGES_GRID, ts(TS_LAYOUT_TILES), ts(TS_LAYOUT_TILES_TIP), layout == 0)) layout = 0;
         ui::CommandBarItem(ui::IconButtonWidth("", ts(TS_LAYOUT_COLUMN)), ui::Px(24));
         if (ui::PixelIconButton("##pcol", ui::UI_ART_FILM, ui::DECOR_NONE, ts(TS_LAYOUT_COLUMN_TIP), layout == 1, ImVec2(28, 24), ts(TS_LAYOUT_COLUMN))) layout = 1;
+        colour0Toggle();
         ui::GridToggle(bitmapCv);
-        zoomGroup(bitmapCv, false);
+        zoomGroup(bitmapCv);
         ui::EndCommandBar();
         ovReadGroup = refG;
-        bitmapCv.checker = false;
+        bitmapCv.checker = transparent0;
         ovState = s;
         ovReadMode = rm;
 
         UInt32 size = vramSize(s);
         const VdpLayout& vl = br.vl;
-        VdpBitmapOptions o = { rm, -1, 256, 0, VDP_COLOR0_AUTO, false, false };
+        VdpBitmapOptions o = { rm, -1, 256, 0, color0(), false, false };
         grid.pages = vdpBitmapPageCount(s, rm);
         grid.tileW = vdpBitmapWidth(rm);
         grid.tileH = 256;
@@ -7180,9 +7187,17 @@ private:
         int ax, ay;
         ui::CanvasAspect(bitmapCv, &ax, &ay);
         grid.cols  = layout == 0 ? bestColumns(grid.pages, grid.tileW, 8, ax, ay) : 1;
+        /* Tiles: the checker and grid on the pages, not in the gaps between them. */
+        bool tiled = grid.gap > 0 && grid.pages <= ui::CanvasState::MAX_PARTS;
+        bitmapCv.partCount = tiled ? grid.pages : 0;
+        for (int p = 0; tiled && p < grid.pages; p++) {
+            int ox, oy;
+            grid.origin(p, &ox, &oy);
+            bitmapCv.parts[p] = { (float)ox, (float)oy, (float)(ox + grid.tileW), (float)(oy + grid.tileH), 1 };
+        }
         char key[64];
-        snprintf(key, sizeof(key), "v%d/%u/%d/%d/%d/%02X%02X/%08X", rm, size, grid.cols, grid.gap, refG, vl.regs[7], vl.regs[8] & 0x20,
-                 palHash(vl.rgb));
+        snprintf(key, sizeof(key), "v%d/%u/%d/%d/%d/%02X%02X/%08X/%d", rm, size, grid.cols, grid.gap, refG, vl.regs[7], vl.regs[8] & 0x20,
+                 palHash(vl.rgb), o.color0);
         bool decoded = bitmapPic.needsDecode(key);
         if (decoded) {
             if (grid.cols == 1 && grid.gap == 0) {
@@ -7242,7 +7257,7 @@ private:
         ui::BeginCommandBar("bar");
         barToggle("##tint", UI_ICON_TABLES, ts(TS_CARD_TABLES), ts(TS_VRAM_TABLES_TIP), &vramTint);
         ui::GridToggle(vramCv);
-        zoomGroup(vramCv, false);
+        zoomGroup(vramCv);
         ui::EndCommandBar();
         vramCv.checker = false;
         ovState = s;
@@ -7623,7 +7638,6 @@ private:
             /* A band's pin: b is a display line. */
             if (bi < 0) return;
             vdpBandBitmap(s, raster.bands[bi], &o);
-            o.color0 = color0();
             if (!vdpBitmapPixel(s, L, o, f.a, f.b, &px)) return;
             ui::ColorSwatch("##px", rgbaToCol(px.rgba | 0xff000000u), 40);
             ImGui::SameLine(0, ui::Px(12));

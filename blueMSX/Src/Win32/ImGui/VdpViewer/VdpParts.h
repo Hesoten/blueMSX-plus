@@ -31,6 +31,8 @@
 
 namespace parts {
 
+/* A command bar toggle for showing some dots as transparent, drawn as a see-through square. */
+void barClearToggle(const char* id, const char* tip, bool* on);
 /* An icon toggle of the command bar; label is shown without the icon font. */
 void barToggle(const char* id, const char* glyph, const char* label, const char* tip, bool* on);
 /* A command bar toggle drawn as art (the sprite ship) with decor. */

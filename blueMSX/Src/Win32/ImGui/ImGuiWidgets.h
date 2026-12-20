@@ -322,7 +322,8 @@ struct CanvasState {
     /* A picture composed of parts, in image px, stepX image px a dot across: the checker
     ** and the grid go on them only. None: on the whole image. */
     struct Part { float x0, y0, x1, y1; int stepX; };
-    Part   parts[2] = {};
+    static const int MAX_PARTS = 8;   /* a 256K V9968's eight SCREEN 5 pages */
+    Part   parts[MAX_PARTS] = {};
     int    partCount = 0;
 };
 
@@ -353,9 +354,9 @@ void CanvasAspect(const CanvasState& state, int* ax, int* ay);
 ImVec2 CanvasScale(const CanvasState& state, float u);
 
 /* [-] [2x v] [+] [Fit] for a command bar's right end: what sizes the picture, the
-** zoom's menu holding the steps and the option check when given (e.g. colour 0 transparent). */
+** zoom's menu holding the steps. */
 float ZoomControlsWidth();
-void  ZoomControls(const char* id, CanvasState& state, bool* check = NULL, const char* checkLabel = NULL);
+void  ZoomControls(const char* id, CanvasState& state);
 /* [Grid], the last of the bar's left items. */
 void  GridToggle(CanvasState& state);
 
