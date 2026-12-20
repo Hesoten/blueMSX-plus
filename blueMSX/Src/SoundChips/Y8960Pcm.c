@@ -246,10 +246,37 @@ static const DacOptions keyclickDac = {
     MIXER_CHANNEL_Y8960, 0, 0, y8960MixerMixUnitGain, Y8960_GAIN_ONE
 };
 
+/* The card's output takes one sample every 10.6us without averaging, so it
+** keeps every high pulse for at least 512 of its 42.95MHz clocks, or the short
+** key click of an R800 could fall between two samples. No pulse is lost here,
+** but a short one would come out weaker than from the card. */
+#define KEYCLICK_MIN_HIGH 256   /* board clocks, about 11.9us */
+
 struct Y8960Keyclick {
     DAC*      dac;
     UInt8     on;
+    UInt32    holdEnd;      /* the output stays high until then */
 };
+
+/* A fall within the hold is put at its end. If the bit rises again before
+** that, the rise is put there as well: the two steps cancel out, and the pulse
+** goes on as one, as on the card. */
+static void keyclickSet(Y8960Keyclick* keyclick, int on, UInt32 time)
+{
+    UInt32 holdLeft = keyclick->holdEnd - time;
+
+    if (on == keyclick->on) {
+        return;
+    }
+    if (holdLeft > KEYCLICK_MIN_HIGH) {     /* over, perhaps long ago */
+        holdLeft = 0;
+    }
+    if (on) {
+        keyclick->holdEnd = time + KEYCLICK_MIN_HIGH;
+    }
+    keyclick->on = (UInt8)on;
+    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, on ? KEYCLICK_STEP : 0, time + holdLeft);
+}
 
 Y8960Keyclick* y8960KeyclickCreate(Mixer* mixer)
 {
@@ -269,25 +296,22 @@ void y8960KeyclickDestroy(Y8960Keyclick* keyclick)
 
 void y8960KeyclickReset(Y8960Keyclick* keyclick, UInt32 time)
 {
-    keyclick->on = 0;
+    keyclick->on      = 0;
+    keyclick->holdEnd = time;
     dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, 0, time);
 }
 
 void y8960KeyclickWrite(Y8960Keyclick* keyclick, int port, UInt8 value, UInt32 time)
 {
     if (!port) {
-        keyclick->on = (value >> 7) & 1;
+        keyclickSet(keyclick, (value >> 7) & 1, time);
     }
     else if (value & 0x80) {
-        keyclick->on = 0;
+        keyclickSet(keyclick, 0, time);
     }
     else if ((value & 0x0e) == 0x0e) {
-        keyclick->on = value & 1;
+        keyclickSet(keyclick, value & 1, time);
     }
-    else {
-        return;
-    }
-    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, keyclick->on ? KEYCLICK_STEP : 0, time);
 }
 
 int y8960KeyclickIsOn(Y8960Keyclick* keyclick)
@@ -308,7 +332,8 @@ void y8960KeyclickLoadState(Y8960Keyclick* keyclick, UInt32 time)
 {
     SaveState* state = saveStateOpenForRead("y8960keyclick");
 
-    keyclick->on = saveStateGet(state, "on", 0) ? 1 : 0;
+    keyclick->on      = saveStateGet(state, "on", 0) ? 1 : 0;
+    keyclick->holdEnd = time;
 
     saveStateClose(state);
 
