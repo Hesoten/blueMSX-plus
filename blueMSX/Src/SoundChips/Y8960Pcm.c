@@ -52,6 +52,12 @@
 ** level, which is not emulated. Bits 2 and 4 serve only the comparator, which
 ** bit 7 of a read of A5h gives. The cartridge leaves reads of the ports to the
 ** machine and answers them in its memory mapped window alone.
+**
+** The comparator sets the sample that is out against silence, 127, whatever
+** bits 2 to 4 say: there is no input to pick, and the turboR's own PCM reads
+** so here as well. The RTL of v0.9.21 compares with the PCM's own output unless
+** SEL is 1 and bit 2 is 0, signed against unsigned, which the hardware side
+** takes for a fault and means to fix.
 */
 /* Mixed in the card's units at its master gain, without the DAC's low-pass.
 ** It keeps its pitch at other speeds, as the turboR's own PCM does. */
@@ -66,7 +72,6 @@ struct Y8960Pcm {
     UInt8     sample;       /* A4h, the first stage of the double buffer */
     UInt8     buffered;     /* the second stage */
     UInt8     control;      /* A5h */
-    UInt8     held;         /* the comparator's sample, while bit 4 of A5h holds it */
 };
 
 /* The second stage takes the sample on every tick. The sample only changes in
@@ -98,20 +103,6 @@ static Int32 pcmOutput(const Y8960Pcm* pcm)
     return (127 - (Int32)pcmActive(pcm)) * PCM_FACTOR;
 }
 
-/* What the comparator sets the active sample against: the input, whose silence
-** is 127, when SEL picks it and bit 2 is 0, and the PCM's own output otherwise.
-** The output wraps in 8 bits, as in the RTL. */
-static UInt8 pcmHeld(const Y8960Pcm* pcm)
-{
-    if (pcm->control & 0x10) {
-        return pcm->held;
-    }
-    if ((pcm->control & 0x0c) == 0x08) {
-        return 127;
-    }
-    return (UInt8)(127 - pcmActive(pcm));
-}
-
 Y8960Pcm* y8960PcmCreate(Mixer* mixer)
 {
     Y8960Pcm* pcm = (Y8960Pcm*)calloc(1, sizeof(Y8960Pcm));
@@ -136,7 +127,6 @@ void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
-    pcm->held     = 0;
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
@@ -144,7 +134,6 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
 {
     pcmSync(pcm, time);
     if (port) {
-        pcm->held    = pcmHeld(pcm);
         pcm->control = value & 0x1f;
     }
     else {
@@ -176,7 +165,7 @@ UInt8 y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time)
     if (!port) {
         return now.counter;
     }
-    return (UInt8)((pcmActive(&now) > pcmHeld(&now) ? 0x00 : 0x80) | now.control);
+    return (UInt8)((pcmActive(&now) > 127 ? 0x00 : 0x80) | now.control);
 }
 
 UInt8 y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time)
@@ -205,7 +194,6 @@ void y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time)
     saveStateSet(state, "control",  pcm->control);
     saveStateSet(state, "phase",    time - pcm->tickTime);
     saveStateSet(state, "counter",  pcm->counter);
-    saveStateSet(state, "held",     pcm->held);
 
     saveStateClose(state);
 }
@@ -223,7 +211,6 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
     phase         = saveStateGet(state, "phase", 0) % Y8960_PCM_PERIOD;
     pcm->tickTime = time - phase;
     pcm->counter  = (UInt8)saveStateGet(state, "counter", 0) & 3;
-    pcm->held     = (UInt8)saveStateGet(state, "held", 0);
 
     saveStateClose(state);
 
