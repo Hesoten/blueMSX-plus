@@ -5984,7 +5984,8 @@ void r800UpdateDelays(R800* r800) {
         r800->delay[DLY_POSTIO]    = freqAdjust * 3;
         r800->delay[DLY_M1]        = freqAdjust * ((r800->cpuFlags & CPU_ENABLE_M1) ? 2 : 0);
         r800->delay[DLY_XD]        = freqAdjust * 1;
-        r800->delay[DLY_IM]        = freqAdjust * 2; // should be 4, but currently will break vdp timing
+        /* IM 0/1 acceptance with the RST it runs takes 13 T, any M1 wait included. */
+        r800->delay[DLY_IM]        = freqAdjust * ((r800->cpuFlags & CPU_ENABLE_M1) ? 4 : 6);
         r800->delay[DLY_IM2]       = freqAdjust * 19;
         r800->delay[DLY_NMI]       = freqAdjust * 11;
         r800->delay[DLY_PARALLEL]  = freqAdjust * 2;
@@ -6030,10 +6031,11 @@ void r800UpdateDelays(R800* r800) {
         r800->delay[DLY_POSTIO]    = freqAdjust * 6;
         r800->delay[DLY_M1]        = freqAdjust * 0;
         r800->delay[DLY_XD]        = freqAdjust * 0;
-        r800->delay[DLY_IM]        = freqAdjust * 0;
+        /* IM 0/1 acceptance takes 2 cycles, then runs the RST without its opcode fetch. */
+        r800->delay[DLY_IM]        = freqAdjust * 2;
         /* IM2 and NMI acceptance write the stack without going through
-         * writeMem(), so these hold their whole cost: 8 and 4 cycles. */
-        r800->delay[DLY_IM2]       = freqAdjust * 8;
+         * writeMem(), so these hold their whole cost: 16 and 4 cycles. */
+        r800->delay[DLY_IM2]       = freqAdjust * 16;
         r800->delay[DLY_NMI]       = freqAdjust * 4;
         r800->delay[DLY_PARALLEL]  = freqAdjust * 0;
         r800->delay[DLY_BLOCK]     = freqAdjust * 1;
