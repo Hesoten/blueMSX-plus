@@ -51,7 +51,7 @@ static SOCKET listenSocket = INVALID_SOCKET;
 static void*  thread;
 /* A serving thread Off could not join; it ends its own session when its request is done. */
 static void*  orphan;
-static int    running;
+static volatile int running;
 static int    boundPort;
 static int    winsockUp;
 static void (*statusListener)(void);
@@ -200,7 +200,10 @@ static void acceptLoop(void)
         }
 
         ctrlPeerSet((uintptr_t)accepted);
-        serveClient(accepted);
+        /* A stop that came before the line above did not see this client to shut it down. */
+        if (running) {
+            serveClient(accepted);
+        }
         ctrlPeerSet((uintptr_t)INVALID_SOCKET);
         closesocket(accepted);
     }
@@ -344,7 +347,7 @@ void ctrlSocketStop(int exiting)
     /* Ends any wait a request is in, so the thread can be joined rather than killed. */
     ctrlClientBlockAll(1);
 
-    /* Shutting the client down ends its recv; closing the listener fails the select. */
+    /* The first ends a recv or send in progress; closing the listener fails the select. */
     ctrlPeerShutdown();
     if (listenSocket != INVALID_SOCKET) {
         closesocket(listenSocket);

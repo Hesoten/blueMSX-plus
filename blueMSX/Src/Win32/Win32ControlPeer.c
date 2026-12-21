@@ -26,10 +26,15 @@
 #include <windows.h>
 
 static SOCKET clientSocket = INVALID_SOCKET;
+/* The serving thread closes the socket only after clearing it under this, so a shutdown
+** never acts on a closed handle. */
+static SRWLOCK clientLock = SRWLOCK_INIT;
 
 void ctrlPeerSet(uintptr_t socketHandle)
 {
+    AcquireSRWLockExclusive(&clientLock);
     clientSocket = (SOCKET)socketHandle;
+    ReleaseSRWLockExclusive(&clientLock);
 }
 
 int ctrlPeerGone(void)
@@ -52,7 +57,12 @@ int ctrlPeerGone(void)
 
 void ctrlPeerShutdown(void)
 {
+    AcquireSRWLockExclusive(&clientLock);
     if (clientSocket != INVALID_SOCKET) {
+        /* In this order: the cancel ends a call already waiting, which the shutdown does not,
+        ** and the shutdown fails the next one. */
         shutdown(clientSocket, SD_BOTH);
+        CancelIoEx((HANDLE)clientSocket, NULL);
     }
+    ReleaseSRWLockExclusive(&clientLock);
 }
