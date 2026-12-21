@@ -147,6 +147,9 @@
 #define DARK_BG       RGB( 32,  32,  32)
 #define DARK_FG       RGB(240, 240, 240)
 #define DARK_EDIT_BG  RGB( 48,  48,  48)
+#define DARK_DISABLED_FG RGB(128, 128, 128)
+#define DARK_DISABLED_THUMB RGB(112, 112, 112)
+#define DARK_DISABLED_BAR   RGB( 72,  72,  72)
 
 #define WIN32_DARK_SUBCLASS_ID 0xD8B41
 
@@ -366,6 +369,7 @@ static HBRUSH win32GetDarkEditBrush(void) {
 #define WIN32_DARK_TAB_SUBCLASS_ID      0xD8B42
 #define WIN32_DARK_GROUPBOX_SUBCLASS_ID 0xD8B43
 #define WIN32_DARK_HEADER_SUBCLASS_ID   0xD8B44
+#define WIN32_DARK_STATIC_SUBCLASS_ID   0xD8B45
 
 /* Tab control WM_PAINT subclass: NM_CUSTOMDRAW is unreliable for
 ** PropSheet tabs, so own the full painting cycle instead. */
@@ -422,7 +426,7 @@ static LRESULT CALLBACK win32DarkTabSubclassProc(HWND hwnd, UINT msg, WPARAM wp,
 }
 
 /* Radio / checkbox POSTPAINT: DarkMode_Explorer darkens the indicator
-** but not the label, so redraw the caption in DARK_FG ourselves. */
+** but not the label, so redraw the caption in the dark-mode colours ourselves. */
 static LRESULT win32DarkButtonCustomDraw(LPNMCUSTOMDRAW cd) {
     HWND hwnd = cd->hdr.hwndFrom;
     LONG style = GetWindowLongW(hwnd, GWL_STYLE);
@@ -460,7 +464,7 @@ static LRESULT win32DarkButtonCustomDraw(LPNMCUSTOMDRAW cd) {
                 r.left += indW;
             }
             FillRect(hdc, &r, win32GetDarkBkBrush());
-            SetTextColor(hdc, DARK_FG);
+            SetTextColor(hdc, IsWindowEnabled(hwnd) ? DARK_FG : DARK_DISABLED_FG);
             SetBkMode(hdc, TRANSPARENT);
             DrawTextW(hdc, buf, len, &r,
                       DT_VCENTER | DT_SINGLELINE | (leftText ? DT_RIGHT : DT_LEFT));
@@ -469,6 +473,22 @@ static LRESULT win32DarkButtonCustomDraw(LPNMCUSTOMDRAW cd) {
         }
         return CDRF_DODEFAULT;
     }
+    }
+    return CDRF_DODEFAULT;
+}
+
+/* The dark visual style draws the bar of a disabled slider as bright as that of an
+** enabled one, so both of its parts are drawn dimmed here. */
+static LRESULT win32DarkTrackbarCustomDraw(LPNMCUSTOMDRAW cd) {
+    if (cd->dwDrawStage == CDDS_PREPAINT) {
+        return CDRF_NOTIFYITEMDRAW;
+    }
+    if (cd->dwDrawStage == CDDS_ITEMPREPAINT &&
+        (cd->dwItemSpec == TBCD_CHANNEL || cd->dwItemSpec == TBCD_THUMB)) {
+        HBRUSH brush = CreateSolidBrush(cd->dwItemSpec == TBCD_THUMB ? DARK_DISABLED_THUMB : DARK_DISABLED_BAR);
+        FillRect(cd->hdc, &cd->rc, brush);
+        DeleteObject(brush);
+        return CDRF_SKIPDEFAULT;
     }
     return CDRF_DODEFAULT;
 }
@@ -538,6 +558,68 @@ static LRESULT CALLBACK win32DarkHeaderSubclassProc(HWND hwnd, UINT msg, WPARAM 
         }
     } else if (msg == WM_NCDESTROY) {
         RemoveWindowSubclass(hwnd, win32DarkHeaderSubclassProc, id);
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+/* The DrawText flags a STATIC style stands for, or -1 for a style that shows no text. */
+static int win32StaticTextFlags(LONG style) {
+    int flags;
+    switch (style & SS_TYPEMASK) {
+    case SS_LEFT:           flags = DT_LEFT   | DT_WORDBREAK | DT_EXPANDTABS; break;
+    case SS_CENTER:         flags = DT_CENTER | DT_WORDBREAK | DT_EXPANDTABS; break;
+    case SS_RIGHT:          flags = DT_RIGHT  | DT_WORDBREAK | DT_EXPANDTABS; break;
+    case SS_LEFTNOWORDWRAP: flags = DT_LEFT   | DT_EXPANDTABS;                break;
+    case SS_SIMPLE:         flags = DT_LEFT   | DT_SINGLELINE;                break;
+    default:                return -1;
+    }
+    if (style & SS_NOPREFIX)    flags |= DT_NOPREFIX;
+    if (style & SS_EDITCONTROL) flags |= DT_EDITCONTROL;
+    if (style & SS_CENTERIMAGE) flags = (flags & ~DT_WORDBREAK) | DT_SINGLELINE | DT_VCENTER;
+    switch (style & SS_ELLIPSISMASK) {
+    case SS_ENDELLIPSIS:  flags = (flags & ~DT_WORDBREAK) | DT_SINGLELINE | DT_END_ELLIPSIS;  break;
+    case SS_PATHELLIPSIS: flags = (flags & ~DT_WORDBREAK) | DT_SINGLELINE | DT_PATH_ELLIPSIS; break;
+    case SS_WORDELLIPSIS: flags = (flags & ~DT_WORDBREAK) | DT_SINGLELINE | DT_WORD_ELLIPSIS; break;
+    }
+    return flags;
+}
+
+/* STATIC direct subclass. The system draws a disabled label embossed, with a white
+** copy one pixel off that stands out on a dark background; this draws it flat. */
+static LRESULT CALLBACK win32DarkStaticSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                                    UINT_PTR id, DWORD_PTR data) {
+    (void)data;
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, win32DarkStaticSubclassProc, id);
+    }
+    else if (win32IsDarkMode() && !IsWindowEnabled(hwnd)) {
+        int flags = win32StaticTextFlags(GetWindowLongW(hwnd, GWL_STYLE));
+        if (flags != -1 && msg == WM_PAINT) {
+            PAINTSTRUCT ps;
+            RECT rc;
+            wchar_t text[1024];
+            HDC    hdc   = BeginPaint(hwnd, &ps);
+            HFONT  hFont = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
+            HFONT  hOld  = hFont ? (HFONT)SelectObject(hdc, hFont) : NULL;
+            HBRUSH bg    = (HBRUSH)SendMessageW(GetParent(hwnd), WM_CTLCOLORSTATIC, (WPARAM)hdc, (LPARAM)hwnd);
+            int    len   = GetWindowTextW(hwnd, text, (int)_countof(text));
+
+            GetClientRect(hwnd, &rc);
+            FillRect(hdc, &rc, bg ? bg : win32GetDarkBkBrush());
+            SetTextColor(hdc, DARK_DISABLED_FG);
+            SetBkMode(hdc, TRANSPARENT);
+            DrawTextW(hdc, text, len, &rc, flags);
+
+            if (hOld) SelectObject(hdc, hOld);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        /* The control may draw itself at once on these, without a WM_PAINT. */
+        if (flags != -1 && (msg == WM_SETTEXT || msg == WM_ENABLE)) {
+            LRESULT rv = DefSubclassProc(hwnd, msg, wp, lp);
+            InvalidateRect(hwnd, NULL, TRUE);
+            return rv;
+        }
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
@@ -731,9 +813,17 @@ static LRESULT CALLBACK win32DarkSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
             LPNMHDR nm = (LPNMHDR)lp;
             if (nm && nm->code == NM_CUSTOMDRAW) {
                 wchar_t cls[64];
-                if (GetClassNameW(nm->hwndFrom, cls, (int)_countof(cls)) > 0 &&
-                    lstrcmpiW(cls, L"Button") == 0) {
-                    return win32DarkButtonCustomDraw((LPNMCUSTOMDRAW)nm);
+                if (GetClassNameW(nm->hwndFrom, cls, (int)_countof(cls)) > 0) {
+                    if (lstrcmpiW(cls, L"Button") == 0) {
+                        return win32DarkButtonCustomDraw((LPNMCUSTOMDRAW)nm);
+                    }
+                    if (lstrcmpiW(cls, TRACKBAR_CLASSW) == 0 && !IsWindowEnabled(nm->hwndFrom)) {
+                        /* The pages update a slider's value on this notification too. */
+                        if (((LPNMCUSTOMDRAW)nm)->dwDrawStage == CDDS_PREPAINT) {
+                            DefSubclassProc(hwnd, msg, wp, lp);
+                        }
+                        return win32DarkTrackbarCustomDraw((LPNMCUSTOMDRAW)nm);
+                    }
                 }
             }
             break;
@@ -772,7 +862,7 @@ static LRESULT CALLBACK win32DarkSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
             ** there is a visible highlight against the menu strip's DARK_BG. */
             bgBrush = (hot || selected) ? win32GetDarkEditBrush()
                                         : win32GetDarkBkBrush();
-            fgColor = disabled ? RGB(128, 128, 128) : DARK_FG;
+            fgColor = disabled ? DARK_DISABLED_FG : DARK_FG;
 
             FillRect(hdc, &pUDMI->dis.rcItem, bgBrush);
 
@@ -830,6 +920,8 @@ static BOOL CALLBACK win32DarkApplyChild(HWND child, LPARAM lp) {
     win32AllowDarkForWindow(child, dark && lstrcmpiW(className, L"ListBox") != 0);
 
     if (lstrcmpiW(className, L"STATIC") == 0) {
+        if (dark) SetWindowSubclass(child, win32DarkStaticSubclassProc, WIN32_DARK_STATIC_SUBCLASS_ID, 0);
+        else      RemoveWindowSubclass(child, win32DarkStaticSubclassProc, WIN32_DARK_STATIC_SUBCLASS_ID);
         return TRUE;
     }
 
