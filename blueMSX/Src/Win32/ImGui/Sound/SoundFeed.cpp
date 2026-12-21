@@ -367,7 +367,7 @@ static void synced(void*, const MixerSyncInfo* info)
 static void drain(void*, int point)
 {
     if (point == EMU_TAP_STOPPED) {
-        /* The emulator thread is gone, maybe killed holding the lock. */
+        /* The emulator thread is gone: the lock and every chip start over. */
         InitializeSRWLock(&lock);
         for (int i = 0; i < chipCount; i++) {
             chips[i].pushed  = 0;

@@ -2224,6 +2224,8 @@ typedef struct {
     char pCurDir[MAX_PATH];
     Video* pVideo;
     int minimized;
+    /* A close that came in the middle of a stop or start; the main loop posts it again. */
+    int closeLater;
     /* Started with /hidden: never shown, silent, and no dialogs. */
     int hidden;
     /* /topmost and /title, for this run only. */
@@ -4658,6 +4660,11 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         return 0;
         
     case WM_CLOSE:
+        /* Sent in the middle of a stop or start: closed once what asked for it is done. */
+        if (emulatorIsSwitching()) {
+            st.closeLater = 1;
+            return 0;
+        }
         /* Asked here, where staying open is still possible. */
         emulatorSuspend();
         if (!actionDirWriteBack(-1)) {
@@ -4685,6 +4692,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         return 0;
 
     case WM_QUERYENDSESSION:
+        /* Sent in the middle of a stop: the thread it waits for may still use the disks. */
+        if (emulatorIsSwitching()) {
+            emulatorStop();
+        }
         if (actionDirAnyPending()) {
             emulatorSuspend();
             if (!actionDirWriteBack(-1)) {
@@ -6211,6 +6222,10 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         /* Not inside any handler, menu or dialog: what they changed is done. */
         dbgChangesDone();
         ctrlSocketPoll();
+        if (st.closeLater) {
+            st.closeLater = 0;
+            PostMessage(st.hwnd, WM_CLOSE, 0, 0);
+        }
         if (rv == WAIT_OBJECT_0) {
             /* The drivers flip the view frame as they draw. A hidden run draws
             ** nothing, so it flips here, which is what a screenshot reads. */

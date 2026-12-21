@@ -238,8 +238,8 @@ static void publish(Geo3DRunLog* l)
     }
 }
 
-/* The emulator thread is gone, maybe killed while it changed the fold or pub: those are
-** let go of without being walked, and an empty pub replaces a broken one. */
+/* The emulator thread is gone. A fold or pub still marked as being changed is let go of
+** without being walked, and an empty pub replaces a broken one. */
 static void stopped(Geo3DRunLog* l)
 {
     InitializeSRWLock(&l->pubLock);

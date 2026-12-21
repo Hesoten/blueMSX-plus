@@ -50,7 +50,7 @@ struct LiveFeed {
 
 /* Guards the list and every feed's back/middle/wanted/fresh. The emulator thread
 ** only tries it, to keep time; the UI thread waits, as a capture always ends.
-** emulatorStop re-initialises it after killing the emulator thread. */
+** emulatorStop re-initialises it once the emulator thread is gone. */
 static SRWLOCK       lock = SRWLOCK_INIT;
 static LiveFeed*     feeds;
 static volatile LONG anyWanted;
@@ -80,7 +80,7 @@ static void tap(EmuTapPoint point)
 {
     LiveFeed* f;
     if (point == EMU_TAP_STOPPED) {
-        /* The emulator thread is gone, maybe killed holding the lock or mid-swap. */
+        /* The emulator thread is gone: the lock and every feed start over. */
         InitializeSRWLock(&lock);
         for (f = feeds; f; f = f->next) {
             f->back   = (f->front + 1) % 3;

@@ -209,6 +209,10 @@ static void*  emuTimer;
 static int    emuTimerParked;
 #endif
 static volatile int emuExitFlag;
+/* A stop, from telling the thread to exit until the machine is taken down; a held start, while
+** it waits for its thread. Sent messages are delivered meanwhile. */
+static int    emuStopping;
+static int    emuStartHeld;
 static UInt32 emuSysTime = 0;
 static UInt32 emuFrequency = 3579545;
 int           emuMaxSpeed = 0;
@@ -1110,6 +1114,10 @@ static void ejectBuiltInTwins(Properties* properties)
 }
 
 void emulatorStart(const char* stateName) {
+    /* The stop or start under way still uses the machine and the thread. */
+    if (emulatorIsSwitching()) {
+        return;
+    }
     /* A start builds the machine an agent's hold would read. */
     dbgChangeBegin();
     /* stateName may point to extractToken()'s static argBuf via the
@@ -1231,9 +1239,11 @@ void emulatorStart(const char* stateName) {
         emulationStartFailure = 1;
     }
     else if (emuHoldStart) {
+        emuStartHeld = 1;
         if (!archEventWaitDelivering(emuStartEvent, emuThread)) {
             emulationStartFailure = 1;
         }
+        emuStartHeld = 0;
     }
     else {
         archEventWait(emuStartEvent, 3000);
@@ -1256,10 +1266,23 @@ void emulatorStart(const char* stateName) {
 #endif
 }
 
+int emulatorIsSwitching(void)
+{
+    return emuStopping || emuStartHeld;
+}
+
 void emulatorStop() {
+    /* The start goes on after this returns; its machine has not run, so it has nothing to save. */
+    if (emuStartHeld) {
+        return;
+    }
     /* The machine is about to be destroyed: no agent may be reading it. */
     dbgChangeBegin();
     if (emuState == EMU_STOPPED) {
+        /* Called from inside the stop below: the saves are written on return; it does the rest. */
+        if (emuStopping && emuThread != NULL) {
+            archThreadJoin(emuThread, -1);
+        }
         return;
     }
 
@@ -1279,15 +1302,18 @@ void emulatorStop() {
 #ifndef WII
     archEventSet(emuSyncEvent);
 #endif
+    emuStopping = 1;
     archSoundSuspend();
-    archThreadJoin(emuThread, 3000);
+    /* No limit: the thread is writing the machine's save files. */
+    archThreadJoin(emuThread, -1);
     /* emu thread's boardRun exit ran boardCaptureDestroy -> boardCaptureStop;
     ** surface the record-end toast the menu Stop path already shows. */
     actionReplayFlushCompletionToast();
     archMidiEnable(0);
     machineDestroy(machine);
     archThreadDestroy(emuThread);
-    /* A thread killed after the join timed out may have held it. */
+    emuThread = NULL;
+    /* The emulation thread is gone; the lock starts over. */
     mixerResetLayoutLock(mixer);
     {
         EmuTapFn tap = emuTap;
@@ -1312,6 +1338,7 @@ void emulatorStop() {
     dbgDisable();
     dbgPrint();
     savelog();
+    emuStopping = 0;
 }
 
 

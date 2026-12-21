@@ -88,6 +88,10 @@ int  emuWaitForResume(void);
 void emulatorRestart();
 void emulatorStart(const char* stateName);
 void emulatorStop();
+/* Non-zero while a stop or a held start is under way, which a message sent to the window can
+** find. A start then does nothing, and a stop returns once a stop under way has the saves
+** written, or at once during a held start, whose machine has not run. */
+int  emulatorIsSwitching(void);
 void emulatorSetMaxSpeed(int enable);
 int  emulatorGetMaxSpeed();
 /* Max speed is held or toggled on, or a load boost is running. */

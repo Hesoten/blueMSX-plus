@@ -282,7 +282,8 @@ static int wallMs(int frames)
     return (int)((double)frames * 1000.0 / refreshRate() * 3579545.0 / (hz > 0 ? hz : 3579545));
 }
 
-/* A stop waits up to 3 s for the emulation thread to end, then gives up. */
+/* A stop drops the queue as the run ends, before the save files are written; a request answers
+** after this long even when the run has not ended. */
 #define STOP_DROP_WAIT_MS 3500
 
 /* When only the trailing wait is left, every key went down and up. Foreign text commands are
@@ -335,8 +336,7 @@ static int waitDrained(UInt32 epoch, int longestWaitFrames, int* remaining, int*
                  "when the current hold ends");
             return 0;
         }
-        /* Once stopped, the queue is dropped by the end of the run, or by the next start
-        ** when the stop gave up on the emulation thread; a later state cannot keep it. */
+        /* Once stopped, the queue is dropped by the end of the run; a later state cannot keep it. */
         if (state == EMU_STOPPED && !*dropped) {
             *dropped = 1;
             stoppedAt = archGetSystemUpTime(1000);
