@@ -126,7 +126,7 @@ public:
         statusStopped               = "停止";
         
         aboutBuilt                  = "ビルド:";
-        aboutVisit                  = "詳しい情報は http://www.bluemsx.com まで";
+        aboutVisit                  = "詳しくは https://github.com/Hesoten/blueMSX-plus をご覧ください。";
     }
 };
 

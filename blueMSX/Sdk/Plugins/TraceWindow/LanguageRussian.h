@@ -52,7 +52,7 @@ public:
         menuHelpAbout           = "О программе";
 
         aboutBuilt              = "Сборка:";
-        aboutVisit              = "Посетите www.bluemsx.com для подробностей";
+        aboutVisit              = "Посетите https://github.com/Hesoten/blueMSX-plus для подробностей";
     }
 };
 

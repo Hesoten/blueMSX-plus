@@ -117,7 +117,7 @@ public:
         popupRemoveBreakpoints      = "Прерывания всё ещё установлены. Убрать их перед закрытием?";
         
         aboutBuilt                  = "Сборка:";
-        aboutVisit                  = "Посетите www.bluemsx.com для подробностей";
+        aboutVisit                  = "Посетите https://github.com/Hesoten/blueMSX-plus для подробностей";
     }
 };
 

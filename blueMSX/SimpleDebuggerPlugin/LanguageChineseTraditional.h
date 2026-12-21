@@ -115,7 +115,7 @@ public:
         popupRemoveBreakpoints      = "中斷點仍然存在。 關閉前要移除它們嗎？";
         
         aboutBuilt                  = "組建:";
-        aboutVisit                  = "請訪問 http://www.bluemsx.com 取得更多細節";
+        aboutVisit                  = "請訪問 https://github.com/Hesoten/blueMSX-plus 取得更多細節";
     }
 };
 
