@@ -2234,6 +2234,7 @@ typedef struct {
     /* /exitafter and /screenshot. Zero frames means run until told to stop. */
     int exitAfterFrames;
     char exitScreenshot[MAX_PATH];
+    int exitCode;
     Mixer* mixer;
     int enteringFullscreen;
     Shortcuts* shortcuts;
@@ -6144,7 +6145,13 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
             emulatorGetFramesRun() >= (UInt32)st.exitAfterFrames)
         {
             if (st.exitScreenshot[0] != 0) {
-                archScreenCaptureToFile(SC_LARGE, st.exitScreenshot);
+                if (!archScreenCaptureToFile(SC_LARGE, st.exitScreenshot)) {
+                    char message[MAX_PATH + 64];
+                    sprintf(message, "blueMSX+: /screenshot: cannot save the screenshot to: %s\r\n", st.exitScreenshot);
+                    /* Not commandLineReport: its box would keep an unattended run open. */
+                    consoleWriteTo(STD_ERROR_HANDLE, message);
+                    st.exitCode = 1;
+                }
                 st.exitScreenshot[0] = 0;
             }
             st.exitAfterFrames = 0;
@@ -6223,7 +6230,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
 
     CoUninitialize();
 
-    exit(0);
+    exit(st.exitCode);
 
     return 0;
 }

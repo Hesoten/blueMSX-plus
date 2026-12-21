@@ -571,8 +571,9 @@ start one.
   options: `--diskA`, `--state` to start from a state file, `--speed`,
   `--paused` to pause as soon as the machine starts, and
   `--exitafter <frames>` with `--screenshot <file>`. `--exitafter` closes the
-  emulator the way the window's X does, with exit code 0; with a window, it
-  asks first if the MSX changed a directory inserted as a disk.
+  emulator the way the window's X does, with exit code 0, or 1 if the
+  screenshot could not be saved; with a window, it asks first if the MSX
+  changed a directory inserted as a disk.
 
 Close an emulator you started with `taskkill /PID <pid>` without `/F`, which
 closes it the way the window's X does: SRAM is saved and the instance file is
