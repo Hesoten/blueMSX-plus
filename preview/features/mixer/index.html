@@ -2421,7 +2421,7 @@
 <p>音源の種類ごとに、PAN のつまみ、レベルメーター、音量のフェーダー、有効・無効の切り替えが並びます。下部のラベルは略称で、<code>M-M</code> は MSX-MUSIC、<code>M-A</code> は MSX-AUDIO、<code>M-S</code> は MoonSound、<code>SFG</code> はヤマハの SFG-01・SFG-05 (YM2151)、<code>PCM</code> は MSXturboR の PCM 音源、<code>KBD</code> はキークリック音、<code>I-O</code> はフロッピーディスクドライブの動作音、<code>CAS</code> はカセットテープの音です。<code>MIDI</code> の欄の音量、PAN、有効・無効は、<a href="../../settings/midi/">MIDI 設定</a> の [MIDI アウト] で選択した PC の MIDI 出力デバイスの音量に反映されます。音量の変更に対応していないデバイスでは、音は変わりません。右端の [MASTER] は全体の音量です。</p>
 <h2 id="detailed-mixer">詳細ミキサー<a class="headerlink" href="#detailed-mixer" title="Permanent link">&para;</a></h2>
 <p>[ツール] → [詳細ミキサー] を選択すると、現在のマシン構成とカートリッジに含まれる音源ごと、チャンネルごとに音量を調整するウィンドウが開きます。2 台目の SCC カートリッジのように、同じ種類の音源が複数ある場合も、それぞれを個別に調整できます。</p>
-<p><img alt="詳細ミキサー (縦表示)" class="bmx-annotated" src="../../assets/features/mixer-detailed-parts.png" width="1061"></p>
+<p><img alt="詳細ミキサー (縦表示)" class="bmx-annotated" src="../../assets/features/mixer-detailed-parts.png" width="728"></p>
 <div class="bmx-numbered">
 <table>
 <thead>
@@ -2524,7 +2524,7 @@
 </tbody>
 </table>
 <p>横表示では、同じ要素が 1 行に並びます。チャンネルの名前の左の丸は、音が出ているときに点灯します。</p>
-<p><img alt="詳細ミキサー (横表示)" src="../../assets/features/mixer-detailed-rows.png" width="1040"></p>
+<p><img alt="詳細ミキサー (横表示)" src="../../assets/features/mixer-detailed-rows.png" width="708"></p>
 <p>音源の現在のモードで使われていないチャンネル (リズムモードの MSX-MUSIC の FM 7〜9 など) は、暗く表示されます。暗く表示されていても操作はできます。出音バックエンドがチャンネルごとの出力に対応していない場合は、チャンネルのフェーダーは操作できません。</p>
 <h3 id="mute-and-solo">ミュートとソロ<a class="headerlink" href="#mute-and-solo" title="Permanent link">&para;</a></h3>
 <p>[M] をオンにすると、その音源またはチャンネルが聞こえなくなります。[S] (ソロ) をオンにすると、ソロを指定した音源とチャンネルだけが聞こえます。チャンネルにソロを指定した場合、その音源ではソロを指定したチャンネルだけが聞こえます。ミュートはソロより優先されます。</p>
@@ -2846,6 +2846,8 @@
       <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../javascripts/lang-switch.js"></script>
+      
+        <script src="../../javascripts/version-select.js"></script>
       
     
   </body>

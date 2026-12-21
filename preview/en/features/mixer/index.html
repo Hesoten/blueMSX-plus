@@ -2421,7 +2421,7 @@
 <p>For each type of sound chip there is a PAN knob, a level meter, a volume fader and an on/off switch. The labels at the bottom are abbreviations: <code>M-M</code> is MSX-MUSIC, <code>M-A</code> is MSX-AUDIO, <code>M-S</code> is MoonSound, <code>SFG</code> is the Yamaha SFG-01 and SFG-05 (YM2151), <code>PCM</code> is the PCM sound of the MSXturboR, <code>KBD</code> is the key click, <code>I-O</code> is the sound of the floppy disk drive working, and <code>CAS</code> is the sound of the cassette tape. The volume, PAN and on/off setting in the <code>MIDI</code> column are applied to the volume of the PC's MIDI output device selected in [MIDI Out] in <a href="../../settings/midi/">MIDI Settings</a>. With a device that does not support changing the volume, the sound does not change. [MASTER] at the right end is the overall volume.</p>
 <h2 id="detailed-mixer">Detailed Mixer<a class="headerlink" href="#detailed-mixer" title="Permanent link">&para;</a></h2>
 <p>Select [Tools] → [Detailed Mixer] to open a window that adjusts the volume for each sound chip in the current machine configuration and cartridges, and for each channel. When there are several sound chips of the same type, such as a second SCC cartridge, you can adjust each of them separately.</p>
-<p><img alt="Detailed Mixer (Vertical view)" class="bmx-annotated" src="../../../assets/features/mixer-detailed-parts.png" width="1061"></p>
+<p><img alt="Detailed Mixer (Vertical view)" class="bmx-annotated" src="../../../assets/features/mixer-detailed-parts.png" width="728"></p>
 <div class="bmx-numbered">
 <table>
 <thead>
@@ -2524,7 +2524,7 @@
 </tbody>
 </table>
 <p>In Horizontal view, the same elements are placed in one row. The circle to the left of a channel's name lights up while the channel is making sound.</p>
-<p><img alt="Detailed Mixer (Horizontal view)" src="../../../assets/features/mixer-detailed-rows.png" width="1040"></p>
+<p><img alt="Detailed Mixer (Horizontal view)" src="../../../assets/features/mixer-detailed-rows.png" width="708"></p>
 <p>Channels that are not used in the sound chip's current mode (such as FM 7 to 9 of MSX-MUSIC in rhythm mode) are shown dark. You can still operate them while they are dark. If the audio backend does not support output for each channel, the channel faders cannot be operated.</p>
 <h3 id="mute-and-solo">Mute and solo<a class="headerlink" href="#mute-and-solo" title="Permanent link">&para;</a></h3>
 <p>When you turn on [M], that sound chip or channel can no longer be heard. When you turn on [S] (solo), only the sound chips and channels with solo set can be heard. When you set solo on a channel, only the channels with solo set can be heard in that sound chip. Mute takes priority over solo.</p>
@@ -2846,6 +2846,8 @@
       <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../../javascripts/lang-switch.js"></script>
+      
+        <script src="../../../javascripts/version-select.js"></script>
       
     
   </body>
