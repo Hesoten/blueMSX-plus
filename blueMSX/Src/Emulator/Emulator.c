@@ -921,7 +921,9 @@ static int timerCallback(void* timer) {
         static UInt32 frameCount = 0;
         static UInt32 oldSysTime = 0;
         static UInt32 refreshRate = 50;
-        UInt32 framePeriod = (properties->video.frameSkip + 1) * 1000;
+        /* The settings file may hold any number; a huge one would wrap the period to 0. */
+        int    frameSkip = properties->video.frameSkip < 99 ? properties->video.frameSkip : 99;
+        UInt32 framePeriod = (frameSkip + 1) * 1000;
         UInt32 syncPeriod = emulatorGetSyncPeriod();
         UInt32 sysTime = archGetSystemUpTime(1000);
         UInt32 diffTime = sysTime - oldSysTime;
@@ -1045,8 +1047,10 @@ static void emulatorThread() {
     switchSetAudio(properties->emulation.audioSwitch);
 
     if (properties->emulation.reverseEnable && properties->emulation.reverseMaxTime > 0) {
+        /* The settings file may hold any number; a huge one would overflow the count. */
+        int seconds = properties->emulation.reverseMaxTime < 99999 ? properties->emulation.reverseMaxTime : 99999;
         reversePeriod = 50;
-        reverseBufferCnt = properties->emulation.reverseMaxTime * 1000 / reversePeriod;
+        reverseBufferCnt = seconds * 1000 / reversePeriod;
     }
 
     mmcssHandle = archThreadBeginEmulationProfile(properties->emulation.priorityBoost);
