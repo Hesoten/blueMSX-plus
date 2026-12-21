@@ -1145,9 +1145,21 @@ void emulatorStart(const char* stateName) {
     machine = machineCreate(properties->emulation.machineName);
 
     if (machine == NULL) {
+        char machinesDir[PROP_MAXPATH];
+        strcpy(machinesDir, machineGetDirectory());
         /* archShowStartEmuFailDialog shows the reason; a follow-up
         ** archEmulationStartFailure would stack a second identical dialog. */
         archShowStartEmuFailDialog(properties->emulation.machineName);
+        /* Another start may have gone through while the dialog was open. */
+        if (emuState != EMU_STOPPED) {
+            return;
+        }
+        /* The user can switch to another Machines folder in the dialog. */
+        if (strcmp(machinesDir, machineGetDirectory()) != 0) {
+            machine = machineCreate(properties->emulation.machineName);
+        }
+    }
+    if (machine == NULL) {
         archEmulationStopNotification();
         writeState(EMU_STOPPED, 0);
         return;

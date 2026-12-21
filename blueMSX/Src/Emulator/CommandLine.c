@@ -1493,6 +1493,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
                 if (machineIsValid(machineName, 0)) {
                     return argError(option, "rom files are not installed for:", machineName);
                 }
+                if (machineDiagnose(machineName) == MACHINE_LOAD_MACHINES_DIR_MISSING) {
+                    return argError(option, "the Machines folder was not found:", machineGetDirectory());
+                }
                 return argError(option, "unknown machine:", machineName);
             }
             startEmu = 1;

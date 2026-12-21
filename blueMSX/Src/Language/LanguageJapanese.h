@@ -111,6 +111,7 @@ void langInitJapanese(LanguageStrings* ls)
     ls->errorStartEmu           = "blueMSX+ の開始に失敗しました。";
     ls->errorStartEmuNoMachine           = "エミュレートするマシンが設定されていません。 オプション → エミュレーション → マシン構成 から選択してください。";
     ls->errorStartEmuMachinesDirMissing  = "Machines フォルダが見つかりません。";
+    ls->errorStartEmuUseOwnMachinesDir   = "今後は次の Machines フォルダを使用しますか?";
     ls->errorStartEmuMachineNotFound     = "選択されたマシン構成 '%s' が見つかりません。";
     ls->errorStartEmuConfigInvalid       = "マシン構成 '%s' の config.ini を読み込めませんでした。ファイルが破損しているか、非互換のバージョンの可能性があります。";
     ls->errorMissingFiles       = "以下のファイルが読み込めませんでした:";

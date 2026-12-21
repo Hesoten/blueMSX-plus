@@ -138,6 +138,7 @@ char* langErrorNoHelp();
 char* langErrorStartEmu();
 char* langErrorStartEmuNoMachine();
 char* langErrorStartEmuMachinesDirMissing();
+char* langErrorStartEmuUseOwnMachinesDir();
 char* langErrorStartEmuMachineNotFound();
 char* langErrorStartEmuConfigInvalid();
 char* langErrorMissingFiles();

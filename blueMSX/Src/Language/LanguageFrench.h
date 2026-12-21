@@ -109,6 +109,7 @@ void langInitFrench(LanguageStrings* ls)
     ls->errorStartEmu           = "Erreur lors du lancement de l'émulateur.";
     ls->errorStartEmuNoMachine           = "Aucune machine MSX n'est configurée pour l'émulation. Choisissez-en une dans Options -> Emulation -> Type de MSX.";
     ls->errorStartEmuMachinesDirMissing  = "Le dossier Machines est introuvable.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Voulez-vous utiliser désormais le dossier Machines suivant ?";
     ls->errorStartEmuMachineNotFound     = "La configuration de machine sélectionnée '%s' est introuvable.";
     ls->errorStartEmuConfigInvalid       = "Impossible de lire config.ini de la configuration de machine '%s'. Le fichier est peut-être corrompu ou provient d'une version incompatible.";
     ls->errorMissingFiles       = "Les fichiers suivants n'ont pas pu être chargés :";

@@ -109,6 +109,7 @@ void langInitSpanish(LanguageStrings* ls)
     ls->errorStartEmu           = "Error al iniciar MSX emulator.";
     ls->errorStartEmuNoMachine           = "No hay ninguna máquina MSX configurada para la emulación. Elija una en Opciones -> Emulación -> Familia MSX.";
     ls->errorStartEmuMachinesDirMissing  = "No se encontró la carpeta Machines.";
+    ls->errorStartEmuUseOwnMachinesDir   = "¿Desea usar a partir de ahora la siguiente carpeta Machines?";
     ls->errorStartEmuMachineNotFound     = "No se encontró la configuración de máquina seleccionada '%s'.";
     ls->errorStartEmuConfigInvalid       = "No se pudo leer config.ini de la configuración de máquina '%s'. El archivo puede estar dañado o pertenecer a una versión incompatible.";
     ls->errorMissingFiles       = "No se pudieron cargar los siguientes archivos:";

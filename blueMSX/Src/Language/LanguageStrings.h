@@ -109,6 +109,7 @@ typedef struct {
     /* Machine-load failure details shown as the body of errorStartEmu. */
     char* errorStartEmuNoMachine;         /* no machine selected */
     char* errorStartEmuMachinesDirMissing;/* Machines/ absent */
+    char* errorStartEmuUseOwnMachinesDir;/* asks to use the one beside the program */
     char* errorStartEmuMachineNotFound;   /* %s = machine name */
     char* errorStartEmuConfigInvalid;     /* %s = machine name */
     char* errorMissingFiles;

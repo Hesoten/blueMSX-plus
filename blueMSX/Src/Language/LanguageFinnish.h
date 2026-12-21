@@ -111,6 +111,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->errorStartEmu           = "MSX emulaattorin käynnistys epäonnistui.";
     ls->errorStartEmuNoMachine           = "Emulaatiolle ei ole asetettu MSX-konetta. Valitse yksi kohdasta Asetukset -> Emulaatio -> MSX malli.";
     ls->errorStartEmuMachinesDirMissing  = "Machines-kansiota ei löytynyt.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Haluatko käyttää jatkossa seuraavaa Machines-kansiota?";
     ls->errorStartEmuMachineNotFound     = "Valittua koneen kokoonpanoa '%s' ei löytynyt.";
     ls->errorStartEmuConfigInvalid       = "Koneen kokoonpanon '%s' config.ini-tiedostoa ei voitu lukea. Tiedosto voi olla vioittunut tai peräisin epäyhteensopivasta versiosta.";
     ls->errorMissingFiles       = "Seuraavia tiedostoja ei voitu ladata:";

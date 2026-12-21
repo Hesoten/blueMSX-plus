@@ -109,6 +109,7 @@ void langInitGerman(LanguageStrings* ls)
     ls->errorStartEmu            = "Der MSX-Emulator konnte nicht gestartet werden.";
     ls->errorStartEmuNoMachine           = "Es ist keine MSX-Maschine für die Emulation eingestellt. Wählen Sie eine unter Options -> Emulation -> MSX-Maschine.";
     ls->errorStartEmuMachinesDirMissing  = "Der Ordner Machines wurde nicht gefunden.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Möchten Sie ab jetzt den folgenden Ordner Machines verwenden?";
     ls->errorStartEmuMachineNotFound     = "Die ausgewählte Maschinenkonfiguration '%s' wurde nicht gefunden.";
     ls->errorStartEmuConfigInvalid       = "Die config.ini der Maschinenkonfiguration '%s' konnte nicht gelesen werden. Die Datei ist möglicherweise beschädigt oder stammt aus einer inkompatiblen Version.";
     ls->errorMissingFiles        = "Folgende Dateien konnten nicht geladen werden:";

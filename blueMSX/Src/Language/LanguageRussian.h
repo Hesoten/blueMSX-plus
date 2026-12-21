@@ -109,6 +109,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->errorStartEmu           = "Не удалось начать эмуляцию.";
     ls->errorStartEmuNoMachine           = "Не выбрана MSX-машина для эмуляции. Выберите её в разделе Опции -> Эмуляция -> Машина MSX.";
     ls->errorStartEmuMachinesDirMissing  = "Папка Machines не найдена.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Использовать с этого момента следующую папку Machines?";
     ls->errorStartEmuMachineNotFound     = "Выбранная конфигурация машины '%s' не найдена.";
     ls->errorStartEmuConfigInvalid       = "Не удалось прочитать config.ini конфигурации машины '%s'. Возможно, файл повреждён или относится к несовместимой версии.";
     ls->errorMissingFiles       = "Не удалось загрузить следующие файлы:";

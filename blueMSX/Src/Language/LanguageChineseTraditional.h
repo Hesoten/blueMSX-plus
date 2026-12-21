@@ -109,6 +109,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
     ls->errorStartEmu           = "無法啟動 MSX 模擬器。";
     ls->errorStartEmuNoMachine           = "尚未設定用於模擬的 MSX 機器。請在 選項 -> 模擬 -> MSX 機種 中選擇一個。";
     ls->errorStartEmuMachinesDirMissing  = "找不到 Machines 資料夾。";
+    ls->errorStartEmuUseOwnMachinesDir   = "今後是否使用以下 Machines 資料夾？";
     ls->errorStartEmuMachineNotFound     = "找不到所選的機器組態 '%s'。";
     ls->errorStartEmuConfigInvalid       = "無法讀取機器組態 '%s' 的 config.ini。該檔案可能已損壞，或來自不相容的版本。";
     ls->errorMissingFiles       = "無法載入以下檔案：";
