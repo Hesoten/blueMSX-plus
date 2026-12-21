@@ -84,7 +84,7 @@ blueMSX+ は、多くの人に愛用されつつも、長らく更新が止ま�
 
     [:octicons-arrow-right-24: ミキサーとオーディオビューア](features/mixer.md)
 
--   ![NIGHT RAVEN を実行中の blueMSX+](assets/home/card-msx2pp.png){ .bmx-card-whole }
+-   ![NIGHT RAVEN を実行中の blueMSX+](assets/home/night-raven.gif){ .bmx-card-whole }
 
     **MSX2++ に向けた対応**
 

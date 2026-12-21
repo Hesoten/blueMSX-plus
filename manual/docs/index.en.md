@@ -84,7 +84,7 @@ The main differences from the original blueMSX are as follows.
 
     [:octicons-arrow-right-24: Mixer & Audio Viewer](features/mixer.md)
 
--   ![blueMSX+ running NIGHT RAVEN](assets/home/card-msx2pp.en.png){ .bmx-card-whole }
+-   ![blueMSX+ running NIGHT RAVEN](assets/home/night-raven.en.gif){ .bmx-card-whole }
 
     **Support for MSX2++**
 

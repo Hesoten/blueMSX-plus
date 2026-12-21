@@ -59,6 +59,7 @@ hooks:
 
 extra_javascript:
   - javascripts/lang-switch.js
+  - javascripts/version-select.js
 
 extra_css:
   - stylesheets/extra.css
@@ -67,7 +68,7 @@ extra:
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/Hesoten/blueMSX-plus
-  # Version selector in the header; mike keeps the list in versions.json on gh-pages
+  # Version selector (moved above the left navigation by version-select.js); mike keeps the list in versions.json on gh-pages
   version:
     provider: mike
 
