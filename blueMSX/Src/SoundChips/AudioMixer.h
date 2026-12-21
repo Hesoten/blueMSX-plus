@@ -223,7 +223,7 @@ int mixerGetInstances(Mixer* mixer, MixerInstanceInfo* out, int max, UInt32* gen
 int  mixerSetInstance(Mixer* mixer, Int32 type, Int32 slot, Int32 sslot, Int32 index,
                       Int32 volume, Int32 mute, Int32 solo);   /* 0: table full */
 /* UI thread, with the emulator thread gone: replace the lock that guards
-** the channel layout, in case that thread was killed while holding it. */
+** the channel layout with a free one. */
 void  mixerResetLayoutLock(Mixer* mixer);
 
 /* Once a start or a cartridge change has put the chips in place: a chip that

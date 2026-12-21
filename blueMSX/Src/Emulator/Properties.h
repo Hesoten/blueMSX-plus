@@ -752,6 +752,9 @@ void propertiesSetSettingsFile(const char* fileName);
 ** before propCreate, which quietly substitutes a name it cannot find. */
 const char* propGetSavedMachineName(void);
 
+/* The machines directory in the settings file, or "" when it names none. */
+const char* propGetSavedMachinesDir(void);
+
 /* 1 if a saved bluemsx.ini exists (call propertiesSetDirectory first). */
 int propSettingsFileExists(void);
 

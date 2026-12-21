@@ -574,16 +574,20 @@ void toolLoadAll(const char* path, int languageId)
 
 void toolUnLoadAll()
 {
+    int count = toolListCount;
     int i;
 
     if (appConfigGetInt("toolsenable", 1) == 0) {
         return;
     }
 
-    for (i = 0; i < toolListCount; i++) {
+    /* A dialog open at the close returns after this, and its caller looks the tools up again. */
+    toolListCount = 0;
+    for (i = 0; i < count; i++) {
         if (toolList[i]->callbacks.destroy != NULL) {
             toolList[i]->callbacks.destroy();
         }
+        debuggerDestroy(toolList[i]->debugger);
         FreeLibrary((HMODULE)toolList[i]->library);
         free(toolList[i]);
     }

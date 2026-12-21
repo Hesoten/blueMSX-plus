@@ -110,6 +110,7 @@ void langInitItalian(LanguageStrings* ls)
     ls->errorStartEmu                   = "Avvio dell'emulatore fallito!";
     ls->errorStartEmuNoMachine          = "Nessuna macchina MSX impostata per l'emulazione. Sceglietene una da Opzioni -> Emulazione -> Modello emulato.";
     ls->errorStartEmuMachinesDirMissing = "La cartella Machines non è stata trovata.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Vuoi utilizzare d'ora in poi la seguente cartella Machines?";
     ls->errorStartEmuMachineNotFound    = "La configurazione di macchina selezionata '%s' non è stata trovata.";
     ls->errorStartEmuConfigInvalid      = "Impossibile leggere config.ini della configurazione di macchina '%s'. Il file potrebbe essere danneggiato o provenire da una versione incompatibile.";
     ls->errorMissingFiles               = "Non è stato possibile caricare i seguenti file:";

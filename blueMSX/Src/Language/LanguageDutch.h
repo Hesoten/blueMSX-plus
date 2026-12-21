@@ -109,6 +109,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorStartEmu           = "Het is niet gelukt om de MSX emulator te starten.";
     ls->errorStartEmuNoMachine           = "Er is geen MSX-machine ingesteld voor emulatie. Kies er een bij Opties -> Emulatie -> MSX-familie.";
     ls->errorStartEmuMachinesDirMissing  = "De map Machines is niet gevonden.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Wilt u voortaan de volgende map Machines gebruiken?";
     ls->errorStartEmuMachineNotFound     = "De geselecteerde machineconfiguratie '%s' is niet gevonden.";
     ls->errorStartEmuConfigInvalid       = "Kon config.ini van machineconfiguratie '%s' niet lezen. Het bestand is mogelijk beschadigd of afkomstig uit een niet-compatibele versie.";
     ls->errorMissingFiles       = "De volgende bestanden konden niet worden geladen:";

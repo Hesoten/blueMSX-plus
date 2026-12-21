@@ -51,7 +51,7 @@ static SOCKET listenSocket = INVALID_SOCKET;
 static void*  thread;
 /* A serving thread Off could not join; it ends its own session when its request is done. */
 static void*  orphan;
-static int    running;
+static volatile int running;
 static int    boundPort;
 static int    winsockUp;
 static void (*statusListener)(void);
@@ -200,7 +200,10 @@ static void acceptLoop(void)
         }
 
         ctrlPeerSet((uintptr_t)accepted);
-        serveClient(accepted);
+        /* A stop that came before the line above did not see this client to shut it down. */
+        if (running) {
+            serveClient(accepted);
+        }
         ctrlPeerSet((uintptr_t)INVALID_SOCKET);
         closesocket(accepted);
     }
@@ -290,39 +293,11 @@ int ctrlSocketStart(void)
     return 1;
 }
 
-/* Called on the main thread, which the serving thread may be sending a window
-** message to (a pause updates the menu). Only sent messages are delivered here,
-** so nothing the user does is handled in the middle of the stop. Non-zero once it ended. */
-static int joinThread(void* joined, int timeoutMs)
-{
-    DWORD started = GetTickCount();
-    HANDLE handle = (HANDLE)joined;
-
-    for (;;) {
-        DWORD waited = GetTickCount() - started;
-        DWORD woken;
-        MSG   message;
-
-        if (waited >= (DWORD)timeoutMs) {
-            return WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
-        }
-        woken = MsgWaitForMultipleObjects(1, &handle, FALSE, (DWORD)timeoutMs - waited,
-                                          QS_SENDMESSAGE);
-        if (woken == WAIT_OBJECT_0) {
-            return 1;
-        }
-        if (woken != WAIT_OBJECT_0 + 1) {
-            return 0;
-        }
-        PeekMessage(&message, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-    }
-}
-
 /* At exit only: a thread that did not end in time is killed, and nothing it may have held
 ** a lock in (session, activity, stop log, access) is touched after. */
 static void endAtExit(void* joined)
 {
-    if (!joinThread(joined, JOIN_MS)) {
+    if (!archThreadJoinDelivering(joined, JOIN_MS)) {
         TerminateThread((HANDLE)joined, 0);
     }
     CloseHandle((HANDLE)joined);
@@ -344,7 +319,7 @@ void ctrlSocketStop(int exiting)
     /* Ends any wait a request is in, so the thread can be joined rather than killed. */
     ctrlClientBlockAll(1);
 
-    /* Shutting the client down ends its recv; closing the listener fails the select. */
+    /* The first ends a recv or send in progress; closing the listener fails the select. */
     ctrlPeerShutdown();
     if (listenSocket != INVALID_SOCKET) {
         closesocket(listenSocket);
@@ -357,7 +332,7 @@ void ctrlSocketStop(int exiting)
         return;
     }
     /* Never killed here: it may be inside a plugin callback or hold the access lock. */
-    if (!joinThread(thread, JOIN_MS)) {
+    if (!archThreadJoinDelivering(thread, JOIN_MS)) {
         orphan = thread;
         thread = NULL;
         return;

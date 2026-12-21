@@ -2929,7 +2929,8 @@ int confShowDialog(HWND hwnd, char* initMachineName) {
 
     rv = (int)DialogBox(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_MACHINECONFIG), hwnd, configProc);
 
-    if (rv) {
+    /* No name is selected while the Machines folder is missing. */
+    if (rv && machineName[0] != 0) {
         strcpy(initMachineName, machineName);
     }
 

@@ -46,6 +46,10 @@ void* archThreadCreateEx(void (*entryPoint)(), int priority, int stacksize);
 void  archThreadJoin(void* thread, int timeout);
 void  archThreadDestroy(void* thread);
 
+/* Win32 only. The wait of archThreadJoin, non-zero once the thread ended. Messages other
+** threads send are delivered meanwhile, but not posted ones. Negative timeout: no limit. */
+int   archThreadJoinDelivering(void* thread, int timeout);
+
 void archThreadSleep(int milliseconds);
 
 /* A full fence: no load or store moves across it, in the compiler or the CPU. */

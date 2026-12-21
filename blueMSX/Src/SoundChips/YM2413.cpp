@@ -198,7 +198,7 @@ void ym2413WriteData(YM_2413* ym2413, UInt8 data)
     soundOpllKeyOns(ym2413->keyOns, reg, ym2413->registers[reg], data);
     ym2413->registers[ym2413->address] = data;
     ym2413->registers[reg] = data;
-    ym2413->ym2413->writeReg(ym2413->address, data, systemTime);
+    ym2413->ym2413->writeReg(reg, data, systemTime);
 }
 
 static Int32* ym2413Sync(void* ref, UInt32 count) 

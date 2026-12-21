@@ -2224,6 +2224,8 @@ typedef struct {
     char pCurDir[MAX_PATH];
     Video* pVideo;
     int minimized;
+    /* A close that came in the middle of a stop or start; the main loop posts it again. */
+    int closeLater;
     /* Started with /hidden: never shown, silent, and no dialogs. */
     int hidden;
     /* /topmost and /title, for this run only. */
@@ -2234,6 +2236,7 @@ typedef struct {
     /* /exitafter and /screenshot. Zero frames means run until told to stop. */
     int exitAfterFrames;
     char exitScreenshot[MAX_PATH];
+    int exitCode;
     Mixer* mixer;
     int enteringFullscreen;
     Shortcuts* shortcuts;
@@ -2349,6 +2352,21 @@ static HWND findRunningInstance(void)
 
 static WinState st;
 
+/* The saved machine and the one this run starts instead, when it reads another
+** machines directory than the saved one. Both are empty otherwise. */
+static char savedMachineName[PROP_MAXPATH];
+static char substituteMachineName[PROP_MAXPATH];
+
+/* Returns 1 if it put the saved name back; a machine picked since then stays. */
+static int restoreSavedMachineName(void)
+{
+    if (substituteMachineName[0] == 0 ||
+        strcmp(pProperties->emulation.machineName, substituteMachineName) != 0) {
+        return 0;
+    }
+    strcpy(pProperties->emulation.machineName, savedMachineName);
+    return 1;
+}
 
 /* One ProgID per system family so each extension's description in
 ** Default Apps stays accurate. */
@@ -2495,13 +2513,21 @@ void archShowPropertiesDialog(PropPage  startPane) {
         int  now  = *mute;
         int  before;
         int  muted = !now && emuCommandLineSavedInt(mute, &before);
+        int  substituted;
 
         if (muted) {
             *mute = before;
         }
         /* After every page has applied: the driver and the filter come from different pages. */
         propVideoFitFilter(pProperties);
+        substituted = restoreSavedMachineName();
         propSave(pProperties);
+        if (substituted) {
+            strcpy(pProperties->emulation.machineName, substituteMachineName);
+        }
+        else {
+            substituteMachineName[0] = 0;   /* another machine is saved now */
+        }
         *mute = now;
         emuCommandLineDropOverridesExcept(muted ? mute : NULL);
     }
@@ -4634,6 +4660,11 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         return 0;
         
     case WM_CLOSE:
+        /* Sent in the middle of a stop or start: closed once what asked for it is done. */
+        if (emulatorIsSwitching()) {
+            st.closeLater = 1;
+            return 0;
+        }
         /* Asked here, where staying open is still possible. */
         emulatorSuspend();
         if (!actionDirWriteBack(-1)) {
@@ -4654,13 +4685,18 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         return 0;
 
     case WM_ENDSESSION:
-        /* The process is ended once this returns: finish the file first. */
+        /* The process is ended once this returns: the save files and the recording come first. */
         if (wParam) {
+            emulatorStop();
             recorderFinishForExit();
         }
         return 0;
 
     case WM_QUERYENDSESSION:
+        /* Sent in the middle of a stop: the thread it waits for may still use the disks. */
+        if (emulatorIsSwitching()) {
+            emulatorStop();
+        }
         if (actionDirAnyPending()) {
             emulatorSuspend();
             if (!actionDirWriteBack(-1)) {
@@ -5220,6 +5256,11 @@ static int commandLinePrintLists(char* cmdLine)
         ArrayList* machineList = arrayListCreate();
         ArrayListIterator* iterator;
 
+        if (!archFileExists(machineGetDirectory())) {
+            char message[PROP_MAXPATH + 64];
+            sprintf(message, "/listmachines: the Machines folder was not found: %s", machineGetDirectory());
+            commandLineFail(message);
+        }
         /* The roms are checked, which is what /machine accepts. */
         machineFillAvailable(machineList, 1);
         iterator = arrayListCreateIterator(machineList);
@@ -5610,6 +5651,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         {
             char themeName[64];
             char savedMachine[PROP_MAXPATH];
+            int argumentDir = !resetRegistry && emuCheckValueArgument(szLine, "machinedir") != NULL;
             if (GetSystemMetrics(SM_CYSCREEN) > 600) {
                 strcpy(themeName, "DIGIblue SUITE-X2");
             }
@@ -5619,8 +5661,22 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
             /* This is read before propCreate, which is about to replace it. */
             strcpy(savedMachine, propGetSavedMachineName());
 
+            /* propCreate checks the saved machine name against this directory. */
+            if (!resetRegistry && !argumentDir) {
+                const char* savedDir = propGetSavedMachinesDir();
+                /* A missing folder is set as well: the start of the machine reports it. */
+                if (savedDir[0] != 0) {
+                    machineSetDirectory(savedDir);
+                }
+            }
+
             pProperties = propCreate(resetRegistry, getLangType(), kbdLang, syncMode, themeName);
 
+            if (argumentDir && savedMachine[0] != 0 &&
+                strcmp(pProperties->emulation.machineName, savedMachine) != 0) {
+                strcpy(savedMachineName, savedMachine);
+                strcpy(substituteMachineName, pProperties->emulation.machineName);
+            }
             if (emuCheckValueArgument(szLine, "machinedir") != NULL &&
                 !commandLineWantsList(szLine)) {
                 ArrayList* machineList = arrayListCreate();
@@ -5741,22 +5797,11 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         emuCommandLineOverrideString(pProperties->capture.replayDir, "");
     }
 
-    /* A /machinedir on the line outranks the file, so here it is only recorded
-    ** as a one-shot. */
-    if (emuCheckValueArgument(szLine, "machinedir") != NULL) {
-        char previous[PROP_MAXPATH];
-        strcpy(previous, pProperties->emulation.machinesDir);
-        strncpy(pProperties->emulation.machinesDir, machineGetDirectory(),
-                sizeof(pProperties->emulation.machinesDir) - 1);
-        pProperties->emulation.machinesDir[sizeof(pProperties->emulation.machinesDir) - 1] = 0;
-        emuCommandLineOverrideString(pProperties->emulation.machinesDir, previous);
-    }
-    else if (pProperties->emulation.machinesDir[0]) {
-        machineSetDirectory(pProperties->emulation.machinesDir);
-    } else {
-        strncpy(pProperties->emulation.machinesDir, machineGetDirectory(),
-                sizeof(pProperties->emulation.machinesDir) - 1);
-        pProperties->emulation.machinesDir[sizeof(pProperties->emulation.machinesDir) - 1] = 0;
+    /* The default directory is saved as an empty value, so a moved program
+    ** folder uses its own Machines. */
+    sprintf(buffer, "%s\\Machines", st.pCurDir);
+    if (_stricmp(pProperties->emulation.machinesDir, buffer) == 0) {
+        pProperties->emulation.machinesDir[0] = 0;
     }
 
     /* langInit runs first, because the lists below print names that come from
@@ -6144,7 +6189,13 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
             emulatorGetFramesRun() >= (UInt32)st.exitAfterFrames)
         {
             if (st.exitScreenshot[0] != 0) {
-                archScreenCaptureToFile(SC_LARGE, st.exitScreenshot);
+                if (!archScreenCaptureToFile(SC_LARGE, st.exitScreenshot)) {
+                    char message[MAX_PATH + 64];
+                    sprintf(message, "blueMSX+: /screenshot: cannot save the screenshot to: %s\r\n", st.exitScreenshot);
+                    /* Not commandLineReport: its box would keep an unattended run open. */
+                    consoleWriteTo(STD_ERROR_HANDLE, message);
+                    st.exitCode = 1;
+                }
                 st.exitScreenshot[0] = 0;
             }
             st.exitAfterFrames = 0;
@@ -6172,6 +6223,10 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
         /* Not inside any handler, menu or dialog: what they changed is done. */
         dbgChangesDone();
         ctrlSocketPoll();
+        if (st.closeLater) {
+            st.closeLater = 0;
+            PostMessage(st.hwnd, WM_CLOSE, 0, 0);
+        }
         if (rv == WAIT_OBJECT_0) {
             /* The drivers flip the view frame as they draw. A hidden run draws
             ** nothing, so it flips here, which is what a screenshot reads. */
@@ -6211,6 +6266,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
     toastDestroy();
     /* This is the last thing before the settings are written. */
     emuCommandLineRestoreOverrides();
+    restoreSavedMachineName();
     propDestroy(pProperties);
 
     archSoundDestroy();
@@ -6223,7 +6279,7 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
 
     CoUninitialize();
 
-    exit(0);
+    exit(st.exitCode);
 
     return 0;
 }
@@ -6645,6 +6701,11 @@ static INT_PTR CALLBACK largeMsgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
         win32CommonCenterOnOwner(hDlg);
 
         win32CommonApplyDark(hDlg);
+        if ((info->type & MB_DEFMASK) == MB_DEFBUTTON2 && btnCount > 1) {
+            SendMessage(hDlg, DM_SETDEFID, GetDlgCtrlID(btnHwnds[1]), 0);
+            SetFocus(btnHwnds[1]);
+            return FALSE;
+        }
         return TRUE;
     }
     case WM_COMMAND: {
@@ -6927,12 +6988,61 @@ static void showStartEmuFailDialogShared(void)
     }
 }
 
+/* Only the folder the settings name can be given up, not one from the command line. */
+static int canOfferOwnMachinesDir(void)
+{
+    char ownDir[PROP_MAXPATH + 16];
+
+    sprintf(ownDir, "%s\\Machines", st.pCurDir);
+    return !st.hidden && pProperties->emulation.machinesDir[0] != 0 &&
+           strcmp(pProperties->emulation.machinesDir, machineGetDirectory()) == 0 &&
+           archFileExists(ownDir);
+}
+
+/* Offers the Machines folder beside the program for the missing one the settings
+** name. Returns 1 if the user took it. */
+static int offerOwnMachinesDir(void)
+{
+    char ownDir[PROP_MAXPATH + 16];
+    char body[2 * PROP_MAXPATH + 1024];
+    int answer;
+    /* An owned popup of a window that is not up yet gets no taskbar button. */
+    HWND owner = IsWindowVisible(st.hwnd) ? getMainHwnd() : NULL;
+
+    sprintf(ownDir, "%s\\Machines", st.pCurDir);
+    _snprintf(body, sizeof(body) - 1, "%s\n\n%s\n\n%s\n\n%s",
+              langErrorStartEmuMachinesDirMissing(), machineGetDirectory(),
+              langErrorStartEmuUseOwnMachinesDir(), ownDir);
+    body[sizeof(body) - 1] = 0;
+    enterDialogShow();
+    answer = MessageBoxLargeU(owner, langErrorStartEmu(), body, langErrorTitle(),
+                              MB_ICONHAND | MB_YESNO | MB_DEFBUTTON2);
+    exitDialogShow();
+    if (answer != IDYES) {
+        return 0;
+    }
+
+    machineSetDirectory(ownDir);
+    pProperties->emulation.machinesDir[0] = 0;
+    return 1;
+}
+
 /* Diagnoses machineName and shows the specific failure reason; Emulator.c
 ** must not also call archEmulationStartFailure() (would double the dialog). */
 void archShowStartEmuFailDialog(const char* machineName)
 {
     char body[1024];
     MachineLoadReason reason = machineDiagnose(machineName);
+
+    if (reason == MACHINE_LOAD_MACHINES_DIR_MISSING && canOfferOwnMachinesDir()) {
+        if (!offerOwnMachinesDir()) {
+            return;
+        }
+        reason = machineDiagnose(machineName);
+        if (reason == MACHINE_LOAD_OK) {
+            return;
+        }
+    }
 
     switch (reason) {
     case MACHINE_LOAD_NO_NAME:

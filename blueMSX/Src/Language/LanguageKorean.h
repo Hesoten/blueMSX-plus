@@ -109,6 +109,7 @@ void langInitKorean(LanguageStrings* ls)
     ls->errorStartEmu           = "MSX 에뮬레이터를 시작할 수 없습니다.";
     ls->errorStartEmuNoMachine           = "에뮬레이션에 사용할 MSX 머신이 설정되지 않았습니다. 옵션 -> 에뮬레이션 -> MSX 머신 에서 선택하세요.";
     ls->errorStartEmuMachinesDirMissing  = "Machines 폴더를 찾을 수 없습니다.";
+    ls->errorStartEmuUseOwnMachinesDir   = "앞으로 다음 Machines 폴더를 사용하시겠습니까?";
     ls->errorStartEmuMachineNotFound     = "선택한 머신 구성 '%s'을(를) 찾을 수 없습니다.";
     ls->errorStartEmuConfigInvalid       = "머신 구성 '%s'의 config.ini를 읽을 수 없습니다. 파일이 손상되었거나 호환되지 않는 버전에서 온 것일 수 있습니다.";
     ls->errorMissingFiles       = "다음 파일을 로드할 수 없습니다:";

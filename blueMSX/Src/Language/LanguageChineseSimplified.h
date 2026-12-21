@@ -109,6 +109,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->errorStartEmu           = "无法启动 MSX 模拟器。";
     ls->errorStartEmuNoMachine           = "尚未设置用于模拟的 MSX 机器。请在 选项 -> 模拟 -> MSX 机型 中选择一个。";
     ls->errorStartEmuMachinesDirMissing  = "找不到 Machines 文件夹。";
+    ls->errorStartEmuUseOwnMachinesDir   = "今后是否使用以下 Machines 文件夹？";
     ls->errorStartEmuMachineNotFound     = "找不到所选的机器配置 '%s'。";
     ls->errorStartEmuConfigInvalid       = "无法读取机器配置 '%s' 的 config.ini。该文件可能已损坏，或来自不兼容的版本。";
     ls->errorMissingFiles       = "无法加载以下文件：";

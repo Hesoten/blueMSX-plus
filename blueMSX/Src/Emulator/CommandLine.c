@@ -1388,7 +1388,13 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
             if (argument == NULL) return argError(option, "needs a file name", NULL);
             trimDirPath(argument);
             dirP = isDirPath(argument);
-            if (dirP && !makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+            if (dirP) {
+                if (!makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+            }
+            /* /ide1primary and /ide1secondary start without the check, for old scripts. */
+            else if (emuArgMatches(option, "hd1") && !archFileExists(argument)) {
+                return argError(option, "no such file or directory:", argument);
+            }
             copyArg(hd1, sizeof(hd1), argument);
             startEmu = 1;
             continue;
@@ -1398,7 +1404,12 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
             if (argument == NULL) return argError(option, "needs a file name", NULL);
             trimDirPath(argument);
             dirS = isDirPath(argument);
-            if (dirS && !makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+            if (dirS) {
+                if (!makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+            }
+            else if (emuArgMatches(option, "hd2") && !archFileExists(argument)) {
+                return argError(option, "no such file or directory:", argument);
+            }
             copyArg(hd2, sizeof(hd2), argument);
             startEmu = 1;
             continue;
@@ -1481,6 +1492,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
             if (!machineIsValid(machineName, 1)) {
                 if (machineIsValid(machineName, 0)) {
                     return argError(option, "rom files are not installed for:", machineName);
+                }
+                if (machineDiagnose(machineName) == MACHINE_LOAD_MACHINES_DIR_MISSING) {
+                    return argError(option, "the Machines folder was not found:", machineGetDirectory());
                 }
                 return argError(option, "unknown machine:", machineName);
             }

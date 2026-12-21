@@ -1800,21 +1800,34 @@ void propertiesSetDirectory(const char* defDir, const char* altDir)
     }
 }
 
+static const char* savedString(char* entry, char* buffer, int size)
+{
+    IniFile* propFile = iniFileOpen(settFilename);
+
+    buffer[0] = 0;
+    if (propFile != NULL) {
+        iniFileGetString(propFile, ROOT_ELEMENT, entry, "", buffer, size);
+        iniFileClose(propFile);
+    }
+
+    return buffer;
+}
+
 /* The machine name the settings file holds, or "" when it holds none.  propCreate
    silently replaces a name it cannot find under the machines directory, so a
    caller that has to notice that happening must read the file itself first. */
 const char* propGetSavedMachineName(void)
 {
     static char machineName[PROP_MAXPATH];
-    IniFile* propFile = iniFileOpen(settFilename);
 
-    machineName[0] = 0;
-    if (propFile != NULL) {
-        iniFileGetString(propFile, ROOT_ELEMENT, "emulation.machineName", "", machineName, sizeof(machineName));
-        iniFileClose(propFile);
-    }
+    return savedString("emulation.machineName", machineName, sizeof(machineName));
+}
 
-    return machineName;
+const char* propGetSavedMachinesDir(void)
+{
+    static char machinesDir[PROP_MAXPATH];
+
+    return savedString("emulation.machinesDir", machinesDir, sizeof(machinesDir));
 }
 
 /* Replaces the settings file propertiesSetDirectory just resolved, for a run

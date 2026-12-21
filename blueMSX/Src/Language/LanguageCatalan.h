@@ -109,6 +109,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->errorStartEmu           = "No s'ha pogut iniciar l'emulador MSX.";
     ls->errorStartEmuNoMachine           = "No hi ha cap màquina MSX configurada per a l'emulació. Trieu-ne una a Opcions -> Emulació -> Màquina MSX.";
     ls->errorStartEmuMachinesDirMissing  = "No s'ha trobat la carpeta Machines.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Voleu utilitzar a partir d'ara la carpeta Machines següent?";
     ls->errorStartEmuMachineNotFound     = "No s'ha pogut trobar la configuració de màquina seleccionada '%s'.";
     ls->errorStartEmuConfigInvalid       = "No s'ha pogut llegir config.ini de la configuració de màquina '%s'. El fitxer pot estar malmès o provenir d'una versió incompatible.";
     ls->errorMissingFiles       = "No s'han pogut carregar els següents fitxers:";

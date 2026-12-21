@@ -1033,7 +1033,7 @@ static void drain(void* ref, int point)
 {
     Geo3DPerf* p = (Geo3DPerf*)ref;
     if (point == EMU_TAP_STOPPED) {
-        /* The emulator thread is gone, maybe killed holding pubLock; its last records are read here. */
+        /* The emulator thread is gone: pubLock starts over, and the last records are read here. */
         InitializeSRWLock(&p->pubLock);
         readAll(p);
         p->contSpan = -1;

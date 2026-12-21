@@ -75,6 +75,8 @@ static void updateExtPalette(VDP *v, int i, int r, int g, int b) {
 static void updatePalette(VDP *v, int i, int r, int g, int b) {
     (void)v; (void)i; (void)r; (void)g; (void)b;
 }
+static void boardEndBoost(void) {}
+static void notePaletteReg(VDP *v, int i) { (void)v; (void)i; }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 '''
     helpers = '\n'.join(function(state, sig) for sig in [

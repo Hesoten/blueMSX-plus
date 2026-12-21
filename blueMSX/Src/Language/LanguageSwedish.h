@@ -109,6 +109,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->errorStartEmu           = "Misslyckades att starta emulatorn.";
     ls->errorStartEmuNoMachine           = "Ingen MSX-maskin är inställd för emulering. Välj en under Egenskaper -> Emulering -> MSX familj.";
     ls->errorStartEmuMachinesDirMissing  = "Mappen Machines hittades inte.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Vill du använda följande Machines-mapp från och med nu?";
     ls->errorStartEmuMachineNotFound     = "Den valda maskinkonfigurationen '%s' hittades inte.";
     ls->errorStartEmuConfigInvalid       = "Det gick inte att läsa config.ini för maskinkonfigurationen '%s'. Filen kan vara skadad eller från en inkompatibel version.";
     ls->errorMissingFiles       = "Följande filer kunde inte laddas:";

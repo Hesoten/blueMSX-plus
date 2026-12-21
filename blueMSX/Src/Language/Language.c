@@ -336,6 +336,7 @@ char* langErrorNoHelp() { return ls->errorNoHelp; }
 char* langErrorStartEmu() { return ls->errorStartEmu; }
 char* langErrorStartEmuNoMachine()          { return ls->errorStartEmuNoMachine; }
 char* langErrorStartEmuMachinesDirMissing() { return ls->errorStartEmuMachinesDirMissing; }
+char* langErrorStartEmuUseOwnMachinesDir() { return ls->errorStartEmuUseOwnMachinesDir; }
 char* langErrorStartEmuMachineNotFound()    { return ls->errorStartEmuMachineNotFound; }
 char* langErrorStartEmuConfigInvalid()      { return ls->errorStartEmuConfigInvalid; }
 char* langErrorMissingFiles() { return ls->errorMissingFiles; }

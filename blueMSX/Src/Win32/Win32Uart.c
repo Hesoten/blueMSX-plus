@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik, Tomas Karlsson
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -33,6 +36,7 @@
 static HANDLE hComPort = INVALID_HANDLE_VALUE; 
 static HANDLE hReadThread;
 static BOOL bUartInitialized = FALSE;
+static volatile LONG lReaderStop;
 static BYTE ucReceiveBuf = 0;
 static void (*uartReceiveCallback)(BYTE value);
 
@@ -45,10 +49,12 @@ static DWORD PortReadThread (LPVOID lpvoid)
 	// Specify a set of events to be monitored for the port.
 	SetCommMask (hComPort, EV_RXCHAR);
 
-	while (hComPort != INVALID_HANDLE_VALUE) 
+	while (!lReaderStop)
 	{
 		// Wait for an event to occur for the port.
 		WaitCommEvent (hComPort, &dwCommModemStatus, 0);
+		if (lReaderStop)
+			break;
 
 		// Re-specify the set of events to be monitored for the port.
 		SetCommMask (hComPort, EV_RXCHAR);
@@ -73,6 +79,33 @@ static DWORD PortReadThread (LPVOID lpvoid)
 	return 0;
 }
 
+// Ends the read thread, then closes the port. FALSE when the thread did not end in about
+// dwTimeoutMs: both are left, as closing the port would wait for the call it is in.
+static BOOL uartClose(DWORD dwTimeoutMs)
+{
+    DWORD dwStart = GetTickCount();
+
+    if (hReadThread != NULL) {
+        lReaderStop = 1;
+        // Repeated: a cancel does nothing when the thread is between two calls.
+        for (;;) {
+            CancelSynchronousIo(hReadThread);
+            if (WaitForSingleObject(hReadThread, 10) == WAIT_OBJECT_0)
+                break;
+            if (GetTickCount() - dwStart >= dwTimeoutMs)
+                return FALSE;
+        }
+        CloseHandle(hReadThread);
+        hReadThread = NULL;
+    }
+
+    if (hComPort != INVALID_HANDLE_VALUE) {
+        CloseHandle(hComPort);
+        hComPort = INVALID_HANDLE_VALUE;
+    }
+    return TRUE;
+}
+
 static BOOL uartCreate(void)
 {
     Properties* pProperties = propGetGlobalProperties();
@@ -84,6 +117,10 @@ static BOOL uartCreate(void)
     // Alread initialized?
     if (bUartInitialized)
         return TRUE;
+
+    // A read thread that has not ended yet still uses the port and the stop flag.
+    if (!uartClose(0))
+        return FALSE;
 
     // Open the serial port
     hComPort = CreateFile(pProperties->ports.Com.portName, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
@@ -133,6 +170,8 @@ static BOOL uartCreate(void)
     if (!SetCommTimeouts(hComPort, &commTimeouts))
         return FALSE;
 
+    lReaderStop = 0;
+
     // Create a read thread for reading data from the communication port
     hReadThread = CreateThread(NULL, 
                           0,
@@ -151,16 +190,8 @@ static BOOL uartCreate(void)
 
 static void uartDestroy(void)
 {
-    CloseHandle (hComPort);
-
-    if (hReadThread != NULL) {
-
-        WaitForSingleObject(hReadThread, INFINITE);
-	    CloseHandle(hReadThread);
-        hReadThread = NULL;
-    }
-    
     bUartInitialized = FALSE;
+    uartClose(2000);
 }
 
 static void uartTransmit(BYTE value)

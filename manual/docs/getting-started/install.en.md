@@ -78,3 +78,6 @@ To move blueMSX+ to another location or to make a backup, save the following fil
 - `Keyboard Config`, `Shortcut Profiles` (if you created or changed assignments)
 - `Machines` (if you added a BIOS from a real MSX or edited machine configurations)
 - `Audio Capture`, `Video Capture`, `Screenshots` (if you have not changed where files are saved)
+
+!!! note "If the original Machines folder is still used"
+    After you move or copy `bluemsx.ini` to another folder, blueMSX+ may still use the `Machines` folder in the original folder. This is because v3.1.0 and v3.1.1 automatically save the location of the `Machines` folder in `bluemsx.ini`. The saved location remains even if you use v3.2.0 or later in the new folder. To use the `Machines` folder in the same folder as `blueMSX+.exe`, exit blueMSX+ and delete the `emulation.machinesDir` line from `bluemsx.ini`.

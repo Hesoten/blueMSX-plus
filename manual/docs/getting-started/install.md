@@ -78,3 +78,6 @@ blueMSX+ を別の場所へ移す場合や、バックアップを取る場合�
 - `Keyboard Config`、`Shortcut Profiles` (割り当てを作成・変更した場合)
 - `Machines` (実機の BIOS を置いた場合や、マシン構成を編集した場合)
 - `Audio Capture`、`Video Capture`、`Screenshots` (保存先を変更していない場合)
+
+!!! note "元の Machines フォルダが使用される場合"
+    `bluemsx.ini` を別のフォルダに移動またはコピーすると、移動先やコピー先でも、元のフォルダの `Machines` が使用されることがあります。v3.1.0 と v3.1.1 では、`Machines` フォルダの場所が `bluemsx.ini` に自動的に保存されるためです。移動先やコピー先で v3.2.0 以降を使用しても、保存された場所は残ります。`blueMSX+.exe` と同じフォルダの `Machines` を使用するには、blueMSX+ を終了した状態で、`bluemsx.ini` から `emulation.machinesDir` の行を削除してください。
