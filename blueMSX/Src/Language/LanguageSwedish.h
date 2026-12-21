@@ -485,8 +485,7 @@ void langInitSwedish(LanguageStrings* ls)
                                   "=====\r\n\r\n"
                                   "Denna programvara är erbjuden 'som den är', utan någon explicit eller "
                                   "implicit garanti. Inte av någon händelse kommer författaren/na att hållas "
-                                  "ansvariga för några skador orsakade av detta program.\r\n\r\n"
-                                  "Besök www.bluemsx.com for mer information.";
+                                  "ansvariga för några skador orsakade av detta program.";
 
     ls->dlgSavePreview          = "Förvisning";
     ls->dlgSaveDate             = "Tid Sparad:";

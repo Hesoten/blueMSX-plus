@@ -484,8 +484,7 @@ void langInitDutch(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "Deze software wordt gegeven 'as-is', zonder enige vorm van garantie. "
                                   "De auteur(s) is/zijn niet verantwoordelijk voor elke vorm van schade "
-                                  "die onstaat door het gebruik van deze software.\r\n\r\n"
-                                  "Bezoek www.bluemsx.com voor meer details.";
+                                  "die onstaat door het gebruik van deze software.";
 
     ls->dlgSavePreview          = "Voorbeeld weergeven";
     ls->dlgSaveDate             = "Opgeslagen op:";

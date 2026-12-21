@@ -484,8 +484,7 @@ void langInitKorean(LanguageStrings* ls)
                                   "======\r\n\r\n"
 				  "이 소프트웨어는 원본 그대로 배포되어야 하며, 명시적이든 암묵적이든 "
 				  "어떤 보증도 하지 않습니다.\r\n이 소프트웨어의 사용으로 일어나는 "
-				  "어떠한 문제에 대해서도 제작자에게는 책임이 없습니다.\r\n\r\n"
-                                  "더 자세한 것은 www.bluemsx.com에 방문해 주세요.";
+				  "어떠한 문제에 대해서도 제작자에게는 책임이 없습니다.";
 
     ls->dlgSavePreview          = "미리 보기";
     ls->dlgSaveDate             = "시간 저장됨:";
