@@ -129,26 +129,52 @@
     display: none;
   }
 }
-/* Version selector: a framed "Other versions" button, so that it reads as a menu */
-.md-version__current {
+/* Version selector: a framed "Other versions" button above the left navigation (version-select.js) */
+.bmx-version {
+  flex-shrink: 0;
+  min-height: 2rem;
+  padding: 0 0.6rem;
+}
+@media screen and (max-width: 76.2344em) {
+  .bmx-version {
+    padding: 0.5rem 0.6rem;
+  }
+}
+.bmx-version .md-version {
+  position: relative;
+  height: auto;
+}
+.bmx-version .md-version__current {
+  top: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: 0;
-  padding: 0.15rem 0.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 1px solid var(--md-default-fg-color--lighter);
   border-radius: 0.3rem;
 }
-.md-version__current::before {
+.bmx-version .md-version__current::before {
   content: "他のバージョン";
-  font-size: 0.65rem;
+  font-size: 0.7rem;
 }
-html[lang="en"] .md-version__current::before {
+html[lang="en"] .bmx-version .md-version__current::before {
   content: "Other versions";
 }
-.md-version__current::after {
-  font-size: 0.65rem;
+.bmx-version .md-version__current::after {
+  font-size: 0.7rem;
 }
-.md-version__current:hover,
-.md-version__current:focus {
-  border-color: #fff;
+.bmx-version .md-version__current:hover,
+.bmx-version .md-version__current:focus {
+  border-color: var(--md-accent-fg-color);
+}
+.bmx-version .md-version__list {
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 0;
 }
 /* Home page: the introduction and a large screenshot side by side */
 .bmx-hero {
@@ -207,7 +233,7 @@ html[lang="en"] .md-version__current::before {
 @media screen and (min-width: 60em) {
   .md-header__title {
     flex: 0 0 auto;
-    width: 19rem;
+    width: 21rem;
   }
 }
 /* Drawer on narrow screens: no logo (book icon) at the top */
