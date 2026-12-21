@@ -4685,8 +4685,9 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         return 0;
 
     case WM_ENDSESSION:
-        /* The process is ended once this returns: finish the file first. */
+        /* The process is ended once this returns: the save files and the recording come first. */
         if (wParam) {
+            emulatorStop();
             recorderFinishForExit();
         }
         return 0;
