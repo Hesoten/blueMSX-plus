@@ -484,8 +484,7 @@ void langInitChineseTraditional(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "這個軟體依據目前的狀態來提供，沒有任何明確的或暗示的擔保。 "
                                   "在任何情況下，使用這個軟體所造成的損害需要使用者自己承擔， "
-                                  "作者不承擔任何的責任。\r\n\r\n"
-                                  "請訪問 www.bluemsx.com 取得更多細節。";
+                                  "作者不承擔任何的責任。";
 
     ls->dlgSavePreview          = "顯示預覽";
     ls->dlgSaveDate             = "儲存時間:";

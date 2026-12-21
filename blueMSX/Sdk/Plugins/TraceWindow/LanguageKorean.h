@@ -52,7 +52,7 @@ public:
         menuHelpAbout           = "Trace Logger에 대해서";
 
         aboutBuilt              = "빌드:";
-        aboutVisit              = "자세한 것은 http://www.bluemsx.com 을 방문하세요.";
+        aboutVisit              = "자세한 것은 https://github.com/Hesoten/blueMSX-plus 을 방문하세요.";
     }
 };
 

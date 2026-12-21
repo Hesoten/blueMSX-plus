@@ -125,7 +125,7 @@ public:
         statusStopped               = "Stopped";
 
         aboutBuilt                  = "Built:";
-        aboutVisit                  = "Visit http://www.bluemsx.com for details";
+        aboutVisit                  = "Visit https://github.com/Hesoten/blueMSX-plus for more details.";
     }
 };
 

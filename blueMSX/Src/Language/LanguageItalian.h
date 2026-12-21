@@ -485,8 +485,7 @@ void langInitItalian(LanguageStrings* ls)
                                           "LICENZA\r\n=====\r\n\r\n"
                                           "Questo programma è fornito \"così com'è\", senza alcuna esplicita o implicita "
                                           "garanzia. In nessun caso l'autore potrà essere ritenuto responsabile per qualunque "
-                                          "danno derivante dall'uso di questo programma.\r\n\r\n"
-                                          "Visita il sito www.bluemsx.com per maggiori dettagli.";
+                                          "danno derivante dall'uso di questo programma.";
 
     ls->dlgSavePreview                  = "Visualizza anteprima";
     ls->dlgSaveDate                     = "Data:";

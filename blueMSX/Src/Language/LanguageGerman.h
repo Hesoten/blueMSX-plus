@@ -484,8 +484,7 @@ void langInitGerman(LanguageStrings* ls)
                                    "======\r\n\r\n"
                                    "Diese Software wird ''wie sie ist'' zur Verfügung gestellt, ohne jegliche Garantie. "
                                    "In keinem Fall wird der Autor/werden die Autoren haftpflichtig für irgendwelche Schäden,"
-                                   "die aus dem Gebrauch dieser Software entstehen könnten.\r\n\r\n"
-                                   "Besuchen Sie www.bluemsx.com, um nähere Details zu erfahren.";
+                                   "die aus dem Gebrauch dieser Software entstehen könnten.";
 
     ls->dlgSavePreview           = "Zeige Vorschau";
     ls->dlgSaveDate              = "Eingesparte Zeit:";

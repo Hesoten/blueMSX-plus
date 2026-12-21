@@ -115,7 +115,7 @@ public:
         popupRemoveBreakpoints      = "断点仍然存在。关闭前要移除它们吗？";
         
         aboutBuilt                  = "创建:";
-        aboutVisit                  = "更多详情请登陆：www.bluemsx.com ";
+        aboutVisit                  = "更多详情请登陆：https://github.com/Hesoten/blueMSX-plus";
     }
 };
 

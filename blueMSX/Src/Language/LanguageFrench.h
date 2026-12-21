@@ -484,8 +484,7 @@ void langInitFrench(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "Ce logiciel est livré \"tel quel\" sans garantie. "
                                   "L'auteur décline toute responsabilité en cas de dommages "
-                                  "liés à son utilisation.\r\n\r\n"
-                                  "Pour plus d'informations, consultez www.bluemsx.com.";
+                                  "liés à son utilisation.";
 
     ls->dlgSavePreview          = "Prévisualiser"; 
     ls->dlgSaveDate             = "Date:";

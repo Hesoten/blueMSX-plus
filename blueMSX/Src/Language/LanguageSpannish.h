@@ -484,8 +484,7 @@ void langInitSpanish(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "Este software se proporciona tal y como es, sin ninguna garantía."
                                   "En ningún caso el/los autores serán responsablesny de posibles daños "
-                                  "producidos por el uso de este software.\r\n\r\n"
-                                  "Para más detalles, visita la web www.bluemsx.com.";
+                                  "producidos por el uso de este software.";
 
     ls->dlgSavePreview          = "Imaginar"; 
     ls->dlgSaveDate             = "Fecha:"; 

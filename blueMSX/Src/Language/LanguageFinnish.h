@@ -485,8 +485,7 @@ void langInitFinnish(LanguageStrings* ls)
                                   "=====\r\n\r\n"
                                   "Tämä ohjelmisto toimitetaan sellaisenaan ilman minkäänlaista takuuta. "
                                   "Kehittäjät eivät ota mitään vastuuta ohjelman kaytössä tai käytöstä "
-                                  "aiheutuneista mahdollisista ongelmista tai vahingoista.\r\n\r\n"
-                                  "Lisätietoja löydät osoitteesta www.bluemsx.com.";
+                                  "aiheutuneista mahdollisista ongelmista tai vahingoista.";
 
     ls->dlgSavePreview          = "Näytä esikatselu";
     ls->dlgSaveDate             = "Tallennettu:";

@@ -484,8 +484,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "本软件是根据目前状况而发布的，没有任何明确或默许的授权。 "
                                   "在任何情况下，使用本软件所造成的后果需由用户自己承担， "
-                                  "作者将不承担任何责任。\r\n\r\n"
-                                  "更多详情请登陆: www.bluemsx.com ";
+                                  "作者将不承担任何责任。";
 
     ls->dlgSavePreview          = "显示预览";
     ls->dlgSaveDate             = "保存时间:";
