@@ -2402,6 +2402,10 @@
 <li><code>Machines</code> (if you added a BIOS from a real MSX or edited machine configurations)</li>
 <li><code>Audio Capture</code>, <code>Video Capture</code>, <code>Screenshots</code> (if you have not changed where files are saved)</li>
 </ul>
+<div class="admonition note">
+<p class="admonition-title">If the original Machines folder is still used</p>
+<p>After you move or copy <code>bluemsx.ini</code> to another folder, blueMSX+ may still use the <code>Machines</code> folder in the original folder. This is because v3.1.0 and v3.1.1 automatically save the location of the <code>Machines</code> folder in <code>bluemsx.ini</code>. The saved location remains even if you use v3.2.0 or later in the new folder. To use the <code>Machines</code> folder in the same folder as <code>blueMSX+.exe</code>, exit blueMSX+ and delete the <code>emulation.machinesDir</code> line from <code>bluemsx.ini</code>.</p>
+</div>
 
 
 

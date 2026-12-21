@@ -2402,6 +2402,10 @@
 <li><code>Machines</code> (実機の BIOS を置いた場合や、マシン構成を編集した場合)</li>
 <li><code>Audio Capture</code>、<code>Video Capture</code>、<code>Screenshots</code> (保存先を変更していない場合)</li>
 </ul>
+<div class="admonition note">
+<p class="admonition-title">元の Machines フォルダが使用される場合</p>
+<p><code>bluemsx.ini</code> を別のフォルダに移動またはコピーすると、移動先やコピー先でも、元のフォルダの <code>Machines</code> が使用されることがあります。v3.1.0 と v3.1.1 では、<code>Machines</code> フォルダの場所が <code>bluemsx.ini</code> に自動的に保存されるためです。移動先やコピー先で v3.2.0 以降を使用しても、保存された場所は残ります。<code>blueMSX+.exe</code> と同じフォルダの <code>Machines</code> を使用するには、blueMSX+ を終了した状態で、<code>bluemsx.ini</code> から <code>emulation.machinesDir</code> の行を削除してください。</p>
+</div>
 
 
 
