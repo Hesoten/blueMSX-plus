@@ -964,10 +964,10 @@ static void D3DUpdateItems(HWND hDlg, Properties* pProperties)
 {
     BOOL b = (pProperties->video.d3d.cropType == P_D3D_CROP_SIZE_CUSTOM) ? TRUE : FALSE;
 
-    SendMessage(GetDlgItem(hDlg, IDC_D3D_CROPPING_LEFT), WM_ENABLE, b, 0); 
-    SendMessage(GetDlgItem(hDlg, IDC_D3D_CROPPING_RIGHT), WM_ENABLE, b, 0); 
-    SendMessage(GetDlgItem(hDlg, IDC_D3D_CROPPING_TOP), WM_ENABLE, b, 0); 
-    SendMessage(GetDlgItem(hDlg, IDC_D3D_CROPPING_BOTTOM), WM_ENABLE, b, 0); 
+    EnableWindow(GetDlgItem(hDlg, IDC_D3D_CROPPING_LEFT), b);
+    EnableWindow(GetDlgItem(hDlg, IDC_D3D_CROPPING_RIGHT), b);
+    EnableWindow(GetDlgItem(hDlg, IDC_D3D_CROPPING_TOP), b);
+    EnableWindow(GetDlgItem(hDlg, IDC_D3D_CROPPING_BOTTOM), b);
 
     EnableWindow(GetDlgItem(hDlg, IDC_D3D_CROPPING_LEFTTEXT), b);
     EnableWindow(GetDlgItem(hDlg, IDC_D3D_CROPPING_RIGHTTEXT), b);

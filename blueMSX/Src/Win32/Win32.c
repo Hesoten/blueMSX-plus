@@ -148,6 +148,8 @@
 #define DARK_FG       RGB(240, 240, 240)
 #define DARK_EDIT_BG  RGB( 48,  48,  48)
 #define DARK_DISABLED_FG RGB(128, 128, 128)
+#define DARK_DISABLED_THUMB RGB(112, 112, 112)
+#define DARK_DISABLED_BAR   RGB( 72,  72,  72)
 
 #define WIN32_DARK_SUBCLASS_ID 0xD8B41
 
@@ -475,6 +477,22 @@ static LRESULT win32DarkButtonCustomDraw(LPNMCUSTOMDRAW cd) {
     return CDRF_DODEFAULT;
 }
 
+/* The dark visual style draws the bar of a disabled slider as bright as that of an
+** enabled one, so both of its parts are drawn dimmed here. */
+static LRESULT win32DarkTrackbarCustomDraw(LPNMCUSTOMDRAW cd) {
+    if (cd->dwDrawStage == CDDS_PREPAINT) {
+        return CDRF_NOTIFYITEMDRAW;
+    }
+    if (cd->dwDrawStage == CDDS_ITEMPREPAINT &&
+        (cd->dwItemSpec == TBCD_CHANNEL || cd->dwItemSpec == TBCD_THUMB)) {
+        HBRUSH brush = CreateSolidBrush(cd->dwItemSpec == TBCD_THUMB ? DARK_DISABLED_THUMB : DARK_DISABLED_BAR);
+        FillRect(cd->hdc, &cd->rc, brush);
+        DeleteObject(brush);
+        return CDRF_SKIPDEFAULT;
+    }
+    return CDRF_DODEFAULT;
+}
+
 /* SysHeader32 direct subclass: ListView column headers stay light-themed
 ** even with SetWindowTheme; owner-draw via WM_PAINT to apply dark colors. */
 static LRESULT CALLBACK win32DarkHeaderSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
@@ -795,9 +813,17 @@ static LRESULT CALLBACK win32DarkSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
             LPNMHDR nm = (LPNMHDR)lp;
             if (nm && nm->code == NM_CUSTOMDRAW) {
                 wchar_t cls[64];
-                if (GetClassNameW(nm->hwndFrom, cls, (int)_countof(cls)) > 0 &&
-                    lstrcmpiW(cls, L"Button") == 0) {
-                    return win32DarkButtonCustomDraw((LPNMCUSTOMDRAW)nm);
+                if (GetClassNameW(nm->hwndFrom, cls, (int)_countof(cls)) > 0) {
+                    if (lstrcmpiW(cls, L"Button") == 0) {
+                        return win32DarkButtonCustomDraw((LPNMCUSTOMDRAW)nm);
+                    }
+                    if (lstrcmpiW(cls, TRACKBAR_CLASSW) == 0 && !IsWindowEnabled(nm->hwndFrom)) {
+                        /* The pages update a slider's value on this notification too. */
+                        if (((LPNMCUSTOMDRAW)nm)->dwDrawStage == CDDS_PREPAINT) {
+                            DefSubclassProc(hwnd, msg, wp, lp);
+                        }
+                        return win32DarkTrackbarCustomDraw((LPNMCUSTOMDRAW)nm);
+                    }
                 }
             }
             break;
