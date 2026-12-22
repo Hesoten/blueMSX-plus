@@ -230,6 +230,8 @@ int           emuMaxEmuSpeed = 0; // Max speed issued by emulation
 /* What a rewind does once no snapshot is left: 1 ends it and lets play
 ** resume, 0 stays on the oldest frame until the key is let go. */
 #define EMU_REVERSE_STOP_AT_RING_END 1
+/* The rewind history is kept for at most 5 minutes, whatever the settings file asks for. */
+#define EMU_REVERSE_MAX_SECONDS 300
 static char   emuStateName[512];
 static volatile int      emuSuspendFlag;
 static volatile EmuState emuState = EMU_STOPPED;
@@ -1051,8 +1053,8 @@ static void emulatorThread() {
     switchSetAudio(properties->emulation.audioSwitch);
 
     if (properties->emulation.reverseEnable && properties->emulation.reverseMaxTime > 0) {
-        /* The settings file may hold any number; a huge one would overflow the count. */
-        int seconds = properties->emulation.reverseMaxTime < 99999 ? properties->emulation.reverseMaxTime : 99999;
+        int seconds = properties->emulation.reverseMaxTime < EMU_REVERSE_MAX_SECONDS ?
+                      properties->emulation.reverseMaxTime : EMU_REVERSE_MAX_SECONDS;
         reversePeriod = 50;
         reverseBufferCnt = seconds * 1000 / reversePeriod;
     }
