@@ -899,6 +899,21 @@ int diskHasHostMedium(void)
     return 0;
 }
 
+Int64 diskImageFileSize(const char* fileName)
+{
+    FILE* file = fopen(fileName, "rb");
+    Int64 size = -1;
+
+    if (file == NULL) {
+        return -1;
+    }
+    if (disk_fseek(file, 0, SEEK_END) == 0) {
+        size = disk_ftell(file);
+    }
+    fclose(file);
+    return size;
+}
+
 UInt8 diskChange(int driveId, const char* fileName, const char* fileInZipFile)
 {
     char *fname;

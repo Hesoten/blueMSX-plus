@@ -71,10 +71,16 @@ UInt8* romLoad(const char *fileName, const char *fileInZipFile, int* size)
         return malloc(1);
     }
 
+    /* A file of 2 GB or more, or one too large to hold, is not loaded. */
+    buf = *size > 0 ? malloc(*size) : NULL;
+    if (buf == NULL) {
+        fclose(file);
+        *size = 0;
+        return NULL;
+    }
+
     fseek(file, 0, SEEK_SET);
 
-    buf = malloc(*size);
-    
     *size = (int)fread(buf, 1, *size, file);
     fclose(file);
 

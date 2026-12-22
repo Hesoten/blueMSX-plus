@@ -848,13 +848,8 @@ int tryLaunchUnknownFile(Properties* properties, const char* fileName, int force
              isFileExtension(fileName, ".sf7")) 
     {
         int drive = properties->diskdrive.quickStartDrive;
-        FILE* f = fopen(fileName, "rb");
-        if (f != NULL) {
-            fseek(f, 0, SEEK_END);
-            if (ftell(f) >= 1024 * 1024) {
-                drive = diskGetHdDriveId(0, 0);
-            }
-            fclose(f);
+        if (diskImageFileSize(fileName) >= 1024 * 1024) {
+            drive = diskGetHdDriveId(0, 0);
         }
 
         rv = insertDiskette(properties, drive, fileName, NULL, forceAutostart);
