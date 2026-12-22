@@ -334,6 +334,16 @@ void updateExtendedRomName(int drive, char* filename, char* zipFile) {
     }
 }
 
+#ifndef WII
+/* The disk database lists only floppy-sized images, so a file over 2 MB,
+** or one whose size cannot be read, is named after the file unread. */
+static int diskImageFitsDatabase(const char* filename) {
+    Int64 size = diskImageFileSize(filename);
+
+    return size >= 0 && size <= 2 * 1024 * 1024;
+}
+#endif
+
 void updateExtendedDiskName(int drive, char* filename, char* zipFile) {
     int size;
     char* buf;
@@ -343,15 +353,18 @@ void updateExtendedDiskName(int drive, char* filename, char* zipFile) {
 
 #ifndef WII
     if (drive < MAX_FDC_COUNT) {
-        buf = romLoad(filename, zipFile[0] ? zipFile : NULL, &size);
+        buf = NULL;
+        if (zipFile[0] || diskImageFitsDatabase(filename)) {
+            buf = romLoad(filename, zipFile[0] ? zipFile : NULL, &size);
+        }
         if (buf != NULL) {
             strcpy(extendedDiskName[drive], mediaDbGetPrettyString(mediaDbLookupDisk(buf, size)));
             free(buf);
-            if (extendedDiskName[drive][0] == 0) {
-                /* zip entries are typically ACP; theme display expects UTF-8. */
-                AnyToUtf8(stripPathExt(zipFile[0] ? zipFile : filename),
-                            extendedDiskName[drive], (int)sizeof(extendedDiskName[drive]));
-            }
+        }
+        if (extendedDiskName[drive][0] == 0) {
+            /* zip entries are typically ACP; theme display expects UTF-8. */
+            AnyToUtf8(stripPathExt(zipFile[0] ? zipFile : filename),
+                        extendedDiskName[drive], (int)sizeof(extendedDiskName[drive]));
         }
     } else {
 #else

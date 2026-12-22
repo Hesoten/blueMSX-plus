@@ -60,6 +60,9 @@ typedef struct {
 /* Starts the name a drive carries while a host medium is inserted. */
 #define DISK_HOSTMEDIUM_PREFIX   "physical://"
 
+/* Returns the size of an image file in bytes, or -1 when it cannot be read. */
+Int64 diskImageFileSize(const char* fileName);
+
 UInt8 diskChange(int driveId, const char* fileName, const char* fileInZipFile);
 
 /* Offers a medium of size bytes to a drive, or withdraws it with NULL. The
