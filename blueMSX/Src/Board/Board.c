@@ -64,6 +64,7 @@
 #include "Utf8Conv.h"
 #include "ArchTimer.h"
 #include "ArchThread.h"
+#include "ArchFile.h"
 
 #ifndef _WIN32
 /* Non-Windows: paths are already UTF-8, so just copy. */
@@ -554,12 +555,13 @@ int boardCaptureCompleteAmount() {
 static int boardCaptureArmRecording(void)
 {
     FILE* f;
+    int saved;
 
     cap.initStateSize = 0;
     capSavingInitState = 1;
-    boardSaveState("cap.tmp", 1);
+    saved = boardSaveState("cap.tmp", 1);
     capSavingInitState = 0;
-    f = fopen("cap.tmp", "rb");
+    f = saved ? fopen("cap.tmp", "rb") : NULL;
     if (f != NULL) {
         cap.initStateSize = (int)fread(cap.initState, 1, sizeof(cap.initState), f);
         fclose(f);
@@ -859,10 +861,11 @@ static void boardCaptureLoadState()
         ** savestate-during-recording carries its own initState — skip in that case. */
         if (cap.initStateSize == 0) {
             FILE* f;
+            int saved;
             capSavingInitState = 1;
-            boardSaveState("cap.tmp", 1);
+            saved = boardSaveState("cap.tmp", 1);
             capSavingInitState = 0;
-            f = fopen("cap.tmp", "rb");
+            f = saved ? fopen("cap.tmp", "rb") : NULL;
             if (f != NULL) {
                 cap.initStateSize = (int)fread(cap.initState, 1, sizeof(cap.initState), f);
                 fclose(f);
@@ -2455,8 +2458,15 @@ int boardSaveState(const char* stateFile, int screenshot)
 
     saveStateDestroy();
 
-    /* A part left out would load as that device starting afresh. */
-    return rv && !saveStateWriteFailed();
+    /* A part left out would load as that device starting afresh, so a state
+    ** file that failed after it was started is removed. */
+    if (!rv || saveStateWriteFailed()) {
+        if (strncmp(stateFile, "mem", 3) != 0) {
+            archFileDelete(stateFile);
+        }
+        return 0;
+    }
+    return 1;
 }
 
 

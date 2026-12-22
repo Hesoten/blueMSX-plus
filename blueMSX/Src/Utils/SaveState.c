@@ -191,20 +191,31 @@ void saveStateClose(SaveState* state) {
     free(state);
 }
 
-static void stateExtendBuffer(SaveState* state, UInt32 extend) {
-    state->size += extend;
-    if (state->size > state->allocSize)
+/* On failure the buffer and size are kept and the save as a whole fails. */
+static int stateExtendBuffer(SaveState* state, UInt32 extend) {
+    UInt32 size = state->size + extend;
+    if (size > state->allocSize)
     {
-        state->allocSize = (state->size + ALLOC_BLOCK_SIZE - 1) & ~(ALLOC_BLOCK_SIZE - 1);
-        state->buffer = realloc(state->buffer, state->allocSize * sizeof(UInt32));
+        UInt32 allocSize = (size + ALLOC_BLOCK_SIZE - 1) & ~(ALLOC_BLOCK_SIZE - 1);
+        UInt32* buffer = realloc(state->buffer, allocSize * sizeof(UInt32));
+        if (buffer == NULL) {
+            writeFailed = 1;
+            return 0;
+        }
+        state->buffer    = buffer;
+        state->allocSize = allocSize;
     }
+    state->size = size;
+    return 1;
 }
 
 void saveStateSet(SaveState* state, const char* tagName, UInt32 value)
 {
     checkTag(state, tagName);
 
-    stateExtendBuffer(state, 3);
+    if (!stateExtendBuffer(state, 3)) {
+        return;
+    }
     state->buffer[state->offset++] = tagFromName(tagName);
     state->buffer[state->offset++] = sizeof(UInt32);
     state->buffer[state->offset++] = value;
@@ -227,7 +238,9 @@ void saveStateSetBuffer(SaveState* state, const char* tagName, void* buffer, UIn
 {
     checkTag(state, tagName);
 
-    stateExtendBuffer(state, 2 + (length + sizeof(UInt32) - 1) / sizeof(UInt32));
+    if (!stateExtendBuffer(state, 2 + (length + sizeof(UInt32) - 1) / sizeof(UInt32))) {
+        return;
+    }
     state->buffer[state->offset++] = tagFromName(tagName);
     state->buffer[state->offset++] = length;
     memcpy(state->buffer + state->offset, buffer, length);

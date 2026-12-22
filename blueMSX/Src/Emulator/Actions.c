@@ -1019,9 +1019,13 @@ void actionQuickLoadState() {
 
 void actionQuickSaveState() {
     if (emulatorGetState() != EMU_STOPPED) {
+        char filename[PROP_MAXPATH];
+
         emulatorSuspend();
-        strcpy(state.properties->filehistory.quicksave, generateSaveFilename(state.properties, stateDir, statePrefix, ".sta", 2));
-        boardSaveState(state.properties->filehistory.quicksave, 1);
+        strcpy(filename, generateSaveFilename(state.properties, stateDir, statePrefix, ".sta", 2));
+        if (boardSaveState(filename, 1)) {
+            strcpy(state.properties->filehistory.quicksave, filename);
+        }
         emulatorResume();
     }
     archUpdateMenu(0);
