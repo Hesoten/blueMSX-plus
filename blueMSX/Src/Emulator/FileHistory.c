@@ -63,11 +63,15 @@ static char extendedName[PROP_MAX_CARTS][256];
 static char extendedDiskName[PROP_MAX_DISKS][256];
 static char extendedCasName[PROP_MAX_TAPES][256];
 
+/* The answer is UTF-8. The name is converted before it is split, because the
+** second byte of a Shift_JIS character can be a backslash. */
 const char* stripPathExt(const char* filename) {
-    static char buffer[128];
+    static char buffer[PROP_MAXPATH];
+    char utf8[PROP_MAXPATH * 4];
     char *dotChar;
 
-    strcpy(buffer, stripPath(filename));
+    AnyToUtf8(filename, utf8, sizeof(utf8));
+    AnyToUtf8(stripPath(utf8), buffer, sizeof(buffer));
     dotChar = strrchr(buffer, '.');
 
     if (dotChar != NULL) {
@@ -326,8 +330,6 @@ void updateExtendedRomName(int drive, char* filename, char* zipFile) {
         strcpy(extendedName[drive], mediaDbGetPrettyString(mediaDbLookupRom(buf, size)));
         free(buf);
         if (extendedName[drive][0] == 0) {
-            /* zipFile is in the zip's stored encoding (typically ACP). Display
-            ** sites expect UTF-8 (theme archTextDraw -> DrawTextW). */
             AnyToUtf8(stripPathExt(zipFile[0] ? zipFile : filename),
                         extendedName[drive], (int)sizeof(extendedName[drive]));
         }
@@ -362,7 +364,6 @@ void updateExtendedDiskName(int drive, char* filename, char* zipFile) {
             free(buf);
         }
         if (extendedDiskName[drive][0] == 0) {
-            /* zip entries are typically ACP; theme display expects UTF-8. */
             AnyToUtf8(stripPathExt(zipFile[0] ? zipFile : filename),
                         extendedDiskName[drive], (int)sizeof(extendedDiskName[drive]));
         }
@@ -408,10 +409,10 @@ void updateExtendedCasName(int drive, char* filename, char* zipFile) {
 }
 
 void setExtendedRomName(int drive, const char* name) {
-    strcpy(extendedName[drive], name);
+    AnyToUtf8(name, extendedName[drive], (int)sizeof(extendedName[drive]));
 }
 
-int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtendedName)
+int createSaveFileBaseName(char* fileBase, int size, Properties* properties, int useExtendedName)
 {
     int done = 0;
     int i;
@@ -420,13 +421,13 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
     for (i = 0; !done && i < PROP_MAX_CARTS; i++) {
         if (properties->media.carts[i].fileName[0]) {
             if (useExtendedName && extendedName[i][0]) {
-                strcpy(fileBase, extendedName[i]);
+                AnyToUtf8(extendedName[i], fileBase, size);
             }
             else if (*properties->media.carts[i].fileNameInZip) {
-                strcpy(fileBase, stripPathExt(properties->media.carts[i].fileNameInZip));
+                AnyToUtf8(stripPathExt(properties->media.carts[i].fileNameInZip), fileBase, size);
             }
             else {
-                strcpy(fileBase, stripPathExt(properties->media.carts[i].fileName));
+                AnyToUtf8(stripPathExt(properties->media.carts[i].fileName), fileBase, size);
             }
 
             if (strcmp(properties->media.carts[i].fileName, CARTNAME_SNATCHER)     &&
@@ -519,19 +520,17 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
     for (i = 0; !done && i < PROP_MAX_DISKS; i++) {
         if (properties->media.disks[i].fileName[0]) {
             if (useExtendedName && extendedDiskName[i][0]) {
-                strcpy(fileBase, extendedDiskName[i]);
+                AnyToUtf8(extendedDiskName[i], fileBase, size);
             }
             else if (*properties->media.disks[i].fileNameInZip) {
 #ifdef WII      // Use the same name for state files for every disk image within one zip file
-                strcpy(fileBase, stripPathExt(properties->media.disks[i].fileName));
+                AnyToUtf8(stripPathExt(properties->media.disks[i].fileName), fileBase, size);
 #else
-                /* fileNameInZip is in zip-stored encoding (typically ACP). */
-                AnyToUtf8(stripPathExt(properties->media.disks[i].fileNameInZip),
-                            fileBase, 256);
+                AnyToUtf8(stripPathExt(properties->media.disks[i].fileNameInZip), fileBase, size);
 #endif
             }
             else {
-                strcpy(fileBase, stripPathExt(properties->media.disks[i].fileName));
+                AnyToUtf8(stripPathExt(properties->media.disks[i].fileName), fileBase, size);
             }
             done = 1;
         }
@@ -540,14 +539,13 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
     for (i = 0; !done && i < PROP_MAX_TAPES; i++) {
         if (properties->media.tapes[0].fileName[0]) {
             if (useExtendedName && extendedCasName[i][0]) {
-                strcpy(fileBase, extendedCasName[i]);
+                AnyToUtf8(extendedCasName[i], fileBase, size);
             }
             else if (*properties->media.tapes[i].fileNameInZip) {
-                AnyToUtf8(stripPathExt(properties->media.tapes[i].fileNameInZip),
-                            fileBase, 256);
+                AnyToUtf8(stripPathExt(properties->media.tapes[i].fileNameInZip), fileBase, size);
             }
             else {
-                strcpy(fileBase, stripPathExt(properties->media.tapes[i].fileName));
+                AnyToUtf8(stripPathExt(properties->media.tapes[i].fileName), fileBase, size);
             }
             done = 1;
         }
@@ -561,6 +559,25 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
     return (int)strlen(fileBase);
 }
 
+/* 127 characters in UTF-8; a longer name could make a path Windows refuses. */
+#define SAVE_NAME_CHARS 127
+#define SAVE_NAME_SIZE  (3 * SAVE_NAME_CHARS + 1)
+
+/* room is what the rest of the path leaves, so its number is never cut off. */
+static void createSaveFileName(char* name, int room, Properties* properties)
+{
+    int chars = 0;
+
+    if (room > SAVE_NAME_SIZE) room = SAVE_NAME_SIZE;
+    if (room < 1) room = 1;
+    createSaveFileBaseName(name, room, properties, 0);
+    for (; *name; name++) {
+        if ((*name & 0xC0) != 0x80 && ++chars > SAVE_NAME_CHARS) {
+            *name = 0;
+            break;
+        }
+    }
+}
 
 
 #ifdef USE_ARCH_GLOB
@@ -578,7 +595,7 @@ char* generateSaveFilename(Properties* properties, char* directory, char* prefix
 {
     ArchGlob* glob;
     static char filename[512];
-    char baseName[128];
+    char baseName[SAVE_NAME_SIZE];
     int fileIndex = 0;
     int extensionLen = (int)strlen(extension);
     int i;
@@ -594,9 +611,11 @@ char* generateSaveFilename(Properties* properties, char* directory, char* prefix
     strcat(filenameFormat, "%s");
     sprintf(destfileFormat, "%%s" DIR_SEPARATOR "%%s%%s_%%0%di%%s", digits);
 
-    createSaveFileBaseName(baseName, properties, 0);
+    /* The 3 are the separator, the underscore and the terminator. */
+    createSaveFileName(baseName, (int)(sizeof(filename) - strlen(directory) - strlen(prefix)) -
+                       digits - extensionLen - 3, properties);
 
-    sprintf(filename, filenameFormat, directory, prefix, baseName, extension);
+    snprintf(filename, sizeof(filename), filenameFormat, directory, prefix, baseName, extension);
 
     glob = archGlob(filename, ARCH_GLOB_FILES);
 
@@ -626,7 +645,7 @@ char* generateSaveFilename(Properties* properties, char* directory, char* prefix
         archGlobFree(glob);
     }
 
-    sprintf(filename, destfileFormat, directory, prefix, baseName, fileIndex, extension);
+    snprintf(filename, sizeof(filename), destfileFormat, directory, prefix, baseName, fileIndex, extension);
 
     return filename;
 }
@@ -638,7 +657,7 @@ char* generateSaveFilename(Properties* properties, char* directory, char* prefix
     HANDLE hFile;
 	char lastfile[512];
     static char filename[512];
-    char baseName[128];
+    char baseName[SAVE_NAME_SIZE];
     int fileIndex = 0;
     int extensionLen = (int)strlen(extension);
     int i;
@@ -653,9 +672,11 @@ char* generateSaveFilename(Properties* properties, char* directory, char* prefix
     strcat(filenameFormat, "%s");
     sprintf(destfileFormat, "%%s" DIR_SEPARATOR "%%s%%s_%%0%di%%s", digits);
 
-    createSaveFileBaseName(baseName, properties, 0);
+    /* The 3 are the separator, the underscore and the terminator. */
+    createSaveFileName(baseName, (int)(sizeof(filename) - strlen(directory) - strlen(prefix)) -
+                       digits - extensionLen - 3, properties);
 
-    sprintf(filename, filenameFormat, directory, prefix, baseName, extension);
+    snprintf(filename, sizeof(filename), filenameFormat, directory, prefix, baseName, extension);
 
     hFile = FindFirstFile(filename,&fileData);
     if (hFile != INVALID_HANDLE_VALUE) {
@@ -681,7 +702,7 @@ char* generateSaveFilename(Properties* properties, char* directory, char* prefix
         FindClose(hFile);
     }
 
-    sprintf(filename, destfileFormat, directory, prefix, baseName, fileIndex, extension);
+    snprintf(filename, sizeof(filename), destfileFormat, directory, prefix, baseName, fileIndex, extension);
 
     return filename;
 }

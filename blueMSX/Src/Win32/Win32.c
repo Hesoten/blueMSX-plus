@@ -1392,14 +1392,14 @@ static BOOL_DLG_RET CALLBACK dskProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM
 
             {
                 /* fileNameInZip is the zip entry in the zip's stored encoding
-                ** (typically ACP / CP932). Pass it through AnyToUtf8 so the
-                ** Unicode SetWindowTextW path renders the entry name correctly. */
-                char displayName[512];
-                const char* src = stripPath(*pProperties->media.disks[0].fileNameInZip ?
-                                            pProperties->media.disks[0].fileNameInZip :
-                                            pProperties->media.disks[0].fileName);
+                ** (typically ACP / CP932). It is converted before the split:
+                ** the second byte of a CP932 character can be a backslash. */
+                char displayName[PROP_MAXPATH * 4];
+                const char* src = *pProperties->media.disks[0].fileNameInZip ?
+                                  pProperties->media.disks[0].fileNameInZip :
+                                  pProperties->media.disks[0].fileName;
                 AnyToUtf8(src, displayName, sizeof(displayName));
-                SetWindowTextU(GetDlgItem(hDlg, IDC_DISKIMAGE), displayName);
+                SetWindowTextU(GetDlgItem(hDlg, IDC_DISKIMAGE), stripPath(displayName));
             }
             if (!show) {
                 enterDialogShow();

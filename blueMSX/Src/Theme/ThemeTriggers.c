@@ -1095,8 +1095,8 @@ char* themeTriggerMachineName() {
 }
 
 char* themeTriggerRunningName() {
-	static char baseName[128];
-	createSaveFileBaseName(baseName, propGetGlobalProperties(), 1);
+	static char baseName[256];
+	createSaveFileBaseName(baseName, sizeof(baseName), propGetGlobalProperties(), 1);
 	return baseName;
 }
 
