@@ -51,7 +51,7 @@ public:
         menuHelpAbout           = "关于";
 
         aboutBuilt              = "创建:";
-        aboutVisit              = "更多详情请登陆：www.bluemsx.com ";
+        aboutVisit              = "更多详情请登陆：https://github.com/Hesoten/blueMSX-plus";
     }
 };
 

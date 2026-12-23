@@ -43,8 +43,7 @@ extern "C" {
 //  constants
 
 // Ring buffer depth in frames (power of two for fast modulo).
-// 8192 frames at 44100 Hz stereo ~ 186 ms -- generous headroom.
-#define RING_FRAMES     8192
+#define RING_FRAMES     WASAPI_RING_FRAMES
 
 // WASAPI buffer floor: 1 ms (100-ns units); engine period is typically
 // 3-10 ms shared mode, fall back to DirectSound if Initialize fails.
@@ -57,8 +56,15 @@ extern "C" {
 // (about 46 ms); prevents click flutter from a struggling producer.
 #define PRIME_FRAMES    2048
 
+// Largest mixer fragment handed to wasapiWrite, in samples.
+#define MAX_FRAGMENT_SAMPLES  1024
+
+// Samples over the prime backlog the ring may hold while fast-forwarding; at
+// least one fragment, so a reader waiting to prime can always resume.
+#define FAST_FORWARD_HEADROOM  (2 * MAX_FRAGMENT_SAMPLES)
+
 // Frames to ramp back in after an overflow skip splice (about 3 ms).
-#define SPLICE_FRAMES   128
+#define SPLICE_FRAMES   WASAPI_SPLICE_FRAMES
 
 // Last measured endpoint buffer size in ms (0 = WASAPI not active).
 static UInt32 g_actualBufferMs = 0;
@@ -85,6 +91,7 @@ struct WasapiSound {
 
     // overflow skip hysteresis (emulator thread only)
     BOOL                skipping;
+    BOOL                fastForward;
     UINT32              spliceFrames;
     Int16               lastWritten[2];
 
@@ -93,6 +100,17 @@ struct WasapiSound {
     UINT32              ringSize;       // capacity in samples (frames * channels)
     volatile LONG       ringWritePos;   // index in samples
     volatile LONG       ringReadPos;    // index in samples
+
+    // Output delay for the mixer meters: frames handed to WASAPI but not
+    // played yet, packed with their time in microseconds so the UI thread
+    // reads both in one load. Written by the render thread only.
+    volatile LONG64     endpointQueued;
+    IAudioClock*        audioClock;     // NULL: estimate from the padding
+    UINT64              clockFreq;
+    UINT64              framesSubmitted;
+    UINT32              sampleRate;
+    UINT32              latencyFrames;
+    BOOL                delayRegistered;
 };
 
 //  helpers
@@ -140,43 +158,115 @@ static UINT32 ringReadFrames(WasapiSound* ws, BYTE* dst, UINT32 frames)
     return framesAvail;
 }
 
+//  output delay for the mixer meters
+
+static UINT32 nowMicros(void)
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    return (UINT32)((now.QuadPart / freq.QuadPart) * 1000000 +
+                    (now.QuadPart % freq.QuadPart) * 1000000 / freq.QuadPart);
+}
+
+// Render thread, once GetBuffer has granted `available` frames and before
+// the ring is read, so frames leaving the ring are already counted. The
+// device clock covers the engine too, which the padding leaves out.
+static void publishEndpointQueued(WasapiSound* ws, UINT32 padding, UINT32 available)
+{
+    UINT64 position, qpc;
+    UINT32 queued = padding + available + ws->latencyFrames;
+    UINT32 at     = nowMicros();
+
+    ws->framesSubmitted += available;
+    if (ws->audioClock != NULL &&
+        SUCCEEDED(ws->audioClock->GetPosition(&position, &qpc))) {
+        UINT64 played = position * ws->sampleRate / ws->clockFreq;
+        queued = played < ws->framesSubmitted ? (UINT32)(ws->framesSubmitted - played) : 0;
+        at     = (UINT32)(qpc / 10);
+    }
+    InterlockedExchange64(&ws->endpointQueued, ((LONG64)at << 32) | queued);
+}
+
+// UI thread: frames between the mixer and the speakers right now
+static UInt32 wasapiDelay(void* ref)
+{
+    WasapiSound* ws = (WasapiSound*)ref;
+    LONG64 queued   = ws->endpointQueued;
+    UINT32 frames   = (UINT32)queued;
+    UINT32 elapsed  = nowMicros() - (UINT32)((UInt64)queued >> 32);
+    UINT32 played   = (UINT32)((UInt64)elapsed * ws->sampleRate / 1000000);
+    // Read position first: the other order can see the reader pass the
+    // write position read earlier and count a nearly full ring.
+    LONG   rp       = ws->ringReadPos;
+    LONG   wp       = ws->ringWritePos;
+    UINT32 ring     = (UINT32)((wp - rp + (LONG)ws->ringSize) % (LONG)ws->ringSize);
+
+    frames = played < frames ? frames - played : 0;
+    return ring / ws->channels + frames;
+}
+
 //  write callback (emulator thread)
+
+// Overflow hysteresis: a producer ahead of real time skips until the ring
+// drains, so it yields one splice, not a chop. Fast-forwarding keeps the
+// ring shallow so the sound after it is neither late nor overrunning.
+extern "C" int wasapiRingTakes(UInt32 avail, UInt32 size, UInt32 ch, BOOL fastForward,
+                               UInt32 count, BOOL* skipping, BOOL* resumed)
+{
+    UInt32 prime  = PRIME_FRAMES * ch;
+    UInt32 limit  = fastForward ? prime + FAST_FORWARD_HEADROOM : size - 1;
+    UInt32 resume = fastForward ? prime : size / 2;
+    *resumed = FALSE;
+    if (*skipping) {
+        if (avail > resume) return 0;
+        *skipping = FALSE;
+        *resumed  = TRUE;
+    }
+    if (avail + count > limit) {
+        *skipping = TRUE;
+        return 0;
+    }
+    return 1;
+}
+
+// Ramp from the last pre-skip frame into the new data so the splice does not
+// land as a step discontinuity.
+extern "C" UInt32 wasapiSpliceRamp(Int16* dst, const Int16* src, UInt32 frames, UInt32 ch,
+                                   const Int16* last, UInt32* left)
+{
+    UInt32 n = *left < frames ? *left : frames;
+    for (UInt32 i = 0; i < n; i++) {
+        UInt32 k = SPLICE_FRAMES - *left + i + 1;
+        for (UInt32 c = 0; c < ch; c++) {
+            dst[i * ch + c] = (Int16)(((Int32)src[i * ch + c] * (Int32)k +
+                (Int32)last[c] * (Int32)(SPLICE_FRAMES - k)) / SPLICE_FRAMES);
+        }
+    }
+    *left -= n;
+    return n;
+}
 
 static Int32 wasapiWrite(void* ref, Int16* buf, UInt32 count)
 {
     WasapiSound* ws = (WasapiSound*)ref;
     if (ws->suspended || count == 0) return 0;
 
-    // Overflow hysteresis: a producer ahead of real time (disk boost in
-    // silent loads, catch-up bursts, clock drift) overruns the ring; skip
-    // until half-drained so it yields one splice, not a rapid-fire chop.
-    UINT32 avail = ringAvail(ws);
-    if (ws->skipping) {
-        if (avail > ws->ringSize / 2) return 0;
-        ws->skipping     = FALSE;
-        ws->spliceFrames = SPLICE_FRAMES;
-    }
-    if (ws->ringSize - avail <= count) {
-        ws->skipping = TRUE;
+    BOOL resumed;
+    if (!wasapiRingTakes(ringAvail(ws), ws->ringSize, ws->channels, ws->fastForward, count,
+                         &ws->skipping, &resumed)) {
         return 0;
+    }
+    if (resumed) {
+        ws->spliceFrames = SPLICE_FRAMES;
     }
 
     UINT32 ch = ws->channels;
     if (ws->spliceFrames > 0) {
-        // Ramp from the last pre-skip frame into the new data so the
-        // splice does not land as a step discontinuity. Blend into a
-        // local copy; the mixer still owns buf (WAV capture taps it).
+        // Blend into a local copy; the mixer still owns buf (WAV capture taps it).
         Int16  tmp[SPLICE_FRAMES * 2];
-        UINT32 frames = count / ch;
-        UINT32 n = ws->spliceFrames < frames ? ws->spliceFrames : frames;
-        for (UINT32 i = 0; i < n; i++) {
-            UINT32 k = SPLICE_FRAMES - ws->spliceFrames + i + 1;
-            for (UINT32 c = 0; c < ch; c++) {
-                tmp[i * ch + c] = (Int16)(((Int32)buf[i * ch + c] * (Int32)k +
-                    (Int32)ws->lastWritten[c] * (Int32)(SPLICE_FRAMES - k)) / SPLICE_FRAMES);
-            }
-        }
-        ws->spliceFrames -= n;
+        UINT32 n = wasapiSpliceRamp(tmp, buf, count / ch, ch, ws->lastWritten, &ws->spliceFrames);
         ringWrite(ws, tmp, n * ch);
         if (n * ch < count) ringWrite(ws, buf + n * ch, count - n * ch);
     } else {
@@ -227,6 +317,7 @@ static DWORD WINAPI wasapiRenderThread(LPVOID param)
         if (ws->primeFrames > 0 && ringAvail(ws) / ch < ws->primeFrames) {
             BYTE* pHold = NULL;
             if (FAILED(ws->renderClient->GetBuffer(available, &pHold))) continue;
+            publishEndpointQueued(ws, padding, available);
             Int16* hold = (Int16*)pHold;
             for (UINT32 i = 0; i < available; i++) {
                 for (UINT32 c = 0; c < ch; c++) {
@@ -241,6 +332,7 @@ static DWORD WINAPI wasapiRenderThread(LPVOID param)
 
         BYTE* pData = NULL;
         if (FAILED(ws->renderClient->GetBuffer(available, &pData))) continue;
+        publishEndpointQueued(ws, padding, available);
 
         UINT32 written = ringReadFrames(ws, pData, available);
 
@@ -354,6 +446,17 @@ WasapiSound* wasapiSoundCreate(HWND /*hwnd*/, Mixer* mixer,
                                      (void**)&ws->renderClient);
     if (FAILED(hr)) goto fail;
 
+    // The meters ask where playback is now; without a clock they fall back
+    // to the padding plus the stream latency.
+    ws->sampleRate = sampleRate;
+    if (FAILED(ws->audioClient->GetService(__uuidof(IAudioClock), (void**)&ws->audioClock)) ||
+        FAILED(ws->audioClock->GetFrequency(&ws->clockFreq)) || ws->clockFreq == 0) {
+        REFERENCE_TIME latency = 0;
+        if (ws->audioClock) { ws->audioClock->Release(); ws->audioClock = NULL; }
+        if (FAILED(ws->audioClient->GetStreamLatency(&latency))) latency = 0;
+        ws->latencyFrames = (UINT32)((UInt64)latency * sampleRate / 10000000);
+    }
+
     // Events and render thread.
     ws->hFeedEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
     ws->hStopEvent = CreateEvent(NULL, TRUE,  FALSE, NULL);
@@ -382,10 +485,13 @@ WasapiSound* wasapiSoundCreate(HWND /*hwnd*/, Mixer* mixer,
     // well-filled between WASAPI events (which fire every ~10 ms).
     UINT32 fragmentSamples = sampleRate / 100 * (UINT32)channels; // 10 ms
     if (fragmentSamples < 64)   fragmentSamples = 64;
-    if (fragmentSamples > 1024) fragmentSamples = 1024;
+    if (fragmentSamples > MAX_FRAGMENT_SAMPLES) fragmentSamples = MAX_FRAGMENT_SAMPLES;
 
     /* Driver always runs 2ch; mixer stereo flag is a user preference. */
     mixerSetWriteCallback(mixer, wasapiWrite, ws, (int)fragmentSamples);
+
+    mixerSetDelayCallback(mixer, wasapiDelay, ws);
+    ws->delayRegistered = TRUE;
 
     return ws;
 
@@ -398,6 +504,7 @@ void wasapiSoundDestroy(WasapiSound* ws)
 {
     if (!ws) return;
 
+    if (ws->delayRegistered) mixerSetDelayCallback(ws->mixer, NULL, NULL);
     mixerSetWriteCallback(ws->mixer, NULL, NULL, 0);
 
     if (ws->hThread) {
@@ -409,6 +516,7 @@ void wasapiSoundDestroy(WasapiSound* ws)
         ws->audioClient->Stop();
         ws->audioClient->Release();
     }
+    if (ws->audioClock)   ws->audioClock->Release();
     if (ws->renderClient) ws->renderClient->Release();
     if (ws->hFeedEvent)  CloseHandle(ws->hFeedEvent);
     if (ws->hStopEvent)  CloseHandle(ws->hStopEvent);
@@ -436,6 +544,12 @@ void wasapiSoundSuspend(WasapiSound* ws)
     ws->lastWritten[0] = 0;
     ws->lastWritten[1] = 0;
     ws->suspended = TRUE;
+}
+
+void wasapiSoundSetFastForward(WasapiSound* ws, int enable)
+{
+    if (!ws) return;
+    ws->fastForward = enable ? TRUE : FALSE;
 }
 
 void wasapiSoundResume(WasapiSound* ws)

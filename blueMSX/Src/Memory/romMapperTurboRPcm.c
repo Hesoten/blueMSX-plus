@@ -69,6 +69,8 @@ static void saveState(RomMapperTurboRPcm* rm)
     saveStateSet(state, "time",    rm->time);
     saveStateSet(state, "refTime", rm->refTime);
     saveStateSet(state, "refFrag", rm->refFrag);
+    saveStateSet(state, "flushPending", rm->flushPending);
+    saveStateSet(state, "flushTime",    rm->flushTime);
     
     saveStateClose(state);
 }
@@ -82,6 +84,16 @@ static void loadState(RomMapperTurboRPcm* rm)
     rm->time    = (UInt8)saveStateGet(state, "time",    0);
     rm->refTime =        saveStateGet(state, "refTime", 0);
     rm->refFrag =        saveStateGet(state, "refFrag", 0);
+    rm->flushPending =   saveStateGet(state, "flushPending", 0);
+    rm->flushTime    =   saveStateGet(state, "flushTime",    0);
+    if (rm->flushPending) {
+        /* A state saved inside a timer callback can hold a flush already due;
+        ** the board drops a timer set in the past, so fire it now instead. */
+        if ((Int32)(rm->flushTime - boardSystemTime()) < 0) {
+            rm->flushTime = boardSystemTime();
+        }
+        boardTimerAdd(rm->flushTimer, rm->flushTime);
+    }
 
     mixerSetEnable(rm->mixer, rm->status & 2);
 
@@ -95,8 +107,11 @@ static void destroy(RomMapperTurboRPcm* rm)
     boardTimerDestroy(rm->flushTimer);
     dacDestroy(rm->dac);
 
-    ioPortUnregister(0xa4);
-    ioPortUnregister(0xa5);
+    ioPortUnregister(0xa4, rm);
+    ioPortUnregister(0xa5, rm);
+
+    /* The next machine must not inherit the mute. */
+    mixerSetEnable(rm->mixer, 1);
 
     free(rm);
 }
@@ -183,6 +198,9 @@ static void write(RomMapperTurboRPcm* rm, UInt16 ioPort, UInt8 value)
         }
         rm->sample = value;
         if (rm->status & 0x02) {                /* not muted */
+            if (value != 0x80) {                /* 80h is the DAC's silence */
+                boardEndBoost();
+            }
             if (!(rm->status & 0x01)) {         /* BUFF=0: immediate */
                 dacWrite(rm->dac, DAC_CH_MONO, rm->sample);
             } else {                            /* BUFF=1: latched */
@@ -196,6 +214,11 @@ static void write(RomMapperTurboRPcm* rm, UInt16 ioPort, UInt8 value)
             /* Port 0xA5 control: BUFF 1->0 flushes the held sample now. */
             UInt8 newStatus = value & 0x1f;
             UInt8 change    = rm->status ^ newStatus;
+            /* Bit 1 also mutes the FM and PSG, so turning it on can bring
+            ** back sound that is already playing. */
+            if (change & newStatus & 0x02) {
+                boardEndBoost();
+            }
             rm->status = newStatus;
             if ((change & 0x01) && !(rm->status & 0x01)) {
                 dacWrite(rm->dac, DAC_CH_MONO, rm->sample);

@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik, Tomas Karlsson, Maarten ter Huurne
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -207,6 +210,8 @@ static void colecoJoyIoLoadState(void* dummy)
     if (joyDevice[1] != NULL && joyDevice[1]->loadState != NULL) {
         joyDevice[1]->loadState(joyDevice[1]);
     }
+
+    boardTimerAdd(rollerTimer, boardSystemTime() + boardFrequency() / 1000);
 }
 
 static void colecoJoyIoSaveState(void* dummy)
@@ -243,7 +248,7 @@ static void colecoJoyIoDestroy(void* dummy)
 {
     int i;
     for (i = 0xe0; i <= 0xff; i++) {
-        ioPortUnregister(i);
+        ioPortUnregister(i, NULL);
     }
     
     if (joyDevice[0] != NULL && joyDevice[0]->destroy != NULL) {
@@ -288,7 +293,7 @@ static void colecoJoyIoCreate()
     boardTimerAdd(rollerTimer, boardSystemTime() + boardFrequency() / 200);
 }
 
-static void reset()
+static void reset(void)
 {
     UInt32 systemTime = boardSystemTime();
 
@@ -307,7 +312,7 @@ static void reset()
     deviceManagerReset();
 }
 
-static void destroy() 
+static void destroy(void)
 {
     boardRemoveExternalDevices();
 
@@ -318,12 +323,12 @@ static void destroy()
     r800Destroy(r800);
 }
 
-static int getRefreshRate()
+static int getRefreshRate(void)
 {
     return vdpGetRefreshRate();
 }
 
-static void saveState()
+static void saveState(void)
 {    
     r800SaveState(r800);
     sn76489SaveState(sn76489);
@@ -331,7 +336,7 @@ static void saveState()
     slotSaveState();
 }
 
-static void loadState()
+static void loadState(void)
 {
     r800LoadState(r800);
     boardInit(&r800->systemTime);

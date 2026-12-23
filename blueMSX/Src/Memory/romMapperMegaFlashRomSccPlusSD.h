@@ -36,10 +36,8 @@
 
 #include "MsxTypes.h"
 
-/* cartNo (0 or 1) selects the HD-id range for the cart's two SD slots:
-** diskGetHdDriveId(cartNo, 0) and (cartNo, 1).  Pairs with the matching
-** hdType[cartNo] = HD_MFRSD entry the menu uses.
-*/
-int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int startPage);
+/* hdId: the HD index of its two SD slots, the cartridge number for a cartridge and
+** FIRST_INTERNAL_HD_INDEX or above for a machine's own. Returns 0 when one already exists. */
+int romMapperMegaFlashRomSccPlusSDCreate(int hdId, int slot, int sslot, int startPage);
 
 #endif

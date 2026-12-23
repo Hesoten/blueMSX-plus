@@ -36265,14 +36265,14 @@ This MSX games database is conceived for blueMSX, although it's 99% compatible w
 		<dump>
 			<original value="true">GoodMSX</original>
 			<megarom>
-				<type>ASCII16SRAM2</type>
+				<type>ASCII16SRAM8</type>
 				<hash algo="sha1">5fd07ed5b7c0492d42ed91a54a0fe80ce6e4e40d</hash>
 			</megarom>
 		</dump>
 		<dump>
 			<original value="false" />
 			<megarom>
-				<type>ASCII16SRAM2</type>
+				<type>ASCII16SRAM8</type>
 				<hash algo="sha1">68e5af8344fc9db0190b1e0981ed44958a50e7ed</hash>
 				<remark>
 					<text>English translation</text>

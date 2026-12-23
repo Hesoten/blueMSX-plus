@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -41,6 +44,7 @@ typedef struct {
     int deviceHandle;
     UInt8* romData;
 	DAC* dac;
+    UInt8 dacValue;
     int slot;
     int sslot;
     int startPage;
@@ -58,6 +62,7 @@ static void saveState(RomMapperMajutsushi* rm)
         sprintf(tag, "romMapper%d", i);
         saveStateSet(state, tag, rm->romMapper[i]);
     }
+    saveStateSet(state, "dacValue", rm->dacValue);
 
     saveStateClose(state);
 }
@@ -72,8 +77,10 @@ static void loadState(RomMapperMajutsushi* rm)
         sprintf(tag, "romMapper%d", i);
         rm->romMapper[i] = saveStateGet(state, tag, 0);
     }
+    rm->dacValue = (UInt8)saveStateGet(state, "dacValue", 0x80);
 
     saveStateClose(state);
+    dacRestore(rm->dac, DAC_CH_MONO, rm->dacValue);
 
     for (i = 0; i < 4; i++) {   
         slotMapPage(rm->slot, rm->sslot, rm->startPage + i, rm->romData + rm->romMapper[i] * 0x2000, 1, 0);
@@ -97,6 +104,7 @@ static void write(RomMapperMajutsushi* rm, UInt16 address, UInt8 value)
     address += 0x4000;
 
     if (address >= 0x5000 && address < 0x6000) {
+        rm->dacValue = value;
         dacWrite(rm->dac, DAC_CH_MONO, value);
 		return;
 	}
@@ -137,6 +145,8 @@ int romMapperMajutsushiCreate(const char* filename, UInt8* romData,
     rm->romData = malloc(size);
     memcpy(rm->romData, romData, size);
     rm->dac = dacCreate(boardGetMixer(), DAC_MONO);
+    rm->dacValue = 0x80;
+    dacSetEndsBoost(rm->dac, 1);
     rm->size = size;
     rm->slot  = slot;
     rm->sslot = sslot;

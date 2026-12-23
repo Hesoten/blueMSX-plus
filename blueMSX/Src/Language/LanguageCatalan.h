@@ -84,18 +84,52 @@ void langInitCatalan(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "No s'ha pogut crear el fitxer d'imatge de disc.";
     ls->errorCreateTapeImage    = "No s'ha pogut crear el fitxer d'imatge de cinta.";
     ls->errorNoCasInZip         = "No s'ha pogut trobar un fitxer .cas dins de l'arxiu zip.";
-    ls->errorDirAsDskOverflow   = "%d fitxer(s) (%d KB en total) no caben a la imatge de disc de 720 KB i s'han ignorat.";
-    ls->errorNoHelp             = "No s'ha pogut trobar el fitxer d'ajuda de blueMSX+.";
+    ls->errorUnknownFileType    = "No es pot obrir el fitxer: el tipus de fitxer és desconegut.";
+    ls->errorCartV9968WithV9990 = "El cartutx V9968 no es pot inserir alhora que un GFX9000 o un Video9000, ja que tots dos prenen el control de la pantalla. Traieu primer l'altre cartutx.";
+    ls->errorCartTwice          = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir els mateixos ports d'E/S. Traieu primer l'altre cartutx.";
+    ls->errorCartTwiceEthernet  = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir la mateixa interfície Ethernet. Traieu primer l'altre cartutx.";
+    ls->errorCartTwiceSaveFile  = "El cartutx %s no es pot inserir a les dues ranures alhora, ja que tots dos farien servir el mateix fitxer de dades desades. Traieu primer l'altre cartutx.";
+    ls->errorCartBuiltIn        = "Aquesta màquina té %s integrat; no es pot inserir com a cartutx.";
+    ls->errorCartBuiltInRemoved = "Aquesta màquina té %s integrat; s'ha tret el cartutx.";
+    ls->errorDirDiskTooLarge    = "%d fitxer(s) no han cabut al disc i s'han omès.";
+    ls->errorDirDiskOnline      = "S'han omès %d fitxer(s) disponibles només en línia. Feu-los disponibles en aquest dispositiu per incloure'ls.";
+    ls->errorDirDiskSubdirs     = "S'han omès %d directoris perquè el format triat no els admet.";
+    ls->errorDirDiskUnreadable  = "No s'ha pogut inserir el directori perquè no s'ha pogut llegir:\n%s";
+    ls->dlgDirWriteSummary      = "L'MSX ha modificat el contingut d'aquest directori:\n%s\n\nFitxers nous: %d\nFitxers modificats: %d\nFitxers esborrats (moguts a .blueMSX-trash): %d\nOmesos: %d\n\nVoleu escriure els canvis al directori?";
+    ls->dlgDirWriteMass         = "S'han esborrat la majoria dels fitxers. Pot ser que l'MSX hagi formatat el volum.";
+    ls->dlgDirWriteApply        = "Escriu";
+    ls->dlgDirWriteDiscard      = "Descarta";
+    ls->dlgDirWriteDiscardSure  = "Segur que voleu descartar els canvis que ha fet l'MSX? No es podran recuperar.";
+    ls->errorDirWriteInvalid    = "Els canvis que l'MSX ha fet en aquest directori no es poden escriure, perquè el sistema de fitxers del disc (la FAT i els directoris) està escrit a mitges o malmès:\n%s\n\nSi és possible que l'MSX encara estigués escrivint al disc, trieu No, espereu que acabi (l'indicador de l'MSX-DOS o l'Ok del BASIC) i torneu-ho a provar. Si l'MSX ha formatat o ha tornat a particionar el disc, els canvis no es poden escriure.\n\nVoleu descartar els canvis?";
+    ls->errorDirWriteFailed     = "%d element(s) no s'han pogut escriure. El fitxer log.txt d'aquest directori els enumera:\n%s";
+    ls->errorDirWriteHost       = "Els canvis fets per l'MSX no s'han pogut escriure en aquest directori:\n%s\n\nPot ser que el directori sigui només de lectura o que el disc sigui ple.\n\nVoleu descartar els canvis?";
+    ls->infoDirWriteState       = "L'MSX funciona a partir d'un estat desat. Els canvis d'aquest directori no s'hi escriuran fins que l'MSX s'hagi apagat i tornat a engegar.";
+    ls->infoDirMemory           = "La memòria necessària per conservar els canvis al directori ja supera els %d MB.";
+    ls->errorNoHelp             = "No s'ha pogut obrir el manual de blueMSX+.";
     ls->errorStartEmu           = "No s'ha pogut iniciar l'emulador MSX.";
     ls->errorStartEmuNoMachine           = "No hi ha cap màquina MSX configurada per a l'emulació. Trieu-ne una a Opcions -> Emulació -> Màquina MSX.";
     ls->errorStartEmuMachinesDirMissing  = "No s'ha trobat la carpeta Machines.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Voleu utilitzar a partir d'ara la carpeta Machines següent?";
     ls->errorStartEmuMachineNotFound     = "No s'ha pogut trobar la configuració de màquina seleccionada '%s'.";
     ls->errorStartEmuConfigInvalid       = "No s'ha pogut llegir config.ini de la configuració de màquina '%s'. El fitxer pot estar malmès o provenir d'una versió incompatible.";
     ls->errorMissingFiles       = "No s'han pogut carregar els següents fitxers:";
+    ls->errorSharedRomsFailed   = "No s'ha pogut carregar des de Shared Roms:";
+    ls->errorFileUnusable       = " (contingut no coincident)";
+    ls->errorFlashInvalid       = "Les dades desades de %s estan malmeses i no s'han pogut carregar.";
+    ls->errorFlashSramSize      = "Les dades desades de %s no tenen la mida correcta i no s'han pogut carregar.";
+    ls->errorFlashUnreadable    = "No s'han pogut obrir les dades desades de %s. Potser un altre programa les fa servir.";
+    ls->errorFlashNotKept       = "Es pot iniciar igualment, però el que deseu no es conservarà.";
+    ls->errorFlashFixFile       = "Per solucionar-ho, elimineu o moveu el fitxer següent i torneu a iniciar.";
+    ls->errorFlashFixInUse      = "Per solucionar-ho, tanqueu el programa que fa servir el fitxer següent i torneu a iniciar.";
+    ls->errorFlashUnwritable    = "No s'han pogut escriure les dades desades de %s.";
+    ls->errorFlashFixWritable   = "Per solucionar-ho, assegureu-vos que es pot escriure al fitxer següent i torneu a iniciar.";
     ls->errorPortableReadonly   = "El dispositiu portàtil és de només lectura";
     ls->errorMidiOpenFailed     = "No s'ha pogut obrir el dispositiu MIDI '%s'. Potser l'usa una altra aplicació.";
     ls->infoTitle               = "blueMSX+ Informació";
-    ls->infoGameReaderRedirect  = "blueMSX+ no admet directament el MSX Game Reader (el controlador original d'ASCII de l'era XP ja no funciona a Windows modern).\n\nVoleu obrir el MSX Game Reader - Web Dumper (per Kunihiko Ohnaka) al vostre navegador?";
+    ls->infoGameReaderNoDll     = "Cal MSXGr.dll per utilitzar el MSX Game Reader.\nLa DLL original d'ASCII no funciona al Windows actual, així que instal·leu MSXGr-WinUSB (per Sebbeug) o feu servir el MSX Game Reader - Web Dumper (per Kunihiko Ohnaka).";
+    ls->infoGameReaderNoDevice  = "No s'ha trobat cap MSX Game Reader per a la ranura de cartutx %d. Comproveu que estigui ben connectat.";
+    ls->dlgGameReaderGetDll     = "Obre la baixada de MSXGr-WinUSB";
+    ls->dlgGameReaderWebDumper  = "Obre el Web Dumper";
     ls->infoColorDepth          = "blueMSX+ funciona millor amb 16 o 32 bits de profunditat de color.";
     ls->errorKeyboardThemeMissing = "No s'ha pogut trobar el tema de l'editor de teclat.";
     ls->errorMixerThemeMissing    = "No s'ha pogut trobar el tema del mesclador.";
@@ -107,6 +141,9 @@ void langInitCatalan(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Fitxer de vídeo desat:\n  %s";
     ls->infoToastSaved          = "Desat: %s";
     ls->infoToastAlreadyRecording   = "Ja s'està gravant";
+    ls->errorRecorderStopped        = "La gravació de vídeo s'ha aturat per un error";
+    ls->infoRecorderNothingSaved    = "No s'ha gravat res, així que no s'ha desat cap fitxer.";
+    ls->errorRecorderStillSaving    = "La gravació de vídeo encara s'està desant, així que no s'ha pogut renderitzar la repetició a vídeo.";
     ls->infoToastMouseConnected    = "Ratolí PC connectat a l'MSX";
     ls->infoToastMouseDisconnected = "Ratolí PC desconnectat de l'MSX";
     ls->propControlsMouseSens      = "Sensibilitat:";
@@ -134,6 +171,9 @@ void langInitCatalan(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Nom fitxer automàtic";
     ls->propCapturePromptName       = "Demana el nom del fitxer";
     ls->propCaptureShowToast        = "Mostra un avís en finalitzar la captura";
+    ls->propCaptureSpeed            = "Velocitat d'emulació canviada:";
+    ls->propCaptureSpeedShown       = "Enregistra a la velocitat vista";
+    ls->propCaptureSpeedNormal      = "Enregistra a velocitat normal";
 
 
     //----------------------
@@ -177,10 +217,13 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuCartExternalRam     = "RAM externa";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Cartutxos Flash";
+    ls->menuCartSound           = "Cartutxos de so";
+    ls->menuCartVdp             = "Cartutxos VDP";
 
     ls->menuDiskInsertNew       = "Insereix una nova imatge de disc";
+    ls->menuDiskInsertPhysical  = "Insereix una unitat física";
     ls->menuDiskInsertCdrom     = "Insereix un CD-Rom";       // New in 2.7
     ls->menuDiskDirInsert       = "Insereix directori";
     ls->menuDiskAutoStart       = "Reinicia després de la inserció";
@@ -234,8 +277,9 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Fitxer de mapa de bits";
     
     ls->menuEthInterface        = "Interfície Ethernet"; 
+    ls->menuEthAcceptOthers     = "Accepta connexions d'altres dispositius";
 
-    ls->menuHelpHelp            = "Temes d'ajuda";
+    ls->menuHelpHelp            = "Manual en línia";
     ls->menuHelpAbout           = "Al voltant de blueMSX+";
 
     ls->menuFileCart            = "Ranura de cartutx";
@@ -267,7 +311,85 @@ void langInitCatalan(LanguageStrings* ls)
     ls->menuToolsShortcuts      = "Editor de drecera";
     ls->menuToolsCtrlEditor     = "Controladors / editor de teclat"; 
     ls->menuToolsMixer          = "Mesclador";
+    ls->menuToolsMixerDetailed  = "Mesclador detallat";
+    ls->menuToolsAudioViewer    = "Visor d'àudio";
+    ls->menuToolsVdpViewer      = "Visor VDP";
+    ls->menuToolsControlDeck    = "Controls d'emulació";
     ls->menuToolsLoadMemory     = "Carrega de memòria";
+    ls->menuToolsAgentControl   = "Control per agent";
+    ls->menuToolsAgentActivity  = "Activitat de l'agent...";
+    ls->menuAgentOff            = "Desactivat";
+    ls->menuAgentReadOnly       = "Només lectura";
+    ls->menuAgentFull           = "Complet";
+    ls->activityTitle        = "blueMSX+ activitat de l'agent";
+    ls->activityListening    = "Escoltant a 127.0.0.1:%d     accés: %s";
+    ls->activityNotListening = "No s'escolta. Eines, Control per agent, Només lectura o Complet.";
+    ls->activityStillClosing = "Encara no s'escolta: una petició d'abans de desactivar el Control per agent encara està acabant. Torneu a triar Només lectura o Complet d'aquí a un moment.";
+    ls->activityNoTool       = "No hi ha cap eina connectada.";
+    ls->activityRevokedTag   = "tallat";
+    ls->activityConnected    = "Connectat: %s";
+    ls->activityColTime      = "Hora";
+    ls->activityColClient    = "Client";
+    ls->activityColOperation = "Operació";
+    ls->activityColTarget    = "Destinació";
+    ls->activityColResult    = "Resultat";
+    ls->activityFailed       = "error";
+    ls->activityFailedWhy    = "error (%s)";
+    ls->activityWhyNoMachine = "emulador aturat";
+    ls->activityWhyNotPaused = "no està en pausa";
+    ls->activityWhyBusy      = "emulador ocupat";
+    ls->activityWhyBadAddress = "adreça no vàlida";
+    ls->activityWhyOutOfRange = "fora de rang";
+    ls->activityNotKeptSame  = "no s'ha mantingut (encara %s)";
+    ls->activityNotKeptRom   = "no s'ha mantingut: ROM (encara %s)";
+    ls->activityNotKeptChange = "no s'ha mantingut (%s)";
+    ls->activityWhyReadOnly  = "l'accés és Només lectura";
+    ls->activityWhyCutOff    = "connexió tallada";
+    ls->activityWasNow       = "era %s ara %s";
+    ls->activityNow          = "ara %s";
+    ls->activityWas          = "era %s";
+    ls->activityRefused      = "rebutjat (%s)";
+    ls->activityTimedOut     = "temps d'espera esgotat";
+    ls->activityInstructions = "%u instruccions";
+    ls->activityCandidates   = "%u candidats";
+    ls->activityLeft         = "en queden %u";
+    ls->activityDropped      = "Files antigues descartades: %u";
+    ls->activityVerbRead       = "llegeix";
+    ls->activityVerbWrite      = "escriu";
+    ls->activityVerbRun        = "reprèn";
+    ls->activityVerbPause      = "posa en pausa";
+    ls->activityVerbStep       = "pas";
+    ls->activityVerbReset      = "reinicialització dura";
+    ls->activityVerbBreakSet   = "posa punt d'interrupció";
+    ls->activityVerbBreakClear = "treu punt d'interrupció";
+    ls->activityVerbWatchSet   = "posa vigilància";
+    ls->activityVerbWatchClear = "treu vigilància";
+    ls->activityVerbHuntStart  = "inicia la cerca";
+    ls->activityVerbHuntRefine = "refina la cerca";
+    ls->activityVerbHuntList   = "llista coincidències";
+    ls->activityVerbHuntEnd    = "acaba la cerca";
+    ls->activityVerbConnect    = "connectat";
+    ls->activityVerbDisconnect = "desconnectat";
+    ls->activityVerbRevoked    = "tallat";
+    ls->activityVerbKeyTap     = "toca tecla";
+    ls->activityVerbLoadSymbols = "carrega símbols";
+    ls->activityVerbUndo       = "desfés escriptura";
+    ls->activityVerbSnapshot   = "desa instantània";
+    ls->activityVerbRegWrite   = "canvia registre";
+    ls->activityVerbBankSwitch = "canvia banc";
+    ls->activityVerbScreenSave = "desa captura de pantalla";
+    ls->activityVerbType       = "escriu text";
+    ls->activityVerbResetSoft  = "reinicialització suau";
+    ls->activityVerbKeyPress   = "prem tecla";
+    ls->activityVerbKeyRelease = "deixa anar tecla";
+    ls->activityVerbSnapshotRestore = "restaura instantània";
+    ls->activityVerbStepOver   = "pas per sobre";
+    ls->activityVerbStepOut    = "pas fora";
+    ls->activityVerbRunUntilStop = "executa fins aturar-se";
+    ls->activityVerbBreakClearAll = "treu tots els punts d'interrupció";
+    ls->activityVerbScreenText = "llegeix text de pantalla";
+    ls->activityVerbSnapshotDelete = "esborra instantània";
+    ls->activityVerbMemorySave = "desa memòria";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Trace Logger";           
@@ -333,6 +455,19 @@ void langInitCatalan(LanguageStrings* ls)
     ls->dlgTabFilename          = "Nom del fitxer:";
     ls->dlgZipReset             = "Reinicia en inserir-lo";
 
+    ls->dlgPhysDriveTitle       = "blueMSX+ - Unitat física";
+    ls->dlgPhysDriveChoose      = "Trieu la unitat extraïble que voleu inserir:";
+    ls->dlgPhysDriveNone        = "No s'ha trobat cap unitat extraïble.";
+    ls->dlgPhysDriveWarning     = "Calen drets d'administrador per accedir directament a una unitat física.\n\n"
+                                  "Windows no pot accedir a la unitat mentre està inserida a blueMSX+. Les operacions des de l'MSX, així com un error de l'emulador o un tancament inesperat durant l'escriptura, poden malmetre o esborrar el sistema de fitxers i les dades de la unitat. Feu abans una còpia de seguretat de les dades importants.\n\n"
+                                  "No desconnecteu la unitat abans d'expulsar-la.";
+    ls->dlgPhysDriveNoWarning   = "No tornis a mostrar aquest avís";
+    ls->dlgPhysDriveContinue    = "Continua";
+    ls->dlgPhysDriveInUse       = "Windows o un altre programa està fent servir la unitat. Tanqueu els fitxers i les finestres que la fan servir i torneu-ho a provar.";
+    ls->dlgPhysDriveFailed      = "No s'ha pogut obrir la unitat.";
+    ls->infoRewindNoMedium      = "No es pot rebobinar mentre hi ha inserida una unitat física o mentre els canvis que l'MSX ha fet en un directori encara no s'hi han escrit.";
+    ls->infoRewindNoNetwork     = "No es pot rebobinar mentre s'utilitza la xarxa o just després d'haver-la utilitzat.";
+
     ls->dlgAboutTitle           = "blueMSX+ - Al voltant de";
 
     ls->dlgLangLangText         = "Trieu el idioma que blueMSX+ emprarà";
@@ -349,8 +484,7 @@ void langInitCatalan(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "This software is provided 'as-is', without any express or implied "
                                   "warranty. In no event will the author(s) be held liable for any damages "
-                                  "arising from the use of this software.\r\n\r\n"
-                                  "Visit www.bluemsx.com for more details.";
+                                  "arising from the use of this software.";
 
     ls->dlgSavePreview          = "Mostra previsualització";
     ls->dlgSaveDate             = "Temps desat:";
@@ -462,7 +596,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Personalitzat";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Mapeja MT-32 instruments a General MIDI";
 
     ls->propPortsLptGB          = "Port paral·lel ";
@@ -499,6 +633,12 @@ void langInitCatalan(LanguageStrings* ls)
 
     ls->propThemeGB             = "Tema ";
     ls->propTheme               = "Tema:";
+    ls->propThemeNone           = "Cap (només la finestra)";
+    ls->propMenuBar             = "Barra de menús:";
+    ls->propMenuBarAlways       = "Sempre visible";
+    ls->propMenuBarHover        = "Visible amb el punter a la vora superior";
+    ls->propMenuBarHidden       = "Amagada";
+    ls->sysMenuShowMenuBar      = "Mostra la barra de menús";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Mètode d'accés:";  // New in 2.7
@@ -742,6 +882,7 @@ void langInitCatalan(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Canvia el backend MSX-AUDIO";
     ls->shortcutSizeMinimized   = "Minimitza la finestra";
     ls->shortcutToggleFullscren = "Commuta la pantalla completa";
+    ls->shortcutMenuBarToggle   = "Mostra/amaga la barra de menús";
     ls->shortcutVolumeIncrease  = "Augmenta el volum";
     ls->shortcutVolumeDecrease  = "Redueix el volum";
     ls->shortcutVolumeMute      = "Silencia el so";
@@ -752,6 +893,10 @@ void langInitCatalan(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "Connecta/desconnecta ratolí PC a l'MSX";
     ls->shortcutEmuSpeedMax     = "Velocitat d'emulació màxima";
     ls->shortcutEmuPlayReverse  = "Rebobina l'emulació";                     // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "Avança un fotograma";
+    ls->shortcutEmuAdvanceToChange = "Avança fins a la següent actualització de pantalla";
+    ls->shortcutEmuBackFrame    = "Retrocedeix un fotograma";
+    ls->shortcutEmuBackToChange = "Retrocedeix fins a l'anterior actualització de pantalla";
     ls->shortcutEmuSpeedToggle  = "Commuta la velocitat d'emulació màxima";
     ls->shortcutEmuSpeedNormal  = "Velocitat d'emulació normal";
     ls->shortcutEmuSpeedInc     = "Augmenta la velocitat d'emulació";

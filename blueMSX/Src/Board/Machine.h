@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -112,6 +115,9 @@ void machineFillAvailable(ArrayList *list, int checkRoms);
 int machineIsValid(const char* machineName, int checkRoms);
 
 void machineUpdate(Machine* machine);
+/* The pages an entry takes: the MegaFlashROM SCC+ (SD) takes 0000-FFFF even where
+** an older config saved 4000-BFFF. */
+void machineSlotPages(const SlotInfo* si, int* startPage, int* pageCount);
 
 void machineSave(Machine* machine);
 
@@ -122,6 +128,12 @@ void machineSaveState(Machine* machine);
 
 void machineSetDirectory(const char* dir);
 const char* machineGetDirectory(void);
+/* Rewrites a path starting with Machines/ in place to the machines directory in use. */
+void machineExpandPath(char* path, int size);
+/* Whether the configuration of machineName has a slot of romType. */
+int machineHasRomType(const char* machineName, RomType romType);
+/* As machineHasRomType, for a slot with no ROM image. */
+int machineHasEmptyRomType(const char* machineName, RomType romType);
 
 /* Why machineCreate() would fail for machineName, without actually loading.
 ** Used by the Win32 "failed to start" dialog to explain the specific cause. */

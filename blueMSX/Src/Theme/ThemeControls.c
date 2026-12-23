@@ -38,6 +38,78 @@
 #include <string.h>
 #include <math.h>
 
+/* A theme action can tear down its own theme, so controls record events here and
+** the page fires them when done. theme-setpage, the only event with a Theme* arg,
+** fires only on an up, and a message queues its single up ahead of any down. */
+#define PENDING_EVENT_COUNT 16
+
+typedef struct {
+    ButtonEvent buttonEvent;
+    SliderEvent sliderEvent;
+    LONG_PTR    arg1;
+    LONG_PTR    arg2;
+} PendingEvent;
+
+static PendingEvent pendingEvent[PENDING_EVENT_COUNT];
+static int pendingEventCount;
+
+static void activeItemPostButtonEvent(ButtonEvent event, LONG_PTR arg1, LONG_PTR arg2)
+{
+    if (event == NULL) {
+        return;
+    }
+
+    if (pendingEventCount >= PENDING_EVENT_COUNT) {
+        /* Firing it here is the very thing this queue exists to avoid. One mouse
+        ** message reaches a handful of controls, so the slots do not run out. */
+        return;
+    }
+
+    pendingEvent[pendingEventCount].buttonEvent = event;
+    pendingEvent[pendingEventCount].sliderEvent = NULL;
+    pendingEvent[pendingEventCount].arg1        = arg1;
+    pendingEvent[pendingEventCount].arg2        = arg2;
+    pendingEventCount++;
+}
+
+static void activeItemPostSliderEvent(SliderEvent event, int index)
+{
+    if (event == NULL) {
+        return;
+    }
+
+    if (pendingEventCount >= PENDING_EVENT_COUNT) {
+        return;
+    }
+
+    pendingEvent[pendingEventCount].buttonEvent = NULL;
+    pendingEvent[pendingEventCount].sliderEvent = event;
+    pendingEvent[pendingEventCount].arg1        = index;
+    pendingEvent[pendingEventCount].arg2        = 0;
+    pendingEventCount++;
+}
+
+void activeItemDispatchPending(void)
+{
+    PendingEvent pending[PENDING_EVENT_COUNT];
+    int count = pendingEventCount;
+    int i;
+
+    /* A fired action can post again, so the queue is emptied before any of it
+    ** runs. */
+    memcpy(pending, pendingEvent, count * sizeof(PendingEvent));
+    pendingEventCount = 0;
+
+    for (i = 0; i < count; i++) {
+        if (pending[i].buttonEvent != NULL) {
+            pending[i].buttonEvent(pending[i].arg1, pending[i].arg2);
+        }
+        else if (pending[i].sliderEvent != NULL) {
+            pending[i].sliderEvent((int)pending[i].arg1);
+        }
+    }
+}
+
 
 static int PointInRect(ActiveRect* rect, int x, int y) {
     x -= rect->x;
@@ -174,6 +246,7 @@ struct ActiveButton {
     int state;
     int pushed;
     int active;
+    int mark;
     int x;
     int y;
     UInt32 width;
@@ -195,6 +268,7 @@ ActiveButton* activeButtonCreate(int x, int y, int cols, int activeNotify, ArchB
     activeButton->state   = AB_NORMAL;
     activeButton->pushed  = 0;
     activeButton->active  = 0;
+    activeButton->mark    = 0;
     activeButton->event   = event;
     activeButton->arg1    = arg1;
     activeButton->arg2    = arg2;
@@ -213,6 +287,12 @@ void activeButtonDestroy(ActiveButton* activeButton)
 void activeButtonDraw(ActiveButton* activeButton, void* dc, ActiveRect* rect)
 {
     activeImageDraw(activeButton->bitmap, dc, rect);
+    if (activeButton->mark && activeButton->bitmap->show) {
+        int w = activeButton->width;
+        int h = activeButton->height;
+        archBitmapDrawMark(dc, activeButton->x + w / 4, activeButton->y + h / 4, w - 2 * (w / 4), h - 2 * (h / 4),
+                           rect->x, rect->y, rect->width, rect->height);
+    }
 }
 
 static int activeButtonSetImage(ActiveButton* activeButton)
@@ -252,6 +332,13 @@ int activeButtonShow(ActiveButton* activeButton, int show)
     return activeImageShow(activeButton->bitmap, show);
 }
 
+int activeButtonSetMark(ActiveButton* activeButton, int mark)
+{
+    int rv = activeButton->mark != mark;
+    activeButton->mark = mark;
+    return rv;
+}
+
 int activeButtonMouseMove(ActiveButton* activeButton, int x, int y)
 {
     int oldState = activeButton->state;
@@ -283,8 +370,8 @@ int activeButtonDown(ActiveButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL && activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 1);
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 1);
         }
         activeButton->state = AB_PUSHED;
     }
@@ -306,19 +393,17 @@ int activeButtonUp(ActiveButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL) {
-            if (activeButton->arg2 == -1) {
-                activeButton->event(activeButton->arg1, 0);
-            }
-            else {
-                activeButton->event(activeButton->arg1, activeButton->arg2);
-            }
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
+        }
+        else {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, activeButton->arg2);
         }
         activeButton->state = AB_HOOVER;
     }
     else {
         if (activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 0);
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
         }
         activeButton->state = AB_NORMAL;
     }
@@ -489,17 +574,13 @@ int activeDualButtonUp(ActiveDualButton* activeButton, int x, int y)
             ((activeButton->vertical && (UInt32)(y - activeButton->y) < activeButton->height - activeButton->heightB) ||
              (!activeButton->vertical && (UInt32)(x - activeButton->x) < activeButton->width - activeButton->widthB)))
         {
-            if (activeButton->eventA != NULL) {
-                activeButton->eventA(activeButton->argA1, activeButton->argA2);
-            }
+            activeItemPostButtonEvent(activeButton->eventA, activeButton->argA1, activeButton->argA2);
         }
         else if (activeButton->state == ADB_PUSHEDB && 
             ((activeButton->vertical && (UInt32)(y - activeButton->y) >= activeButton->height - activeButton->heightB) ||
              (!activeButton->vertical && (UInt32)(x - activeButton->x) >= activeButton->width - activeButton->widthB)))
         {
-            if (activeButton->eventB != NULL) {
-                activeButton->eventB(activeButton->argB1, activeButton->argB2);
-            }
+            activeItemPostButtonEvent(activeButton->eventB, activeButton->argB1, activeButton->argB2);
         }
 
         activeButton->state = ADB_HOOVER;
@@ -642,8 +723,8 @@ int activeToggleButtonDown(ActiveToggleButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL && activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 1);
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 1);
         }
         activeButton->state = ATB_PUSHED;
     }
@@ -665,19 +746,17 @@ int activeToggleButtonUp(ActiveToggleButton* activeButton, int x, int y)
     if ((UInt32)(x - activeButton->x) < activeButton->width &&
         (UInt32)(y - activeButton->y) < activeButton->height)
     {
-        if (activeButton->event != NULL) {
-            if (activeButton->arg2 == -1) {
-                activeButton->event(activeButton->arg1, 0);
-            }
-            else {
-                activeButton->event(activeButton->arg1, activeButton->arg2);
-            }
+        if (activeButton->arg2 == -1) {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
+        }
+        else {
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, activeButton->arg2);
         }
         activeButton->state = ATB_HOOVER;
     }
     else {
         if (activeButton->arg2 == -1) {
-            activeButton->event(activeButton->arg1, 0);
+            activeItemPostButtonEvent(activeButton->event, activeButton->arg1, 0);
         }
         activeButton->state = ATB_NORMAL;
     }
@@ -828,26 +907,57 @@ void activeTextDestroy(ActiveText* activeText)
     free(activeText);
 }
 
+static int activeTextHasGlyph(ActiveText* activeText, char code)
+{
+    int index = (UInt8)code - activeText->startChar;
+
+    return index >= 0 && index < activeText->charCount;
+}
+
+int activeTextCanDraw(ActiveText* activeText, const char* string)
+{
+    char codes[ACTIVE_TEXT_MAX_COLS + 1];
+    int i;
+
+    if (activeText->nativeText) {
+        return 1;
+    }
+    if (!archTextToFontCodes(string, codes, activeText->size + 1)) {
+        return 0;
+    }
+    for (i = 0; codes[i] != 0; i++) {
+        if (!activeTextHasGlyph(activeText, codes[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int activeTextSetText(ActiveText* activeText, const char* string)
 {
     char tmpString[ACTIVE_TEXT_MAX_COLS];
+    char codes[ACTIVE_TEXT_MAX_COLS + 1];
     int count;
+    int i;
 
     if (activeText->nativeText) {
         return activeNativeTextSetText(activeText->nativeText, string);
     }
-    
-    count = (int)strlen(string);
-    if (count > activeText->size) {
-        count = activeText->size;
+
+    archTextToFontCodes(string, codes, activeText->size + 1);
+    count = (int)strlen(codes);
+    for (i = 0; i < count; i++) {
+        if (!activeTextHasGlyph(activeText, codes[i])) {
+            codes[i] = activeTextHasGlyph(activeText, '?') ? '?' : (char)activeText->startChar;
+        }
     }
 
     memset(tmpString, 32, activeText->size);
     if (activeText->right) {
-        memcpy(tmpString + activeText->size - count, string, count);
+        memcpy(tmpString + activeText->size - count, codes, count);
     }
     else {
-        memcpy(tmpString, string, count);
+        memcpy(tmpString, codes, count);
     }
 
     if (memcmp(activeText->string, tmpString, activeText->size)) {
@@ -917,14 +1027,18 @@ void activeMeterDestroy(ActiveMeter* activeMeter)
 
 int activeMeterSetImage(ActiveMeter* activeMeter, int index)
 {
+    /* Image 0 is all off and image count-1 is full scale. */
     if (index > 0) {
-        index = 1 + (activeMeter->count - 1) * index / 100;
+        index = (index * (activeMeter->count - 1) + 99) / 100;
+        if (index > activeMeter->count - 1) {
+            index = activeMeter->count - 1;
+        }
     }
     if (index != activeMeter->index) {
         activeMeter->index = index;
-        activeImageSetImage(activeMeter->bitmap, index);
+        return activeImageSetImage(activeMeter->bitmap, index);
     }
-    return 1;
+    return 0;
 }
 
 int activeMeterShow(ActiveMeter* activeMeter, int show)
@@ -1039,14 +1153,12 @@ int activeSliderUp(ActiveSlider* activeSlider, int x, int y)
 {
     activeSlider->downI = -1;
 
-    if (activeSlider->upEvent != NULL) {
-        if (activeSlider->arg2 == -1) {
-            activeSlider->upEvent(activeSlider->arg1, 0);
-        }
-        else {
-            activeSlider->upEvent(activeSlider->arg1, activeSlider->arg2);
-        }
-    }    
+    if (activeSlider->arg2 == -1) {
+        activeItemPostButtonEvent(activeSlider->upEvent, activeSlider->arg1, 0);
+    }
+    else {
+        activeItemPostButtonEvent(activeSlider->upEvent, activeSlider->arg1, activeSlider->arg2);
+    }
     return 0;
 }
 
@@ -1089,8 +1201,8 @@ int activeSliderMouseMove(ActiveSlider* activeSlider, int x, int y)
     index = 100 * index / (activeSlider->count - 1);
     activeSliderSetImage(activeSlider, index);
 
-    if (activeSlider->event != NULL && activeSlider->count > 1) {
-        activeSlider->event(index);
+    if (activeSlider->count > 1) {
+        activeItemPostSliderEvent(activeSlider->event, index);
     }
 
     return 1;
@@ -1113,7 +1225,7 @@ struct ActiveGrabImage {
 
 ActiveGrabImage* activeGrabImageCreate(int x, int y, int cols, ArchBitmap* bitmap, int count)
 {
-    ActiveGrabImage* activeImage = malloc(sizeof(ActiveImage));
+    ActiveGrabImage* activeImage = malloc(sizeof(ActiveGrabImage));
 
     activeImage->bitmap  = activeImageCreate(x, y, cols, bitmap, count);
 

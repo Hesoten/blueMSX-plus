@@ -35,6 +35,7 @@
 #include "Language.h"
 #include "Properties.h"
 #include "Actions.h"
+#include "Emulator.h"
 #include <stdlib.h>
 #include <math.h>
 
@@ -82,6 +83,7 @@ static DWORD lockFadeNextTime;
 #define FADE_STEPS           12  /* 11 visible alpha frames + ShowCursor(FALSE) */
 #define FADE_STEP_MS         50  /* ~600 ms total fade */
 static DWORD lastMouseActivity;
+static POINT lastCursorPos;
 static int   autoHideArmed;
 static int   fadeStep;            /* 0 visible .. FADE_STEPS hidden */
 static DWORD fadeNextStepTime;
@@ -330,6 +332,16 @@ static void CALLBACK mouseEmuTimerCallback(HWND hwnd, UINT uMsg, UINT_PTR idEven
         }
         return;
     }
+    /* Paused, the cursor is released; as after a menu, the lock the user asked
+    ** for comes back on resume, with no movement carried over. */
+    if (mouseMode == AM_ENABLE_MOUSE && emulatorIsPausedForUser()) {
+        if (hasMouseLock) {
+            hasMouseLock = 0;
+            ReleaseCapture();
+            mouseReleaseCursor();
+        }
+        return;
+    }
     if (!mouseIsRunning) return;
 
     GetCursorPos(&pt);
@@ -371,7 +383,8 @@ static void mouseAcquireLock(void)
     /* Gate on isRunning so pre-emu-start clicks don't lock. Skip mouseActive
     ** (click implies activity); timer no longer force-releases on !running so
     ** a click that races the state flag will still take on the next tick. */
-    if (hasMouseLock || mouseMode != AM_ENABLE_MOUSE || !mouseIsRunning) return;
+    if (hasMouseLock || mouseMode != AM_ENABLE_MOUSE || !mouseIsRunning ||
+        emulatorIsPausedForUser()) return;
     mouseDX = 0;
     mouseDY = 0;
     mouseResidualX = 0;
@@ -479,6 +492,7 @@ int mouseEmuSetCursor()
 
 void mouseEmuOnUserMouseActivity(void)
 {
+    GetCursorPos(&lastCursorPos);
     lastMouseActivity = GetTickCount();
     autoHideArmed = 1;
     if (fadeStep != 0) {
@@ -490,6 +504,16 @@ void mouseEmuOnUserMouseActivity(void)
         ** which reads as invisible until something else re-sets it. */
         SetCursor(LoadCursor(NULL, IDC_ARROW));
     }
+}
+
+int mouseEmuCursorMoved(void)
+{
+    POINT p;
+
+    if (!GetCursorPos(&p)) {
+        return 1;
+    }
+    return p.x != lastCursorPos.x || p.y != lastCursorPos.y;
 }
 
 /* Rebuild fade-frame cursors each time fade starts so they track the

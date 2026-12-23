@@ -22,6 +22,8 @@
 */
 #include "RomTypeList.h"
 #include "Properties.h"
+#include "Machine.h"
+#include "Language.h"
 
 #include <string.h>
 
@@ -47,6 +49,7 @@ static const char* const groupNames[ROMCAT_COUNT] = {
 typedef struct {
     RomType         romType;
     RomTypeCategory category;
+    int             hidden;
 } RomTypeMapper;
 
 /* A hidden row is not listed, but its name is still accepted. */
@@ -64,11 +67,15 @@ static const RomTypeMapper mapperList[] = {
     { ROM_PLAIN,                 ROMCAT_PLAIN         },
     { ROM_0x4000,                ROMCAT_PLAIN         },
     { ROM_0xC000,                ROMCAT_PLAIN         },
+    { ROM_NAMCO,                 ROMCAT_PLAIN         },
+    { ROM_0x0000,                ROMCAT_PLAIN         },
 
     { ROM_ASCII8,                ROMCAT_COMMON        },
+    { ROM_ASCII8R,               ROMCAT_COMMON        },
     { ROM_ASCII8SRAM,            ROMCAT_COMMON        },
     { ROM_ASCII16,               ROMCAT_COMMON        },
     { ROM_ASCII16SRAM,           ROMCAT_COMMON        },
+    { ROM_ASCII16SRAM8,          ROMCAT_COMMON        },
     { ROM_ASCII16X,              ROMCAT_COMMON        },
     { ROM_KOEI,                  ROMCAT_COMMON        },
     { ROM_KONAMI4,               ROMCAT_COMMON        },
@@ -98,15 +105,28 @@ static const RomTypeMapper mapperList[] = {
     { ROM_ARC,                   ROMCAT_ONEGAME       },
     { ROM_RTYPE,                 ROMCAT_ONEGAME       },
     { ROM_PLAYBALL,              ROMCAT_ONEGAME       },
+    { ROM_WONDERKID,             ROMCAT_ONEGAME       },
+    { ROM_MSXWRITE,              ROMCAT_ONEGAME       },
+    { ROM_SUPERSWANGI,           ROMCAT_ONEGAME       },
     { ROM_ASCII16NF,             ROMCAT_ONEGAME       },
+    { ROM_GENERIC16KB,           ROMCAT_ONEGAME       },
 
     { ROM_KOREAN80,              ROMCAT_MULTIGAME     },
     { ROM_KOREAN90,              ROMCAT_MULTIGAME     },
     { ROM_KOREAN126,             ROMCAT_MULTIGAME     },
+    { ROM_KOREAN128,             ROMCAT_MULTIGAME     },
+    { ROM_MATRACOMP,             ROMCAT_MULTIGAME     },
+    { ROM_ALALAMIAH30,           ROMCAT_MULTIGAME     },
+    { ROM_RETROHARD31,           ROMCAT_MULTIGAME     },
+    { ROM_ZEMINA25,              ROMCAT_MULTIGAME     },
 
     { ROM_FLASHROMSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCC,           ROMCAT_FLASH         },
     { ROM_MEGAFLSHSCCPLUS,       ROMCAT_FLASH         },
+    { ROM_RBSCFLASH,             ROMCAT_FLASH         },
+    { ROM_REPRO1,                ROMCAT_FLASH         },
+    { ROM_REPRO2,                ROMCAT_FLASH         },
+    { ROM_KONAMIUC,              ROMCAT_FLASH         },
 
     { ROM_FMPAC,                 ROMCAT_SOUND         },
     { ROM_FMPAK,                 ROMCAT_SOUND         },
@@ -115,6 +135,7 @@ static const RomTypeMapper mapperList[] = {
     { ROM_MUPACK,                ROMCAT_SOUND         },
     { ROM_YAMAHASFG01,           ROMCAT_SOUND         },
     { ROM_YAMAHASFG05,           ROMCAT_SOUND         },
+    { ROM_Y8960,                 ROMCAT_SOUND         },
 
     { ROM_BEERIDE,               ROMCAT_STORAGE       },
     { ROM_GOUDASCSI,             ROMCAT_STORAGE       },
@@ -134,6 +155,7 @@ static const RomTypeMapper mapperList[] = {
 
     { ROM_OBSONET,               ROMCAT_NETWORK       },
     { ROM_YAMAHANET,             ROMCAT_NETWORK       },
+    { ROM_SMXWIFI,               ROMCAT_NETWORK       },
 
     { ROM_FMDAS,                 ROMCAT_KANJI         },
     { ROM_KANJI,                 ROMCAT_KANJI         },
@@ -157,6 +179,14 @@ static const RomTypeMapper mapperList[] = {
     { ROM_SG1000,                ROMCAT_NONMSX        },
     { ROM_SG1000CASTLE,          ROMCAT_NONMSX        },
     { ROM_SVI328CART,            ROMCAT_NONMSX        },
+
+    /* Not listed, but /romtype still accepts them for an image. */
+    { ROM_SCC,                   ROMCAT_SOUND,        1 },
+    { ROM_SCCPLUS,               ROMCAT_SOUND,        1 },
+    { ROM_DUMAS,                 ROMCAT_ONEGAME,      1 },
+    { ROM_FORTEII,               ROMCAT_ONEGAME,      1 },
+    { SRAM_ESERAM,               ROMCAT_STORAGE,      1 },
+    { SRAM_ESESCC,               ROMCAT_STORAGE,      1 },
 
     { ROM_UNKNOWN,               ROMCAT_NONE          }
 };
@@ -193,6 +223,9 @@ static const RomTypeCart cartList[] = {
 
     { ROM_FMPAC,                 CARTNAME_FMPAC,              ROMCAT_SOUND,      0 },
     { ROM_JOYREXPSG,             CARTNAME_JOYREXPSG,          ROMCAT_SOUND,      0 },
+    { ROM_MAKOTO,                CARTNAME_MAKOTO,             ROMCAT_SOUND,      0 },
+    { ROM_MOONSOUND,             CARTNAME_MOONSOUND,          ROMCAT_SOUND,      0 },
+    { ROM_MSXAUDIO,              CARTNAME_MSXAUDIO,           ROMCAT_SOUND,      0 },
     { ROM_PAC,                   CARTNAME_PAC,                ROMCAT_SOUND,      0 },
     { ROM_SCC,                   CARTNAME_SCC,                ROMCAT_SOUND,      0 },
     { ROM_SCCPLUS,               CARTNAME_SCCPLUS,            ROMCAT_SOUND,      0 },
@@ -201,11 +234,15 @@ static const RomTypeCart cartList[] = {
     { ROM_SCCMIRRORED,           CARTNAME_SCCMIRRORED,        ROMCAT_SOUND,      0 },
     { ROM_SDSNATCHER,            CARTNAME_SDSNATCHER,         ROMCAT_SOUND,      0 },
     { ROM_SNATCHER,              CARTNAME_SNATCHER,           ROMCAT_SOUND,      0 },
+    { ROM_YAMAHASFG01,           CARTNAME_SFG01,              ROMCAT_SOUND,      0 },
+    { ROM_YAMAHASFG05,           CARTNAME_SFG05,              ROMCAT_SOUND,      0 },
+    { ROM_Y8960,                 CARTNAME_Y8960,              ROMCAT_SOUND,      0 },
 
     { ROM_BEERIDE,               CARTNAME_BEERIDE,            ROMCAT_STORAGE,    0 },
     { ROM_GIDE,                  CARTNAME_GIDE,               ROMCAT_STORAGE,    0 },
     { ROM_GOUDASCSI,             CARTNAME_GOUDASCSI,          ROMCAT_STORAGE,    0 },
     { ROM_MEGAFLSHSCCPLUS_SD,    CARTNAME_MEGAFLSHSCCPLUS_SD, ROMCAT_STORAGE,    0 },
+    { ROM_ROOKIEDRIVE,           CARTNAME_ROOKIEDRIVE,        ROMCAT_STORAGE,    0 },
     { SRAM_MEGASCSI128,          CARTNAME_MEGASCSI128,        ROMCAT_STORAGE,    0 },
     { SRAM_MEGASCSI256,          CARTNAME_MEGASCSI256,        ROMCAT_STORAGE,    0 },
     { SRAM_MEGASCSI512,          CARTNAME_MEGASCSI512,        ROMCAT_STORAGE,    0 },
@@ -220,7 +257,12 @@ static const RomTypeCart cartList[] = {
     { SRAM_WAVESCSI512,          CARTNAME_WAVESCSI512,        ROMCAT_STORAGE,    0 },
     { SRAM_WAVESCSI1MB,          CARTNAME_WAVESCSI1MB,        ROMCAT_STORAGE,    0 },
 
+    { ROM_SMXWIFI,               CARTNAME_SMXWIFI,            ROMCAT_NETWORK,    0 },
+
     { ROM_GAMEREADER,            CARTNAME_GAMEREADER,         ROMCAT_OTHER,      0 },
+    { ROM_GFX9000,               CARTNAME_GFX9000,            ROMCAT_OTHER,      0 },
+    { ROM_VIDEO9000,             CARTNAME_VIDEO9000,          ROMCAT_OTHER,      0 },
+    { ROM_V9968CART,             CARTNAME_V9968CART,          ROMCAT_OTHER,      0 },
     { ROM_SONYHBI55,             CARTNAME_SONYHBI55,          ROMCAT_OTHER,      0 },
     { ROM_NMS1210,               CARTNAME_NMS1210,            ROMCAT_OTHER,      0 },
 
@@ -249,11 +291,15 @@ const char* romTypeListCartGroupName(int category)
 
 RomType romTypeListMapperAt(int index)
 {
-    if (index < 0 || index >= (int)(sizeof(mapperList) / sizeof(mapperList[0])) - 1) {
-        return ROM_UNKNOWN;
+    int i;
+
+    for (i = 0; mapperList[i].romType != ROM_UNKNOWN; i++) {
+        if (!mapperList[i].hidden && index-- == 0) {
+            return mapperList[i].romType;
+        }
     }
 
-    return mapperList[index].romType;
+    return ROM_UNKNOWN;
 }
 
 RomTypeCategory romTypeListMapperCategory(RomType romType)
@@ -328,4 +374,50 @@ RomType romTypeListCartFromName(const char* cartName)
     }
 
     return ROM_UNKNOWN;
+}
+
+CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, int otherWithoutFile,
+                             const char* machineName)
+{
+    int builtIn;
+
+    if (romType == ROM_MOONSOUND && withoutFile) {
+        builtIn = machineHasRomType(machineName, ROM_MOONSOUND);
+    }
+    else if (romType == ROM_MSXAUDIO) {
+        builtIn = machineHasRomType(machineName, ROM_MSXAUDIODEV) || machineHasRomType(machineName, ROM_MSXAUDIO);
+    }
+    else if (romType == ROM_SMXWIFI) {
+        builtIn = 0;
+    }
+    else if (romType == ROM_OBSONET) {
+        builtIn = machineHasRomType(machineName, ROM_OBSONET);
+    }
+    else if (romType == ROM_MEGAFLSHSCCPLUS && withoutFile) {
+        /* Without an image it keeps its flash in MegaFlashRomSccPlus.sram. */
+        if (machineHasEmptyRomType(machineName, ROM_MEGAFLSHSCCPLUS)) {
+            return CART_TWIN_BUILT_IN;
+        }
+        return otherCart == romType && otherWithoutFile ? CART_TWIN_OTHER_SLOT : CART_TWIN_NONE;
+    }
+    else if (romType == ROM_MEGAFLSHSCCPLUS_SD) {
+        /* Two would share the I/O ports and the flash save file. */
+        builtIn = machineHasRomType(machineName, ROM_MEGAFLSHSCCPLUS_SD);
+    }
+    else {
+        return CART_TWIN_NONE;
+    }
+    if (builtIn) {
+        return CART_TWIN_BUILT_IN;
+    }
+    return otherCart == romType ? CART_TWIN_OTHER_SLOT : CART_TWIN_NONE;
+}
+
+const char* romTypeListCartTwinText(RomType romType, CartTwin twin)
+{
+    if (twin == CART_TWIN_BUILT_IN) {
+        return langErrorCartBuiltIn();
+    }
+    return romType == ROM_OBSONET         ? langErrorCartTwiceEthernet() :
+           romType == ROM_MEGAFLSHSCCPLUS ? langErrorCartTwiceSaveFile() : langErrorCartTwice();
 }

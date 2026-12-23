@@ -39,11 +39,18 @@
    theme combo so the user picks light or dark explicitly. */
 ThemeCollection* themeClassicCreate();
 ThemeCollection* themeClassicCreateDark();
-/* Re-run themeCreateSmall/Zoom/Fullscreen against the current DPI so the
-   built-in zoom variants pick up the new SM_CYMENU value after a monitor
-   move (WM_DPICHANGED).  Inspects tc->name to keep the light / dark
-   variant intact across the rebuild. */
+/* Re-run the page builders against the current DPI so the built-in zoom
+   variants pick up the new SM_CYMENU value after a monitor move
+   (WM_DPICHANGED).  Inspects tc->name to rebuild the same variant. */
 void themeClassicRebuild(ThemeCollection* tc);
+
+/* The built-in theme that shows the MSX screen alone. The name is what the
+   settings file and /theme use; the theme list shows a translated label. */
+#define THEME_NONE_NAME "None"
+ThemeCollection* themeNoneCreate();
+int themeIsNone(const ThemeCollection* tc);
+/* Rebuilds the None pages if the menu bar mode no longer matches them. */
+void themeNoneSyncMenuBar(ThemeCollection* tc);
 void themeClassicTitlebarUpdate(HWND);
 
 #endif //WIN32_THEME_CLASSIC_H

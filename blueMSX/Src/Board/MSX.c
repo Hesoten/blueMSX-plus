@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -42,6 +45,7 @@
 #include "RTC.h"
 #include "MsxPsg.h"
 #include "VDP.h"
+#include "Geo3DDevice.h"
 #include "Casette.h"
 #include "Disk.h"
 #include "MegaromCartridge.h"
@@ -50,6 +54,7 @@
 #include "DeviceManager.h"
 #include "ramMapperIo.h"
 #include "CoinDevice.h"
+#include "romMapperDRAM.h"
 
 void PatchZ80(void* ref, CpuRegs* cpuRegs);
 
@@ -61,6 +66,67 @@ static UInt8*          msxRam;
 static UInt32          msxRamSize;
 static UInt32          msxRamStart;
 static UInt32          z80Frequency;
+static UInt8           msxWaitClass[2][4][4][8];   /* [DRAM mode][slot][sslot][page] */
+static int             msxDramHandle = -1;
+
+static void msxSetDramWaits(void* ref, int dramMode)
+{
+    int slot;
+    int sslot;
+    int page;
+
+    for (slot = 0; slot < 4; slot++) {
+        for (sslot = 0; sslot < 4; sslot++) {
+            for (page = 0; page < 8; page++) {
+                slotSetWaitClass(slot, sslot, page, msxWaitClass[dramMode ? 1 : 0][slot][sslot][page]);
+            }
+        }
+    }
+}
+
+/* The S1990 slows R800 accesses to the cartridge slots and to internal ROM,
+ * but not to DRAM, including the ROMs it copies to DRAM in DRAM mode. */
+static void msxCreateWaits(Machine* machine)
+{
+    int i;
+    int slot;
+    int sslot;
+    int page;
+
+    for (slot = 0; slot < 4; slot++) {
+        int ext = slot != 0 && (slot == machine->cart[0].slot || slot == machine->cart[1].slot);
+        for (sslot = 0; sslot < 4; sslot++) {
+            for (page = 0; page < 8; page++) {
+                msxWaitClass[0][slot][sslot][page] = ext ? R800_WAIT_EXT : R800_WAIT_ROM;
+                msxWaitClass[1][slot][sslot][page] = ext ? R800_WAIT_EXT : R800_WAIT_ROM;
+            }
+        }
+    }
+
+    for (i = 0; i < machine->slotInfoCount; i++) {
+        SlotInfo* si = &machine->slotInfo[i];
+        int ram = si->romType == RAM_MAPPER || si->romType == RAM_NORMAL;
+        /* romMapperDRAM copies only the 0-0 and 3-1 ROMs below 8000h. */
+        int dram = si->romType == ROM_DRAM &&
+                   ((si->slot == 0 && si->subslot == 0) || (si->slot == 3 && si->subslot == 1));
+
+        if (si->slot != 0 && (si->slot == machine->cart[0].slot || si->slot == machine->cart[1].slot)) {
+            continue;
+        }
+        for (page = si->startPage; page < si->startPage + si->pageCount && page < 8; page++) {
+            if (ram) {
+                msxWaitClass[0][si->slot][si->subslot][page] = R800_WAIT_NONE;
+            }
+            if (ram || (dram && page < 4)) {
+                msxWaitClass[1][si->slot][si->subslot][page] = R800_WAIT_NONE;
+            }
+        }
+    }
+
+    msxSetDramWaits(NULL, 0);
+    msxDramHandle = panasonicDramRegister(msxSetDramWaits, NULL);
+    r800SetPageWaits(r800, slotGetPageWaits());
+}
 
 void msxSetCpu(int mode)
 {
@@ -84,7 +150,7 @@ void msxEnableCpuFreq_1_5(int enable) {
     }
 }
 
-static void reset()
+static void reset(void)
 {
     UInt32 systemTime = boardSystemTime();
 
@@ -97,7 +163,12 @@ static void reset()
     deviceManagerReset();
 }
 
-static void destroy() {        
+static void destroy(void) {
+    if (msxDramHandle >= 0) {
+        panasonicDramUnregister(msxDramHandle);
+        msxDramHandle = -1;
+    }
+
     rtcDestroy(rtc);
 
     boardRemoveExternalDevices();
@@ -106,7 +177,7 @@ static void destroy() {
 
     r800DebugDestroy();
     
-	ioPortUnregister(0x2e);
+	ioPortUnregister(0x2e, NULL);
 
     deviceManagerDestroy();
 
@@ -115,9 +186,10 @@ static void destroy() {
 
 int getPC(){return r800->regs.PC.W;}
 
-static int getRefreshRate()
+static int getRefreshRate(void)
 {
-    return vdpGetRefreshRate();
+    int rate = videoManagerGetActiveRefreshRate();
+    return rate != 0 ? rate : vdpGetRefreshRate();
 }
 
 static UInt32 getTimeTrace(int offset) {
@@ -143,7 +215,7 @@ static UInt8* getRamPage(int page) {
 	return msxRam + start;
 }
     
-static void saveState()
+static void saveState(void)
 {   
     SaveState* state = saveStateOpenForWrite("msx");
 
@@ -157,7 +229,7 @@ static void saveState()
     rtcSaveState(rtc);
 }
 
-static void loadState()
+static void loadState(void)
 {
     SaveState* state = saveStateOpenForRead("msx");
 
@@ -165,12 +237,14 @@ static void loadState()
 
     saveStateClose(state);
 
+    r800DebugTrackPages(0);
     r800LoadState(r800);
     boardInit(&r800->systemTime);
 
     deviceManagerLoadState();
     slotLoadState();
     rtcLoadState(rtc);
+    r800DebugTrackPages(1);
 }
 
 static UInt8 testPort(void* dummy, UInt16 ioPort)
@@ -232,6 +306,7 @@ int msxCreate(Machine* machine,
     slotManagerCreate();
 
     r800DebugCreate(r800);
+    r800DebugTrackPages(1);
     
 	ioPortRegister(0x2e, testPort, NULL, NULL);
 
@@ -241,6 +316,10 @@ int msxCreate(Machine* machine,
     msxRam = NULL;
 
     vdpCreate(VDP_MSX, machine->video.vdpVersion, vdpSyncMode, machine->video.vramSize / 0x4000);
+    /* geo3d is built into the same FPGA as the V9968. */
+    if (machine->video.vdpVersion == VDP_V9968) {
+        geo3dDeviceCreate();
+    }
 
     for (i = 0; i < 4; i++) {
         slotSetSubslotted(i, machine->slot[i].subslotted);
@@ -252,6 +331,10 @@ int msxCreate(Machine* machine,
 
     success = machineInitialize(machine, &msxRam, &msxRamSize, &msxRamStart);
 
+    if (machine->cpu.hasR800) {
+        msxCreateWaits(machine);
+    }
+
     msxPsg = msxPsgCreate(machine->board.type == BOARD_MSX || 
                           machine->board.type == BOARD_MSX_FORTE_II 
                           ? PSGTYPE_AY8910 : PSGTYPE_YM2149,
@@ -260,7 +343,7 @@ int msxCreate(Machine* machine,
                           machine->board.type == BOARD_MSX_FORTE_II ? 1 : 2);
 
     if (machine->board.type == BOARD_MSX_FORTE_II) {
-        CoinDevice* coinDevice = coinDeviceCreate(msxPsg);
+        CoinDevice* coinDevice = coinDeviceCreate();
         msxPsgRegisterCassetteRead(msxPsg, coinDeviceRead, coinDevice);
     }
 

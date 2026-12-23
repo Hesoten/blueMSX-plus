@@ -135,14 +135,14 @@ static void loadState(RomMapperOpcodeModule* rm)
 
 static void destroy(RomMapperOpcodeModule* rm)
 {
-    int i;
     deviceManagerUnregister(rm->deviceHandle);
     debugDeviceUnregister(rm->debugHandle);
     ay8910Destroy(rm->ay8910);
 
-    for (i = 0; i < 16; i++) {
-        ioPortUnregister(0x60 + i);
-    }
+    ioPortUnregister(0x40, rm);
+    ioPortUnregister(0x50, rm);
+    ioPortUnregister(0x51, rm);
+    ioPortUnregister(0x52, rm);
 
     free(rm);
 }
@@ -258,7 +258,7 @@ int romMapperOpcodeModuleCreate(char* filename, UInt8* romData,
     rm->deviceHandle = deviceManagerRegister(ROM_OPCODEPSG, &callbacks, rm);
     rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, "AY8910", &dbgCallbacks, rm);
 
-    rm->ay8910 = ay8910Create(boardGetMixer(), AY8910_MSX, PSGTYPE_AY8910, 0, NULL);
+    rm->ay8910 = ay8910Create(boardGetMixer(), AY8910_NONE, PSGTYPE_AY8910, 0, NULL);
 
     ioPortRegister(0x40, read, write, rm);
     ioPortRegister(0x50, NULL, write, rm);

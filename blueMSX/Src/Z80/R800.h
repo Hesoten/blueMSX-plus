@@ -97,6 +97,9 @@
 #define TIME_TRACE_SIZE 1024
 #endif
 
+/* The PCs run, a power of two; recorded with the time trace, so only when it is on. */
+#define PC_TRACE_SIZE 4096
+
 /*****************************************************
 ** CpuMode
 **
@@ -129,6 +132,11 @@ typedef enum {
 ******************************************************
 */
 #define R800_MASTER_FREQUENCY  21477270
+
+/* Memory wait class of a page, used in R800 mode only. */
+#define R800_WAIT_NONE  0   /* DRAM                        */
+#define R800_WAIT_ROM   1   /* Internal ROM                */
+#define R800_WAIT_EXT   2   /* External slot (cartridges)  */
 
 
 /*****************************************************
@@ -215,6 +223,26 @@ typedef void  (*R800BreakptCb)(void*, UInt16);
 typedef void  (*R800DebugCb)(void*, int, const char*);
 typedef void  (*R800TrapCb)(void*, UInt8);
 typedef void  (*R800TimerCb)(void*);
+/* The profiler's hook, with the R800 and an R800_PROFILE_ event. If it returns non-zero for
+** a STEP, breakpointCb is called at this boundary even without a breakpoint. */
+typedef int   (*R800ProfileCb)(void*, int);
+
+/* STEP: at each instruction boundary, before the breakpoint test. INT, NMI: an interrupt is
+** accepted, before its push. TIMER_PARK, TIMER_RESUME: before and after timerCb. BREAK_RESUME:
+** after a breakpoint stop, where an agent may have written PC or SP. */
+#define R800_PROFILE_STEP         0
+#define R800_PROFILE_INT          1
+#define R800_PROFILE_NMI          2
+#define R800_PROFILE_TIMER_PARK   3
+#define R800_PROFILE_TIMER_RESUME 4
+#define R800_PROFILE_BREAK_RESUME 5
+
+/* Where the CPU resumes after a snapshot is restored. BEFORE_BREAK_TEST: before the timers, the
+** refresh and the breakpoint test that precede an instruction. AFTER_BREAK_TEST, for a snapshot
+** taken at a breakpoint stop: at the instruction itself. */
+#define R800_RESUME_NONE              0
+#define R800_RESUME_BEFORE_BREAK_TEST 1
+#define R800_RESUME_AFTER_BREAK_TEST  2
 
 
 /*****************************************************
@@ -246,7 +274,11 @@ typedef struct
     SystemTime    lastRefreshTime;  /* R800 DRAM-refresh phase (saved)  */
     UInt16        cachePage;        /* Current page in cache           */
     CpuRegs       regs;             /* Active register bank            */
-    UInt32        delay[32];        /* Instruction timing table        */
+    UInt32        delay[41];        /* Instruction timing table        */
+    UInt8         callPenalty;      /* Last instruction was CALL/RST   */
+    UInt8         retTaken;         /* This instruction returned       */
+    const UInt8*  pageWait;         /* Wait class of each 8kB page     */
+    SystemTime    extBusTime;       /* Start of last external access  */
     UInt8         dataBus;          /* Current value on the data bus   */
     UInt8         defaultDatabus;   /* Value that is set after im2     */
     int           intState;         /* Sate of interrupt line          */
@@ -270,7 +302,9 @@ typedef struct
     R800WriteCb   writeMemory;      /* and writing memory and IO ports */
     R800ReadCb    readIoPort;
     R800WriteCb   writeIoPort;
-    R800PatchCb   patch;
+    /* The same read as readMemory, for instruction fetches and other reads no read
+    ** watchpoint sees; the debugger may route readMemory through a watching wrapper. */
+    R800ReadCb    fetchMemory;      /* in patch's old slot, so the hot fields keep their offsets */
     R800TimerCb   timerCb;
     R800BreakptCb breakpointCb;
     R800DebugCb   debugCb;
@@ -288,6 +322,8 @@ typedef struct
 
 #ifdef ENABLE_BREAKPOINTS
     int           breakpointCount;  /* Number of breakpoints set       */
+    int           profileOn;        /* profileCb is called             */
+    R800ProfileCb profileCb;
     char          breakpoints[0x10000];
 #endif
 
@@ -295,7 +331,25 @@ typedef struct
     SystemTime    timeTraceBuffer[TIME_TRACE_SIZE];
     UInt32        timeTraceIndex;
     UInt16        lastPC;
+    /* Entry timeTraceIndex is the newest; pcTraceFirst the first written, maybe overwritten. */
+    UInt16        pcTraceBuffer[PC_TRACE_SIZE];
+    UInt32        pcTraceFirst;
+    UInt32        pageChangedAt[8]; /* entry during which each 8kB page last showed other memory */
+    UInt8         pcTraceFresh;     /* newest entry unrun, kept from the last boundary stop */
+    UInt8         pcTraceParked;    /* in timerCb or breakpointCb: between two instructions */
 #endif
+
+    UInt8         resumePoint;      /* R800_RESUME_, cleared when the CPU resumes */
+
+    /* Trace only, never saved: the source, and the HALT and interrupt open. */
+    UInt16        traceSource;
+    UInt8         traceHalted;
+    UInt8         traceInIrq;
+    UInt32        traceEpoch;
+
+    UInt32        registerJumps;    /* JP (HL), (IX) and (IY) run, for the profiler */
+
+    R800PatchCb   patch;            /* rarely called, so kept out of the way */
 } R800;
 
 
@@ -361,6 +415,12 @@ void r800Destroy(R800* r800);
 */
 void r800SetFrequency(R800* r800, CpuMode cpuMode, UInt32 frequency);
 
+/* Rebuilds the timing table for the current CPU mode and frequencies. */
+void r800UpdateDelays(R800* r800);
+
+/* Points the R800 at the R800_WAIT_* class of each 8kB page it sees. */
+void r800SetPageWaits(R800* r800, const UInt8* pageWait);
+
 /************************************************************************
 ** r800Reset
 **
@@ -394,6 +454,10 @@ void r800SetMode(R800* r800, CpuMode mode);
 *************************************************************************
 */
 CpuMode r800GetMode(R800* r800);
+
+/* Whether the /INT and the /NMI line are held low. */
+int r800IntIsLow(R800* r800);
+int r800NmiIsLow(R800* r800);
 
 /************************************************************************
 ** r800SetInt
@@ -495,7 +559,18 @@ void r800SetTimeoutAt(R800* r800, SystemTime time);
 void r800SetBreakpoint(R800* r800, UInt16 address);
 void r800ClearBreakpoint(R800* r800, UInt16 address);
 
+/* Turns the profiler hook on with cb, or off with NULL. Off keeps the last cb in place, as
+** the CPU may still be calling it when this runs on another thread. */
+void r800SetProfiler(R800* r800, R800ProfileCb cb);
+
+/* System time ticks per cycle of a CPU at its current frequency. */
+int r800TicksPerCycle(const R800* r800, CpuMode mode);
+
 SystemTime r800GetTimeTrace(R800* r800, int offset);
+
+/* Records a PC set from outside the CPU: it replaces the newest trace entry if that has
+** not started to run, else it follows it (after a HALT or a block repeat that did). */
+void r800TraceSetPc(R800* r800);
 
 /************************************************************************
 ** r800GetSystemTime
@@ -510,5 +585,15 @@ SystemTime r800GetTimeTrace(R800* r800, int offset);
 *************************************************************************
 */
 SystemTime r800GetSystemTime(R800* r800);
+
+/* Trace kinds of class CPU. HALT: BEGIN when the CPU halts, a = the HALT's
+** address; END when it resumes. IRQ: BEGIN when it takes a maskable interrupt,
+** a = the address left, b = IM; END at the first EI after, a = its address. */
+#define CPU_TRACE_HALT 1
+#define CPU_TRACE_IRQ  2
+
+struct DebugTraceClassDesc;
+const struct DebugTraceClassDesc* r800TraceClass(void);
+void r800SetTraceSource(R800* r800, UInt16 source);
 
 #endif /* Z80_H */

@@ -71,13 +71,14 @@ char* langRomTypeStandard()         { return "Standard"; }
 char* langRomTypeMsxdos2()          { return "MSXDOS 2"; }
 char* langRomTypeKonamiScc()        { return "Konami SCC"; }
 char* langRomTypeManbow2()          { return "Manbbow 2"; }
-char* langRomTypeMegaFlashRomScc()  { return "Mega Flash Rom SCC"; }
+char* langRomTypeMegaFlashRomScc()  { return "MegaFlashROM SCC"; }
 char* langRomTypeKonami()           { return "Konami"; }
 char* langRomTypeAscii8()           { return "ASCII 8"; }
 char* langRomTypeAscii16()          { return "ASCII 16"; }
 char* langRomTypeGameMaster2()      { return "Game Master 2 (SRAM)"; }
 char* langRomTypeAscii8Sram()       { return "ASCII 8 (SRAM)"; }
-char* langRomTypeAscii16Sram()      { return "ASCII 16 (SRAM)"; }
+char* langRomTypeAscii16Sram()      { return "ASCII 16 (2kB SRAM)"; }
+char* langRomTypeAscii16Sram8()     { return "ASCII 16 (8kB SRAM)"; }
 char* langRomTypeRtype()            { return "R-Type"; }
 char* langRomTypeCrossblaim()       { return "Crossblaim"; }
 char* langRomTypeHarryFox()         { return "Harry Fox"; }
@@ -91,7 +92,7 @@ char* langRomTypeSnatcher()         { return "Snatcher"; }
 char* langRomTypeSdSnatcher()       { return "SD Snatcher"; }
 char* langRomTypeSccMirrored()      { return "SCC Mirrored"; }
 char* langRomTypeSccExtended()      { return "SCC Extended"; }
-char* langRomTypeFmpac()            { return "FMPAC"; }
+char* langRomTypeFmpac()            { return "FM-PAC"; }
 char* langRomTypeFmpak()            { return "FMPAK"; }
 char* langRomTypeKonamiGeneric()    { return "Konami Generic"; }
 char* langRomTypeSuperPierrot()     { return "Super Pierrot"; }
@@ -155,10 +156,10 @@ char* langRomTypeExtRam512()        { return "512kB External RAM"; }
 char* langRomTypeExtRam1mb()        { return "1MB External RAM"; }
 char* langRomTypeExtRam2mb()        { return "2MB External RAM"; }
 char* langRomTypeExtRam4mb()        { return "4MB External RAM"; }
-char* langRomTypeMsxMusic()         { return "MSX Music"; }
-char* langRomTypeMsxAudio()         { return "MSX Audio"; }
+char* langRomTypeMsxMusic()         { return "MSX-MUSIC"; }
+char* langRomTypeMsxAudio()         { return "MSX-AUDIO"; }
 char* langRomTypeY8950()            { return "Y8950"; }
-char* langRomTypeMoonsound()        { return "Moonsound"; }
+char* langRomTypeMoonsound()        { return "MoonSound"; }
 char* langRomTypeSvi328Cart()       { return "SVI-328 Cartridge"; }
 char* langRomTypeSvi328Fdc()        { return "SVI-328 Disk Controller"; }
 char* langRomTypeSvi328Prn()        { return "SVI-328 Printer"; }
@@ -169,6 +170,8 @@ char* langRomTypeSvi727col80()      { return "SVI-727 80 Column Card"; }
 char* langRomTypeColecoCart()       { return "Coleco Cartridge"; }
 char* langRomTypeSg1000Cart()       { return "SG-1000 Cartridge"; }
 char* langRomTypeSc3000Cart()       { return "SC-3000 Cartridge"; }
+char* langRomTypeV9968Cart()        { return "V9968 Cartridge"; }
+char* langRomTypeY8960Cart()        { return "Y8960 Cartridge"; }
 char* langRomTypeTheCastle()        { return "The Castle"; }
 char* langRomTypeSonyHbi55()        { return "Sony HBI-55"; }
 char* langRomTypeMsxPrinter()       { return "MSX Printer"; }
@@ -239,7 +242,7 @@ char* langDbgDevIdeGide()           { return "GIDE"; }
 char* langDbgDevIdeSviRs()          { return "SVI-328 RS IDE"; }
 char* langDbgDevScsiGouda()         { return "Gouda SCSI"; }
 char* langDbgDevF4Device()          { return "F4 Device"; }
-char* langDbgDevFmpac()             { return "FMPAC"; }
+char* langDbgDevFmpac()             { return "FM-PAC"; }
 char* langDbgDevFmpak()             { return "FMPAK"; }
 char* langDbgDevKanji()             { return "Kanji"; }
 char* langDbgDevKanji12()           { return "Kanji 12"; }
@@ -249,10 +252,10 @@ char* langDbgDevKorean90()          { return "Korean 90"; }
 char* langDbgDevKorean128()         { return "Korean 128"; }
 char* langDbgDevMegaRam()           { return "Mega RAM"; }
 char* langDbgDevFdcMicrosol()       { return "Microsol FDC"; }
-char* langDbgDevMoonsound()         { return "Moonsound"; }
-char* langDbgDevMsxAudio()          { return "MSX Audio"; }
-char* langDbgDevMsxAudioMidi()      { return "MSX Audio MIDI"; }
-char* langDbgDevMsxMusic()          { return "MSX Music"; }
+char* langDbgDevMoonsound()         { return "MoonSound"; }
+char* langDbgDevMsxAudio()          { return "MSX-AUDIO"; }
+char* langDbgDevMsxAudioMidi()      { return "MSX-AUDIO MIDI"; }
+char* langDbgDevMsxMusic()          { return "MSX-MUSIC"; }
 char* langDbgDevPrinter()           { return "Printer"; }
 char* langDbgDevRs232()             { return "RS232"; }
 char* langDbgDevS1990()             { return "S1990"; }
@@ -270,6 +273,7 @@ char* langDbgDevTms99x8A()          { return "TMS99x8A"; }
 char* langDbgDevTms9918A()          { return "TMS9918A"; }
 char* langDbgDevV9938()             { return "V9938"; }
 char* langDbgDevV9958()             { return "V9958"; }
+char* langDbgDevV9968()             { return "V9968"; }
 char* langDbgDevZ80()               { return "Z80"; }
 char* langDbgDevMsxMidi()           { return "MSX MIDI"; }
 char* langDbgDevPpi()               { return "PPI"; }

@@ -84,18 +84,52 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "无法创建磁盘镜像文件。";
     ls->errorCreateTapeImage    = "无法创建磁带映像文件。";
     ls->errorNoCasInZip         = "无法在 zip 压缩包内找到 .cas 文件。";
-    ls->errorDirAsDskOverflow   = "%d 个文件 (总共 %d KB) 未能适配 720 KB 磁盘镜像，已跳过。";
-    ls->errorNoHelp             = "无法找到 blueMSX+ 帮助文件。";
+    ls->errorUnknownFileType    = "无法打开文件：文件类型未知。";
+    ls->errorCartV9968WithV9990 = "V9968 卡带无法与 GFX9000 或 Video9000 同时插入，因为两者都会接管画面。请先取出另一个卡带。";
+    ls->errorCartTwice          = "%s 卡带无法同时插入两个插槽，因为两者会使用相同的 I/O 端口。请先取出另一个卡带。";
+    ls->errorCartTwiceEthernet  = "%s 卡带无法同时插入两个插槽，因为两者会使用同一个以太网接口。请先取出另一个卡带。";
+    ls->errorCartTwiceSaveFile  = "%s 卡带无法同时插入两个插槽，因为两者会使用同一个存档文件。请先取出另一个卡带。";
+    ls->errorCartBuiltIn        = "此机型已内置 %s，因此无法作为卡带插入。";
+    ls->errorCartBuiltInRemoved = "此机型已内置 %s，因此已移除该卡带。";
+    ls->errorDirDiskTooLarge    = "%d 个文件无法放入磁盘，已被排除。";
+    ls->errorDirDiskOnline      = "已排除 %d 个仅联机文件。若要包含它们，请使其在此设备上可用。";
+    ls->errorDirDiskSubdirs     = "所选格式无法容纳，已排除 %d 个目录。";
+    ls->errorDirDiskUnreadable  = "无法读取目录，因此插入失败：\n%s";
+    ls->dlgDirWriteSummary      = "MSX 更改了此目录的内容:\n%s\n\n新文件: %d\n已更改的文件: %d\n已删除的文件 (移动到 .blueMSX-trash): %d\n已跳过: %d\n\n要将更改写入目录吗？";
+    ls->dlgDirWriteMass         = "大部分文件已被删除。MSX 可能格式化了该卷。";
+    ls->dlgDirWriteApply        = "写入";
+    ls->dlgDirWriteDiscard      = "放弃";
+    ls->dlgDirWriteDiscardSure  = "确定要放弃 MSX 所做的更改吗？放弃的更改无法恢复。";
+    ls->errorDirWriteInvalid    = "磁盘上的文件系统（FAT 和目录）尚未写完或已损坏，因此无法写入 MSX 对此目录所做的更改:\n%s\n\n如果 MSX 可能仍在向磁盘写入，请选择“否”，等待写入完成（出现 MSX-DOS 提示符或 BASIC 的 Ok）后重试。如果 MSX 格式化了磁盘或重新分区，则无法写入这些更改。\n\n要放弃这些更改吗？";
+    ls->errorDirWriteFailed     = "有 %d 个项目无法写回。此目录中的 log.txt 列出了这些项目:\n%s";
+    ls->errorDirWriteHost       = "无法将 MSX 所做的更改写入此目录:\n%s\n\n目录可能是只读的，或者磁盘空间不足。\n\n要放弃这些更改吗？";
+    ls->infoDirWriteState       = "MSX 正从已保存的状态运行。在关闭并重新打开 MSX 电源之前，对此目录的更改不会写回。";
+    ls->infoDirMemory           = "保存对目录的更改所需的内存已超过 %d MB。";
+    ls->errorNoHelp             = "无法打开 blueMSX+ 手册。";
     ls->errorStartEmu           = "无法启动 MSX 模拟器。";
     ls->errorStartEmuNoMachine           = "尚未设置用于模拟的 MSX 机器。请在 选项 -> 模拟 -> MSX 机型 中选择一个。";
     ls->errorStartEmuMachinesDirMissing  = "找不到 Machines 文件夹。";
+    ls->errorStartEmuUseOwnMachinesDir   = "今后是否使用以下 Machines 文件夹？";
     ls->errorStartEmuMachineNotFound     = "找不到所选的机器配置 '%s'。";
     ls->errorStartEmuConfigInvalid       = "无法读取机器配置 '%s' 的 config.ini。该文件可能已损坏，或来自不兼容的版本。";
     ls->errorMissingFiles       = "无法加载以下文件：";
+    ls->errorSharedRomsFailed   = "无法从 Shared Roms 加载：";
+    ls->errorFileUnusable       = "（内容不符）";
+    ls->errorFlashInvalid       = "“%s”的存档已损坏，无法载入。";
+    ls->errorFlashSramSize      = "“%s”的存档大小不符，无法载入。";
+    ls->errorFlashUnreadable    = "无法打开“%s”的存档，可能有其他程序正在使用。";
+    ls->errorFlashNotKept       = "仍可以启动，但之后保存的内容不会保留。";
+    ls->errorFlashFixFile       = "要解决此问题，请删除或移走下面的文件，然后重新启动。";
+    ls->errorFlashFixInUse      = "要解决此问题，请关闭正在使用下面文件的程序，然后重新启动。";
+    ls->errorFlashUnwritable    = "无法写入“%s”的存档。";
+    ls->errorFlashFixWritable   = "要解决此问题，请确保下面的文件可以写入，然后重新启动。";
     ls->errorPortableReadonly   = "便携设备为只读";        
     ls->errorMidiOpenFailed     = "无法打开 MIDI 设备 '%s'。可能有其他应用程序正在使用它。";
     ls->infoTitle               = "blueMSX+ 信息";
-    ls->infoGameReaderRedirect  = "blueMSX+ 不直接支持 MSX Game Reader (ASCII 公司 XP 时代的原版驱动无法在现代 Windows 上运行)。\n\n是否改为在浏览器中打开 MSX Game Reader - Web Dumper (Kunihiko Ohnaka 制作)?";
+    ls->infoGameReaderNoDll     = "使用 MSX Game Reader 需要 MSXGr.dll。\nASCII 公司的原版 DLL 无法在当前 Windows 上运行，请安装 MSXGr-WinUSB (Sebbeug 制作)，或使用 MSX Game Reader - Web Dumper (Kunihiko Ohnaka 制作)。";
+    ls->infoGameReaderNoDevice  = "未找到用于卡带插槽 %d 的 MSX Game Reader。请检查是否已正确连接。";
+    ls->dlgGameReaderGetDll     = "打开 MSXGr-WinUSB 下载页面";
+    ls->dlgGameReaderWebDumper  = "打开 Web Dumper";
     ls->infoColorDepth          = "blueMSX+ 在 16 或 32 位色深下运行最佳。";
     ls->errorKeyboardThemeMissing = "无法找到键盘编辑器主题。";
     ls->errorMixerThemeMissing    = "无法找到混音器主题。";
@@ -107,6 +141,9 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->infoRecorderComplete    = "视频文件已保存：\n  %s";
     ls->infoToastSaved          = "已保存：%s";
     ls->infoToastAlreadyRecording   = "已在录制中";
+    ls->errorRecorderStopped        = "录像因错误而停止";
+    ls->infoRecorderNothingSaved    = "未录制到任何内容，因此未保存文件。";
+    ls->errorRecorderStillSaving    = "视频录制仍在保存中，因此无法将回放转换为视频。";
     ls->infoToastMouseConnected    = "PC 鼠标已连接到 MSX";
     ls->infoToastMouseDisconnected = "PC 鼠标已从 MSX 断开";
     ls->propControlsMouseSens      = "灵敏度:";
@@ -134,6 +171,9 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->propCaptureAutoName         = "自动命名文件";
     ls->propCapturePromptName       = "提示输入文件名";
     ls->propCaptureShowToast        = "录制完成时显示通知";
+    ls->propCaptureSpeed            = "更改模拟速度时：";
+    ls->propCaptureSpeedShown       = "按显示的速度录制";
+    ls->propCaptureSpeedNormal      = "录制为正常速度视频";
 
 
     //----------------------
@@ -177,10 +217,13 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->menuCartExternalRam     = "扩展内存";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "闪存卡带";
+    ls->menuCartSound           = "音源卡带";
+    ls->menuCartVdp             = "VDP 卡带";
 
     ls->menuDiskInsertNew       = "插入新的软盘映像";              
+    ls->menuDiskInsertPhysical  = "插入物理驱动器";
     ls->menuDiskInsertCdrom     = "Insert CD-Rom";       // New in 2.7
     ls->menuDiskDirInsert       = "插入目录";
     ls->menuDiskAutoStart       = "插入后重置";
@@ -234,8 +277,9 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "位图文件";                        
     
     ls->menuEthInterface        = "Ethernet"; 
+    ls->menuEthAcceptOthers     = "接受来自其他设备的连接";
 
-    ls->menuHelpHelp            = "帮助主题";
+    ls->menuHelpHelp            = "在线手册";
     ls->menuHelpAbout           = "关于 blueMSX+";
 
     ls->menuFileCart            = "卡带插槽";
@@ -267,7 +311,85 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->menuToolsShortcuts      = "快捷键编辑工具";
     ls->menuToolsCtrlEditor     = "控制器 / 键盘编辑器"; 
     ls->menuToolsMixer          = "混音器";
+    ls->menuToolsMixerDetailed  = "详细混音器";
+    ls->menuToolsAudioViewer    = "音频查看器";
+    ls->menuToolsVdpViewer      = "VDP 查看器";
+    ls->menuToolsControlDeck    = "模拟控制栏";
     ls->menuToolsLoadMemory     = "加载内存";
+    ls->menuToolsAgentControl   = "代理控制";
+    ls->menuToolsAgentActivity  = "代理活动...";
+    ls->menuAgentOff            = "关闭";
+    ls->menuAgentReadOnly       = "只读";
+    ls->menuAgentFull           = "完全访问";
+    ls->activityTitle        = "blueMSX+ 代理活动";
+    ls->activityListening    = "正在监听 127.0.0.1:%d     权限: %s";
+    ls->activityNotListening = "未在监听。请在 工具 → 代理控制 中选择“只读”或“完全访问”。";
+    ls->activityStillClosing = "尚未开始监听：关闭代理控制之前的请求仍在结束中。请稍后重新选择“只读”或“完全访问”。";
+    ls->activityNoTool       = "没有已连接的工具。";
+    ls->activityRevokedTag   = "已切断";
+    ls->activityConnected    = "已连接: %s";
+    ls->activityColTime      = "时间";
+    ls->activityColClient    = "客户端";
+    ls->activityColOperation = "操作";
+    ls->activityColTarget    = "对象";
+    ls->activityColResult    = "结果";
+    ls->activityFailed       = "失败";
+    ls->activityFailedWhy    = "失败 (%s)";
+    ls->activityWhyNoMachine = "模拟器已停止";
+    ls->activityWhyNotPaused = "未暂停";
+    ls->activityWhyBusy      = "模拟器忙";
+    ls->activityWhyBadAddress = "地址无效";
+    ls->activityWhyOutOfRange = "超出范围";
+    ls->activityNotKeptSame  = "未生效 (仍为 %s)";
+    ls->activityNotKeptRom   = "未生效: ROM (仍为 %s)";
+    ls->activityNotKeptChange = "未生效 (%s)";
+    ls->activityWhyReadOnly  = "权限为“只读”";
+    ls->activityWhyCutOff    = "连接已切断";
+    ls->activityWasNow       = "原为 %s 现为 %s";
+    ls->activityNow          = "现为 %s";
+    ls->activityWas          = "原为 %s";
+    ls->activityRefused      = "已拒绝 (%s)";
+    ls->activityTimedOut     = "等待超时";
+    ls->activityInstructions = "%u 条指令";
+    ls->activityCandidates   = "%u 个候选";
+    ls->activityLeft         = "剩余 %u 个";
+    ls->activityDropped      = "已丢弃的旧行: %u";
+    ls->activityVerbRead       = "读取";
+    ls->activityVerbWrite      = "写入";
+    ls->activityVerbRun        = "继续运行";
+    ls->activityVerbPause      = "暂停";
+    ls->activityVerbStep       = "单步执行";
+    ls->activityVerbReset      = "硬件重置";
+    ls->activityVerbBreakSet   = "设置断点";
+    ls->activityVerbBreakClear = "清除断点";
+    ls->activityVerbWatchSet   = "设置监视";
+    ls->activityVerbWatchClear = "清除监视";
+    ls->activityVerbHuntStart  = "开始搜索";
+    ls->activityVerbHuntRefine = "缩小搜索";
+    ls->activityVerbHuntList   = "列出匹配项";
+    ls->activityVerbHuntEnd    = "结束搜索";
+    ls->activityVerbConnect    = "已连接";
+    ls->activityVerbDisconnect = "已断开";
+    ls->activityVerbRevoked    = "已切断";
+    ls->activityVerbKeyTap     = "按下并松开按键";
+    ls->activityVerbLoadSymbols = "加载符号";
+    ls->activityVerbUndo       = "撤销写入";
+    ls->activityVerbSnapshot   = "创建快照";
+    ls->activityVerbRegWrite   = "设置寄存器";
+    ls->activityVerbBankSwitch = "切换存储体";
+    ls->activityVerbScreenSave = "保存截图";
+    ls->activityVerbType       = "输入文本";
+    ls->activityVerbResetSoft  = "软件重置";
+    ls->activityVerbKeyPress   = "按下按键";
+    ls->activityVerbKeyRelease = "松开按键";
+    ls->activityVerbSnapshotRestore = "恢复快照";
+    ls->activityVerbStepOver   = "单步跳过";
+    ls->activityVerbStepOut    = "单步跳出";
+    ls->activityVerbRunUntilStop = "运行至停止";
+    ls->activityVerbBreakClearAll = "清除所有断点";
+    ls->activityVerbScreenText = "读取屏幕文字";
+    ls->activityVerbSnapshotDelete = "删除快照";
+    ls->activityVerbMemorySave = "保存内存";
     ls->menuToolsDebugger       = "调试工具";               
     ls->menuToolsTrainer        = "作弊工具";                
     ls->menuToolsTraceLogger    = "追踪记录工具";           
@@ -333,6 +455,19 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->dlgTabFilename           = "文件名";
     ls->dlgZipReset             = "插入后重置";
 
+    ls->dlgPhysDriveTitle       = "blueMSX+ - 物理驱动器";
+    ls->dlgPhysDriveChoose      = "请选择要插入的可移动驱动器:";
+    ls->dlgPhysDriveNone        = "未找到可移动驱动器。";
+    ls->dlgPhysDriveWarning     = "直接访问物理驱动器需要管理员权限。\n\n"
+                                  "驱动器插入 blueMSX+ 期间，Windows 无法访问该驱动器。MSX 端的操作、模拟器的缺陷或写入过程中的异常退出，都可能损坏或清除驱动器上的文件系统和数据。请事先备份重要数据。\n\n"
+                                  "弹出之前请勿拔出驱动器。";
+    ls->dlgPhysDriveNoWarning   = "不再显示此警告";
+    ls->dlgPhysDriveContinue    = "继续";
+    ls->dlgPhysDriveInUse       = "该驱动器正被 Windows 或其他程序使用。请关闭正在使用它的文件和窗口，然后重试。";
+    ls->dlgPhysDriveFailed      = "无法打开该驱动器。";
+    ls->infoRewindNoMedium      = "已插入物理驱动器时，或 MSX 对目录的更改尚未写入时，无法回退模拟。";
+    ls->infoRewindNoNetwork     = "正在使用网络时或刚使用网络后，无法回退模拟。";
+
     ls->dlgAboutTitle           = "blueMSX+ - 关于";
 
     ls->dlgLangLangText         = "请选择 blueMSX+ 所使用语言";
@@ -349,8 +484,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "本软件是根据目前状况而发布的，没有任何明确或默许的授权。 "
                                   "在任何情况下，使用本软件所造成的后果需由用户自己承担， "
-                                  "作者将不承担任何责任。\r\n\r\n"
-                                  "更多详情请登陆: www.bluemsx.com ";
+                                  "作者将不承担任何责任。";
 
     ls->dlgSavePreview          = "显示预览";
     ls->dlgSaveDate             = "保存时间:";
@@ -462,7 +596,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "自定义";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " 映射 MT-32 乐器为一般 MIDI 设备";
 
     ls->propPortsLptGB          = "并行端口 ";
@@ -499,6 +633,12 @@ void langInitChineseSimplified(LanguageStrings* ls)
 
     ls->propThemeGB             = "布景主题 ";
     ls->propTheme               = "布景主题:";
+    ls->propThemeNone           = "无 (仅显示窗口)";
+    ls->propMenuBar             = "菜单栏:";
+    ls->propMenuBarAlways       = "始终显示";
+    ls->propMenuBarHover        = "鼠标指针位于顶部边缘时显示";
+    ls->propMenuBarHidden       = "隐藏";
+    ls->sysMenuShowMenuBar      = "显示菜单栏";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Access Method:";  // New in 2.7
@@ -742,6 +882,7 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "切换 MSX-AUDIO 音频后端";
     ls->shortcutSizeMinimized   = "最小化窗口";
     ls->shortcutToggleFullscren = "切换全屏幕";
+    ls->shortcutMenuBarToggle   = "显示/隐藏菜单栏";
     ls->shortcutVolumeIncrease  = "增大音量";
     ls->shortcutVolumeDecrease  = "减小音量";
     ls->shortcutVolumeMute      = "静音";
@@ -752,6 +893,10 @@ void langInitChineseSimplified(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "连接/断开 PC 鼠标与 MSX";
     ls->shortcutEmuSpeedMax     = "最高速模拟";
     ls->shortcutEmuPlayReverse  = "回退模拟";                     // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "前进一帧";
+    ls->shortcutEmuAdvanceToChange = "前进到下一次画面更新";
+    ls->shortcutEmuBackFrame    = "后退一帧";
+    ls->shortcutEmuBackToChange = "后退到上一次画面更新";
     ls->shortcutEmuSpeedToggle  = "锁定最高速模拟";
     ls->shortcutEmuSpeedNormal  = "正常模拟速度";
     ls->shortcutEmuSpeedInc     = "加快模拟速度";

@@ -2,6 +2,36 @@
 blueMSX+ change history
 =======================
 
+v 3.2.0     December 24, 2026
+=============================
+
+- Added V9990 (GFX9000, Video9000) support.
+- Added V9968 support, including the geo3d 3D coprocessor.
+- Added Makoto (YM2608) and Y8960 cartridge support.
+- Added Rookie Drive NX cartridge support.
+- Added SM-X WiFi cartridge support.
+- Restored MSX Game Reader support on current Windows through
+  MSXGr-WinUSB, with SCC sound.
+- Changes to an inserted directory can now be written back, and a
+  directory can also be inserted into a hard disk drive.
+- Physical drives (removable USB and SD media) can now be inserted into
+  the MegaFlashROM SCC+ SD and the Rookie Drive NX.
+- Added tool windows: VDP Viewer, Detailed Mixer, Audio Viewer and
+  Control Deck.
+- Added frame advance and frame step back, and improved rewind.
+- Reduced memory usage while rewind is enabled.
+- Live recording now records what the window shows.
+- Improved maximum-speed running and acceleration during device
+  access.
+- Added an MCP server and Agent Control, which let an AI agent
+  inspect and control the emulated MSX.
+- Added BIOSDUMP, a BIOS ROM dump tool for MSX-DOS.
+- Added the None theme, which shows only the MSX screen.
+- Expanded command line options.
+- Improved ROM auto-detection, and updated the database.
+- Improved emulation accuracy (VDP, sound chips, CPU and others).
+- Many other smaller fixes and improvements.
+
 v 3.1.1     August 17, 2026
 ===========================
 

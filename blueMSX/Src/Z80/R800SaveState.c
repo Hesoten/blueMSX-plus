@@ -35,6 +35,7 @@
 #include "R800SaveState.h"
 #include "SaveState.h"
 #include <stdio.h>
+#include <string.h>
 
 
 #define r800LoadRegisterState(state, regs, index) {             \
@@ -95,7 +96,13 @@ void r800LoadState(R800* r800)
     r800->vdpTime    =         saveStateGet(state, "vdpTime",    0);
     r800->lastRefreshTime =    saveStateGet(state, "lastRefreshTime", 0);
     r800->cachePage  = (UInt16)saveStateGet(state, "cachePage",  0);
+    r800->callPenalty = (UInt8)saveStateGet(state, "callPenalty", 0);
+    r800->retTaken    = (UInt8)saveStateGet(state, "retTaken",    0);
+    /* An older state: the last external access was long ago. */
+    r800->extBusTime  =        saveStateGet(state, "extBusTime",  r800->systemTime - 0x10000);
     r800->dataBus    = (UInt8) saveStateGet(state, "dataBus",    0);
+    /* An older state leaves the value as it is. */
+    r800->defaultDatabus = (UInt8)saveStateGet(state, "defaultDatabus", r800->defaultDatabus);
     r800->intState   =         saveStateGet(state, "intState",   0);
     r800->nmiState   =         saveStateGet(state, "nmiState",   0);
     r800->nmiEdge    =         saveStateGet(state, "nmiEdge",    0);
@@ -106,6 +113,9 @@ void r800LoadState(R800* r800)
         sprintf(tag, "delay%d", i);
         r800->delay[i] = saveStateGet(state, tag, 0);
     }
+    /* A state from an older build holds its own costs; use this build's. */
+    r800UpdateDelays(r800);
+    r800->resumePoint = R800_RESUME_NONE;
 
     r800LoadRegisterState(state, r800->regs,        00);
     r800LoadRegisterState(state, r800->regBanks[0], 01);
@@ -115,6 +125,22 @@ void r800LoadState(R800* r800)
     saveStateGetBuffer(state, "timeTraceBuffer", r800->timeTraceBuffer, TIME_TRACE_SIZE * sizeof(SystemTime));
     r800->timeTraceIndex = saveStateGet(state, "timeTraceIndex", 0);
     r800->lastPC = (UInt16)saveStateGet(state, "lastPC", 0);
+    memset(r800->pcTraceBuffer, 0, sizeof(r800->pcTraceBuffer));
+    saveStateGetBuffer(state, "pcTraceBuffer", r800->pcTraceBuffer, sizeof(r800->pcTraceBuffer));
+    /* index + 2 is never saved: the first entry is at most one past the newest. */
+    r800->pcTraceFirst = saveStateGet(state, "pcTraceFirst", r800->timeTraceIndex + 2);
+    r800->pcTraceFresh = (UInt8)saveStateGet(state, "pcTraceFresh", 0);
+    if (r800->pcTraceFirst == r800->timeTraceIndex + 2) {
+        /* An older state: the history starts with the instruction it stopped before. */
+        r800->pcTraceFirst = r800->timeTraceIndex;
+        r800->pcTraceBuffer[r800->timeTraceIndex & (PC_TRACE_SIZE - 1)] = r800->lastPC;
+        r800->pcTraceFresh = 1;
+    }
+    /* Without them, every page counts as changed at the newest entry. */
+    for (i = 0; i < 8; i++) {
+        sprintf(tag, "pageChangedAt%d", i);
+        r800->pageChangedAt[i] = saveStateGet(state, tag, r800->timeTraceIndex);
+    }
 #endif
 
     saveStateClose(state);
@@ -130,7 +156,11 @@ void r800SaveState(R800* r800)
     saveStateSet(state, "vdpTime",    r800->vdpTime);
     saveStateSet(state, "lastRefreshTime", r800->lastRefreshTime);
     saveStateSet(state, "cachePage",  r800->cachePage);
+    saveStateSet(state, "callPenalty", r800->callPenalty);
+    saveStateSet(state, "retTaken",    r800->retTaken);
+    saveStateSet(state, "extBusTime",  r800->extBusTime);
     saveStateSet(state, "dataBus",    r800->dataBus);
+    saveStateSet(state, "defaultDatabus", r800->defaultDatabus);
     saveStateSet(state, "intState",   r800->intState);
     saveStateSet(state, "nmiState",   r800->nmiState);
     saveStateSet(state, "nmiEdge",    r800->nmiEdge);
@@ -150,6 +180,13 @@ void r800SaveState(R800* r800)
     saveStateSetBuffer(state, "timeTraceBuffer", r800->timeTraceBuffer, TIME_TRACE_SIZE * sizeof(SystemTime));
     saveStateSet(state, "timeTraceIndex", r800->timeTraceIndex);
     saveStateSet(state, "lastPC", r800->lastPC);
+    saveStateSetBuffer(state, "pcTraceBuffer", r800->pcTraceBuffer, sizeof(r800->pcTraceBuffer));
+    saveStateSet(state, "pcTraceFirst", r800->pcTraceFirst);
+    saveStateSet(state, "pcTraceFresh", r800->pcTraceFresh);
+    for (i = 0; i < 8; i++) {
+        sprintf(tag, "pageChangedAt%d", i);
+        saveStateSet(state, tag, r800->pageChangedAt[i]);
+    }
 #endif
 
     saveStateClose(state);

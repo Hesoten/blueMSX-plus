@@ -7,6 +7,9 @@
 // $Id: OpenMsxYMF278.cpp,v 1.6 2008/03/31 22:07:05 hap-hap Exp $
 
 #include "OpenMsxYMF278.h"
+extern "C" {
+#include "SoundState.h"
+}
 
 #include <stdio.h>
 #include <cmath>
@@ -19,6 +22,8 @@ extern "C" {
 
 const int EG_SH = 16;	// 16.16 fixed point (EG timing)
 const unsigned int EG_TIMER_OVERFLOW = 1 << EG_SH;
+static const unsigned LOAD_DELAY = 6341;
+static const unsigned BUSY_DELAY = 56;	// longest BUSY delay, also armed by the MoonSound glue
 
 // envelope output entries
 const int ENV_BITS      = 10;
@@ -157,6 +162,7 @@ const int am_depth[8] = {
 
 YMF278Slot::YMF278Slot()
 {
+	keyOns = 0;
 	reset();
 }
 
@@ -464,6 +470,7 @@ void YMF278::generateSample(int* outLeft, int* outRight)
 	{
 		int left = 0;
 		int right = 0;
+		int acc[24] = { 0 };
         int cnt = oplOversampling;
         while (cnt--) {
 		    for (int i = 0; i < 24; i++) {
@@ -481,6 +488,12 @@ void YMF278::generateSample(int* outLeft, int* outRight)
 			    // TL and envelope are applied separately; each clips to
 			    // silence below -60 dB (verified on hardware)
 			    int smplOut = vol_factor(vol_factor(sample, env), sl.TL << 2);
+			    if (voicesActive) {
+				    smplOut = (int)(((Int64)smplOut * voices->gain[voiceBase + i]) >> 12);
+			    }
+			    if (voicesMetered) {
+				    acc[i] += smplOut;
+			    }
 
 			    // panning: -6 dB steps are shifts, in between x0.75
 			    int volLeft  = pan_left [(int)sl.pan];
@@ -513,15 +526,45 @@ void YMF278::generateSample(int* outLeft, int* outRight)
 		// F9h wave mix level and master volume, both 8.8 fixed point
 		*outLeft  = ((((left  / oplOversampling) * vl) >> 8) * masterVol) >> 8;
 		*outRight = ((((right / oplOversampling) * vr) >> 8) * masterVol) >> 8;
+		if (voicesMetered) {
+			// the pan and the F9h level of each side go to the mixer as the voice's sides
+			for (int i = 0; i < 24; i++) {
+				slotOut[i] = ((acc[i] / oplOversampling) * masterVol) >> 8;
+			}
+		}
 	}
+}
+
+// Adds each slot's latest sample to the voice levels, once per output sample.
+void YMF278::meterSlots()
+{
+	for (int i = 0; i < 24; i++) {
+		mixerMeterVoice(voices, voiceBase + i, slotOut[i]);
+	}
+}
+
+// A pan table entry and an F9h level as a gain, 4096 = unity.
+static int sideGain(int pan, int level)
+{
+	return (((0x20 - (pan & 0x0f)) >> (pan >> 4)) * 128 * level) >> 8;
 }
 
 int* YMF278::updateBuffer(int length)
 {
+	if (voices != NULL) {
+		for (int i = 0; i < 24; i++) {
+			int pan = slots[i].pan & 15;
+			mixerVoiceSides(voices, voiceBase + i, sideGain(pan_left[pan], mix_level[pcm_l & 7]),
+			                sideGain(pan_right[pan], mix_level[pcm_r & 7]));
+		}
+	}
 	if (isInternalMuted()) {
+		memset(slotOut, 0, sizeof(slotOut));
 		return NULL;
 	}
 
+	voicesActive  = voices != NULL && voices->active;
+	voicesMetered = voices != NULL && voices->metering;
 	int *buf = buffer;
 	if (outRate == 44100) {
 		while (length--) {
@@ -529,6 +572,9 @@ int* YMF278::updateBuffer(int length)
 			generateSample(&l, &r);
 			*buf++ = l;
 			*buf++ = r;
+			if (voicesMetered) {
+				meterSlots();
+			}
 		}
 	} else {
 		// the chip runs at its native 44100 Hz rate; resample the
@@ -546,6 +592,9 @@ int* YMF278::updateBuffer(int length)
 			// exceed 32 bits at full scale
 			*buf++ = lastL + (int)(((Int64)(curL - lastL) * (int)resamplePos) >> 16);
 			*buf++ = lastR + (int)(((Int64)(curR - lastR) * (int)resamplePos) >> 16);
+			if (voicesMetered) {
+				meterSlots();
+			}
 		}
 	}
 	return buffer;
@@ -554,6 +603,7 @@ int* YMF278::updateBuffer(int length)
 void YMF278::keyOnHelper(YMF278Slot& slot)
 {
 	slot.active = true;
+	slot.keyOns++;
 	setInternalMute(false);
 
 	// the envelope level restarts from silence on every key on
@@ -580,7 +630,7 @@ void YMF278::writeRegOPL4(byte reg, byte data, const EmuTime &time)
 {
 	// busy-until time in board clock ticks (21.48 MHz); the memory
 	// access registers 3-6 respond faster (values measured on hardware)
-	BUSY_Time = time + ((reg >= 3 && reg <= 6) ? 18 : 56);
+	BUSY_Time = time + ((reg >= 3 && reg <= 6) ? 18 : BUSY_DELAY);
 
 	// Handle slot registers specifically
 	if (reg >= 0x08 && reg <= 0xF7) {
@@ -589,7 +639,7 @@ void YMF278::writeRegOPL4(byte reg, byte data, const EmuTime &time)
 		switch ((reg - 8) / 24) {
 		case 0: {
 			// instrument load takes about 300us
-			LD_Time = time + 6341;
+			LD_Time = time + LOAD_DELAY;
 			slot.wave = (slot.wave & 0x100) | data;
 			int base = (slot.wave < 384 || !wavetblhdr) ?
 			           (slot.wave * 12) :
@@ -814,12 +864,12 @@ byte YMF278::readRegOPL4(byte reg, const EmuTime &time)
 
 byte YMF278::peekStatus(const EmuTime &time)
 {
-	// BUSY_Time and LD_Time hold busy-until timestamps
+	// a deadline further away than the longest delay armed on it has wrapped
 	byte result = 0;
-	if ((int)(BUSY_Time - time) > 0) {
+	if ((unsigned)(BUSY_Time - time) - 1 < BUSY_DELAY) {
 		result |= 0x01;
 	}
-	if ((int)(LD_Time - time) > 0) {
+	if ((unsigned)(LD_Time - time) - 1 < LOAD_DELAY) {
 		result |= 0x02;
 	}
 	return result;
@@ -835,6 +885,11 @@ YMF278::YMF278(short volume, int ramSize, void* romData, int romSize,
 {
     LD_Time = 0;
     BUSY_Time = 0;
+    voices = NULL;
+    voiceBase = 0;
+    voicesActive = false;
+    voicesMetered = false;
+    memset(slotOut, 0, sizeof(slotOut));
 	memadr = 0;	// avoid UMR
 	endRom = romSize;
 	ramSize *= 1024;	// in kb
@@ -972,8 +1027,12 @@ void YMF278::loadState()
     pcm_l             = saveStateGet(state, "pcm_l",             0);
     pcm_r             = saveStateGet(state, "pcm_r",             0);
 
+    int heldRom       = endRom;
     endRom            = saveStateGet(state, "endRom",            0);
     endRam            = saveStateGet(state, "endRam",            0);
+    /* The state may come from a larger ROM, or one that is absent now. */
+    endRam           += heldRom - endRom;
+    endRom            = heldRom;
 
     LD_Time           = saveStateGet(state, "LD_Time",           0);
     BUSY_Time         = saveStateGet(state, "BUSY_Time",         0);
@@ -1207,4 +1266,47 @@ void YMF278::saveState()
     }
 
     saveStateClose(state);
+}
+
+// Whether the slot reaches a side that neither its pan nor the PCM mix level (F9h) mutes.
+bool YMF278::reaches(const YMF278Slot& slot) const
+{
+	int pan = slot.pan & 15;
+	return sideGain(pan_left[pan], mix_level[pcm_l & 7]) > 0 ||
+	       sideGain(pan_right[pan], mix_level[pcm_r & 7]) > 0;
+}
+
+void YMF278::readState(SoundWaveState& out) const
+{
+	static const UInt8 stages[5] = { SOUND_OFF, SOUND_RELEASE, SOUND_SUSTAIN, SOUND_DECAY, SOUND_ATTACK };
+
+	for (int i = 0; i < 24; i++) {
+		const YMF278Slot& slot = slots[i];
+		SoundWaveChannel& c = out.ch[i];
+		c.start    = slot.startaddr;
+		c.loop     = (UInt16)slot.loopaddr;
+		c.end      = (UInt16)(0x10000 - slot.endaddr);
+		c.position = (UInt16)slot.pos;
+		c.wave     = slot.wave;
+		c.bits     = 8 + 4 * slot.bits;
+		c.envelope = (UInt16)(slot.env_vol * 3);	// 0.09375 dB a step
+		c.total    = (UInt16)(slot.TL * 12);
+		c.stage    = slot.active && slot.state <= EG_ATT ? stages[slot.state] : SOUND_OFF;
+		c.keyOns   = slot.keyOns;
+		c.heard    = reaches(slot);
+		c.pan      = slot.pan == 8 ? SOUND_PAN_NONE : (slot.pan < 8 ? slot.pan : slot.pan - 16) * 100 / 7;
+	}
+	out.romSize  = endRom;
+	// mode 1 has only the first 512kB, at the end of the address space
+	out.ramStart = memmode & 2 ? 0x380000 : 0x200000;
+	out.ramSize  = memmode & 2 && ramSize > 0x80000 ? 0x80000 : ramSize;
+	out.table    = wavetblhdr * 0x80000;
+}
+
+UInt32 YMF278::copyMemory(UInt32 address, UInt8* dst, UInt32 count)
+{
+	for (UInt32 i = 0; i < count; i++) {
+		dst[i] = readMem(address + i);
+	}
+	return count;
 }

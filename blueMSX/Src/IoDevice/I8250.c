@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik, Tomas Karlsson
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -308,6 +311,11 @@ void i8250LoadState(I8250* uart)
     SaveState* state = saveStateOpenForRead("i8250");
 
     saveStateClose(state);
+
+    if (uart->baudRate > 0) {
+        uart->timeBaudRate = boardSystemTime() + boardFrequency() / uart->baudRate;
+        boardTimerAdd(uart->timerBaudRate, uart->timeBaudRate);
+    }
 }
 
 void i8250Reset(I8250* i8250)

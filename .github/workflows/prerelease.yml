@@ -1,0 +1,99 @@
+name: prerelease
+
+# Test builds for a GitHub pre-release published from any tag on any branch, attached
+# to that pre-release. The zips are named after the tag; a vX.Y tag also sets the version
+# the About dialog shows, next to the branch the release targets and the commit.
+
+on:
+  release:
+    types: [prereleased]
+
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64, Win32]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Put the checkout on the branch the pre-release targets
+        shell: pwsh
+        env:
+          TARGET: ${{ github.event.release.target_commitish }}
+        run: |
+          # The target only says where a new tag is cut; for an existing tag it can name another branch.
+          $branch = $env:TARGET
+          git merge-base --is-ancestor HEAD "origin/$branch" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            $found = @(git branch -r --contains HEAD --format='%(refname:lstrip=3)' | Where-Object { $_ -ne 'HEAD' })
+            if ($found.Count -ne 1) {
+              throw "Cannot tell which branch $(git rev-parse HEAD) belongs to (candidates: $($found -join ', ')). Publish the pre-release with a new tag and its branch as the target."
+            }
+            $branch = $found[0]
+          }
+          git checkout -B $branch
+          if ($LASTEXITCODE -ne 0) { throw "Cannot check out $branch" }
+
+      - name: Name the zips and the version after the tag
+        id: ver
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          "zip=blueMSX+-$($env:TAG -creplace '[^A-Za-z0-9._-]', '-')" >> $env:GITHUB_OUTPUT
+          $m = [regex]::Match($env:TAG, '^v((\d+)\.(\d+)[0-9A-Za-z.+-]*)$')
+          if (-not $m.Success) { exit 0 }
+          $h = 'blueMSX/Src/BuildInfo/version.h'
+          $text = Get-Content $h -Raw
+          $new = $text -creplace '(?m)^#define BLUE_MSX_VERSION_MAJOR \d+', "#define BLUE_MSX_VERSION_MAJOR $($m.Groups[2].Value)" `
+                       -creplace '(?m)^#define BLUE_MSX_VERSION_MINOR \d+', "#define BLUE_MSX_VERSION_MINOR $($m.Groups[3].Value)" `
+                       -creplace '(?m)^#define BLUE_MSX_VERSION "[^"]*"', "#define BLUE_MSX_VERSION `"$($m.Groups[1].Value)`""
+          if ($new -notmatch [regex]::Escape("BLUE_MSX_VERSION `"$($m.Groups[1].Value)`"")) { throw "Cannot set the version in $h" }
+          Set-Content $h $new -NoNewline
+          # Keeps the About dialog's commit label from reading -dirty.
+          git update-index --skip-worktree $h
+
+      - uses: microsoft/setup-msbuild@v3
+
+      - name: Build (Final, no UPX)
+        working-directory: blueMSX/Make/msvc2022
+        shell: pwsh
+        run: |
+          msbuild blueMSX.sln /m `
+            '/t:blueMSX;TraceWindow;Trainer;SimpleDebugger;McpServer' `
+            "/p:Configuration=Final;Platform=${{ matrix.platform }};BlueMsxPackUpx=false"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $zip = "dist/${{ steps.ver.outputs.zip }}-${{ matrix.platform }}.zip"
+          ./scripts/ci-package.ps1 -Config Final -Platform ${{ matrix.platform }} -OutZip $zip
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: prerelease-${{ matrix.platform }}
+          path: dist/*.zip
+          retention-days: 3
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Attach the zips to the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/*.zip --clobber

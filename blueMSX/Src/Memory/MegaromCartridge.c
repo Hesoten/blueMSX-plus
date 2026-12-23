@@ -32,6 +32,7 @@
 #include "MediaDb.h"
 #include "RomLoader.h"
 #include "SlotManager.h"
+#include "Board.h"
 
 #include "ramMapper.h"
 #include "ramNormal.h"
@@ -64,6 +65,14 @@
 #include "romMapperKorean80.h"
 #include "romMapperKorean90.h"
 #include "romMapperKorean126.h"
+#include "romMapperKorean128.h"
+#include "romMapperNamco.h"
+#include "romMapperWonderKid.h"
+#include "romMapperMatraCompilation.h"
+#include "romMapperPortMulticart.h"
+#include "romMapperZemina25.h"
+#include "romMapperSuperSwangi.h"
+#include "romMapperSccFlashCart.h"
 #include "romMapperKonamiSynth.h"
 #include "romMapperKonamiKeyboardMaster.h"
 #include "romMapperKonamiWordPro.h"
@@ -106,7 +115,12 @@
 #include "romMapperNoWind.h"
 #include "romMapperGoudaSCSI.h"
 #include "romMapperMegaFlashRomScc.h"
+#include "romMapperMegaFlashRomSccPlus.h"
+#include "AmdFlash.h"
 #include "romMapperMegaFlashRomSccPlusSD.h"
+#include "romMapperRookieDrive.h"
+#include "romMapperGfx9000.h"
+#include "romMapperV9968Cart.h"
 #include "romMapperASCII16X.h"
 #include "romMapperNeo8.h"
 #include "romMapperNeo16.h"
@@ -117,10 +131,15 @@
 #include "romMapperNettouYakyuu.h"
 #include "romMapperNet.h"
 #include "romMapperJoyrexPsg.h"
+#include "romMapperMakoto.h"
 #include "romMapperArc.h"
 #include "romMapperDooly.h"
 #include "romMapperSg1000RamExpander.h"
 #include "romMapperMuPack.h"
+#include "romMapperY8960.h"
+#include "romMapperSmxWifi.h"
+#include "Properties.h"
+#include "sramLoader.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -141,6 +160,84 @@ typedef struct {
 CartridgeInfo cartridgeInfo;
 
 
+/* Looks up the Shared Roms file name and ROM size for an SFG cart name.
+** Returns 0 for any other cart. */
+static int sfgSharedRom(const char* cart, const char** file, int* size)
+{
+    if (strcmp(cart, CARTNAME_SFG01) == 0) {
+        *file = SFG01_ROM_FILE;
+        *size = SFG01_ROM_SIZE;
+        return 1;
+    }
+    if (strcmp(cart, CARTNAME_SFG05) == 0) {
+        *file = SFG05_ROM_FILE;
+        *size = SFG05_ROM_SIZE;
+        return 1;
+    }
+    return 0;
+}
+
+/* The SCC+ empty cartridge once saved its 1 MB flash in the 512 kB one's
+** MegaFlashRomScc.sram. *data gets it while the SCC+ has no file of its own;
+** returns the file that could not be checked or read, else NULL. plus: for
+** the SCC+ cartridge, whose own file that is. */
+static const char* oldSccPlusFlash(char* newName, int plus, UInt8** data, int* size)
+{
+    static char oldName[512];
+    int newStatus;
+    int oldStatus;
+    int length;
+
+    *data = NULL;
+    strcpy(newName, sramCreateFilenameWithSuffix("MegaFlashRomSccPlus.rom", "", ".sram"));
+    strcpy(oldName, sramCreateFilenameWithSuffix("MegaFlashRomScc.rom", "", ".sram"));
+    newStatus = sramFileStatus(newName, &length);
+    if (newStatus == SRAM_FILE_PRESENT) {
+        return NULL;
+    }
+    if (newStatus == SRAM_FILE_ERROR && plus) {
+        return newName;
+    }
+    oldStatus = sramFileStatus(oldName, &length);
+    if (oldStatus == SRAM_FILE_ERROR) {
+        return oldName;
+    }
+    if (oldStatus != SRAM_FILE_PRESENT || length != 0x100000) {
+        return NULL;
+    }
+    if (newStatus == SRAM_FILE_ERROR) {
+        return newName;
+    }
+    *data = sramLoadFile(oldName, size);
+    if (*data == NULL || *size != 0x100000) {
+        free(*data);
+        *data = NULL;
+        return oldName;
+    }
+    return NULL;
+}
+
+int cartridgeCreateEmptySccPlus(int slot, int sslot)
+{
+    char sccPlusName[512];
+    int oldSize = 0;
+    UInt8* old;
+    const char* failed = oldSccPlusFlash(sccPlusName, 1, &old, &oldSize);
+    int success;
+
+    /* Saved under the new name when the cartridge is removed; a blank
+    ** saved there instead would leave the old data behind for good. */
+    if (failed != NULL) {
+        amdFlashReportProblem(AMDFLASH_PROBLEM_UNREADABLE, failed, "MegaFlashRomSccPlus");
+    }
+    success = romMapperMegaFlashRomSccPlusCreate("MegaFlashRomSccPlus.rom", old,
+                                                 old != NULL ? oldSize : 0, slot, sslot,
+                                                 failed != NULL ? AMDFLASH_PERSIST_NONE
+                                                                : AMDFLASH_PERSIST_FULL);
+    free(old);
+    return success;
+}
+
 void cartridgeSetSlotInfo(int cartNo, int slot, int sslot) 
 {
     cartridgeInfo.cart[cartNo].slot  = slot;
@@ -155,14 +252,47 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
     int size;
     int slot  = cartridgeInfo.cart[cartNo].slot;
     int sslot = cartridgeInfo.cart[cartNo].sslot;
+    const char* sfgFile;
+    int sfgSize;
 
     // Delete old cartridge
     slotRemove(slot, sslot);
+    slotClearContents(slot, sslot);
 
     if (cart == NULL) {
         return 0;
     }
-    
+
+    /* Named here because no mapper keeps the file it was built from. */
+    {
+        const char* leaf = strrchr(romName, '\\');
+        const char* slash = strrchr(romName, '/');
+        char text[96];
+
+        /* A path can mix the two, as in C:\blueMSX\Machines/Shared Roms/X.rom. */
+        if (leaf == NULL || (slash != NULL && slash > leaf)) {
+            leaf = slash;
+        }
+        leaf = leaf != NULL ? leaf + 1 : romName;
+
+        /* An SRAM cartridge such as PAC has no file, so only its type names it. */
+        if (leaf[0] == 0) {
+            sprintf(text, "%.40s", romTypeToString(romType));
+        }
+        else {
+            sprintf(text, "%.48s (%.40s)", leaf, romTypeToString(romType));
+        }
+        slotAddContents(slot, sslot, text);
+    }
+
+    /* I/O-port devices plugged as a cartridge do not occupy the slot. */
+    if (romType == ROM_JOYREXPSG || romType == ROM_MOONSOUND) {
+        mixerSetCreateSlot(boardGetMixer(), -1, -1);
+    }
+    else {
+        mixerSetCreateSlot(boardGetMixer(), slot, sslot);
+    }
+
     switch (romType) {
     case ROM_EXTRAM16KB:
         success &= ramNormalCreate(0x4000, slot, sslot, 4, NULL, NULL);
@@ -223,11 +353,27 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 #endif
 
     case ROM_JOYREXPSG:
-        success &= romMapperJoyrexPsgCreate();
+        success &= romMapperJoyrexPsgCreate(slot, sslot);
+        break;
+
+    case ROM_GFX9000:
+        success &= romMapperGfx9000Create(slot, sslot);
+        break;
+
+    case ROM_VIDEO9000:
+        success &= romMapperVideo9000Create(slot, sslot);
+        break;
+
+    case ROM_V9968CART:
+        success &= romMapperV9968CartCreate(slot, sslot);
+        break;
+
+    case ROM_MAKOTO:
+        success &= romMapperMakotoCreate(slot, sslot);
         break;
 
     case ROM_GIDE:
-        success &= romMapperGIdeCreate(cartNo);
+        success &= romMapperGIdeCreate(cartNo, slot, sslot);
         break;
 
     case ROM_NMS1210:
@@ -296,9 +442,12 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 
     case ROM_FMPAC:
         if (cart[strlen(cart) - 4] != '.') {
-            buf = romLoad("Machines/Shared Roms/FMPAC.rom", "", &size);
+            buf = romLoadShared(ROM_FMPAC, "FMPAC.rom", &size);
             if (buf != NULL) {
-                success &= romMapperFMPACCreate("FmPacA.rom", buf, size, slot, sslot, 2);
+                if (!romMapperFMPACCreate("FmPacA.rom", buf, size, slot, sslot, 2)) {
+                    romRejectShared(ROM_FMPAC, "FMPAC.rom");
+                    success = 0;
+                }
                 free(buf);
             }
             else {
@@ -316,7 +465,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
     default:
         // Load roms for Special Carts
         if (strcmp(cart, "Sunrise IDE") == 0) {
-            buf = romLoad("Machines/Shared Roms/SUNRISEIDE.rom", cartZip, &size);
+            buf = romLoadShared(ROM_SUNRISEIDE, "SUNRISEIDE.rom", &size);
             if (buf == 0) {
                 success &= romMapperSunriseIdeCreate(cartNo, romName, NULL, 0, slot, sslot, 0);
                 break;
@@ -324,7 +473,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         }
         // Load roms for Special Carts
         else if (strcmp(cart, "Beer IDE") == 0) {
-            buf = romLoad("Machines/Shared Roms/beeride.rom", cartZip, &size);
+            buf = romLoadShared(ROM_BEERIDE, "beeride.rom", &size);
             if (buf == 0) {
                 success &= romMapperBeerIdeCreate(cartNo, romName, NULL, 0, slot, sslot, 0);
                 break;
@@ -332,7 +481,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         }
         // Load roms for Special Carts
         else if (strcmp(cart, "Gouda SCSI") == 0) {
-            buf = romLoad("Machines/Shared Roms/novaxis.rom", cartZip, &size);
+            buf = romLoadShared(ROM_GOUDASCSI, "novaxis.rom", &size);
             if (buf == 0) {
                 success &= romMapperGoudaSCSICreate(cartNo, romName, NULL, 0, slot, sslot, 2);
                 break;
@@ -340,11 +489,20 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         }
         // Load roms for Special Carts
         else if (strcmp(cart, "Nowind MSXDOS1") == 0) {
-            buf = romLoad("Machines/Shared Roms/nowindDos1.rom", cartZip, &size);
+            buf = romLoadShared(ROM_NOWIND, "nowindDos1.rom", &size);
         }
         // Load roms for Special Carts
         else if (strcmp(cart, "Nowind MSXDOS2") == 0) {
-            buf = romLoad("Machines/Shared Roms/nowindDos2.rom", cartZip, &size);
+            buf = romLoadShared(ROM_NOWIND, "nowindDos2.rom", &size);
+        }
+        else if (strcmp(cart, "MoonSound") == 0) {
+            buf = romLoadShared(ROM_MOONSOUND, "MOONSOUND.rom", &size);
+        }
+        else if (strcmp(cart, CARTNAME_SMXWIFI) == 0) {
+            buf = romLoadShared(ROM_SMXWIFI, SMX_WIFI_ROM_FILE, &size);
+        }
+        else if (sfgSharedRom(cart, &sfgFile, &sfgSize)) {
+            buf = romLoadShared(romType, sfgFile, &size);
         }
         else {
             buf = romLoad(cart, cartZip, &size);
@@ -364,11 +522,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 break;
 
             case ROM_SCCEXTENDED:
-                success &= romMapperSCCplusCreate(NULL, NULL, 0, slot, sslot, 2, SCC_EXTENDED);
+                success &= romMapperSCCplusCreate(NULL, NULL, 0, slot, sslot, 2, SCC_KONAMI);
                 break;
 
             case ROM_SCC:
-                success &= romMapperSCCplusCreate(romName, NULL, 0, slot, sslot, 2, SCC_EXTENDED);
+                success &= romMapperSCCplusCreate(romName, NULL, 0, slot, sslot, 2, SCC_KONAMI);
                 break;
 
             case ROM_SCCPLUS:
@@ -376,19 +534,44 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 break;
 
             case ROM_SONYHBI55:
-                success &= romMapperSonyHBI55Create();
+                success &= romMapperSonyHBI55Create(slot, sslot);
                 break;
 
             case ROM_MEGAFLSHSCC:
+                {
+                    char sccPlusName[512];
+                    int oldSize = 0;
+                    UInt8* old;
+                    const char* failed = oldSccPlusFlash(sccPlusName, 0, &old, &oldSize);
+
+                    /* This cartridge saves over the start of the old file, so it
+                    ** keeps nothing until the SCC+ data is safe under its own name. */
+                    int problem = AMDFLASH_PROBLEM_UNREADABLE;
+
+                    if (old != NULL && !sramSaveReplace(sccPlusName, old, oldSize)) {
+                        failed = sccPlusName;
+                        problem = AMDFLASH_PROBLEM_UNWRITABLE;
+                    }
+                    free(old);
+                    if (failed != NULL) {
+                        amdFlashReportProblem(problem, failed, "MegaFlashRomScc");
+                        success &= romMapperMegaFlashRomSccCreateUnsaved("MegaFlashRomScc.rom", slot, sslot, 2);
+                        break;
+                    }
+                }
                 success &= romMapperMegaFlashRomSccCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot, 2, 0, 0x80000, 0);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS:
-                success &= romMapperMegaFlashRomSccCreate("MegaFlashRomScc.rom", NULL, 0, slot, sslot, 2, 0, 0x100000, 1);
+                success &= cartridgeCreateEmptySccPlus(slot, sslot);
                 break;
 
             case ROM_MEGAFLSHSCCPLUS_SD:
                 success &= romMapperMegaFlashRomSccPlusSDCreate(cartNo, slot, sslot, 2);
+                break;
+
+            case ROM_ROOKIEDRIVE:
+                success &= romMapperRookieDriveCreate(cartNo, slot, sslot, 2);
                 break;
 
             case ROM_ASCII16X:
@@ -402,6 +585,35 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             case ROM_FLASHROMSCC:
                 success &= romMapperFlashRomSccCreate("FlashRomScc.rom", NULL, 0, slot, sslot, 2);
                 break;
+
+            case ROM_Y8960:
+                success &= romMapperY8960CartCreate(romName, NULL, 0, slot, sslot);
+                break;
+
+            case ROM_MOONSOUND:
+                /* The FM part and the sample RAM still work without the wave ROM. */
+                if (strcmp(cart, "MoonSound") == 0) {
+                    success &= romMapperMoonsoundCreate(romName, NULL, 0, 640, slot, sslot);
+                }
+                break;
+
+            case ROM_MSXAUDIO:
+                if (strcmp(cart, "MSX-AUDIO") == 0) {
+                    success &= romMapperMsxAudioCreate(romName, NULL, 0, slot, sslot, 0);
+                }
+                break;
+
+            case ROM_SMXWIFI:
+                success &= romMapperSmxWifiCreate(NULL, 0, slot, sslot);
+                break;
+
+            case ROM_YAMAHASFG01:
+            case ROM_YAMAHASFG05:
+                /* The YM2151 and the MIDI ports still work without the ROM. */
+                if (sfgSharedRom(cart, &sfgFile, &sfgSize)) {
+                    success &= romMapperSfg05Create(romName, NULL, sfgSize, slot, sslot, 0);
+                }
+                break;
             }
             break;
         }
@@ -412,6 +624,10 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         }
 
         switch (romType) {
+        case ROM_0x0000:
+            success &= romMapperNormalCreate(romName, buf, size, slot, sslot, 0);
+            break;
+
         case ROM_0x4000:
             success &= romMapperNormalCreate(romName, buf, size, slot, sslot, 2);
             break;
@@ -430,6 +646,10 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 
         case ROM_PLAIN:
             success &= romMapperPlainCreate(romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_NAMCO:
+            success &= romMapperNamcoCreate(romName, buf, size, slot, sslot, 2);
             break;
 
         case ROM_NETTOUYAKYUU:
@@ -471,11 +691,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MANBOW2_V2:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0x7f, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0x7f, 0x80000, 1);
             break;
 
         case ROM_HAMARAJANIGHT:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0xcf, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0xcf, 0x80000, 1);
             break;
 
         case ROM_MEGAFLSHSCC:
@@ -483,7 +703,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MEGAFLSHSCCPLUS:
-            success &= romMapperMegaFlashRomSccCreate(romName, buf, size, slot, sslot, 2, 0, 0x100000, 1);
+            success &= romMapperMegaFlashRomSccPlusCreate(romName, buf, size, slot, sslot,
+                                                          AMDFLASH_PERSIST_FULL);
             break;
 
         case ROM_MEGAFLSHSCCPLUS_SD:
@@ -512,6 +733,13 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
 
         case ROM_OBSONET:
             success &= romMapperObsonetCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_SMXWIFI:
+            if (size != SMX_WIFI_ROM_SIZE && strcmp(cart, CARTNAME_SMXWIFI) == 0) {
+                romRejectShared(ROM_SMXWIFI, SMX_WIFI_ROM_FILE);
+            }
+            success &= romMapperSmxWifiCreate(buf, size, slot, sslot);
             break;
 
         case ROM_NOWIND:
@@ -564,7 +792,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_MOONSOUND:
-            success &= romMapperMoonsoundCreate(romName, buf, size, 640);
+            success &= romMapperMoonsoundCreate(romName, buf, size, 640, slot, sslot);
             buf = NULL; // Buffer ownership is transferred to YMF278
             break;
             
@@ -610,11 +838,15 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII8:
-            success &= romMapperASCII8Create(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII8Create(romName, buf, size, slot, sslot, 2, 0);
+            break;
+
+        case ROM_ASCII8R:
+            success &= romMapperASCII8Create(romName, buf, size, slot, sslot, 2, 1);
             break;
             
         case ROM_ASCII16:
-            success &= romMapperASCII16Create(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16Create(romName, buf, size, slot, sslot, 2, 0);
             break;
             
         case ROM_ASCII8SRAM:
@@ -622,7 +854,11 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII16SRAM:
-            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2, 0x800);
+            break;
+            
+        case ROM_ASCII16SRAM8:
+            success &= romMapperASCII16sramCreate(romName, buf, size, slot, sslot, 2, 0x2000);
             break;
             
         case ROM_KOEI:
@@ -634,7 +870,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
             
         case ROM_ASCII16NF:
-            success &= romMapperASCII16nfCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, sslot, 2, 0);
             break;
             
         case ROM_GAMEMASTER2:
@@ -673,16 +909,64 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             success &= romMapperKorean126Create(romName, buf, size, slot, sslot, 2);
             break;
 
+        case ROM_KOREAN128:
+            success &= romMapperKorean128Create(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_WONDERKID:
+            success &= romMapperWonderKidCreate(romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_GENERIC16KB:
+            success &= romMapperASCII16nfCreate(romName, buf, size, slot, sslot, 2, 1);
+            break;
+
+        case ROM_MSXWRITE:
+            success &= romMapperASCII16Create(romName, buf, size, slot, sslot, 2, 1);
+            break;
+
+        case ROM_MATRACOMP:
+            success &= romMapperMatraCompilationCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_ALALAMIAH30:
+        case ROM_RETROHARD31:
+            success &= romMapperPortMulticartCreate(romType, romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_ZEMINA25:
+            success &= romMapperZemina25Create(romName, buf, size, slot, sslot, 0);
+            break;
+
+        case ROM_SUPERSWANGI:
+            success &= romMapperSuperSwangiCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_RBSCFLASH:
+            success &= romMapperRbscFlashCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_REPRO1:
+        case ROM_REPRO2:
+        case ROM_KONAMIUC:
+            success &= romMapperSccFlashCartCreate(romType, romName, buf, size, slot, sslot, 2);
+            break;
+
         case ROM_MSXAUDIO:
             success &= romMapperMsxAudioCreate(romName, buf, size, slot, sslot, 0);
             break;
 
         case ROM_YAMAHASFG01:
-            success &= romMapperSfg05Create(romName, buf, size, slot, sslot, 0);
-            break;
-
         case ROM_YAMAHASFG05:
-            success &= romMapperSfg05Create(romName, buf, size, slot, sslot, 0);
+            /* A Shared Roms file of another size is not used: it would make the
+            ** other model or fail the insert. */
+            if (sfgSharedRom(cart, &sfgFile, &sfgSize) && size != sfgSize) {
+                romRejectShared(romType, sfgFile);
+                success &= romMapperSfg05Create(romName, NULL, sfgSize, slot, sslot, 0);
+            }
+            else {
+                success &= romMapperSfg05Create(romName, buf, size, slot, sslot, 0);
+            }
             break;
 
         case ROM_YAMAHANET:
@@ -770,7 +1054,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_KANJI:
-            success &= romMapperKanjiCreate(buf, size);
+            success &= romMapperKanjiCreate(buf, size, slot, sslot);
             break;
 
         case ROM_KANJI12:
@@ -779,6 +1063,10 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             
         case ROM_FMPAC:
             success &= romMapperFMPACCreate(romName, buf, size, slot, sslot, 2);
+            break;
+
+        case ROM_Y8960:
+            success &= romMapperY8960CartCreate(romName, buf, size, slot, sslot);
             break;
 
         case ROM_SUNRISEIDE:
@@ -798,7 +1086,12 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_GOUDASCSI:
-            success &= romMapperGoudaSCSICreate(cartNo, romName, buf, size, slot, sslot, 2);
+            if (!romMapperGoudaSCSICreate(cartNo, romName, buf, size, slot, sslot, 2)) {
+                if (strcmp(cart, "Gouda SCSI") == 0) {
+                    romRejectShared(ROM_GOUDASCSI, "novaxis.rom");
+                }
+                success = 0;
+            }
             break;
 
         case SRAM_ESERAM:
@@ -839,6 +1132,9 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 strcat(charName, "_char.rom");
                     
                 charData = romLoad(charName, NULL, &charSize);
+                if (charData == NULL) {
+                    boardReportDeviceFile(ROM_MICROSOL80, charName, DEVICE_FILE_MISSING);
+                }
                 success &= romMapperMicrosolVmx80Create(romName, buf, size, slot, sslot, 2, charData, charSize);
                 if (charData != NULL) {
                     free(charData);
@@ -854,6 +1150,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         free(buf);
     }
 
+    mixerSetCreateSlot(boardGetMixer(), -1, -1);
     return success;
 }
 

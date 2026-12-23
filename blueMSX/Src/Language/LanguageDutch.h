@@ -84,18 +84,52 @@ void langInitDutch(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "Kan de schijfkopie niet aanmaken.";
     ls->errorCreateTapeImage    = "Kan het cassettebestand niet aanmaken.";
     ls->errorNoCasInZip         = "Er zijn geen .CAS-bestanden gevonden in het ZIP-bestand.";
-    ls->errorDirAsDskOverflow   = "%d bestand(en) (%d KB totaal) pasten niet op de 720 KB-schijfkopie en zijn overgeslagen.";
-    ls->errorNoHelp             = "Het blueMSX+ helpbestand is niet gevonden.";
+    ls->errorUnknownFileType    = "Kan het bestand niet openen: onbekend bestandstype.";
+    ls->errorCartV9968WithV9990 = "De V9968-cartridge kan niet samen met een GFX9000 of Video9000 worden ingevoerd, omdat beide het beeld overnemen. Verwijder eerst de andere cartridge.";
+    ls->errorCartTwice          = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide dezelfde I/O-poorten zouden gebruiken. Verwijder eerst de andere cartridge.";
+    ls->errorCartTwiceEthernet  = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide dezelfde Ethernet-koppeling zouden gebruiken. Verwijder eerst de andere cartridge.";
+    ls->errorCartTwiceSaveFile  = "De %s-cartridge kan niet in beide slots tegelijk worden ingevoerd, omdat beide hetzelfde opslagbestand zouden gebruiken. Verwijder eerst de andere cartridge.";
+    ls->errorCartBuiltIn        = "Deze machine heeft %s ingebouwd; het kan niet als cartridge worden geplaatst.";
+    ls->errorCartBuiltInRemoved = "Deze machine heeft %s ingebouwd; de cartridge is verwijderd.";
+    ls->errorDirDiskTooLarge    = "%d bestand(en) pasten niet op de schijf en zijn weggelaten.";
+    ls->errorDirDiskOnline      = "%d bestand(en) die alleen online beschikbaar zijn, zijn weggelaten. Maak ze beschikbaar op dit apparaat om ze op te nemen.";
+    ls->errorDirDiskSubdirs     = "%d map(pen) zijn weggelaten omdat het gekozen formaat ze niet kan bevatten.";
+    ls->errorDirDiskUnreadable  = "Het invoeren van de map is mislukt omdat deze niet kon worden gelezen:\n%s";
+    ls->dlgDirWriteSummary      = "De MSX heeft de inhoud van deze map gewijzigd:\n%s\n\nNieuwe bestanden: %d\nGewijzigde bestanden: %d\nVerwijderde bestanden (verplaatst naar .blueMSX-trash): %d\nOvergeslagen: %d\n\nDe wijzigingen naar de map schrijven?";
+    ls->dlgDirWriteMass         = "De meeste bestanden zijn verwijderd. Mogelijk heeft de MSX het volume geformatteerd.";
+    ls->dlgDirWriteApply        = "Schrijven";
+    ls->dlgDirWriteDiscard      = "Verwerpen";
+    ls->dlgDirWriteDiscardSure  = "De wijzigingen die de MSX heeft aangebracht echt verwerpen? Ze kunnen niet worden hersteld.";
+    ls->errorDirWriteInvalid    = "De wijzigingen die de MSX in deze map heeft aangebracht, kunnen niet worden geschreven, omdat het bestandssysteem op de schijf (de FAT en de mappen) half geschreven of beschadigd is:\n%s\n\nAls de MSX mogelijk nog naar de schijf aan het schrijven was, kies dan Nee, wacht tot hij klaar is (de MSX-DOS-prompt of de Ok van BASIC) en probeer het opnieuw. Als de MSX de schijf heeft geformatteerd of opnieuw gepartitioneerd, kunnen de wijzigingen niet worden geschreven.\n\nDe wijzigingen verwerpen?";
+    ls->errorDirWriteFailed     = "%d item(s) konden niet worden teruggeschreven. log.txt in deze map somt ze op:\n%s";
+    ls->errorDirWriteHost       = "De wijzigingen van de MSX konden niet naar deze map worden geschreven:\n%s\n\nDe map is mogelijk alleen-lezen of de schijf is vol.\n\nDe wijzigingen verwerpen?";
+    ls->infoDirWriteState       = "De MSX draait vanuit een opgeslagen status. Wijzigingen in deze map worden pas teruggeschreven nadat de MSX is uit- en weer ingeschakeld.";
+    ls->infoDirMemory           = "Het geheugen voor de wijzigingen in de map is nu meer dan %d MB.";
+    ls->errorNoHelp             = "De handleiding van blueMSX+ kon niet worden geopend.";
     ls->errorStartEmu           = "Het is niet gelukt om de MSX emulator te starten.";
     ls->errorStartEmuNoMachine           = "Er is geen MSX-machine ingesteld voor emulatie. Kies er een bij Opties -> Emulatie -> MSX-familie.";
     ls->errorStartEmuMachinesDirMissing  = "De map Machines is niet gevonden.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Wilt u voortaan de volgende map Machines gebruiken?";
     ls->errorStartEmuMachineNotFound     = "De geselecteerde machineconfiguratie '%s' is niet gevonden.";
     ls->errorStartEmuConfigInvalid       = "Kon config.ini van machineconfiguratie '%s' niet lezen. Het bestand is mogelijk beschadigd of afkomstig uit een niet-compatibele versie.";
     ls->errorMissingFiles       = "De volgende bestanden konden niet worden geladen:";
+    ls->errorSharedRomsFailed   = "Kon niet laden uit Shared Roms:";
+    ls->errorFileUnusable       = " (inhoudsafwijking)";
+    ls->errorFlashInvalid       = "De opgeslagen gegevens van %s zijn beschadigd en konden niet worden geladen.";
+    ls->errorFlashSramSize      = "De opgeslagen gegevens van %s hebben de verkeerde grootte en konden niet worden geladen.";
+    ls->errorFlashUnreadable    = "De opgeslagen gegevens van %s konden niet worden geopend. Misschien gebruikt een ander programma ze.";
+    ls->errorFlashNotKept       = "Het start wel, maar wat je opslaat blijft niet bewaard.";
+    ls->errorFlashFixFile       = "Verwijder of verplaats het onderstaande bestand en start opnieuw om dit op te lossen.";
+    ls->errorFlashFixInUse      = "Sluit het programma dat het onderstaande bestand gebruikt en start opnieuw om dit op te lossen.";
+    ls->errorFlashUnwritable    = "De opgeslagen gegevens van %s konden niet worden geschreven.";
+    ls->errorFlashFixWritable   = "Zorg dat er naar het onderstaande bestand kan worden geschreven en start opnieuw om dit op te lossen.";
     ls->errorPortableReadonly   = "Het draagbare apparaat is Alleen-Lezen";
     ls->errorMidiOpenFailed     = "Kon MIDI-apparaat '%s' niet openen. Mogelijk in gebruik door andere toepassing.";
     ls->infoTitle               = "blueMSX+ Info";
-    ls->infoGameReaderRedirect  = "blueMSX+ ondersteunt de MSX Game Reader niet direct (de originele XP-driver van ASCII werkt niet meer op moderne Windows).\n\nWilt u in plaats daarvan de MSX Game Reader - Web Dumper (van Kunihiko Ohnaka) in uw browser openen?";
+    ls->infoGameReaderNoDll     = "MSXGr.dll is nodig om de MSX Game Reader te gebruiken.\nDe originele DLL van ASCII werkt niet op het huidige Windows; installeer MSXGr-WinUSB (van Sebbeug) of gebruik de MSX Game Reader - Web Dumper (van Kunihiko Ohnaka).";
+    ls->infoGameReaderNoDevice  = "Geen MSX Game Reader gevonden voor cartridgesleuf %d. Controleer of deze goed is aangesloten.";
+    ls->dlgGameReaderGetDll     = "MSXGr-WinUSB downloaden";
+    ls->dlgGameReaderWebDumper  = "Web Dumper openen";
     ls->infoColorDepth          = "blueMSX+ werkt het best met 16 of 32 bits kleurdiepte.";
     ls->errorKeyboardThemeMissing = "Kon het thema van de Toetsenbord-editor niet vinden.";
     ls->errorMixerThemeMissing    = "Kon het thema van de Mixer niet vinden.";
@@ -107,6 +141,9 @@ void langInitDutch(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Videobestand opgeslagen:\n  %s";
     ls->infoToastSaved          = "Opgeslagen: %s";
     ls->infoToastAlreadyRecording   = "Opname al actief";
+    ls->errorRecorderStopped        = "Video-opname gestopt door een fout";
+    ls->infoRecorderNothingSaved    = "Er is niets opgenomen, dus er is geen bestand opgeslagen.";
+    ls->errorRecorderStillSaving    = "De video-opname wordt nog opgeslagen, dus de replay kon niet naar video worden gerenderd.";
     ls->infoToastMouseConnected    = "PC-muis verbonden met MSX";
     ls->infoToastMouseDisconnected = "PC-muis losgekoppeld van MSX";
     ls->propControlsMouseSens      = "Gevoeligheid:";
@@ -134,6 +171,9 @@ void langInitDutch(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Bestandsnaam automatisch";
     ls->propCapturePromptName       = "Vraag om bestandsnaam";
     ls->propCaptureShowToast        = "Toon melding bij voltooien";
+    ls->propCaptureSpeed            = "Bij andere emulatiesnelheid:";
+    ls->propCaptureSpeedShown       = "Opnemen zoals getoond";
+    ls->propCaptureSpeedNormal      = "Opnemen op normaal tempo";
 
 
     //----------------------
@@ -177,10 +217,13 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Extern RAM-geheugen";
     ls->menuCartEseRam          = "Ese-RAM";
     ls->menuCartEseSCC          = "Ese-SCC";
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";
     ls->menuCartFlashCart       = "Flash-cartridges";
+    ls->menuCartSound           = "Geluidscartridges";
+    ls->menuCartVdp             = "VDP-cartridges";
 
     ls->menuDiskInsertNew       = "Voer Nieuw Diskettebestand in";
+    ls->menuDiskInsertPhysical  = "Voer Fysiek Station in";
     ls->menuDiskInsertCdrom     = "Voer CD-ROM in";
     ls->menuDiskDirInsert       = "Voer Map in";
     ls->menuDiskAutoStart       = "Herstart na invoeren";
@@ -234,8 +277,9 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Afbeedingsbestand";
 
     ls->menuEthInterface        = "Ethernet koppeling";
+    ls->menuEthAcceptOthers     = "Verbindingen van andere apparaten accepteren";
 
-    ls->menuHelpHelp            = "Help";
+    ls->menuHelpHelp            = "Online handleiding";
     ls->menuHelpAbout           = "Over blueMSX+";
 
     ls->menuFileCart            = "Cartridgeslot";
@@ -267,7 +311,85 @@ void langInitDutch(LanguageStrings* ls)
     ls->menuToolsShortcuts      = "Snelkoppelingen";
     ls->menuToolsCtrlEditor     = "Besturing";
     ls->menuToolsMixer          = "Geluidsmixer";
+    ls->menuToolsMixerDetailed  = "Gedetailleerde geluidsmixer";
+    ls->menuToolsAudioViewer    = "Audioviewer";
+    ls->menuToolsVdpViewer      = "VDP-viewer";
+    ls->menuToolsControlDeck    = "Emulatiebediening";
     ls->menuToolsLoadMemory     = "Laden Geheugen";
+    ls->menuToolsAgentControl   = "Agentbesturing";
+    ls->menuToolsAgentActivity  = "Agentactiviteit...";
+    ls->menuAgentOff            = "Uit";
+    ls->menuAgentReadOnly       = "Alleen-lezen";
+    ls->menuAgentFull           = "Volledig";
+    ls->activityTitle        = "blueMSX+ agentactiviteit";
+    ls->activityListening    = "Luistert op 127.0.0.1:%d     toegang: %s";
+    ls->activityNotListening = "Luistert niet. Extra, Agentbesturing, Alleen-lezen of Volledig.";
+    ls->activityStillClosing = "Luistert nog niet: een verzoek van voordat Agentbesturing werd uitgezet, wordt nog afgerond. Kies zo meteen opnieuw Alleen-lezen of Volledig.";
+    ls->activityNoTool       = "Er is geen tool verbonden.";
+    ls->activityRevokedTag   = "afgesloten";
+    ls->activityConnected    = "Verbonden: %s";
+    ls->activityColTime      = "Tijd";
+    ls->activityColClient    = "Client";
+    ls->activityColOperation = "Bewerking";
+    ls->activityColTarget    = "Doel";
+    ls->activityColResult    = "Resultaat";
+    ls->activityFailed       = "mislukt";
+    ls->activityFailedWhy    = "mislukt (%s)";
+    ls->activityWhyNoMachine = "emulator gestopt";
+    ls->activityWhyNotPaused = "niet gepauzeerd";
+    ls->activityWhyBusy      = "emulator bezet";
+    ls->activityWhyBadAddress = "ongeldig adres";
+    ls->activityWhyOutOfRange = "buiten bereik";
+    ls->activityNotKeptSame  = "niet behouden (nog steeds %s)";
+    ls->activityNotKeptRom   = "niet behouden: ROM (nog steeds %s)";
+    ls->activityNotKeptChange = "niet behouden (%s)";
+    ls->activityWhyReadOnly  = "toegang is Alleen-lezen";
+    ls->activityWhyCutOff    = "verbinding afgesloten";
+    ls->activityWasNow       = "was %s nu %s";
+    ls->activityNow          = "nu %s";
+    ls->activityWas          = "was %s";
+    ls->activityRefused      = "geweigerd (%s)";
+    ls->activityTimedOut     = "wachttijd verlopen";
+    ls->activityInstructions = "%u instructies";
+    ls->activityCandidates   = "%u kandidaten";
+    ls->activityLeft         = "%u over";
+    ls->activityDropped      = "Oudere regels verwijderd: %u";
+    ls->activityVerbRead       = "lezen";
+    ls->activityVerbWrite      = "schrijven";
+    ls->activityVerbRun        = "hervatten";
+    ls->activityVerbPause      = "pauzeren";
+    ls->activityVerbStep       = "stap";
+    ls->activityVerbReset      = "harde herstart";
+    ls->activityVerbBreakSet   = "breekpunt zetten";
+    ls->activityVerbBreakClear = "breekpunt wissen";
+    ls->activityVerbWatchSet   = "watch zetten";
+    ls->activityVerbWatchClear = "watch wissen";
+    ls->activityVerbHuntStart  = "zoeken starten";
+    ls->activityVerbHuntRefine = "zoeken verfijnen";
+    ls->activityVerbHuntList   = "treffers tonen";
+    ls->activityVerbHuntEnd    = "zoeken beëindigen";
+    ls->activityVerbConnect    = "verbonden";
+    ls->activityVerbDisconnect = "verbroken";
+    ls->activityVerbRevoked    = "afgesloten";
+    ls->activityVerbKeyTap     = "toets aantikken";
+    ls->activityVerbLoadSymbols = "symbolen laden";
+    ls->activityVerbUndo       = "schrijven ongedaan maken";
+    ls->activityVerbSnapshot   = "snapshot maken";
+    ls->activityVerbRegWrite   = "register instellen";
+    ls->activityVerbBankSwitch = "bank wisselen";
+    ls->activityVerbScreenSave = "schermafdruk opslaan";
+    ls->activityVerbType       = "tekst typen";
+    ls->activityVerbResetSoft  = "zachte herstart";
+    ls->activityVerbKeyPress   = "toets indrukken";
+    ls->activityVerbKeyRelease = "toets loslaten";
+    ls->activityVerbSnapshotRestore = "snapshot herstellen";
+    ls->activityVerbStepOver   = "step over";
+    ls->activityVerbStepOut    = "step out";
+    ls->activityVerbRunUntilStop = "uitvoeren tot stop";
+    ls->activityVerbBreakClearAll = "alle breekpunten wissen";
+    ls->activityVerbScreenText = "schermtekst lezen";
+    ls->activityVerbSnapshotDelete = "snapshot verwijderen";
+    ls->activityVerbMemorySave = "geheugen opslaan";
     ls->menuToolsDebugger       = "Debugger";
     ls->menuToolsTrainer        = "Trainer";
     ls->menuToolsTraceLogger    = "Trace Logger";
@@ -333,6 +455,19 @@ void langInitDutch(LanguageStrings* ls)
     ls->dlgTabFilename          = "Bestandsnaam";
     ls->dlgZipReset             = "Herstart na invoeren";
 
+    ls->dlgPhysDriveTitle       = "blueMSX+ - Fysiek station";
+    ls->dlgPhysDriveChoose      = "Kies het verwisselbare station dat u wilt invoeren:";
+    ls->dlgPhysDriveNone        = "Er is geen verwisselbaar station gevonden.";
+    ls->dlgPhysDriveWarning     = "Voor directe toegang tot een fysiek station zijn beheerdersrechten nodig.\n\n"
+                                  "Windows heeft geen toegang tot het station zolang het in blueMSX+ is ingevoerd. Bewerkingen vanaf de MSX, maar ook een fout in de emulator of een crash tijdens het schrijven, kunnen het bestandssysteem en de gegevens op het station beschadigen of wissen. Maak eerst een back-up van belangrijke gegevens.\n\n"
+                                  "Koppel het station niet los voordat u het hebt uitgeworpen.";
+    ls->dlgPhysDriveNoWarning   = "Deze waarschuwing niet meer tonen";
+    ls->dlgPhysDriveContinue    = "Doorgaan";
+    ls->dlgPhysDriveInUse       = "Het station is in gebruik door Windows of een ander programma. Sluit de bestanden en vensters die het gebruiken en probeer het opnieuw.";
+    ls->dlgPhysDriveFailed      = "Het station kon niet worden geopend.";
+    ls->infoRewindNoMedium      = "Terugspoelen is niet beschikbaar zolang er een fysiek station is ingevoerd of zolang wijzigingen die de MSX in een map heeft aangebracht nog niet naar die map zijn geschreven.";
+    ls->infoRewindNoNetwork     = "Terugspoelen is niet beschikbaar terwijl het netwerk in gebruik is of vlak nadat het is gebruikt.";
+
     ls->dlgAboutTitle           = "Over blueMSX+";
 
     ls->dlgLangLangText         = "Kies de taal die blueMSX+ moet gebruiken";
@@ -349,8 +484,7 @@ void langInitDutch(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "Deze software wordt gegeven 'as-is', zonder enige vorm van garantie. "
                                   "De auteur(s) is/zijn niet verantwoordelijk voor elke vorm van schade "
-                                  "die onstaat door het gebruik van deze software.\r\n\r\n"
-                                  "Bezoek www.bluemsx.com voor meer details.";
+                                  "die onstaat door het gebruik van deze software.";
 
     ls->dlgSavePreview          = "Voorbeeld weergeven";
     ls->dlgSaveDate             = "Opgeslagen op:";
@@ -462,7 +596,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Aangepast";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Map MT-32-instrumenten naar General MIDI-indeling";
 
     ls->propPortsLptGB          = "Parallelle poort ";
@@ -499,6 +633,12 @@ void langInitDutch(LanguageStrings* ls)
 
     ls->propThemeGB             = "Thema ";
     ls->propTheme               = "Thema";
+    ls->propThemeNone           = "Geen (alleen venster)";
+    ls->propMenuBar             = "Menubalk";
+    ls->propMenuBarAlways       = "Altijd zichtbaar";
+    ls->propMenuBarHover        = "Zichtbaar als de aanwijzer bovenaan staat";
+    ls->propMenuBarHidden       = "Verborgen";
+    ls->sysMenuShowMenuBar      = "Menubalk weergeven";
 
     ls->propCdromGB             = "CD-ROM ";
     ls->propCdromMethod         = "Leesmethode:";
@@ -742,6 +882,7 @@ void langInitDutch(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Schakel MSX-AUDIO audio backend";
     ls->shortcutSizeMinimized   = "Minimaliseer scherm";
     ls->shortcutToggleFullscren = "Kiezen volledig scherm of onvolledig scherm";
+    ls->shortcutMenuBarToggle   = "Menubalk weergeven/verbergen";
     ls->shortcutVolumeIncrease  = "Geluidsterkte verhogen";
     ls->shortcutVolumeDecrease  = "Geluidsterkte verminderen";
     ls->shortcutVolumeMute      = "Geluid uitzetten";
@@ -752,6 +893,10 @@ void langInitDutch(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "PC-muis met MSX verbinden/loskoppelen";
     ls->shortcutEmuSpeedMax     = "Maximale emulatie snelheid";
     ls->shortcutEmuPlayReverse  = "Emulatie terugspoelen";                     // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "Eén frame vooruit";
+    ls->shortcutEmuAdvanceToChange = "Vooruit tot de volgende schermupdate";
+    ls->shortcutEmuBackFrame    = "Eén frame terug";
+    ls->shortcutEmuBackToChange = "Terug tot de vorige schermupdate";
     ls->shortcutEmuSpeedToggle  = "Maximum snelheid van de emulatie aan/uit";
     ls->shortcutEmuSpeedNormal  = "Normale emulatie snelheid";
     ls->shortcutEmuSpeedInc     = "Verhoog emulatie snelheid";

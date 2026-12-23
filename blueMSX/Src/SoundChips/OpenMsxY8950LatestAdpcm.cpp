@@ -31,6 +31,7 @@
 #include "OpenMsxY8950Latest.h"
 
 extern "C" {
+#include "SoundState.h"
 #include "../Utils/SaveState.h"
 }
 
@@ -74,6 +75,7 @@ Y8950Adpcm::Y8950Adpcm(Y8950& y8950_, const DeviceConfig& config,
     , startAddr(0), stopAddr(7), addrMask((1 << 18) - 1)
     , volumeWStep(0), readDelay(0), delta(0)
     , reg7(0), reg15(0), romBank(false)
+    , fedBytes{}
 {
     clearRam();
 }
@@ -97,12 +99,21 @@ void Y8950Adpcm::reset(EmuTime time)
     reg15 = 0;
     readDelay = 0;
     romBank = false;
+    eosDelayed = false;
     writeReg(0x12, 255, time);
 
     restart(emu);
     restart(aud);
 
     y8950.setStatus(Y8950::STATUS_BUF_RDY);
+}
+
+/* Of the part that is heard, in half bytes as it counts them. */
+void Y8950Adpcm::readState(SoundAdpcmState& out) const
+{
+    out.size     = (UInt32)ram.size();
+    out.position = aud.memPtr / 2;
+    out.playing  = isPlaying() && !isMuted() && (reg7 & 0x20);
 }
 
 bool Y8950Adpcm::isPlaying() const
@@ -140,17 +151,39 @@ void Y8950Adpcm::sync(EmuTime time)
 
 void Y8950Adpcm::schedule()
 {
-    /* In the openMSX integration this would set a sync-point so the
-    ** scheduler fires executeUntil() at end-of-sample.  Our Schedulable
-    ** stub has no scheduler, so EOS is detected lazily during sync()
-    ** instead.  Accuracy is good enough for the audio thread; cycle-
-    ** exact IRQ timing is not preserved. */
+    if ((stopAddr > startAddr) && (delta != 0)) {
+        if (reg7 & R07_MEMORY_DATA) {
+            /* sync(time) has run, so the clock is up to date. */
+            Clock<CLOCK_FREQ, CLOCK_FREQ_DIV> stop(clock);
+            /* A stop address moved behind the play pointer ends the sample
+            ** at the next nibble, as one just behind it does. */
+            uint64_t samples = (emu.memPtr <= stopAddr) ? (stopAddr - emu.memPtr + 1) : 0;
+            uint64_t length = (samples << STEP_BITS) +
+                    ((1 << STEP_BITS) - emu.nowStep) +
+                    (delta - 1);
+            /* A board timer reaches no further ahead than half the range of
+            ** the 32 bit board time, about 100 s, and a long sample played
+            ** slowly lasts longer. Such a sample is walked a second at a
+            ** time; executeUntil() sets the next sync point. */
+            uint64_t ticks = std::min<uint64_t>(length / delta, CLOCK_FREQ / CLOCK_FREQ_DIV);
+            stop += unsigned(ticks);
+            setSyncPoint(stop.getTime());
+        }
+    }
 }
 
 void Y8950Adpcm::executeUntil(EmuTime time)
 {
+    if (eosDelayed) {
+        /* Not playing, see writeData(). */
+        eosDelayed = false;
+        y8950.setStatus(Y8950::STATUS_EOS);
+        return;
+    }
     sync(time);
-    if (isPlaying() && (reg7 & R07_REPEAT)) {
+    /* Not only when the sample repeats: a sync point may fall short of the
+    ** end, see schedule(). */
+    if (isPlaying()) {
         schedule();
     }
 }
@@ -159,7 +192,9 @@ void Y8950Adpcm::writeReg(uint8_t rg, uint8_t data, EmuTime time)
 {
     sync(time);
     switch (rg) {
-    case 0x07:
+    case 0x07: {
+        bool eosDue = eosDelayed;
+        eosDelayed = false;
         reg7 = data;
         if (reg7 & R07_START) {
             y8950.setStatus(Y8950::STATUS_PCM_BSY);
@@ -185,8 +220,11 @@ void Y8950Adpcm::writeReg(uint8_t rg, uint8_t data, EmuTime time)
             aud.memPtr = 0;
         }
         removeSyncPoint();
+        /* A pending EOS after the last byte written is set at once. */
+        if (eosDue) y8950.setStatus(Y8950::STATUS_EOS);
         if (isPlaying()) schedule();
         break;
+    }
 
     case 0x08:
         romBank = data & R08_ROM;
@@ -205,7 +243,7 @@ void Y8950Adpcm::writeReg(uint8_t rg, uint8_t data, EmuTime time)
         if (isPlaying()) { removeSyncPoint(); schedule(); }
         break;
 
-    case 0x0F: writeData(data); break;
+    case 0x0F: writeData(data, time); break;
 
     case 0x10:
         delta = (delta & 0xFF00) | data;
@@ -230,7 +268,7 @@ void Y8950Adpcm::writeReg(uint8_t rg, uint8_t data, EmuTime time)
     }
 }
 
-void Y8950Adpcm::writeData(uint8_t data)
+void Y8950Adpcm::writeData(uint8_t data, EmuTime time)
 {
     reg15 = data;
     if ((reg7 & R07_MODE) == 0x60) {
@@ -246,7 +284,11 @@ void Y8950Adpcm::writeData(uint8_t data)
             y8950.setStatus(Y8950::STATUS_BUF_RDY);
 
             if (emu.memPtr > stopAddr) {
-                y8950.setStatus(Y8950::STATUS_EOS);
+                /* EOS comes 98 chip clocks after the last byte, so a flag
+                ** reset right after the write does not clear it. */
+                eosDelayed = true;
+                eosTime = time + 98 * (boardFrequency() / CLOCK_FREQ);
+                setSyncPoint(eosTime);
                 emu.memPtr = startAddr;
             }
         }
@@ -297,10 +339,15 @@ uint8_t Y8950Adpcm::readData()
         if (readDelay) {
             --readDelay;
             y8950.setStatus(Y8950::STATUS_BUF_RDY);
-        } else if (emu.memPtr > stopAddr) {
-            y8950.setStatus(Y8950::STATUS_EOS);
         } else {
             emu.memPtr += 2;
+            if (emu.memPtr > stopAddr) {
+                /* EOS comes with the last byte, then reading starts over at
+                ** the start address, again after two dummy reads. */
+                y8950.setStatus(Y8950::STATUS_EOS);
+                emu.memPtr = startAddr;
+                readDelay = 2;
+            }
             y8950.resetStatus(Y8950::STATUS_BUF_RDY);
             y8950.setStatus(Y8950::STATUS_BUF_RDY);
         }
@@ -311,13 +358,8 @@ uint8_t Y8950Adpcm::readData()
 uint8_t Y8950Adpcm::peekData() const
 {
     if ((reg7 & R07_MODE) == R07_MEMORY_DATA) {
-        if (readDelay) {
-            return reg15;
-        } else if (emu.memPtr > stopAddr) {
-            return 0;
-        } else {
-            return readMemory(emu.memPtr);
-        }
+        /* The dummy reads give the last byte written to R#0F. */
+        return readDelay ? reg15 : readMemory(emu.memPtr);
     } else {
         return 0;
     }
@@ -344,6 +386,13 @@ uint8_t Y8950Adpcm::readMemory(unsigned memPtr) const
 int Y8950Adpcm::calcSample()
 {
     if (!isPlaying()) return 0;
+    /* The emu side ends the sample, at its sync point, and the mixer is
+    ** brought up to that very moment first. The audio side would then take
+    ** one more nibble, from behind the stop address; it waits there instead. */
+    if ((reg7 & R07_MEMORY_DATA) && !(reg7 & R07_REPEAT) &&
+        (aud.memPtr > stopAddr) && ((aud.nowStep + delta) & ~STEP_MASK)) {
+        return 0;
+    }
     int output = calcSample(false);
     return (reg7 & R07_SP_OFF) ? 0 : output;
 }
@@ -367,9 +416,21 @@ int Y8950Adpcm::calcSample(bool doEmu)
         if (!(pd.memPtr & 1)) {
             if (reg7 & R07_MEMORY_DATA) {
                 pd.adpcm_data = readMemory(pd.memPtr);
-            } else {
+            } else if (doEmu) {
                 pd.adpcm_data = reg15;
-                if (doEmu) y8950.setStatus(Y8950::STATUS_BUF_RDY);
+                fedBytes[(pd.memPtr / 2) % FED_BYTES] = reg15;
+                y8950.setStatus(Y8950::STATUS_BUF_RDY);
+            } else {
+                /* The audio side lags, and the CPU may have fed the next byte
+                ** by now. Further behind than the bytes kept, as above 100 %
+                ** speed or with the sound off, it skips ahead to the emu side. */
+                unsigned taken = (emu.memPtr + 1) / 2;
+                unsigned next = pd.memPtr / 2;
+                if (next < taken && taken - next > FED_BYTES) {
+                    aud = emu;
+                    return aud.output >> 12;
+                }
+                pd.adpcm_data = (next < taken) ? fedBytes[next % FED_BYTES] : reg15;
             }
             val = uint8_t(pd.adpcm_data >> 4);
         } else {
@@ -415,6 +476,9 @@ void Y8950Adpcm::blueMsxSaveStateImpl(SaveState* s)
     saveStateSet(s, "adpcm_reg7",        (UInt32)reg7);
     saveStateSet(s, "adpcm_reg15",       (UInt32)reg15);
     saveStateSet(s, "adpcm_romBank",     (UInt32)romBank);
+    /* Board cycles left until a pending EOS after a memory write, 0 if none. */
+    Int32 eosLeft = (Int32)((UInt32)eosTime - (UInt32)getCurrentTime());
+    saveStateSet(s, "adpcm_eosDelay",    eosDelayed ? (UInt32)std::max<Int32>(eosLeft, 1) : 0);
 
     saveStateSet(s, "adpcm_emu_memPtr",       (UInt32)emu.memPtr);
     saveStateSet(s, "adpcm_emu_nowStep",      (UInt32)emu.nowStep);
@@ -450,6 +514,19 @@ void Y8950Adpcm::blueMsxLoadStateImpl(SaveState* s)
 
     /* Audio-side PlayData is a 1:1 mirror of the emu side at load. */
     aud = emu;
+
+    /* The clock and the sync point follow the board time, which a load
+    ** replaces, so the state carries neither; a pending EOS is kept as the
+    ** time left. */
+    removeSyncPoint();
+    clock.reset(getCurrentTime());
+    UInt32 eosLeft = saveStateGet(s, "adpcm_eosDelay", 0);
+    eosDelayed = eosLeft != 0;
+    if (eosDelayed) {
+        eosTime = getCurrentTime() + eosLeft;
+        setSyncPoint(eosTime);
+    }
+    if (isPlaying()) schedule();
 }
 
 void Y8950Adpcm::blueMsxCopyRamTo(uint8_t* dst, unsigned len) const
@@ -457,6 +534,14 @@ void Y8950Adpcm::blueMsxCopyRamTo(uint8_t* dst, unsigned len) const
     unsigned n = ram.size();
     if (len < n) n = len;
     for (unsigned i = 0; i < n; i++) dst[i] = ram[i];
+}
+
+UInt32 Y8950Adpcm::blueMsxRead(UInt32 address, UInt8* dst, UInt32 count) const
+{
+    UInt32 size = ram.size();
+    count = address >= size ? 0 : std::min(count, size - address);
+    for (UInt32 i = 0; i < count; i++) dst[i] = ram[address + i];
+    return count;
 }
 
 unsigned Y8950Adpcm::blueMsxRamSize() const

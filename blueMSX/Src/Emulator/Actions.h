@@ -55,6 +55,22 @@ void actionHarddiskInsertNew(int diskNo);
 void actionHarddiskInsertDir(int diskNo);
 void actionHarddiskRemove(int diskNo);
 void actionHarddiskRemoveAll();
+/* Whether the medium of the drive may be put in, changed or taken out now:
+** while the MSX runs, only an interface that tells it of the change allows it. */
+int  actionHarddiskCanChange(int diskNo, int isDir);
+/* Writes the changes the MSX made to the directory in the drive (all drives when
+** negative) back to it, asking first. Zero when the user backs out. */
+int  actionDirWriteBack(int diskNo);
+/* Whether any directory holds changes that are still to be written back. */
+int  actionDirAnyPending(void);
+void actionDirStateNotice(void);
+/* Tells, during a run resumed from a saved state, that a directory just inserted takes none of the MSX's writes. */
+void actionDirInsertedNotice(void);
+/* In a run with no one to ask, write the changes to the directory of this drive instead of dropping them. */
+void actionDirSetUnattendedWrite(int driveId, int write);
+void actionDirMemoryNotice(void);
+/* Takes a directory out of the drive without writing anything back. */
+void actionHarddiskEjectDir(int diskNo);
 
 void actionQuit();
 void actionLoadState();
@@ -65,8 +81,35 @@ void actionQuickSaveStateUndo();
 void actionCartInsert1();
 void actionCartInsert2();
 void actionEmuTogglePause();
+/* Run/pause as the user asks it, by key, menu or button. */
+void actionEmuRunPause(void);
+/* Non-zero while a folder disk is being chosen or asked about: nothing may pause or run. */
+int  actionDirGateOpen(void);
 void actionEmuStep();
 void actionEmuStepBack();
+/* Why an action would do nothing now, for those who show it; no side effect. */
+typedef enum {
+    ACTION_OK,
+    ACTION_REFUSED_DIR_GATE,
+    ACTION_REFUSED_STOPPED,
+    ACTION_REFUSED_REVERSE,
+    ACTION_REFUSED_STEPPING_BACK,
+    ACTION_REFUSED_WAITING,
+    ACTION_REFUSED_REWIND_OFF,
+    ACTION_REFUSED_HOST_MEDIUM,
+    ACTION_REFUSED_HOST_NETWORK,
+    ACTION_REFUSED_PACED
+} ActionRefusal;
+ActionRefusal actionFrameAdvanceRefusal(void);
+ActionRefusal actionAdvanceToChangeRefusal(void);
+/* For both steps back, by a frame and to a change. */
+ActionRefusal actionBackStepRefusal(void);
+ActionRefusal actionHoldRefusal(int reverse);
+/* Runs to the end of the current frame and pauses there; from a pause, runs one frame. */
+void actionEmuFrameAdvance(void);
+void actionEmuAdvanceToChange(void);
+void actionEmuBackFrame(void);
+void actionEmuBackToChange(void);
 void actionEmuStop();
 void actionDiskInsertA();
 void actionDiskInsertB();
@@ -76,6 +119,9 @@ void actionMaxSpeedSet();
 void actionMaxSpeedRelease();
 void actionStartPlayReverse();
 void actionStopPlayReverse();
+/* The first and the last of the max speed and reverse play holds; see emulatorHoldBegin. */
+void actionHoldBegin(int reverse);
+void actionHoldEnd(int reverse);
 void actionDiskQuickChange();
 void actionWindowSize1x();
 void actionWindowSize2x();
@@ -152,7 +198,7 @@ void actionMenuOptions(int x, int y);
 void actionMenuHelp(int x, int y);
 void actionMenuTools(int x, int y);
 
-void actionToggleCartAutoReset();
+void actionToggleCartAutoReset(void);
 void actionToggleDiskAutoReset();
 void actionToggleCasAutoRewind();
 void actionToggleCasSaveMonitor();
@@ -266,6 +312,8 @@ void actionPanSetCassette(int value);
 
 void actionRenshaSetLevel(int value);
 void actionEmuSpeedSet(int value);
+/* pct is percent of the stock clock, 10 to 1000. */
+void actionEmuSpeedPercent(int pct);
 
 void actionKeyPress(int keyCode, int pressed);
 

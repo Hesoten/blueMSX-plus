@@ -26,11 +26,31 @@
 #include "OpenMsxY8950Backend.h"
 extern "C" {
 #include "SaveState.h"
+#include "AudioMixer.h"
+#include "Emulator.h"
 }
+#include <atomic>
 #include <cstddef>
 #include <cstdlib>
 
-static int s_active = PROP_Y8950_BACKEND_FMOPL;
+/* Written from the UI thread. A switch stores s_active, then bumps the
+** generation; the emu thread reads them the other way round. */
+static std::atomic<int>      s_active(PROP_Y8950_BACKEND_EMU8950);
+static std::atomic<unsigned> s_activeGen(1);
+static std::atomic<unsigned> s_built(0);   /* bit per backend actually created */
+
+/* A backend enabled after the machine was built is selectable but absent;
+** the line then follows the first one present, as reads do. */
+static int effectiveActive()
+{
+    int a = s_active;
+    unsigned built = s_built;
+    if (built & (1u << a)) return a;
+    for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
+        if (built & (1u << i)) return i;
+    }
+    return a;
+}
 
 extern "C" const int y8950BackendDisplayOrder[] = {
     PROP_Y8950_BACKEND_EMU8950,
@@ -59,6 +79,7 @@ extern "C" void y8950BackendActiveSet(int idx)
 {
     if (idx >= 0 && idx < Y8950_BACKEND_COUNT && backendEnabledFromProperties(idx)) {
         s_active = idx;
+        s_activeGen++;
     }
 }
 
@@ -73,10 +94,18 @@ extern "C" int y8950BackendCycle(void)
         int idx = y8950BackendDisplayOrder[(start + i) % y8950BackendDisplayCount];
         if (backendEnabledFromProperties(idx)) {
             s_active = idx;
-            return s_active;
+            s_activeGen++;
+            return idx;
         }
     }
     return s_active;
+}
+
+extern "C" void y8950BackendIrq(int idx, int on)
+{
+    if (idx != effectiveActive()) return;
+    if (on) boardSetInt(BOARD_INT_Y8950);
+    else    boardClearInt(BOARD_INT_Y8950);
 }
 
 extern "C" const char* y8950BackendName(int idx)
@@ -90,7 +119,7 @@ extern "C" const char* y8950BackendName(int idx)
 }
 
 Y8950MultiBackend::Y8950MultiBackend(void* hostRef)
-    : latchedAddr(0)
+    : voices(NULL), latchedAddr(0), seenGen(0), stale(0)
 {
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) backends[i] = NULL;
     for (int i = 0; i < (int)sizeof(regCache); i++) regCache[i] = 0;
@@ -104,6 +133,11 @@ Y8950MultiBackend::Y8950MultiBackend(void* hostRef)
     if (backendEnabledFromProperties(PROP_Y8950_BACKEND_OPENMSX)) {
         backends[PROP_Y8950_BACKEND_OPENMSX] = new OpenMsxY8950Backend();
     }
+    unsigned built = 0;
+    for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
+        if (backends[i]) built |= 1u << i;
+    }
+    s_built = built;
 
     /* Snap s_active onto an enabled slot so audio dispatch never sees a
     ** NULL backend.  Initial value is taken from Properties; a stale
@@ -119,6 +153,18 @@ Y8950MultiBackend::Y8950MultiBackend(void* hostRef)
     if (desired >= 0) s_active = desired;
 }
 
+UInt32 Y8950MultiBackend::readSamples(UInt32 address, UInt8* dst, UInt32 count)
+{
+    Y8950BackendBase* heard = backends[y8950BackendActiveGet()];
+    return heard ? heard->readSamples(address, dst, count) : 0;
+}
+
+float Y8950MultiBackend::readOperators(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    const Y8950BackendBase* heard = backends[y8950BackendActiveGet()];
+    return heard ? heard->readOperators(fm, pcm) : 0;
+}
+
 Y8950MultiBackend::~Y8950MultiBackend()
 {
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
@@ -132,6 +178,7 @@ void Y8950MultiBackend::reset()
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) backends[i]->reset();
     }
+    stale = 0;
 }
 
 void Y8950MultiBackend::setSampleRate(UInt32 rate)
@@ -141,19 +188,58 @@ void Y8950MultiBackend::setSampleRate(UInt32 rate)
     }
 }
 
+/* The IRQ line belongs to the active backend, so after a switch it is set
+** from that one's status. Runs on the emu thread, at the next status or
+** data read, timer overflow or mixer sync after the switch. */
+void Y8950MultiBackend::resyncIrqLine(bool force)
+{
+    unsigned gen = s_activeGen;
+    if (!force && gen == seenGen) return;
+    seenGen = gen;
+    Y8950BackendBase* b = backends[effectiveActive()];
+    if (b && b->irqPending()) boardSetInt(BOARD_INT_Y8950);
+    else                      boardClearInt(BOARD_INT_Y8950);
+}
+
 Int32* Y8950MultiBackend::updateBuffer(UInt32 count)
 {
-    /* Drive every live backend so envelope / LFO state stays in lockstep
-    ** with the running music and switching the active selection is
-    ** glitch-free.  Only forward the active backend's samples to the
-    ** Mixer. */
+    resyncIrqLine(false);
+
+    /* Every live backend runs, out of a fast-forward, so a switch is glitch-free;
+    ** only the active one's samples go to the Mixer. */
     Int32* result = NULL;
+    int    active = s_active;   /* the UI may switch it meanwhile */
+    int    read   = effectiveActive();
+    /* A fast-forward runs only the one heard and read, unless ADPCM is busy, as its
+    ** position moves only while a backend runs. Writes and timers reach them all, so
+    ** the status stays right; their notes start over when they next run. */
+    int    park   = emulatorIsFastForwarding() && !(regCache[0x07] & 0xe0);
+    Int32 live = 0;   /* stored once, so the UI never sees a passing 0 */
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (!backends[i]) continue;
+        if (voices != NULL) {
+            bool feeds = backends[i]->setVoices(voices, i == active && mixerVoicesWanted(voices));
+            if (i == active) live = feeds ? 1 : 0;
+        }
+        if (park && i != active && i != read) {
+            stale |= 1u << i;
+            continue;
+        }
+        if (stale & (1u << i)) {
+            restartNotes(backends[i]);
+            stale &= ~(1u << i);
+        }
         Int32* b = backends[i]->updateBuffer(count);
-        if (i == s_active) result = b;
+        if (i == active) result = b;
     }
+    if (voices != NULL) voices->live = live;
     return result;
+}
+
+bool Y8950MultiBackend::setVoices(struct MixerVoices* v, bool /*active*/)
+{
+    voices = v;
+    return true;
 }
 
 void Y8950MultiBackend::writeIo(int port, UInt8 value)
@@ -182,7 +268,9 @@ void Y8950MultiBackend::writeIo(int port, UInt8 value)
 
 UInt8 Y8950MultiBackend::readIo(int port)
 {
-    if (backends[s_active]) return backends[s_active]->readIo(port);
+    resyncIrqLine(false);
+    Y8950BackendBase* active = backends[s_active];
+    if (active) return active->readIo(port);
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) return backends[i]->readIo(port);
     }
@@ -191,7 +279,8 @@ UInt8 Y8950MultiBackend::readIo(int port)
 
 UInt8 Y8950MultiBackend::peekIo(int port)
 {
-    if (backends[s_active]) return backends[s_active]->peekIo(port);
+    Y8950BackendBase* active = backends[s_active];
+    if (active) return active->peekIo(port);
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) return backends[i]->peekIo(port);
     }
@@ -200,7 +289,8 @@ UInt8 Y8950MultiBackend::peekIo(int port)
 
 UInt8 Y8950MultiBackend::readReg(int reg)
 {
-    if (backends[s_active]) return backends[s_active]->readReg(reg);
+    Y8950BackendBase* active = backends[s_active];
+    if (active) return active->readReg(reg);
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) return backends[i]->readReg(reg);
     }
@@ -211,7 +301,8 @@ UInt8 Y8950MultiBackend::readReg(int reg)
 ** non-NULL slot is a valid source (active preferred for hot cache). */
 Y8950BackendBase* Y8950MultiBackend::pickRamSourceBackend() const
 {
-    if (backends[s_active]) return backends[s_active];
+    Y8950BackendBase* active = backends[s_active];
+    if (active) return active;
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) return backends[i];
     }
@@ -229,6 +320,7 @@ void Y8950MultiBackend::saveState()
     {
         SaveState* s = saveStateOpenForWrite("y8950_regs");
         saveStateSetBuffer(s, "regs", regCache, sizeof(regCache));
+        saveStateSet(s, "stale", stale);
         saveStateClose(s);
     }
 
@@ -260,6 +352,7 @@ void Y8950MultiBackend::loadState()
     if (haveRegs) {
         saveStateGetBuffer(rc, "regs", regCache, sizeof(regCache));
     }
+    stale = saveStateGet(rc, "stale", 0);
     saveStateClose(rc);
 
     if (haveRegs) {
@@ -298,6 +391,24 @@ void Y8950MultiBackend::loadState()
             }
         }
     }
+
+    /* The state may have been saved with another backend active. */
+    resyncIrqLine(true);
+}
+
+/* Keys the melody and rhythm notes off and on again, from the bus-side values:
+** a backend left unrun has them where it stopped. Status and ADPCM are untouched. */
+void Y8950MultiBackend::restartNotes(Y8950BackendBase* b)
+{
+    for (int ch = 0; ch < 9; ch++) {
+        b->writeIo(0, (UInt8)(0xb0 + ch));
+        b->writeIo(1, (UInt8)(regCache[0xb0 + ch] & ~0x20));
+        b->writeIo(1, regCache[0xb0 + ch]);
+    }
+    b->writeIo(0, 0xbd);
+    b->writeIo(1, (UInt8)(regCache[0xbd] & ~0x1f));
+    b->writeIo(1, regCache[0xbd]);
+    b->writeIo(0, latchedAddr);
 }
 
 /* Replay bus-side register history into a backend with no own dump.
@@ -305,7 +416,7 @@ void Y8950MultiBackend::loadState()
 ** (0x07/0x0F).  reg 0x04 replayed separately with side bits stripped. */
 void Y8950MultiBackend::replayRegistersTo(Y8950BackendBase* b)
 {
-    UInt32 irqBefore = boardGetInt(0x10);
+    UInt32 irqBefore = boardGetInt(BOARD_INT_Y8950);
 
     for (int r = 0; r < 256; r++) {
         if (r == 0x02 || r == 0x03 || r == 0x04 ||
@@ -322,14 +433,15 @@ void Y8950MultiBackend::replayRegistersTo(Y8950BackendBase* b)
 
     /* Preserve sibling-asserted IRQ across openmsx writeReg(0x04)
     ** side effects (irq.set / irq.reset via changeStatusMask). */
-    UInt32 irqAfter = boardGetInt(0x10);
-    if (irqBefore && !irqAfter)       boardSetInt(0x10);
-    else if (!irqBefore && irqAfter)  boardClearInt(0x10);
+    UInt32 irqAfter = boardGetInt(BOARD_INT_Y8950);
+    if (irqBefore && !irqAfter)       boardSetInt(BOARD_INT_Y8950);
+    else if (!irqBefore && irqAfter)  boardClearInt(BOARD_INT_Y8950);
 }
 
 const UInt8* Y8950MultiBackend::getAdpcmRam(UInt32* size_out)
 {
-    if (backends[s_active]) return backends[s_active]->getAdpcmRam(size_out);
+    Y8950BackendBase* active = backends[s_active];
+    if (active) return active->getAdpcmRam(size_out);
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) return backends[i]->getAdpcmRam(size_out);
     }
@@ -347,6 +459,7 @@ void Y8950MultiBackend::copyAdpcmRamFrom(const UInt8* src, UInt32 len)
 /* Broadcast so a runtime backend switch shows the correct timer state. */
 void Y8950MultiBackend::onTimerOverflow(int timer_idx)
 {
+    resyncIrqLine(false);
     for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
         if (backends[i]) backends[i]->onTimerOverflow(timer_idx);
     }

@@ -6,7 +6,7 @@
 
 #include <string>
 
-using namespace std;
+using std::string;
 
 
 typedef unsigned long  EmuTime;
@@ -49,7 +49,7 @@ class SoundDevice
 class OpenYM2413Base : public SoundDevice
 {
 public:
-    OpenYM2413Base() {}
+    OpenYM2413Base() : loadHadOwnState_(true) {}
     virtual ~OpenYM2413Base() {}
 		
 	virtual void reset(const EmuTime &time) = 0;
@@ -62,6 +62,20 @@ public:
 
     virtual void loadState() = 0;
     virtual void saveState() = 0;
+
+    /* Detailed mixer: per-voice gain and levels, taken only by the engine
+    ** that is heard (active). Returns false if this engine cannot. */
+    virtual bool setVoices(struct MixerVoices*, bool) { return false; }
+
+    /* For the tool windows: fills the operators and the feedback. Returns half the swing of an FM
+    ** channel at full volume, in the samples given to the mixer. */
+    virtual float readOperators(struct SoundOpllState&) const { return 0; }
+
+    /* False when the last loadState() found no section of this engine's own. */
+    bool lastLoadHadOwnState() const { return loadHadOwnState_; }
+
+protected:
+    bool loadHadOwnState_;
 };
 
 #endif
@@ -243,6 +257,9 @@ public:
     virtual void loadState();
     virtual void saveState();
 
+    virtual bool setVoices(struct MixerVoices* voices, bool active);
+    virtual float readOperators(struct SoundOpllState& out) const;
+
 private:
 	inline int calcSample();
 
@@ -352,6 +369,11 @@ private:
     static unsigned int dphaseTable[512][8][16];
 
 	const std::string name;
+
+    // Detailed mixer: set while this engine is the one heard
+    struct MixerVoices* voices;
+    bool voicesActive;      // gains to apply, read once per update
+    bool voicesMetered;     // levels to sum, likewise
 
     int buffer[AUDIO_MONO_BUFFER_SIZE];
 };

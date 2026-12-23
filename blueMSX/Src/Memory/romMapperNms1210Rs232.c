@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik, Tomas Karlsson, Johan van Leur
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -114,15 +117,15 @@ static void loadState(NMS1210Rs232* nms1210Rs232)
 
 static void destroy(NMS1210Rs232* nms1210Rs232)
 {
-    ioPortUnregister(0x37);
-    ioPortUnregister(0x38);
-    ioPortUnregister(0x39);
-    ioPortUnregister(0x3a);
-    ioPortUnregister(0x3b);
-    ioPortUnregister(0x3c);
-    ioPortUnregister(0x3d);
-    ioPortUnregister(0x3e);
-    ioPortUnregister(0x3f);
+    ioPortUnregister(0x37, nms1210Rs232);
+    ioPortUnregister(0x38, nms1210Rs232);
+    ioPortUnregister(0x39, nms1210Rs232);
+    ioPortUnregister(0x3a, nms1210Rs232);
+    ioPortUnregister(0x3b, nms1210Rs232);
+    ioPortUnregister(0x3c, nms1210Rs232);
+    ioPortUnregister(0x3d, nms1210Rs232);
+    ioPortUnregister(0x3e, nms1210Rs232);
+    ioPortUnregister(0x3f, nms1210Rs232);
 
     z8530Destroy(nms1210Rs232->z8530);
     i8254Destroy(nms1210Rs232->i8254);
@@ -243,16 +246,6 @@ static void setStopBits(NMS1210Rs232* nms1210Rs232, int value) {
 }
 
 static void setParity(NMS1210Rs232* nms1210Rs232, int value) {
-}
-
-static void setRxReady(NMS1210Rs232* nms1210Rs232, int status)
-{
-    if (~nms1210Rs232->intmask & INTMASK_RXREADY) {
-        if (status)
-            boardSetInt(1);
-        else
-            boardClearInt(1);
-    }
 }
 
 static void setDtr(NMS1210Rs232* nms1210Rs232, int status) {

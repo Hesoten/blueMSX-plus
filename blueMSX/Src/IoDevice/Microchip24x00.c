@@ -218,7 +218,7 @@ void microchip24x00SaveState(Microchip24x00* rm)
     saveStateSet(state, "address",          rm->address);
     saveStateSet(state, "data",             rm->data);
     saveStateSet(state, "isWriting",        rm->isWriting);
-    saveStateSet(state, "writeCounter",     rm->isWriting);
+    saveStateSet(state, "writeCounter",     rm->writeCounter);
     saveStateSet(state, "writeBufferMask",  rm->writeBufferMask);
     saveStateSet(state, "timeWriting",      rm->timeWriting);
 
@@ -238,6 +238,7 @@ void microchip24x00LoadState(Microchip24x00* rm)
     rm->command         = saveStateGet(state, "command",         0);
     rm->address         = saveStateGet(state, "address",         0);
     rm->data            = saveStateGet(state, "data",            0);
+    rm->isWriting       = saveStateGet(state, "isWriting",       0);
     rm->writeCounter    = saveStateGet(state, "writeCounter",    0);
     rm->writeBufferMask = saveStateGet(state, "writeBufferMask", 0);
     rm->timeWriting     = saveStateGet(state, "timeWriting",     0);
@@ -246,8 +247,14 @@ void microchip24x00LoadState(Microchip24x00* rm)
 
     saveStateClose(state);
 
+    /* The board drops a timer set in the past, so a write already due ends here. */
     if (rm->isWriting) {
-        boardTimerAdd(rm->timer, rm->timeWriting);
+        if ((Int32)(rm->timeWriting - boardSystemTime()) <= 0) {
+            rm->isWriting = 0;
+        }
+        else {
+            boardTimerAdd(rm->timer, rm->timeWriting);
+        }
     }
 }
 

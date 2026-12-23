@@ -35,14 +35,20 @@ void* archEventCreate(int initState);
 void archEventDestroy(void* event);
 void archEventSet(void* event);
 void archEventWait(void* event, int timeout);
+/* Waits for the event or for thread to end, delivering meanwhile what other threads send
+** to this one's windows. Returns 1 if the event was set, 0 otherwise. */
+int archEventWaitDelivering(void* event, void* thread);
 
 void* archSemaphoreCreate(int initCount);
 void archSemaphoreDestroy(void* semaphore);
 void archSemaphoreSignal(void* semaphore);
 void archSemaphoreWait(void* semaphore, int timeout);
 
-/* Wait wrapper that yields to emuWaitForResume when suspend fires
-** mid-wait, so a Win32 modal loop doesn't freeze the emu thread. */
+/* Returns non-zero when the count was taken, zero on timeout. */
+int  archSemaphoreWaitTimeout(void* semaphore, int timeout);
+
+/* Ack wait that a suspend cuts short, so a Win32 modal loop doesn't freeze the emu
+** thread: it waits out the suspend if parked in WaitForSync, else times out. */
 #define ARCH_WAIT_ACK     0
 #define ARCH_WAIT_TIMEOUT 1
 int  archWaitForAckOrSuspend(void* ackEvent, int timeoutMs);

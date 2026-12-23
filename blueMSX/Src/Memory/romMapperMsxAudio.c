@@ -101,7 +101,7 @@ static void onRecv(PhilipsMidi* midi, UInt32 time)
         archSemaphoreSignal(midi->semaphore);
         midi->status |= STAT_RXRDY;
         if (midi->command & CMD_RDINT) {
-            boardSetInt(0x400);
+            boardSetInt(BOARD_INT_MSX_AUDIO_MIDI);
             midi->status |= ST_INT;
         }
     }
@@ -124,7 +124,7 @@ static void onTrans(PhilipsMidi* midi, UInt32 time)
 
         midi->status |= STAT_TXEMPTY;
         if (midi->command & CMD_WRINT) {
-            boardSetInt(0x400);
+            boardSetInt(BOARD_INT_MSX_AUDIO_MIDI);
             midi->status |= ST_INT;
         }
     }
@@ -168,11 +168,53 @@ void philipsMidiDestroy(PhilipsMidi* midi)
     free(midi);
 }
 
+static void philipsMidiSaveState(PhilipsMidi* midi)
+{
+    SaveState* state = saveStateOpenForWrite("philipsMidi");
+
+    saveStateSet(state, "command",   midi->command);
+    saveStateSet(state, "rxData",    midi->rxData);
+    saveStateSet(state, "status",    midi->status);
+    saveStateSet(state, "txBuffer",  midi->txBuffer);
+    saveStateSet(state, "txPending", midi->txPending);
+    saveStateSet(state, "charTime",  midi->charTime);
+
+    saveStateClose(state);
+}
+
+static void philipsMidiLoadState(PhilipsMidi* midi)
+{
+    SaveState* state = saveStateOpenForRead("philipsMidi");
+
+    midi->command   = (UInt8)saveStateGet(state, "command",   0);
+    midi->rxData    = (UInt8)saveStateGet(state, "rxData",    0);
+    midi->status    = (UInt8)saveStateGet(state, "status",    STAT_TXEMPTY);
+    midi->txBuffer  = (UInt8)saveStateGet(state, "txBuffer",  0);
+    midi->txPending =        saveStateGet(state, "txPending", 0);
+    midi->charTime  =        saveStateGet(state, "charTime",  10 * boardFrequency() / 31250);
+
+    saveStateClose(state);
+
+    midi->timeRecv = boardSystemTime() + midi->charTime;
+    boardTimerAdd(midi->timerRecv, midi->timeRecv);
+
+    /* The transmit timer runs while a byte is on the line, also when
+    ** TXEMPTY is already set again for the next one. */
+    if (midi->txPending) {
+        midi->timeTrans = boardSystemTime() + midi->charTime;
+        boardTimerAdd(midi->timerTrans, midi->timeTrans);
+    }
+    else {
+        midi->timeTrans = 0;
+        boardTimerRemove(midi->timerTrans);
+    }
+}
+
 UInt8 philipsMidiReadStatus(PhilipsMidi* midi)
 {
     UInt8 val = midi->status;
 
-    boardClearInt(0x400);
+    boardClearInt(BOARD_INT_MSX_AUDIO_MIDI);
     midi->status &= ~ST_INT;
 
     return val;
@@ -321,6 +363,9 @@ static void saveState(RomMapperMsxAudio* rm)
     if (rm->y8950 != NULL) {
         y8950SaveState(rm->y8950);
     }
+    if (rm->midi != NULL) {
+        philipsMidiSaveState(rm->midi);
+    }
 }
 
 static void loadState(RomMapperMsxAudio* rm)
@@ -335,6 +380,9 @@ static void loadState(RomMapperMsxAudio* rm)
     if (rm->y8950 != NULL) {
         y8950LoadState(rm->y8950);
     }
+    if (rm->midi != NULL) {
+        philipsMidiLoadState(rm->midi);
+    }
 }
 
 static void destroy(RomMapperMsxAudio* rm)
@@ -343,21 +391,19 @@ static void destroy(RomMapperMsxAudio* rm)
         philipsMidiDestroy(rm->midi);
     }
 
-    ioPortUnregister(0x00);
-    ioPortUnregister(0x01);
-    ioPortUnregister(0x04);
-    ioPortUnregister(0x05);
+    ioPortUnregister(0x00, rm);
+    ioPortUnregister(0x01, rm);
+    ioPortUnregister(0x04, rm);
+    ioPortUnregister(0x05, rm);
 
-    ioPortUnregister(rm->ioBase + 0);
-    ioPortUnregister(rm->ioBase + 1);
+    ioPortUnregister(rm->ioBase + 0, rm->y8950);
+    ioPortUnregister(rm->ioBase + 1, rm->y8950);
     
     if (rm->y8950) {
-    	if (ioPortGetRef(0xc0)==rm->y8950&&ioPortGetRef(0xc1)==rm->y8950) {
-    		ioPortUnregister(0xc0); ioPortUnregister(0xc1);
-    	}
-    	if (ioPortGetRef(0xc2)==rm->y8950&&ioPortGetRef(0xc3)==rm->y8950) {
-    		ioPortUnregister(0xc2); ioPortUnregister(0xc3);
-    	}
+    	ioPortUnregister(0xc0, rm->y8950);
+    	ioPortUnregister(0xc1, rm->y8950);
+    	ioPortUnregister(0xc2, rm->y8950);
+    	ioPortUnregister(0xc3, rm->y8950);
     }
 
     deviceCount--;
@@ -366,7 +412,7 @@ static void destroy(RomMapperMsxAudio* rm)
         y8950Destroy(rm->y8950);
     }
 
-    if (rm->sizeMask != -1) {
+    if (rm->slot >= 0) {
         slotUnregister(rm->slot, rm->sslot, rm->startPage);
     }
 
@@ -400,7 +446,7 @@ static void write(RomMapperMsxAudio* rm, UInt16 address, UInt8 value)
 			ioPortRegister(0xc1, y8950Read, y8950Write, rm->y8950);
 		}
 		else if (ioPortGetRef(0xc0)==rm->y8950&&ioPortGetRef(0xc1)==rm->y8950) {
-			ioPortUnregister(0xc0); ioPortUnregister(0xc1);
+			ioPortUnregister(0xc0, rm->y8950); ioPortUnregister(0xc1, rm->y8950);
 		}
 		
 		if (value&2) {
@@ -408,7 +454,7 @@ static void write(RomMapperMsxAudio* rm, UInt16 address, UInt8 value)
 			ioPortRegister(0xc3, y8950Read, y8950Write, rm->y8950);
 		}
 		else if (ioPortGetRef(0xc2)==rm->y8950&&ioPortGetRef(0xc3)==rm->y8950) {
-			ioPortUnregister(0xc2); ioPortUnregister(0xc3);
+			ioPortUnregister(0xc2, rm->y8950); ioPortUnregister(0xc3, rm->y8950);
 		}
 	}
 #endif
@@ -500,14 +546,21 @@ int romMapperMsxAudioCreate(const char* filename, UInt8* romData,
     RomMapperMsxAudio* rm;
     int i;
 
-    rm = malloc(sizeof(RomMapperMsxAudio));
+    rm = calloc(1, sizeof(RomMapperMsxAudio));
 
     rm->deviceHandle = deviceManagerRegister(ROM_MSXAUDIO, &callbacks, rm);
     rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, langDbgDevMsxAudio(), &dbgCallbacks, rm);
 
     rm->ioBase = 0xc0 + deviceCount++ * 2;
 
-    rm->romData = NULL;
+    rm->slot  = slot;
+    rm->sslot = sslot;
+    rm->startPage = startPage;
+
+    /* A cartridge without a ROM still has to leave with its slot. */
+    if (size == 0 && slot >= 0) {
+        slotRegister(slot, sslot, startPage, 8, NULL, NULL, NULL, destroy, rm);
+    }
 
     if (size > 0) {
         int pages=8;
@@ -523,10 +576,6 @@ int romMapperMsxAudioCreate(const char* filename, UInt8* romData,
         memset(rm->ram, 0, 0x1000);
         rm->bankSelect = 0;
         rm->sizeMask = size - 1;
-        rm->slot  = slot;
-        rm->sslot = sslot;
-        rm->startPage  = startPage;
-        rm->midi = NULL;
 
         if (!switchGetAudio()) {
             // FS-CA1 BIOS hack, ret z -> nop

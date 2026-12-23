@@ -41,10 +41,10 @@
 #define UPDATE_TABLE_4() if ((++scroll & 0x1f) == 0) charTable += jump[page ^= 1];
 #define UPDATE_TABLE_5() if ((++scroll & 0x7f) == 0) charTable += jump[page ^= 1];
 #define UPDATE_TABLE_6() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1];
-#define UPDATE_TABLE_7() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1];
-#define UPDATE_TABLE_8() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1];
-#define UPDATE_TABLE_10() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1];
-#define UPDATE_TABLE_12() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1];
+#define UPDATE_TABLE_7() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1] * pairStep;
+#define UPDATE_TABLE_8() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1] * pairStep;
+#define UPDATE_TABLE_10() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1] * pairStep;
+#define UPDATE_TABLE_12() if ((++scroll & 0xff) == 0) charTable += jump[page ^= 1] * pairStep;
 
 
 #ifdef MAX_VIDEO_WIDTH_320
@@ -65,45 +65,34 @@ static UInt32 cr;
 static int jumpTable[] =  { -128, -128, -0x8080, 0x7f80 };
 static int jumpTable4[] = {  -32, -32,  -0x8020, 0x7fe0 };
 
-static Pixel* linePtr0 = NULL;
-static Pixel* linePtr0p = NULL;
-static Pixel* linePtr0m = NULL;
-static Pixel* linePtr0w = NULL;
-static Pixel* linePtr1 = NULL;
-static Pixel* linePtr2 = NULL;
-static Pixel* linePtr3 = NULL;
-static Pixel* linePtr4 = NULL;
-static Pixel* linePtr5 = NULL;
-static Pixel* linePtr6 = NULL;
-static Pixel* linePtr7 = NULL;
-static Pixel* linePtr8 = NULL;
-static Pixel* linePtr10 = NULL;
-static Pixel* linePtr12 = NULL;
-static Pixel* linePtrBlank = NULL;
-
-
-void RefreshLineReset()
+static void RefreshLineReset(VDP* vdp)
 {
-    linePtr0 = NULL;
-    linePtr0p = NULL;
-    linePtr0m = NULL;
-    linePtr0w = NULL;
-    linePtr1 = NULL;
-    linePtr2 = NULL;
-    linePtr3 = NULL;
-    linePtr4 = NULL;
-    linePtr5 = NULL;
-    linePtr6 = NULL;
-    linePtr7 = NULL;
-    linePtr8 = NULL;
-    linePtr10 = NULL;
-    linePtr12 = NULL;
-    linePtrBlank = NULL;
+    VdpRender* r = &vdp->render;
+
+    r->blank.linePtr     = NULL;
+    r->line0.linePtr     = NULL;
+    r->line0Plus.linePtr = NULL;
+    r->line0Mix.linePtr  = NULL;
+    r->tx80.linePtr      = NULL;
+    r->line1.linePtr     = NULL;
+    r->line2.linePtr     = NULL;
+    r->line3.linePtr     = NULL;
+    r->line4.linePtr     = NULL;
+    r->line5.linePtr     = NULL;
+    r->line6.linePtr     = NULL;
+    r->line7.linePtr     = NULL;
+    r->line8.linePtr     = NULL;
+    r->line10.linePtr    = NULL;
+    r->line12.linePtr    = NULL;
+    r->linePtrStart      = NULL;
+    r->linePtrStartLine  = -1;
+    r->displayOrigin     = NULL;
+    r->displayDotStep    = 1;
 }
 
 Pixel *RefreshBorder(VDP* vdp, int Y, Pixel bgColor, int line512, int borderExtra)
 {
-    FrameBuffer* frameBuffer = frameBufferGetDrawFrame();
+    FrameBuffer* frameBuffer = vdpDrawFrame(vdp);
     int lineSize = line512 ? 2 : 1;
     Pixel *linePtr;
     int offset;
@@ -112,9 +101,13 @@ Pixel *RefreshBorder(VDP* vdp, int Y, Pixel bgColor, int line512, int borderExtr
         return NULL;
     }
 
+    vdp->render.linePtrStartLine = Y;
     Y -= vdp->displayOffest;
 
-    frameBufferSetScanline(Y);
+    /* The light guns follow the machine VDP's raster. */
+    if (!vdp->secondary) {
+        frameBufferSetScanline(Y);
+    }
 
     linePtr = frameBufferGetLine(frameBuffer, Y);
 
@@ -125,17 +118,24 @@ Pixel *RefreshBorder(VDP* vdp, int Y, Pixel bgColor, int line512, int borderExtr
     }
 
     frameBufferSetDoubleWidth(frameBuffer, Y, line512);
+    frameBuffer->line[Y].hAdjust = vdp->HAdjust + borderExtra;
 
     for (offset = lineSize * (BORDER_WIDTH + vdp->HAdjust + borderExtra) - 1; offset >= 0; offset--) {
         *linePtr++ = bgColor;
     }
 
-    return linePtr;
+    vdp->render.displayOrigin  = linePtr;
+    vdp->render.displayDotStep = lineSize;
+    vdp->render.sprFirstDot    = 0;
+    vdp->render.sprEndDot      = 0;
+    vdp->render.sprShift       = 0;
+
+    return vdp->render.linePtrStart = linePtr;
 }
 
 Pixel *RefreshBorder6(VDP* vdp, int Y, Pixel bgColor1, Pixel bgColor2, int line512, int borderExtra)
 {
-    FrameBuffer* frameBuffer = frameBufferGetDrawFrame();
+    FrameBuffer* frameBuffer = vdpDrawFrame(vdp);
     int lineSize = line512 ? 2 : 1;
     Pixel *linePtr;
     int offset;
@@ -144,9 +144,13 @@ Pixel *RefreshBorder6(VDP* vdp, int Y, Pixel bgColor1, Pixel bgColor2, int line5
         return NULL;
     }
 
+    vdp->render.linePtrStartLine = Y;
     Y -= vdp->displayOffest;
 
-    frameBufferSetScanline(Y);
+    /* The light guns follow the machine VDP's raster. */
+    if (!vdp->secondary) {
+        frameBufferSetScanline(Y);
+    }
 
     linePtr = frameBufferGetLine(frameBuffer, Y);
 
@@ -157,17 +161,26 @@ Pixel *RefreshBorder6(VDP* vdp, int Y, Pixel bgColor1, Pixel bgColor2, int line5
     }
 
     frameBufferSetDoubleWidth(frameBuffer, Y, line512);
+    frameBuffer->line[Y].hAdjust = vdp->HAdjust + borderExtra;
 
     for (offset = lineSize * (BORDER_WIDTH + vdp->HAdjust + borderExtra) - 1; offset >= 0; offset -= 2) {
         *linePtr++ = bgColor1;
         *linePtr++ = bgColor2;
     }
 
-    return linePtr;
+    vdp->render.displayOrigin  = linePtr;
+    vdp->render.displayDotStep = lineSize;
+    /* No sprite dots until a renderer draws them from dot 0 with the screen on;
+    ** a screen still off at the line end skips the set overlay as a whole. */
+    vdp->render.sprFirstDot    = 0;
+    vdp->render.sprEndDot      = 0;
+    vdp->render.sprShift       = 0;
+
+    return vdp->render.linePtrStart = linePtr;
 }
 
 static void RefreshRightBorder(VDP* vdp, int Y, Pixel bgColor, int line512, int borderExtra) {
-    FrameBuffer* frameBuffer = frameBufferGetDrawFrame();
+    FrameBuffer* frameBuffer = vdpDrawFrame(vdp);
     int lineSize = line512 ? 2 : 1;
     Pixel *linePtr;
     int offset;
@@ -190,7 +203,7 @@ static void RefreshRightBorder(VDP* vdp, int Y, Pixel bgColor, int line512, int 
 }
 
 static void RefreshRightBorder6(VDP* vdp, int Y, Pixel bgColor1, Pixel bgColor2) {
-    FrameBuffer* frameBuffer = frameBufferGetDrawFrame();
+    FrameBuffer* frameBuffer = vdpDrawFrame(vdp);
     Pixel *linePtr;
     int offset;
 
@@ -214,6 +227,8 @@ static void RefreshRightBorder6(VDP* vdp, int Y, Pixel bgColor1, Pixel bgColor2)
 
 static void RefreshLineBlank(VDP* vdp, int Y, int X, int X2)
 {
+    VdpLineState* st = &vdp->render.blank;
+    Pixel* linePtrBlank = st->linePtr;
     Pixel bgColor = vdp->palette[0];
     int rightBorder;
 
@@ -223,9 +238,9 @@ static void RefreshLineBlank(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtrBlank == NULL) {
-        return;
+        goto done;
     }
-    
+
     rightBorder = X2 == 33;
     if (rightBorder) {
         X2--;
@@ -247,17 +262,21 @@ static void RefreshLineBlank(VDP* vdp, int Y, int X, int X2)
     if (rightBorder) {
         RefreshRightBorder(vdp, Y, bgColor, 0, 0);
     }
+done:
+    st->linePtr = linePtrBlank;
 }
 
 static void RefreshLine0(VDP* vdp, int Y, int X, int X2)
 {
-    static int     patternBase;
-    static int     pattern;
-    static int     x;
-    static int     y;
-    static int     shift;
+    VdpLineState* st = &vdp->render.line0;
+    Pixel* linePtr0    = st->linePtr;
+    int    patternBase = st->patternBase;
+    int    pattern     = st->pattern;
+    int    x           = st->x;
+    int    y           = st->y;
+    int    shift       = st->shift;
 
-    static int     hScroll;
+    int    hScroll     = st->hScroll;
 
     int    rightBorder;
 
@@ -280,7 +299,7 @@ static void RefreshLine0(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr0 == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -328,8 +347,8 @@ static void RefreshLine0(VDP* vdp, int Y, int X, int X2)
                 for (j = 0; j < 4; j++) {
                     if (shift <= 2) { 
                         int charIdx = 0xc00 + 40 * (y / 8) + x++;
-                        UInt8* charTable = vdp->vram + (vdp->chrTabBase & ((-1 << 12) | charIdx));
-                        pattern = vdp->vram[patternBase | ((int)*charTable * 8)];
+                        UInt8* charTable = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 12) | charIdx));
+                        pattern = vdp->vramDisp[patternBase | ((int)*charTable * 8)];
                         shift = 8; 
                     }
 
@@ -344,18 +363,28 @@ static void RefreshLine0(VDP* vdp, int Y, int X, int X2)
     if (rightBorder) {
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, -vdp->hAdjustSc0);
     }
+done:
+    st->linePtr     = linePtr0;
+    st->patternBase = patternBase;
+    st->pattern     = pattern;
+    st->x           = x;
+    st->y           = y;
+    st->shift       = shift;
+    st->hScroll     = hScroll;
 }
 
 
 static void RefreshLine0Plus(VDP* vdp, int Y, int X, int X2)
 {
-    static int     patternBase;
-    static int     pattern;
-    static int     x;
-    static int     y;
-    static int     shift;
+    VdpLineState* st = &vdp->render.line0Plus;
+    Pixel* linePtr0p   = st->linePtr;
+    int    patternBase = st->patternBase;
+    int    pattern     = st->pattern;
+    int    x           = st->x;
+    int    y           = st->y;
+    int    shift       = st->shift;
 
-    static int     hScroll;
+    int    hScroll     = st->hScroll;
 
     int    rightBorder;
 
@@ -378,7 +407,7 @@ static void RefreshLine0Plus(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr0p == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -426,8 +455,8 @@ static void RefreshLine0Plus(VDP* vdp, int Y, int X, int X2)
                 for (j = 0; j < 4; j++) {
                     if (shift <= 2) { 
                         int charIdx = 0xc00 + 40 * (y / 8) + x++;
-                        UInt8* charTable = vdp->vram + (vdp->chrTabBase & ((-1 << 12) | charIdx));
-                        pattern = vdp->vram[vdp->chrGenBase & (patternBase | ((int)*charTable * 8))];
+                        UInt8* charTable = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 12) | charIdx));
+                        pattern = vdp->vramDisp[vdp->chrGenBase & (patternBase | ((int)*charTable * 8))];
                         shift = 8; 
                     }
 
@@ -442,17 +471,27 @@ static void RefreshLine0Plus(VDP* vdp, int Y, int X, int X2)
     if (rightBorder) {
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, -vdp->hAdjustSc0);
     }
+done:
+    st->linePtr     = linePtr0p;
+    st->patternBase = patternBase;
+    st->pattern     = pattern;
+    st->x           = x;
+    st->y           = y;
+    st->shift       = shift;
+    st->hScroll     = hScroll;
 }
 
 static void RefreshLine0Mix(VDP* vdp, int Y, int X, int X2)
 {
-    static int     patternBase;
-    static int     pattern;
-    static int     x;
-    static int     y;
-    static int     shift;
+    VdpLineState* st = &vdp->render.line0Mix;
+    Pixel* linePtr0m   = st->linePtr;
+    int    patternBase = st->patternBase;
+    int    pattern     = st->pattern;
+    int    x           = st->x;
+    int    y           = st->y;
+    int    shift       = st->shift;
 
-    static int     hScroll;
+    int    hScroll     = st->hScroll;
 
     int    rightBorder;
 
@@ -475,7 +514,7 @@ static void RefreshLine0Mix(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr0m == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -537,6 +576,33 @@ static void RefreshLine0Mix(VDP* vdp, int Y, int X, int X2)
     if (rightBorder) {
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, -vdp->hAdjustSc0);
     }
+done:
+    st->linePtr     = linePtr0m;
+    st->patternBase = patternBase;
+    st->pattern     = pattern;
+    st->x           = x;
+    st->y           = y;
+    st->shift       = shift;
+    st->hScroll     = hScroll;
+}
+
+/* In the R#12 phase the blink colours bypass the backdrop: colour 0 is
+** drawn opaque, and a foreground of 0 takes the blink background colour. */
+static void tx80BlinkColors(VDP* vdp, Pixel* color)
+{
+    int bg = vdp->XBGColor;
+    int fg = vdp->XFGColor;
+
+    if (vdp->blinkFlag) {
+        color[0] = vdp->palette[bg];
+        color[1] = vdp->palette[fg];
+        return;
+    }
+    if (fg == 0) {
+        fg = bg;
+    }
+    color[0] = bg ? vdp->palette[bg] : vdp->palette0;
+    color[1] = fg ? vdp->palette[fg] : vdp->palette0;
 }
 
 #ifdef MAX_VIDEO_WIDTH_320
@@ -612,16 +678,15 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
                 for (j = 0; j < 8; j++) {
                     if (shift <= 2) { 
                         int charIdx = 80 * (y / 8) + x;
-                        UInt8*  charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 12) | charIdx));
-                        pattern = vdp->vram[patternBase | ((int)*charTable * 8)];
+                        UInt8*  charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 12) | charIdx));
+                        pattern = vdp->vramDisp[patternBase | ((int)*charTable * 8)];
                         shift = 8; 
 
                         if ((x & 0x07) == 0) {
-                            colPattern = vdp->vram[vdp->colTabBase & ((-1 << 9) | (charIdx / 8))];
+                            colPattern = vdp->vramDisp[vdp->colTabBase & ((-1 << 9) | (charIdx / 8))];
                         }
                         if (colPattern & 0x80) {
-                            color[0] = vdp->palette[vdp->XBGColor];
-                            color[1] = vdp->palette[vdp->XFGColor];
+                            tx80BlinkColors(vdp, color);
                         }
                         else {
                             color[0] = vdp->palette[vdp->BGColor];
@@ -648,17 +713,18 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
 
 static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  sprLine;
-    static int     patternBase;
-    static UInt8   colPattern;
-    static int     pattern;
-    static int     x;
-    static int     y;
-    static int     shift;
-    static Pixel color[2];
+    VdpLineState* st = &vdp->render.tx80;
+    Pixel* linePtr0w   = st->linePtr;
+    int    patternBase = st->patternBase;
+    UInt8  colPattern  = st->colPattern;
+    int    pattern     = st->pattern;
+    int    x           = st->x;
+    int    y           = st->y;
+    int    shift       = st->shift;
+    Pixel* color       = st->color;
     int    rightBorder;
 
-    static int     hScroll;
+    int    hScroll     = st->hScroll;
 
     if (X == -1) {
         int i;
@@ -678,7 +744,7 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr0w == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -730,16 +796,15 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
                 for (j = 0; j < 8; j++) {
                     if (shift <= 2) { 
                         int charIdx = 80 * (y / 8) + x;
-                        UInt8*  charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 12) | charIdx));
-                        pattern = vdp->vram[patternBase | ((int)*charTable * 8)];
+                        UInt8*  charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 12) | charIdx));
+                        pattern = vdp->vramDisp[patternBase | ((int)*charTable * 8)];
                         shift = 8; 
 
                         if ((x & 0x07) == 0) {
-                            colPattern = vdp->vram[vdp->colTabBase & ((-1 << 9) | (charIdx / 8))];
+                            colPattern = vdp->vramDisp[vdp->colTabBase & ((-1 << 9) | (charIdx / 8))];
                         }
                         if (colPattern & 0x80) {
-                            color[0] = vdp->palette[vdp->XBGColor];
-                            color[1] = vdp->palette[vdp->XFGColor];
+                            tx80BlinkColors(vdp, color);
                         }
                         else {
                             color[0] = vdp->palette[vdp->BGColor];
@@ -752,7 +817,7 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
 
                     linePtr0w[0] = color[(pattern >> --shift) & 1];
                     linePtr0w[1] = color[(pattern >> --shift) & 1];
-                    linePtr0w += 2; 
+                    linePtr0w += 2;
                 }
                 X++;
             }
@@ -761,6 +826,15 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
     if (rightBorder) {
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 1, -vdp->hAdjustSc0);
     }
+done:
+    st->linePtr     = linePtr0w;
+    st->patternBase = patternBase;
+    st->colPattern  = colPattern;
+    st->pattern     = pattern;
+    st->x           = x;
+    st->y           = y;
+    st->shift       = shift;
+    st->hScroll     = hScroll;
 }
 
 #endif
@@ -768,14 +842,16 @@ static void RefreshLineTx80(VDP* vdp, int Y, int X, int X2)
 
 static void RefreshLine1(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  sprLine;
-    static UInt8*  charTable;
-    static int     patternBase;
-    static int     hScroll;
-    static int     hScroll512;
-    static int*    jump;
-    static int     page;
-    static int     scroll;
+    VdpLineState* st = &vdp->render.line1;
+    Pixel* linePtr1    = st->linePtr;
+    UInt8* sprLine     = st->sprLine;
+    UInt8* charTable   = st->charTable;
+    int    patternBase = st->patternBase;
+    int    hScroll     = st->hScroll;
+    int    hScroll512  = st->hScroll512;
+    int*   jump        = st->jump;
+    int    page        = st->page;
+    int    scroll      = st->scroll;
     UInt8  charPattern;
     UInt8  colPattern;
     UInt8  col;
@@ -795,7 +871,7 @@ static void RefreshLine1(VDP* vdp, int Y, int X, int X2)
         scroll     = hScroll >> 3;
 
         y = Y - vdp->firstLine + vdpVScroll(vdp);
-        charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
+        charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
         patternBase = vdp->chrGenBase & ((-1 << 11) | (y & 7));
 
         if (hScroll512) {
@@ -833,19 +909,19 @@ static void RefreshLine1(VDP* vdp, int Y, int X, int X2)
         }
         else {
             if (vdpIsEdgeMasked(vdp->vdpRegs)) {
-                colPattern = vdp->vram[vdp->colTabBase & ((*charTable / 8) | (-1 << 6))];
+                colPattern = vdp->vramDisp[vdp->colTabBase & ((*charTable / 8) | (-1 << 6))];
                 color[0] = vdp->palette[colPattern & 0x0f];
                 color[1] = vdp->palette[colPattern >> 4];
-                charPattern = vdp->vram[patternBase | ((int)*charTable * 8)];
+                charPattern = vdp->vramDisp[patternBase | ((int)*charTable * 8)];
 
                 switch (hScroll & 7) {
-                case 1: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 6) & 1]; 
-                case 2: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 5) & 1]; 
-                case 3: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 4) & 1]; 
-                case 4: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 3) & 1]; 
-                case 5: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 2) & 1]; 
-                case 6: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 1) & 1]; 
-                case 7: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col] : color[(charPattern >> 0) & 1]; charTable++; UPDATE_TABLE_4();
+                case 1: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1]; 
+                case 2: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 5) & 1]; 
+                case 3: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 4) & 1]; 
+                case 4: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 3) & 1]; 
+                case 5: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 2) & 1]; 
+                case 6: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 1) & 1]; 
+                case 7: col = *sprLine++; *linePtr1++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 0) & 1]; charTable++; UPDATE_TABLE_4();
                 }
             }
             else {
@@ -865,7 +941,7 @@ static void RefreshLine1(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr1 == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -890,19 +966,19 @@ static void RefreshLine1(VDP* vdp, int Y, int X, int X2)
     }
     else {
         while (X < X2) {
-            colPattern = vdp->vram[vdp->colTabBase & ((*charTable / 8) | (-1 << 6))];
+            colPattern = vdp->vramDisp[vdp->colTabBase & ((*charTable / 8) | (-1 << 6))];
             color[0] = vdp->palette[colPattern & 0x0f];
             color[1] = vdp->palette[colPattern >> 4];
-            charPattern = vdp->vram[patternBase | ((int)*charTable * 8)];
+            charPattern = vdp->vramDisp[patternBase | ((int)*charTable * 8)];
 
-            col = sprLine[0]; linePtr1[0] = col ? vdp->palette[col] : color[(charPattern >> 7) & 1]; 
-            col = sprLine[1]; linePtr1[1] = col ? vdp->palette[col] : color[(charPattern >> 6) & 1];
-            col = sprLine[2]; linePtr1[2] = col ? vdp->palette[col] : color[(charPattern >> 5) & 1]; 
-            col = sprLine[3]; linePtr1[3] = col ? vdp->palette[col] : color[(charPattern >> 4) & 1];
-            col = sprLine[4]; linePtr1[4] = col ? vdp->palette[col] : color[(charPattern >> 3) & 1]; 
-            col = sprLine[5]; linePtr1[5] = col ? vdp->palette[col] : color[(charPattern >> 2) & 1];
-            col = sprLine[6]; linePtr1[6] = col ? vdp->palette[col] : color[(charPattern >> 1) & 1]; 
-            col = sprLine[7]; linePtr1[7] = col ? vdp->palette[col] : color[(charPattern >> 0) & 1];
+            col = sprLine[0]; linePtr1[0] = col ? vdp->palette[col >> 1] : color[(charPattern >> 7) & 1]; 
+            col = sprLine[1]; linePtr1[1] = col ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1];
+            col = sprLine[2]; linePtr1[2] = col ? vdp->palette[col >> 1] : color[(charPattern >> 5) & 1]; 
+            col = sprLine[3]; linePtr1[3] = col ? vdp->palette[col >> 1] : color[(charPattern >> 4) & 1];
+            col = sprLine[4]; linePtr1[4] = col ? vdp->palette[col >> 1] : color[(charPattern >> 3) & 1]; 
+            col = sprLine[5]; linePtr1[5] = col ? vdp->palette[col >> 1] : color[(charPattern >> 2) & 1];
+            col = sprLine[6]; linePtr1[6] = col ? vdp->palette[col >> 1] : color[(charPattern >> 1) & 1]; 
+            col = sprLine[7]; linePtr1[7] = col ? vdp->palette[col >> 1] : color[(charPattern >> 0) & 1];
             sprLine += 8;
             charTable++; 
             linePtr1 += 8; 
@@ -913,19 +989,31 @@ static void RefreshLine1(VDP* vdp, int Y, int X, int X2)
         spritesLine(vdp, Y);
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
     }
+done:
+    st->linePtr     = linePtr1;
+    st->sprLine     = sprLine;
+    st->charTable   = charTable;
+    st->patternBase = patternBase;
+    st->hScroll     = hScroll;
+    st->hScroll512  = hScroll512;
+    st->jump        = jump;
+    st->page        = page;
+    st->scroll      = scroll;
 }
 
 
 static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  sprLine;
-    static UInt8*  charTable;
-    static int     base;
-    static int     hScroll;
-    static int     hScroll512;
-    static int*    jump;
-    static int     page;
-    static int     scroll;
+    VdpLineState* st = &vdp->render.line2;
+    Pixel* linePtr2    = st->linePtr;
+    UInt8* sprLine     = st->sprLine;
+    UInt8* charTable   = st->charTable;
+    int    base        = st->base;
+    int    hScroll     = st->hScroll;
+    int    hScroll512  = st->hScroll512;
+    int*   jump        = st->jump;
+    int    page        = st->page;
+    int    scroll      = st->scroll;
     UInt8  charPattern;
     UInt8  colPattern;
     UInt8  col;
@@ -941,7 +1029,7 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
         sprLine = getSpritesLine(vdp, Y);
 
         if (linePtr2 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll    = vdpHScroll(vdp);
@@ -952,7 +1040,7 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
 
         y = Y - vdp->firstLine + vdpVScroll(vdp);
 
-        charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
+        charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
         base        = (-1 << 13) | ((y & 0xc0) << 5) | (y & 7);
 
         if (hScroll512) {
@@ -978,10 +1066,10 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
         }
 
         index       = base | ((int)*charTable * 8);
-        colPattern = vdp->vram[vdp->colTabBase & index];
+        colPattern = vdp->vramDisp[vdp->colTabBase & index];
         color[0]   = vdp->palette[colPattern & 0x0f];
         color[1]   = vdp->palette[colPattern >> 4];
-        charPattern = vdp->vram[vdp->chrGenBase & index];
+        charPattern = vdp->vramDisp[vdp->chrGenBase & index];
 
         if (!vdp->screenOn || !vdp->drawArea) {
             Pixel bgColor = vdp->palette[vdp->BGColor];
@@ -999,13 +1087,13 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
         else {
             if (vdpIsEdgeMasked(vdp->vdpRegs)) {
                 switch (hScroll & 7) {
-                case 1: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 6) & 1]; 
-                case 2: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 5) & 1]; 
-                case 3: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 4) & 1]; 
-                case 4: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 3) & 1]; 
-                case 5: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 2) & 1]; 
-                case 6: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 1) & 1]; 
-                case 7: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col] : color[(charPattern >> 0) & 1]; charTable++; UPDATE_TABLE_4();
+                case 1: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1]; 
+                case 2: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 5) & 1]; 
+                case 3: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 4) & 1]; 
+                case 4: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 3) & 1]; 
+                case 5: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 2) & 1]; 
+                case 6: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 1) & 1]; 
+                case 7: col = *sprLine++; *linePtr2++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 0) & 1]; charTable++; UPDATE_TABLE_4();
                 }
             }
             else {
@@ -1025,7 +1113,7 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr2 == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -1051,19 +1139,19 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
     else {
         while (X < X2) {
             index       = base | ((int)*charTable * 8);
-            colPattern = vdp->vram[vdp->colTabBase & index];
+            colPattern = vdp->vramDisp[vdp->colTabBase & index];
             color[0]   = vdp->palette[colPattern & 0x0f];
             color[1]   = vdp->palette[colPattern >> 4];
-            charPattern = vdp->vram[vdp->chrGenBase & index];
+            charPattern = vdp->vramDisp[vdp->chrGenBase & index];
 
-            linePtr2[0] = (col = sprLine[0]) ? vdp->palette[col] : color[(charPattern >> 7) & 1]; 
-            linePtr2[1] = (col = sprLine[1]) ? vdp->palette[col] : color[(charPattern >> 6) & 1];
-            linePtr2[2] = (col = sprLine[2]) ? vdp->palette[col] : color[(charPattern >> 5) & 1];
-            linePtr2[3] = (col = sprLine[3]) ? vdp->palette[col] : color[(charPattern >> 4) & 1];
-            linePtr2[4] = (col = sprLine[4]) ? vdp->palette[col] : color[(charPattern >> 3) & 1];
-            linePtr2[5] = (col = sprLine[5]) ? vdp->palette[col] : color[(charPattern >> 2) & 1];
-            linePtr2[6] = (col = sprLine[6]) ? vdp->palette[col] : color[(charPattern >> 1) & 1];
-            linePtr2[7] = (col = sprLine[7]) ? vdp->palette[col] : color[(charPattern >> 0) & 1];
+            linePtr2[0] = (col = sprLine[0]) ? vdp->palette[col >> 1] : color[(charPattern >> 7) & 1]; 
+            linePtr2[1] = (col = sprLine[1]) ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1];
+            linePtr2[2] = (col = sprLine[2]) ? vdp->palette[col >> 1] : color[(charPattern >> 5) & 1];
+            linePtr2[3] = (col = sprLine[3]) ? vdp->palette[col >> 1] : color[(charPattern >> 4) & 1];
+            linePtr2[4] = (col = sprLine[4]) ? vdp->palette[col >> 1] : color[(charPattern >> 3) & 1];
+            linePtr2[5] = (col = sprLine[5]) ? vdp->palette[col >> 1] : color[(charPattern >> 2) & 1];
+            linePtr2[6] = (col = sprLine[6]) ? vdp->palette[col >> 1] : color[(charPattern >> 1) & 1];
+            linePtr2[7] = (col = sprLine[7]) ? vdp->palette[col >> 1] : color[(charPattern >> 0) & 1];
             sprLine += 8;
             charTable++;
             UPDATE_TABLE_4();
@@ -1075,11 +1163,30 @@ static void RefreshLine2(VDP* vdp, int Y, int X, int X2)
         spritesLine(vdp, Y);
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
     }
+done:
+    st->linePtr    = linePtr2;
+    st->sprLine    = sprLine;
+    st->charTable  = charTable;
+    st->base       = base;
+    st->hScroll    = hScroll;
+    st->hScroll512 = hScroll512;
+    st->jump       = jump;
+    st->page       = page;
+    st->scroll     = scroll;
+}
+
+/* palette[0] is the backdrop in Multicolor, but a sprite of colour 0
+** (drawn only with TP set, col == 1) keeps the true colour 0. */
+static Pixel multiSpriteColor(VDP* vdp, UInt8 col)
+{
+    return col == 1 ? vdp->palette0 : vdp->palette[col >> 1];
 }
 
 static void RefreshLine3(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  sprLine;
+    VdpLineState* st = &vdp->render.line3;
+    Pixel* linePtr3 = st->linePtr;
+    UInt8* sprLine  = st->sprLine;
     int    rightBorder;
 
     if (X == -1) {
@@ -1089,7 +1196,7 @@ static void RefreshLine3(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr3 == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -1115,23 +1222,23 @@ static void RefreshLine3(VDP* vdp, int Y, int X, int X2)
     }
     else {
         int    y = Y - vdp->firstLine + vdpVScroll(vdp);
-        UInt8* charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + X;
+        UInt8* charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + X;
         int    patternBase = vdp->chrGenBase & ((-1 << 11) | ((y >> 2) & 7));
 
         while (X < X2) {
-            UInt8  colPattern = vdp->vram[patternBase | ((int)*charTable * 8)];
+            UInt8  colPattern = vdp->vramDisp[patternBase | ((int)*charTable * 8)];
             Pixel fc = vdp->palette[colPattern >> 4];
             Pixel bc = vdp->palette[colPattern & 0x0f];
             UInt8 col;
 
-            col = sprLine[0]; linePtr3[0] = col ? vdp->palette[col] : fc; 
-            col = sprLine[1]; linePtr3[1] = col ? vdp->palette[col] : fc;
-            col = sprLine[2]; linePtr3[2] = col ? vdp->palette[col] : fc; 
-            col = sprLine[3]; linePtr3[3] = col ? vdp->palette[col] : fc;
-            col = sprLine[4]; linePtr3[4] = col ? vdp->palette[col] : bc; 
-            col = sprLine[5]; linePtr3[5] = col ? vdp->palette[col] : bc;
-            col = sprLine[6]; linePtr3[6] = col ? vdp->palette[col] : bc; 
-            col = sprLine[7]; linePtr3[7] = col ? vdp->palette[col] : bc;
+            col = sprLine[0]; linePtr3[0] = col ? multiSpriteColor(vdp, col) : fc;
+            col = sprLine[1]; linePtr3[1] = col ? multiSpriteColor(vdp, col) : fc;
+            col = sprLine[2]; linePtr3[2] = col ? multiSpriteColor(vdp, col) : fc;
+            col = sprLine[3]; linePtr3[3] = col ? multiSpriteColor(vdp, col) : fc;
+            col = sprLine[4]; linePtr3[4] = col ? multiSpriteColor(vdp, col) : bc;
+            col = sprLine[5]; linePtr3[5] = col ? multiSpriteColor(vdp, col) : bc;
+            col = sprLine[6]; linePtr3[6] = col ? multiSpriteColor(vdp, col) : bc;
+            col = sprLine[7]; linePtr3[7] = col ? multiSpriteColor(vdp, col) : bc;
             sprLine += 8;
             charTable++; 
             linePtr3 += 8; 
@@ -1142,20 +1249,25 @@ static void RefreshLine3(VDP* vdp, int Y, int X, int X2)
         spritesLine(vdp, Y);
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
     }
+done:
+    st->linePtr = linePtr3;
+    st->sprLine = sprLine;
 }
 
 #if 1
 
 static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  sprLine;
-    static UInt8*  charTable;
-    static int     base;
-    static int     hScroll;
-    static int     hScroll512;
-    static int*    jump;
-    static int     page;
-    static int     scroll;
+    VdpLineState* st = &vdp->render.line4;
+    Pixel* linePtr4    = st->linePtr;
+    UInt8* sprLine     = st->sprLine;
+    UInt8* charTable   = st->charTable;
+    int    base        = st->base;
+    int    hScroll     = st->hScroll;
+    int    hScroll512  = st->hScroll512;
+    int*   jump        = st->jump;
+    int    page        = st->page;
+    int    scroll      = st->scroll;
     UInt8  charPattern;
     UInt8  colPattern;
     UInt8  col;
@@ -1171,7 +1283,7 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
         sprLine = getSpritesLine(vdp, Y);
 
         if (linePtr4 == NULL) {
-            return;
+            goto done;
         }
 
         //hScroll    =  ((((int)(vdp->vdpRegs[26] & 0x3F & ~(~vdpHScroll512(vdp) << 5))) << 3) - (int)(vdp->vdpRegs[27] & 0x07) & 0xffffffff);
@@ -1182,7 +1294,7 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
         scroll     = hScroll >> 3;
 
         y = Y - vdp->firstLine + vdpVScroll(vdp);
-        charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
+        charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
         base        = (-1 << 13) | ((y & 0xc0) << 5) | (y & 7);
 
         if (hScroll512) {
@@ -1205,13 +1317,14 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
             X++;
             sprLine += sprLine != NULL ? 8 : 0;
             linePtr4 += 8;
+            vdp->render.sprFirstDot = 8;
         }
 
         index       = base | ((int)*charTable * 8);
-        colPattern = vdp->vram[vdp->colTabBase & index];
+        colPattern = vdp->vramDisp[vdp->colTabBase & index];
         color[0]   = vdp->palette[colPattern & 0x0f];
         color[1]   = vdp->palette[colPattern >> 4];
-        charPattern = vdp->vram[vdp->chrGenBase & index];
+        charPattern = vdp->vramDisp[vdp->chrGenBase & index];
 
         if (!vdp->screenOn || !vdp->drawArea) {
             Pixel bgColor = vdp->palette[vdp->BGColor];
@@ -1227,6 +1340,7 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
             }
         }
         else {
+            vdp->render.sprEndDot = 256;
             switch (hScroll & 7) {
             case 1: col = *sprLine++; *linePtr4++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1]; 
             case 2: col = *sprLine++; *linePtr4++ = col ? vdp->palette[col >> 1] : color[(charPattern >> 5) & 1]; 
@@ -1240,7 +1354,7 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr4 == NULL) {
-        return;
+        goto done;
     }
 
     rightBorder = X2 == 33;
@@ -1266,10 +1380,10 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
     else {
         while (X < X2) {
             index       = base | ((int)*charTable * 8);
-            colPattern = vdp->vram[vdp->colTabBase & index];
+            colPattern = vdp->vramDisp[vdp->colTabBase & index];
             color[0]   = vdp->palette[colPattern & 0x0f];
             color[1]   = vdp->palette[colPattern >> 4];
-            charPattern = vdp->vram[vdp->chrGenBase & index];
+            charPattern = vdp->vramDisp[vdp->chrGenBase & index];
 
             linePtr4[0] = (col = sprLine[0]) ? vdp->palette[col >> 1] : color[(charPattern >> 7) & 1]; 
             linePtr4[1] = (col = sprLine[1]) ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1];
@@ -1290,6 +1404,16 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
         colorSpritesLine(vdp, Y, 0);
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
     }
+done:
+    st->linePtr    = linePtr4;
+    st->sprLine    = sprLine;
+    st->charTable  = charTable;
+    st->base       = base;
+    st->hScroll    = hScroll;
+    st->hScroll512 = hScroll512;
+    st->jump       = jump;
+    st->page       = page;
+    st->scroll     = scroll;
 }
 
 
@@ -1331,7 +1455,7 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
         scroll     = hScroll >> 3;
 
         y = Y - vdp->firstLine + vdpVScroll(vdp);
-        charTable   = vdp->vram + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
+        charTable   = vdp->vramDisp + (vdp->chrTabBase & ((-1 << 10) | (32 * (y / 8)))) + scroll;
         base        = (-1 << 13) | ((y & 0xc0) << 5) | (y & 7);
 
         if (hScroll512) {
@@ -1340,10 +1464,10 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
         }
 
         index       = base | ((int)*charTable * 8);
-        colPattern = vdp->vram[vdp->colTabBase & index];
+        colPattern = vdp->vramDisp[vdp->colTabBase & index];
         color[0]   = vdp->palette[colPattern & 0x0f];
         color[1]   = vdp->palette[colPattern >> 4];
-        charPattern = vdp->vram[vdp->chrGenBase & index];
+        charPattern = vdp->vramDisp[vdp->chrGenBase & index];
     }
 
     if (linePtr4 == NULL || X2 <= 0) {
@@ -1433,10 +1557,10 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
 
         while (X < X2) {
             index       = base | ((int)*charTable * 8);
-            colPattern = vdp->vram[vdp->colTabBase & index];
+            colPattern = vdp->vramDisp[vdp->colTabBase & index];
             color[0]   = vdp->palette[colPattern & 0x0f];
             color[1]   = vdp->palette[colPattern >> 4];
-            charPattern = vdp->vram[vdp->chrGenBase & index];
+            charPattern = vdp->vramDisp[vdp->chrGenBase & index];
 
             linePtr4[0] = (col = sprLine[0]) ? vdp->palette[col >> 1] : color[(charPattern >> 7) & 1]; 
             linePtr4[1] = (col = sprLine[1]) ? vdp->palette[col >> 1] : color[(charPattern >> 6) & 1];
@@ -1463,15 +1587,17 @@ static void RefreshLine4(VDP* vdp, int Y, int X, int X2)
 
 static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  charTable;
-    static UInt8*  sprLine;
-    static int     hScroll512;
-    static int*    jump;
-    static int     page;
-    static int     scroll;
-    static int     hScroll;
-    static int     vscroll;
-    static int     chrTabO;
+    VdpLineState* st = &vdp->render.line5;
+    Pixel* linePtr5   = st->linePtr;
+    UInt8* charTable  = st->charTable;
+    UInt8* sprLine    = st->sprLine;
+    int    hScroll512 = st->hScroll512;
+    int*   jump       = st->jump;
+    int    page       = st->page;
+    int    scroll     = st->scroll;
+    int    hScroll    = st->hScroll;
+    int    vscroll    = st->vscroll;
+    int    chrTabO    = st->chrTabO;
     int col;
     int rightBorder;
 
@@ -1481,7 +1607,7 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
         sprLine   = getSpritesLine(vdp, Y);
 
         if (linePtr5 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll512 = vdpHScroll512(vdp);
@@ -1492,7 +1618,7 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
         chrTabO    = vdp->chrTabBase;
         scroll     = hScroll / 2;
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll;
 
         if (hScroll512) {
             if (scroll & 0x80) charTable += jump[page ^= 1];
@@ -1501,11 +1627,11 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr5 == NULL || X2 <= 0) {
-        return;
+        goto done;
     }
 
 #define BRK_5 24
-    if (X < BRK_5 && X2 >= BRK_5) colorSpritesLine(vdp, Y, 0);
+    if (!vdp->reScroll && X < BRK_5 && X2 >= BRK_5) colorSpritesLine(vdp, Y, 0);
 
     rightBorder = X2 == 33;
     if (rightBorder) {
@@ -1528,16 +1654,19 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
         }
     }
     else {
+        if (X == 0) {
+            vdp->render.sprEndDot = 256;
+        }
         // Update vscroll if needed
         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
             jump       = jumpTable + hScroll512 * 2;
             page       = (vdp->chrTabBase / 0x8000) & 1;
             hScroll    = vdpHScroll(vdp) + X * 8;
-            scroll     = hScroll / 2;
+            scroll     = vdpScrollInLine(vdp, hScroll / 2, hScroll512 ? 0xff : 0x7f);
             vscroll    = vdpVScroll(vdp);
             chrTabO    = vdp->chrTabBase;
 
-            charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll;
+            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll;
 
             if (hScroll512) {
                 if (scroll & 0x80) charTable += jump[page ^= 1];
@@ -1561,6 +1690,7 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
             linePtr5 += 8;
             charTable += 4;
             X++;
+            vdp->render.sprFirstDot = 8;
         }
 
         if (X == 0 && vdp->screenOn && vdp->drawArea) {
@@ -1568,6 +1698,8 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
             int i = hScroll & 7;
             int j;
 
+            /* The inserted dots show the backdrop, even under sprites. */
+            vdp->render.sprFirstDot = i;
             for (j = 0; j < i; j++) {
                 linePtr5[0] = bgColor;
                 if ((hScroll ^ j) & 1) {
@@ -1623,6 +1755,17 @@ static void RefreshLine5(VDP* vdp, int Y, int X, int X2)
 //        colorSpritesLine(vdp, Y, 0);
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
     }
+done:
+    st->linePtr    = linePtr5;
+    st->charTable  = charTable;
+    st->sprLine    = sprLine;
+    st->hScroll512 = hScroll512;
+    st->jump       = jump;
+    st->page       = page;
+    st->scroll     = scroll;
+    st->hScroll    = hScroll;
+    st->vscroll    = vscroll;
+    st->chrTabO    = chrTabO;
 }
 
 #ifdef MAX_VIDEO_WIDTH_320
@@ -1653,7 +1796,7 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
         jump       = jumpTable + hScroll512 * 2;
         page    = (vdp->chrTabBase / 0x8000) & 1;
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2;
 
         if (hScroll512) {
             if (scroll & 0x100) charTable += jump[page ^= 1];
@@ -1782,6 +1925,8 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
     static int     scroll;
     static int     vscroll;
     static int     chrTabO;
+    static int     pairStep;
+    static int     ofs[9];
     int col;
     int rightBorder;
 
@@ -1789,7 +1934,7 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         X++;
         linePtr7 = RefreshBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
         sprLine = getSpritesLine(vdp, Y);
-    
+
         if (linePtr7 == NULL) {
             return;
         }
@@ -1800,13 +1945,14 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         scroll     = vdpHScroll(vdp);
         vscroll    = vdpVScroll(vdp);
         chrTabO    = vdp->chrTabBase;
+        pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
 
         if (hScroll512) {
-            if (scroll & 0x100) charTable += jump[page ^= 1];
-            if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+            if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+            if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
         }
 
         if (vdpIsEdgeMasked(vdp->vdpRegs)) {
@@ -1822,9 +1968,9 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
             UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7();
             UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7();
             sprLine   += sprLine != NULL ? 8 : 0;
-            linePtr7 += 8; 
-            charTable += 4;
-            X++; 
+            linePtr7 += 8;
+            charTable += ofs[8];
+            X++;
         }
     }
 
@@ -1855,93 +2001,95 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
     else {
         // Update vscroll if needed
         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
-            scroll  = vdpHScroll(vdp) + X * 8;
+            scroll  = vdpScrollInLine(vdp, vdpHScroll(vdp) + X * 8, hScroll512 ? 0x1ff : 0xff);
             page = (vdp->chrTabBase / 0x8000) & 1;
             jump    = jumpTable + hScroll512 * 2;
             vscroll = vdpVScroll(vdp);
             chrTabO  = vdp->chrTabBase;
 
-            charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+            pairStep = vdpBitmapBytes(vdp, ofs);
+
+            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
             if (hScroll512) {
-                if (scroll & 0x100) charTable += jump[page ^= 1];
-                if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+                if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+                if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
             }
         }
 
         while (X < X2) {
             if (scroll & 1) {
-                (col = sprLine[0]) ? linePtr7[0] = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128], 
+                (col = sprLine[0]) ? linePtr7[0] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[1]],
                 linePtr7[0]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
                 (col = sprLine[1]) ? linePtr7[1]  = vdp->palette[col >> 1] :
-                (col = charTable[1],  
-                linePtr7[1]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = charTable[ofs[2]],
+                linePtr7[1]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[2]) ? linePtr7[2]  = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128|1],
+                (col = sprLine[2]) ? linePtr7[2]  = vdp->palette[col >> 1] :
+                (col = charTable[ofs[3]],
                 linePtr7[2]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[3]) ? linePtr7[3]  = vdp->palette[col >> 1] : 
-                (col = charTable[2],   
-                linePtr7[3]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = sprLine[3]) ? linePtr7[3]  = vdp->palette[col >> 1] :
+                (col = charTable[ofs[4]],
+                linePtr7[3]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
                 (col = sprLine[4]) ? linePtr7[4]  = vdp->palette[col >> 1] :
-                (col = charTable[vdp->vram128|2], 
+                (col = charTable[ofs[5]],
                 linePtr7[4]  = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[5]) ? linePtr7[5]  = vdp->palette[col >> 1] : 
-                (col = charTable[3],      
-                linePtr7[5] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = sprLine[5]) ? linePtr7[5]  = vdp->palette[col >> 1] :
+                (col = charTable[ofs[6]],
+                linePtr7[5] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[6]) ? linePtr7[6] = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128|3], 
+                (col = sprLine[6]) ? linePtr7[6] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[7]],
                 linePtr7[6] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[7]) ? linePtr7[7] = vdp->palette[col >> 1] : 
-                (col = charTable[4],  
-                linePtr7[7] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = sprLine[7]) ? linePtr7[7] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[8]],
+                linePtr7[7] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
             }
             else {
-                (col = sprLine[0]) ? linePtr7[0] = vdp->palette[col >> 1] : 
-                (col = charTable[0],      
+                (col = sprLine[0]) ? linePtr7[0] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[0]],
                 linePtr7[0] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[1]) ? linePtr7[1] = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128], 
+                (col = sprLine[1]) ? linePtr7[1] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[1]],
                 linePtr7[1] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
                 (col = sprLine[2]) ? linePtr7[2] = vdp->palette[col >> 1] :
-                (col = charTable[1],    
+                (col = charTable[ofs[2]],
                 linePtr7[2] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
                 (col = sprLine[3]) ? linePtr7[3] = vdp->palette[col >> 1] :
-                (col = charTable[vdp->vram128|1],
+                (col = charTable[ofs[3]],
                 linePtr7[3] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[4]) ? linePtr7[4] = vdp->palette[col >> 1] : 
-                (col = charTable[2],      
-                linePtr7[4] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = sprLine[4]) ? linePtr7[4] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[4]],
+                linePtr7[4] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
                 (col = sprLine[5]) ? linePtr7[5] = vdp->palette[col >> 1] :
-                (col = charTable[vdp->vram128|2], 
-                linePtr7[5] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = charTable[ofs[5]],
+                linePtr7[5] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[6]) ? linePtr7[6] = vdp->palette[col >> 1] : 
-                (col = charTable[3],   
-                linePtr7[6] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = sprLine[6]) ? linePtr7[6] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[6]],
+                linePtr7[6] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
-                (col = sprLine[7]) ? linePtr7[7] = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128|3], 
-                linePtr7[7] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf])); 
+                (col = sprLine[7]) ? linePtr7[7] = vdp->palette[col >> 1] :
+                (col = charTable[ofs[7]],
+                linePtr7[7] = MIX_COLOR(vdp->palette[col >> 4], vdp->palette[col & 0xf]));
                 UPDATE_TABLE_7();
             }
-            sprLine += 8; 
+            sprLine += 8;
 
-            linePtr7 += 8; 
-            charTable += 4;
+            linePtr7 += 8;
+            charTable += ofs[8];
             X++;
         }
     }    
@@ -1955,12 +2103,14 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
 
 static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
 {
-    static int*    jump;
-    static int     hScroll512;
-    static int     scroll;
-    static int     page;
-    static UInt8*  charTable;
-    static UInt8*  sprLine;
+    VdpLineState* st = &vdp->render.line6;
+    Pixel* linePtr6   = st->linePtr;
+    int*   jump       = st->jump;
+    int    hScroll512 = st->hScroll512;
+    int    scroll     = st->scroll;
+    int    page       = st->page;
+    UInt8* charTable  = st->charTable;
+    UInt8* sprLine    = st->sprLine;
     int col;
     int rightBorder;
 
@@ -1970,7 +2120,7 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
         sprLine   = getSpritesLine(vdp, Y);
 
         if (linePtr6 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll512 = vdpHScroll512(vdp);
@@ -1978,7 +2128,7 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
         jump       = jumpTable + hScroll512 * 2;
         page    = (vdp->chrTabBase / 0x8000) & 1;
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2;
 
         if (hScroll512) {
             if (scroll & 0x100) charTable += jump[page ^= 1];
@@ -1987,11 +2137,11 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
     }
 
     if (linePtr6 == NULL || X2 <= 0) {
-        return;
+        goto done;
     }
 
 #define BRK_6 24
-    if (X < BRK_6 && X2 >= BRK_6) colorSpritesLine(vdp, Y, 1);
+    if (!vdp->reScroll && X < BRK_6 && X2 >= BRK_6) colorSpritesLine(vdp, Y, 1);
 
     rightBorder = X2 == 33;
     if (rightBorder) {
@@ -2023,6 +2173,9 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
         }
     }
     else {
+        if (X == 0) {
+            vdp->render.sprEndDot = 256;
+        }
         if (X == 0 && vdpIsEdgeMasked(vdp->vdpRegs)) {
             Pixel bgColor = vdp->palette[vdp->BGColor & 0x03];
             linePtr6[0]  = linePtr6[1]  = bgColor; 
@@ -2039,6 +2192,7 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
             linePtr6 += 16; 
             charTable += 4;
             X++;
+            vdp->render.sprFirstDot = 8;
         }
 
         linePtr6[ 0] = vdp->palette[(col = sprLine[0] >> 3) ? (col >> 1) & 3 : (charTable[0] >> 2) & 3];
@@ -2091,18 +2245,30 @@ static void RefreshLine6(VDP* vdp, int Y, int X, int X2)
 //        colorSpritesLine(vdp, Y, 1);
         RefreshRightBorder6(vdp, Y, vdp->palette[(vdp->BGColor >> 2) & 0x03], vdp->palette[vdp->BGColor & 0x03]);
     }
+done:
+    st->linePtr    = linePtr6;
+    st->jump       = jump;
+    st->hScroll512 = hScroll512;
+    st->scroll     = scroll;
+    st->page       = page;
+    st->charTable  = charTable;
+    st->sprLine    = sprLine;
 }
 
 static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  charTable;
-    static UInt8*  sprLine;
-    static int     hScroll512;
-    static int     page;
-    static int*    jump;
-    static int     scroll;
-    static int     vscroll;
-    static int     chrTabO;
+    VdpLineState* st = &vdp->render.line7;
+    Pixel* linePtr7   = st->linePtr;
+    UInt8* charTable  = st->charTable;
+    UInt8* sprLine    = st->sprLine;
+    int    hScroll512 = st->hScroll512;
+    int    page       = st->page;
+    int*   jump       = st->jump;
+    int    scroll     = st->scroll;
+    int    vscroll    = st->vscroll;
+    int    chrTabO    = st->chrTabO;
+    int    pairStep   = st->pairStep;
+    int*   ofs        = st->ofs;
     int col;
     int rightBorder;
 
@@ -2110,9 +2276,9 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         X++;
         linePtr7 = RefreshBorder(vdp, Y, vdp->palette[vdp->BGColor], 1, 0);
         sprLine = getSpritesLine(vdp, Y);
-    
+
         if (linePtr7 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll512 = vdpHScroll512(vdp);
@@ -2121,22 +2287,23 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         scroll     = vdpHScroll(vdp);
         vscroll    = vdpVScroll(vdp);
         chrTabO    = vdp->chrTabBase;
+        pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
 
         if (hScroll512) {
-            if (scroll & 0x100) charTable += jump[page ^= 1];
-            if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+            if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+            if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
         }
     }
 
     if (linePtr7 == NULL || X2 <= 0) {
-        return;
+        goto done;
     }
 
 #define BRK_7 24
-    if (X < BRK_7 && X2 >= BRK_7) colorSpritesLine(vdp, Y, 0);
+    if (!vdp->reScroll && X < BRK_7 && X2 >= BRK_7) colorSpritesLine(vdp, Y, 0);
 
     rightBorder = X2 == 33;
     if (rightBorder) {
@@ -2167,38 +2334,44 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         }
     }
     else {
+        if (X == 0) {
+            vdp->render.sprEndDot = 256;
+        }
         // Update vscroll if needed
         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
-            scroll  = vdpHScroll(vdp) + X * 8;
+            scroll  = vdpScrollInLine(vdp, vdpHScroll(vdp) + X * 8, hScroll512 ? 0x1ff : 0xff);
             page = (vdp->chrTabBase / 0x8000) & 1;
             jump    = jumpTable + hScroll512 * 2;
             vscroll = vdpVScroll(vdp);
             chrTabO  = vdp->chrTabBase;
 
-            charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+            pairStep = vdpBitmapBytes(vdp, ofs);
+
+            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
             if (hScroll512) {
-                if (scroll & 0x100) charTable += jump[page ^= 1];
-                if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+                if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+                if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
             }
         }
 
         if (X == 0 && vdpIsEdgeMasked(vdp->vdpRegs)) {
             Pixel bgColor = vdp->palette[vdp->BGColor];
-            linePtr7[0]  = linePtr7[1]  = bgColor; 
-            linePtr7[2]  = linePtr7[3]  = bgColor; 
-            linePtr7[4]  = linePtr7[5]  = bgColor; 
-            linePtr7[6]  = linePtr7[7]  = bgColor; 
-            linePtr7[8]  = linePtr7[9]  = bgColor; 
-            linePtr7[10] = linePtr7[11] = bgColor; 
-            linePtr7[12] = linePtr7[13] = bgColor; 
-            linePtr7[14] = linePtr7[15] = bgColor; 
+            linePtr7[0]  = linePtr7[1]  = bgColor;
+            linePtr7[2]  = linePtr7[3]  = bgColor;
+            linePtr7[4]  = linePtr7[5]  = bgColor;
+            linePtr7[6]  = linePtr7[7]  = bgColor;
+            linePtr7[8]  = linePtr7[9]  = bgColor;
+            linePtr7[10] = linePtr7[11] = bgColor;
+            linePtr7[12] = linePtr7[13] = bgColor;
+            linePtr7[14] = linePtr7[15] = bgColor;
             UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7();
             UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7(); UPDATE_TABLE_7();
             sprLine   += sprLine != NULL ? 8 : 0;
             linePtr7 += 16;
-            charTable += 4;
+            charTable += ofs[8];
             X++;
+            vdp->render.sprFirstDot = 8;
         }
 
         if (X == 0 && vdp->screenOn && vdp->drawArea) {
@@ -2207,118 +2380,117 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
             int j;
 
             for (j = 0; j < i; j++) {
-                if ((j ^ i) & 1) charTable++;
+                if ((j ^ i) & 1) charTable += pairStep;
                 (col = sprLine[0]) ? linePtr7[0] = linePtr7[1] = vdp->palette[col >> 1] :
                                      (linePtr7[0] = linePtr7[1] = bgColor);
                 UPDATE_TABLE_7();
                 sprLine++;
                 linePtr7 += 2;
             }
-            
+
             for (;j < 8; j++) {
                 if ((j ^ i) & 1) {
-                    (col = sprLine[0]) ? linePtr7[0]  = linePtr7[1]  = vdp->palette[col >> 1] : 
-                    (col = charTable[vdp->vram128], 
+                    (col = sprLine[0]) ? linePtr7[0]  = linePtr7[1]  = vdp->palette[col >> 1] :
+                    (col = charTable[ofs[1]],
                     linePtr7[0]  = vdp->palette[col >> 4],
                     linePtr7[1]  = vdp->palette[col & 0xf]);
                     UPDATE_TABLE_7();
-                    charTable++;
+                    charTable += pairStep;
                 }
                 else {
-                    (col = sprLine[0]) ? linePtr7[0]  = linePtr7[1]  = vdp->palette[col >> 1] : 
-                    (col = charTable[0],      
+                    (col = sprLine[0]) ? linePtr7[0]  = linePtr7[1]  = vdp->palette[col >> 1] :
+                    (col = charTable[ofs[0]],
                     linePtr7[0]  = vdp->palette[col >> 4],
                     linePtr7[1]  = vdp->palette[col & 0xf]);
                     UPDATE_TABLE_7();
                 }
                 sprLine++;
                 linePtr7 += 2;
-            } 
-//            charTable += 4;
+            }
             X++;
         }
         
         while (X < X2) {
             if (scroll & 1) {
                 (col = sprLine[0]) ? linePtr7[0]  = linePtr7[1]  = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128], 
+                (col = charTable[ofs[1]], 
                 linePtr7[0]  = vdp->palette[col >> 4],
                 linePtr7[1]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[1]) ? linePtr7[2]  = linePtr7[3]  = vdp->palette[col >> 1] :
-                (col = charTable[1],  
+                (col = charTable[ofs[2]],  
                 linePtr7[2]  = vdp->palette[col >> 4],
                 linePtr7[3]  = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
                 (col = sprLine[2]) ? linePtr7[4]  = linePtr7[5]  = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128|1],
+                (col = charTable[ofs[3]],
                 linePtr7[4]  = vdp->palette[col >> 4],
                 linePtr7[5]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[3]) ? linePtr7[6]  = linePtr7[7]  = vdp->palette[col >> 1] : 
-                (col = charTable[2],   
+                (col = charTable[ofs[4]],   
                 linePtr7[6]  = vdp->palette[col >> 4],
                 linePtr7[7]  = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
                 (col = sprLine[4]) ? linePtr7[8]  = linePtr7[9]  = vdp->palette[col >> 1] :
-                (col = charTable[vdp->vram128|2], 
+                (col = charTable[ofs[5]], 
                 linePtr7[8]  = vdp->palette[col >> 4], 
                 linePtr7[9]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[5]) ? linePtr7[10] = linePtr7[11] = vdp->palette[col >> 1] : 
-                (col = charTable[3],      
+                (col = charTable[ofs[6]],      
                 linePtr7[10] = vdp->palette[col >> 4],
                 linePtr7[11] = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
                 (col = sprLine[6]) ? linePtr7[12] = linePtr7[13] = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128|3], 
+                (col = charTable[ofs[7]], 
                 linePtr7[12] = vdp->palette[col >> 4], 
                 linePtr7[13] = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[7]) ? linePtr7[14] = linePtr7[15] = vdp->palette[col >> 1] : 
-                (col = charTable[4],  
+                (col = charTable[ofs[8]],  
                 linePtr7[14] = vdp->palette[col >> 4], 
                 linePtr7[15] = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
             }
             else {
                 (col = sprLine[0]) ? linePtr7[0]  = linePtr7[1]  = vdp->palette[col >> 1] : 
-                (col = charTable[0],      
+                (col = charTable[ofs[0]],      
                 linePtr7[0]  = vdp->palette[col >> 4],
                 linePtr7[1]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[1]) ? linePtr7[2]  = linePtr7[3]  = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128], 
+                (col = charTable[ofs[1]], 
                 linePtr7[2]  = vdp->palette[col >> 4],
                 linePtr7[3]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[2]) ? linePtr7[4]  = linePtr7[5]  = vdp->palette[col >> 1] :
-                (col = charTable[1],    
+                (col = charTable[ofs[2]],    
                 linePtr7[4]  = vdp->palette[col >> 4], 
                 linePtr7[5]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[3]) ? linePtr7[6]  = linePtr7[7]  = vdp->palette[col >> 1] :
-                (col = charTable[vdp->vram128|1],
+                (col = charTable[ofs[3]],
                 linePtr7[6]  = vdp->palette[col >> 4], 
                 linePtr7[7]  = vdp->palette[col & 0xf]);
                 UPDATE_TABLE_7();
                 (col = sprLine[4]) ? linePtr7[8]  = linePtr7[9]  = vdp->palette[col >> 1] : 
-                (col = charTable[2],      
+                (col = charTable[ofs[4]],      
                 linePtr7[8]  = vdp->palette[col >> 4], 
                 linePtr7[9]  = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
                 (col = sprLine[5]) ? linePtr7[10] = linePtr7[11] = vdp->palette[col >> 1] :
-                (col = charTable[vdp->vram128|2], 
+                (col = charTable[ofs[5]], 
                 linePtr7[10] = vdp->palette[col >> 4], 
                 linePtr7[11] = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
                 (col = sprLine[6]) ? linePtr7[12] = linePtr7[13] = vdp->palette[col >> 1] : 
-                (col = charTable[3],   
+                (col = charTable[ofs[6]],   
                 linePtr7[12] = vdp->palette[col >> 4], 
                 linePtr7[13] = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
                 (col = sprLine[7]) ? linePtr7[14] = linePtr7[15] = vdp->palette[col >> 1] : 
-                (col = charTable[vdp->vram128|3], 
+                (col = charTable[ofs[7]], 
                 linePtr7[14] = vdp->palette[col >> 4], 
                 linePtr7[15] = vdp->palette[col & 0xf]); 
                 UPDATE_TABLE_7();
@@ -2326,7 +2498,7 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
             sprLine += 8; 
 
             linePtr7 += 16; 
-            charTable += 4;
+            charTable += ofs[8];
             X++;
         }
     }    
@@ -2334,31 +2506,49 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
 //        colorSpritesLine(vdp, Y, 0);
         RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 1, 0);
     }
+done:
+    st->linePtr    = linePtr7;
+    st->charTable  = charTable;
+    st->sprLine    = sprLine;
+    st->hScroll512 = hScroll512;
+    st->page       = page;
+    st->jump       = jump;
+    st->scroll     = scroll;
+    st->vscroll    = vscroll;
+    st->chrTabO    = chrTabO;
+    st->pairStep   = pairStep;
 }
 
 #endif
 
 static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8*  charTable;
-    static UInt8*  sprLine;
-    static int     hScroll;
-    static int     hScroll512;
-    static int*    jump;
-    static int     page;
-    static int     scroll;
-    static int     vscroll;
-    static int     chrTabO;
+    VdpLineState* st = &vdp->render.line8;
+    Pixel* linePtr8   = st->linePtr;
+    UInt8* charTable  = st->charTable;
+    UInt8* sprLine    = st->sprLine;
+    int    hScroll    = st->hScroll;
+    int    hScroll512 = st->hScroll512;
+    int*   jump       = st->jump;
+    int    page       = st->page;
+    int    scroll     = st->scroll;
+    int    vscroll    = st->vscroll;
+    int    chrTabO    = st->chrTabO;
+    int    pairStep   = st->pairStep;
+    int*   ofs        = st->ofs;
+    Pixel* pal256 = vdpIsExtPalette(vdp) ? vdp->paletteExt : vdp->paletteFixed;
+    /* EPAL takes sprite colours from palette RAM instead of the fixed table. */
+    Pixel* palSpr = vdpIsExtPalette(vdp) ? vdp->paletteExt : vdp->paletteSprite8;
     int col;
     int rightBorder;
 
     if (X == -1) {
         X++;
-        linePtr8 = RefreshBorder(vdp, Y, vdp->paletteFixed[vdp->vdpRegs[7]], 0, 0);
+        linePtr8 = RefreshBorder(vdp, Y, pal256[vdp->vdpRegs[7]], 0, 0);
         sprLine = getSpritesLine(vdp, Y);
 
         if (linePtr8 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll    = vdpHScroll(vdp);
@@ -2368,21 +2558,22 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
         scroll     = hScroll;
         vscroll    = vdpVScroll(vdp);
         chrTabO    = vdp->chrTabBase;
+        pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
         if (hScroll512) {
-            if (scroll & 0x100) charTable += jump[page ^= 1];
-            if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+            if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+            if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
         }
     }
 
     if (linePtr8 == NULL || X2 <= 0) {
-        return;
+        goto done;
     }
 
 #define BRK_8 24
-    if (X < BRK_8 && X2 >= BRK_8) colorSpritesLine(vdp, Y, 0);
+    if (!vdp->reScroll && X < BRK_8 && X2 >= BRK_8) colorSpritesLine(vdp, Y, 0);
 
     rightBorder = X2 == 33;
     if (rightBorder) {
@@ -2390,7 +2581,7 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
     }
 
     if (!vdp->screenOn || !vdp->drawArea) {
-        Pixel bgColor = vdp->paletteFixed[vdp->vdpRegs[7]];
+        Pixel bgColor = pal256[vdp->vdpRegs[7]];
         while (X < X2) {
             linePtr8[0] = bgColor;
             linePtr8[1] = bgColor;
@@ -2405,23 +2596,29 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
         }
     }
     else {
+        if (X == 0) {
+            vdp->render.sprEndDot = 256;
+        }
         // Update vscroll if needed
         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
-            scroll = vdpHScroll(vdp) + X * 8;
+            scroll = vdpScrollInLine(vdp, vdpHScroll(vdp) + X * 8, hScroll512 ? 0x1ff : 0xff);
+            page   = (vdp->chrTabBase / 0x8000) & 1;
             jump   = jumpTable + hScroll512 * 2;
             vscroll = vdpVScroll(vdp);
             chrTabO = vdp->chrTabBase;
 
-            charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+            pairStep = vdpBitmapBytes(vdp, ofs);
+
+            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
             if (hScroll512) {
-                if (scroll & 0x100) charTable += jump[page ^= 1];
-                if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+                if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+                if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
             }
         }
 
         if (X == 0 && vdpIsEdgeMasked(vdp->vdpRegs)) {
-            Pixel bgColor = vdp->paletteFixed[vdp->vdpRegs[7]];
+            Pixel bgColor = pal256[vdp->vdpRegs[7]];
             linePtr8[0] = bgColor;
             linePtr8[1] = bgColor;
             linePtr8[2] = bgColor;
@@ -2433,71 +2630,92 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
             UPDATE_TABLE_8(); UPDATE_TABLE_8(); UPDATE_TABLE_8(); UPDATE_TABLE_8();
             UPDATE_TABLE_8(); UPDATE_TABLE_8(); UPDATE_TABLE_8(); UPDATE_TABLE_8();
             sprLine   += sprLine != NULL ? 8 : 0; 
-            charTable += 4;
+            charTable += ofs[8];
             linePtr8 += 8; 
             X++; 
+            vdp->render.sprFirstDot = 8;
         }
 
         while (X < X2) {
             if (scroll & 1) {
-                col = sprLine[0]; linePtr8[0] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128]]; UPDATE_TABLE_8();
-                col = sprLine[1]; linePtr8[1] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[1]]; UPDATE_TABLE_8();
-                col = sprLine[2]; linePtr8[2] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128|1]]; UPDATE_TABLE_8();
-                col = sprLine[3]; linePtr8[3] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[2]]; UPDATE_TABLE_8();
-                col = sprLine[4]; linePtr8[4] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128|2]]; UPDATE_TABLE_8();
-                col = sprLine[5]; linePtr8[5] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[3]]; UPDATE_TABLE_8();
-                col = sprLine[6]; linePtr8[6] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128|3]]; UPDATE_TABLE_8();
-                col = sprLine[7]; linePtr8[7] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[4]]; UPDATE_TABLE_8();
+                col = sprLine[0]; linePtr8[0] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[1]]]; UPDATE_TABLE_8();
+                col = sprLine[1]; linePtr8[1] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[2]]]; UPDATE_TABLE_8();
+                col = sprLine[2]; linePtr8[2] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[3]]]; UPDATE_TABLE_8();
+                col = sprLine[3]; linePtr8[3] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[4]]]; UPDATE_TABLE_8();
+                col = sprLine[4]; linePtr8[4] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[5]]]; UPDATE_TABLE_8();
+                col = sprLine[5]; linePtr8[5] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[6]]]; UPDATE_TABLE_8();
+                col = sprLine[6]; linePtr8[6] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[7]]]; UPDATE_TABLE_8();
+                col = sprLine[7]; linePtr8[7] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[8]]]; UPDATE_TABLE_8();
             }
             else {
-                col = sprLine[0]; linePtr8[0] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[0]]; UPDATE_TABLE_8();
-                col = sprLine[1]; linePtr8[1] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128]]; UPDATE_TABLE_8();
-                col = sprLine[2]; linePtr8[2] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[1]]; UPDATE_TABLE_8();
-                col = sprLine[3]; linePtr8[3] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128|1]]; UPDATE_TABLE_8();
-                col = sprLine[4]; linePtr8[4] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[2]]; UPDATE_TABLE_8();
-                col = sprLine[5]; linePtr8[5] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128|2]]; UPDATE_TABLE_8();
-                col = sprLine[6]; linePtr8[6] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[3]]; UPDATE_TABLE_8();
-                col = sprLine[7]; linePtr8[7] = col ? vdp->paletteSprite8[col >> 1] : 
-                vdp->paletteFixed[charTable[vdp->vram128|3]]; UPDATE_TABLE_8();
+                col = sprLine[0]; linePtr8[0] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[0]]]; UPDATE_TABLE_8();
+                col = sprLine[1]; linePtr8[1] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[1]]]; UPDATE_TABLE_8();
+                col = sprLine[2]; linePtr8[2] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[2]]]; UPDATE_TABLE_8();
+                col = sprLine[3]; linePtr8[3] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[3]]]; UPDATE_TABLE_8();
+                col = sprLine[4]; linePtr8[4] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[4]]]; UPDATE_TABLE_8();
+                col = sprLine[5]; linePtr8[5] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[5]]]; UPDATE_TABLE_8();
+                col = sprLine[6]; linePtr8[6] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[6]]]; UPDATE_TABLE_8();
+                col = sprLine[7]; linePtr8[7] = col ? palSpr[col >> 1] :
+                pal256[charTable[ofs[7]]]; UPDATE_TABLE_8();
             }
             sprLine += 8; 
 
-            charTable += 4; linePtr8 += 8; X++;
+            charTable += ofs[8]; linePtr8 += 8; X++;
         }
     }
 
     if (rightBorder) {
 //        colorSpritesLine(vdp, Y, 0);
-        RefreshRightBorder(vdp, Y, vdp->paletteFixed[vdp->vdpRegs[7]], 0, 0);
+        RefreshRightBorder(vdp, Y, pal256[vdp->vdpRegs[7]], 0, 0);
     }
+done:
+    st->linePtr    = linePtr8;
+    st->charTable  = charTable;
+    st->sprLine    = sprLine;
+    st->hScroll    = hScroll;
+    st->hScroll512 = hScroll512;
+    st->jump       = jump;
+    st->page       = page;
+    st->scroll     = scroll;
+    st->vscroll    = vscroll;
+    st->chrTabO    = chrTabO;
+    st->pairStep   = pairStep;
 }
 
 static void RefreshLine10(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8* charTable;
-    static UInt8* sprLine;
-    static int hScroll512;
-    static int* jump;
-    static int page;
-    static int scroll;
-    static int vscroll;
-    static int hscroll;
-    static int chrTabO;
+    VdpLineState* st = &vdp->render.line10;
+    Pixel* linePtr10 = st->linePtr;
+    UInt8* charTable = st->charTable;
+    UInt8* sprLine = st->sprLine;
+    int hScroll512 = st->hScroll512;
+    int* jump = st->jump;
+    int page = st->page;
+    int scroll = st->scroll;
+    int vscroll = st->vscroll;
+    int hscroll = st->hscroll;
+    int chrTabO = st->chrTabO;
+    int pairStep = st->pairStep;
+    int* ofs = st->ofs;
+    /* A dot flagged as colour takes its index from the whole byte once the
+    ** extended palette is on, and from four bits of it otherwise. */
+    Pixel* yaePal  = vdpIsExtPalette(vdp) ? vdp->paletteExt : vdp->palette;
+    int    yaeShift = vdpIsExtPalette(vdp) ? 0 : 4;
     int col;
     UInt8 t0, t1, t2, t3;
     int y, J, K;
@@ -2505,11 +2723,11 @@ static void RefreshLine10(VDP* vdp, int Y, int X, int X2)
 
     if (X == -1) {
         X++;
-        linePtr10 = RefreshBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
+        linePtr10 = RefreshBorder(vdp, Y, vdpBackdropYjk(vdp), 0, 0);
         sprLine = getSpritesLine(vdp, Y);
 
         if (linePtr10 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll512 = vdpHScroll512(vdp);
@@ -2519,21 +2737,22 @@ static void RefreshLine10(VDP* vdp, int Y, int X, int X2)
         scroll     = hscroll & ~3;
         vscroll    = vdpVScroll(vdp);
         chrTabO    = vdp->chrTabBase;
+        pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
         if (hScroll512) {
-            if (scroll & 0x100) charTable += jump[page ^= 1];
-            if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+            if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+            if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
         }
     }
 
     if (linePtr10 == NULL || X2 <= 0) {
-        return;
+        goto done;
     }
 
 #define BRK_10 24
-    if (X < BRK_10 && X2 >= BRK_10) colorSpritesLine(vdp, Y, 0);
+    if (!vdp->reScroll && X < BRK_10 && X2 >= BRK_10) colorSpritesLine(vdp, Y, 0);
 
 rightBorder = X2 == 33;
     if (rightBorder) {
@@ -2541,7 +2760,7 @@ rightBorder = X2 == 33;
     }
 
     if (!vdp->screenOn || !vdp->drawArea) {
-        Pixel bgColor = vdp->palette[vdp->BGColor];
+        Pixel bgColor = vdpBackdropYjk(vdp);
         while (X < X2) {
             linePtr10[0] = bgColor;
             linePtr10[1] = bgColor;
@@ -2560,22 +2779,31 @@ rightBorder = X2 == 33;
         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
             hscroll = vdpHScroll(vdp);
             scroll = (hscroll & ~3) + X * 8;
+            page   = (vdp->chrTabBase / 0x8000) & 1;
             jump   = jumpTable + hScroll512 * 2;
+            /* Past X = 0 the column includes the four dots read at X = 0. */
+            if (vdpIsV9968(vdp)) {
+                scroll = (scroll + (X ? 4 : 0)) & (hScroll512 ? 0x1ff : 0xff);
+            }
             vscroll = vdpVScroll(vdp);
             chrTabO  = vdp->chrTabBase;
 
-            charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
-            charTable += 2; 
+            pairStep = vdpBitmapBytes(vdp, ofs);
+
+            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            if (!vdpIsV9968(vdp)) {
+                charTable += ofs[4];
+            }
 
             if (hScroll512) {
-                if (scroll & 0x100) charTable += jump[page ^= 1];
-                if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+                if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+                if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
             }
         }
 
         if (X == 0) {
             if (vdpIsEdgeMasked(vdp->vdpRegs)) {
-                Pixel bgColor = vdp->palette[vdp->BGColor];
+                Pixel bgColor = vdpBackdropYjk(vdp);
                 linePtr10[0] = bgColor;
                 linePtr10[1] = bgColor;
                 linePtr10[2] = bgColor;
@@ -2587,97 +2815,116 @@ rightBorder = X2 == 33;
                 UPDATE_TABLE_10(); UPDATE_TABLE_10(); UPDATE_TABLE_10(); UPDATE_TABLE_10();
                 UPDATE_TABLE_10(); UPDATE_TABLE_10(); UPDATE_TABLE_10(); UPDATE_TABLE_10();
                 sprLine   += sprLine != NULL ? 8 : 0; 
-                charTable += 4; 
+                charTable += ofs[8]; 
                 linePtr10 += 8;
                 X++; 
+                vdp->render.sprFirstDot = 8;
             }
 
-            t0 = charTable[0];              UPDATE_TABLE_10();
-            t1 = charTable[vdp->vram128];   UPDATE_TABLE_10();
-            t2 = charTable[1];              UPDATE_TABLE_10();
-            t3 = charTable[vdp->vram128|1]; UPDATE_TABLE_10();
+            t0 = charTable[ofs[0]];              UPDATE_TABLE_10();
+            t1 = charTable[ofs[1]];   UPDATE_TABLE_10();
+            t2 = charTable[ofs[2]];              UPDATE_TABLE_10();
+            t3 = charTable[ofs[3]]; UPDATE_TABLE_10();
 
 
             K=(t0 & 0x07) | ((t1 & 0x07) << 3);
             J=(t2 & 0x07) | ((t3 & 0x07) << 3);
 
             if (vdp->screenOn && vdp->drawArea) {
+                vdp->render.sprShift = hscroll & 3;
+                vdp->render.sprEndDot = 256;
                 switch (hscroll & 3) {
                 case 0:
-                    col = sprLine[0]; y = t0 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+                    col = sprLine[0]; y = t0 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t0 >> yaeShift] : vdp->yjkColor[y][J][K];
                 case 1:
-                    col = sprLine[1]; y = t1 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+                    col = sprLine[1]; y = t1 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t1 >> yaeShift] : vdp->yjkColor[y][J][K];
                 case 2:
-                    col = sprLine[2]; y = t2 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+                    col = sprLine[2]; y = t2 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t2 >> yaeShift] : vdp->yjkColor[y][J][K];
                 case 3:
-                    col = sprLine[3]; y = t3 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+                    col = sprLine[3]; y = t3 >> 3; *linePtr10++ = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t3 >> yaeShift] : vdp->yjkColor[y][J][K];
                 }
                 sprLine += 4;
-                charTable += 2;
+                charTable += ofs[4];
             }
         }
         while (X < X2) {
-            t0 = charTable[0];              UPDATE_TABLE_10();
-            t1 = charTable[vdp->vram128];   UPDATE_TABLE_10();
-            t2 = charTable[1];              UPDATE_TABLE_10();
-            t3 = charTable[vdp->vram128|1]; UPDATE_TABLE_10();
+            t0 = charTable[ofs[0]];              UPDATE_TABLE_10();
+            t1 = charTable[ofs[1]];   UPDATE_TABLE_10();
+            t2 = charTable[ofs[2]];              UPDATE_TABLE_10();
+            t3 = charTable[ofs[3]]; UPDATE_TABLE_10();
 
             K=(t0 & 0x07) | ((t1 & 0x07) << 3);
             J=(t2 & 0x07) | ((t3 & 0x07) << 3);
 
-            col = sprLine[0]; y = t0 >> 3; linePtr10[0] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-            col = sprLine[1]; y = t1 >> 3; linePtr10[1] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-            col = sprLine[2]; y = t2 >> 3; linePtr10[2] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-            col = sprLine[3]; y = t3 >> 3; linePtr10[3] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+            col = sprLine[0]; y = t0 >> 3; linePtr10[0] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t0 >> yaeShift] : vdp->yjkColor[y][J][K];
+            col = sprLine[1]; y = t1 >> 3; linePtr10[1] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t1 >> yaeShift] : vdp->yjkColor[y][J][K];
+            col = sprLine[2]; y = t2 >> 3; linePtr10[2] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t2 >> yaeShift] : vdp->yjkColor[y][J][K];
+            col = sprLine[3]; y = t3 >> 3; linePtr10[3] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t3 >> yaeShift] : vdp->yjkColor[y][J][K];
 
-            t0 = charTable[2];        UPDATE_TABLE_10();
-            t1 = charTable[vdp->vram128|2];  UPDATE_TABLE_10();
-            t2 = charTable[3];        UPDATE_TABLE_10();
-            t3 = charTable[vdp->vram128|3];  UPDATE_TABLE_10();
+            t0 = charTable[ofs[4]];        UPDATE_TABLE_10();
+            t1 = charTable[ofs[5]];  UPDATE_TABLE_10();
+            t2 = charTable[ofs[6]];        UPDATE_TABLE_10();
+            t3 = charTable[ofs[7]];  UPDATE_TABLE_10();
 
             K=(t0 & 0x07) | ((t1 & 0x07) << 3);
             J=(t2 & 0x07) | ((t3 & 0x07) << 3);
 
             if (X == 31) {
                 switch (hscroll & 3) {
-                case 1:
-                    y = t2 >> 3; col = sprLine[6]; linePtr10[6] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-                case 2:
-                    y = t1 >> 3; col = sprLine[5]; linePtr10[5] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
                 case 3:
-                    y = t0 >> 3; col = sprLine[4]; linePtr10[4] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+                    y = t2 >> 3; col = sprLine[6]; linePtr10[6] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t2 >> yaeShift] : vdp->yjkColor[y][J][K];
+                case 2:
+                    y = t1 >> 3; col = sprLine[5]; linePtr10[5] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t1 >> yaeShift] : vdp->yjkColor[y][J][K];
+                case 1:
+                    y = t0 >> 3; col = sprLine[4]; linePtr10[4] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t0 >> yaeShift] : vdp->yjkColor[y][J][K];
                 }
             }
             else {
-                col = sprLine[4]; y = t0 >> 3; linePtr10[4] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-                col = sprLine[5]; y = t1 >> 3; linePtr10[5] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-                col = sprLine[6]; y = t2 >> 3; linePtr10[6] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
-                col = sprLine[7]; y = t3 >> 3; linePtr10[7] = col ? vdp->palette[col >> 1] : y & 1 ? vdp->palette[y >> 1] : vdp->yjkColor[y][J][K];
+                col = sprLine[4]; y = t0 >> 3; linePtr10[4] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t0 >> yaeShift] : vdp->yjkColor[y][J][K];
+                col = sprLine[5]; y = t1 >> 3; linePtr10[5] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t1 >> yaeShift] : vdp->yjkColor[y][J][K];
+                col = sprLine[6]; y = t2 >> 3; linePtr10[6] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t2 >> yaeShift] : vdp->yjkColor[y][J][K];
+                col = sprLine[7]; y = t3 >> 3; linePtr10[7] = col ? vdp->palette[col >> 1] : y & 1 ? yaePal[t3 >> yaeShift] : vdp->yjkColor[y][J][K];
                 sprLine += 8; 
             }
 
-            charTable += 4; linePtr10 += 8;
+            charTable += ofs[8]; linePtr10 += 8;
             X++;
         }
     }
 
     if (rightBorder) {
 //        colorSpritesLine(vdp, Y, 0);
-        RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
+        RefreshRightBorder(vdp, Y, vdpBackdropYjk(vdp), 0, 0);
     }
+done:
+    st->linePtr    = linePtr10;
+    st->charTable  = charTable;
+    st->sprLine    = sprLine;
+    st->hScroll512 = hScroll512;
+    st->jump       = jump;
+    st->page       = page;
+    st->scroll     = scroll;
+    st->vscroll    = vscroll;
+    st->hscroll    = hscroll;
+    st->chrTabO    = chrTabO;
+    st->pairStep   = pairStep;
 }
 
 static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
 {
-    static UInt8* charTable;
-    static UInt8* sprLine;
-    static int hScroll512;
-    static int* jump;
-    static int page;
-    static int scroll;
-    static int vscroll;
-    static int hscroll;
-    static int chrTabO;
+    VdpLineState* st = &vdp->render.line12;
+    Pixel* linePtr12 = st->linePtr;
+    UInt8* charTable = st->charTable;
+    UInt8* sprLine = st->sprLine;
+    int hScroll512 = st->hScroll512;
+    int* jump = st->jump;
+    int page = st->page;
+    int scroll = st->scroll;
+    int vscroll = st->vscroll;
+    int hscroll = st->hscroll;
+    int chrTabO = st->chrTabO;
+    int pairStep = st->pairStep;
+    int* ofs = st->ofs;
     int col;
     UInt8 t0, t1, t2, t3;
     int J, K;
@@ -2685,11 +2932,11 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
 
     if (X == -1) {
         X++;
-        linePtr12 = RefreshBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
+        linePtr12 = RefreshBorder(vdp, Y, vdpBackdropYjk(vdp), 0, 0);
         sprLine = getSpritesLine(vdp, Y);
 
         if (linePtr12 == NULL) {
-            return;
+            goto done;
         }
 
         hScroll512 = vdpHScroll512(vdp);
@@ -2699,21 +2946,22 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
         scroll     = hscroll & ~3;
         vscroll    = vdpVScroll(vdp);
         chrTabO    = vdp->chrTabBase;
+        pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
+        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
 
         if (hScroll512) {
-            if (scroll & 0x100) charTable += jump[page ^= 1];
-            if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+            if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+            if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
         }
     }
 
     if (linePtr12 == NULL || X2 <= 0) {
-        return;
+        goto done;
     }
 
 #define BRK_12 24
-    if (X < BRK_12 && X2 >= BRK_12) colorSpritesLine(vdp, Y, 0);
+    if (!vdp->reScroll && X < BRK_12 && X2 >= BRK_12) colorSpritesLine(vdp, Y, 0);
 
     rightBorder = X2 == 33;
     if (rightBorder) {
@@ -2721,7 +2969,7 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
     }
 
     if (!vdp->screenOn || !vdp->drawArea) {
-        Pixel bgColor = vdp->palette[vdp->BGColor];
+        Pixel bgColor = vdpBackdropYjk(vdp);
         while (X < X2) {
             linePtr12[0] = bgColor;
             linePtr12[1] = bgColor;
@@ -2740,22 +2988,31 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
             hscroll = vdpHScroll(vdp);
             scroll = (hscroll & ~3) + X * 8;
+            page   = (vdp->chrTabBase / 0x8000) & 1;
             jump   = jumpTable + hScroll512 * 2;
+            /* Past X = 0 the column includes the four dots read at X = 0. */
+            if (vdpIsV9968(vdp)) {
+                scroll = (scroll + (X ? 4 : 0)) & (hScroll512 ? 0x1ff : 0xff);
+            }
             vscroll = vdpVScroll(vdp);
             chrTabO  = vdp->chrTabBase;
 
-            charTable = vdp->vram + (vdp->chrTabBase & (~(vdpIsOddPage(vdp) | vdpBlinkEvenPage(vdp)) << 7) & ((-1 << 15) | ((Y - vdp->firstLine + vdpVScroll(vdp)) << 7))) + scroll / 2;
-            charTable += 2; 
+            pairStep = vdpBitmapBytes(vdp, ofs);
+
+            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            if (!vdpIsV9968(vdp)) {
+                charTable += ofs[4];
+            }
 
             if (hScroll512) {
-                if (scroll & 0x100) charTable += jump[page ^= 1];
-                if (vdp->chrTabBase & (1 << 15)) charTable += jump[page ^= 1] + 128;
+                if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
+                if (vdp->chrTabBase & (1 << 15)) charTable += (jump[page ^= 1] + 128) * pairStep;
             }
         }
 
         if (X == 0) {
             if (vdpIsEdgeMasked(vdp->vdpRegs)) {
-                Pixel bgColor = vdp->palette[vdp->BGColor];
+                Pixel bgColor = vdpBackdropYjk(vdp);
                 linePtr12[0] = bgColor;
                 linePtr12[1] = bgColor;
                 linePtr12[2] = bgColor;
@@ -2767,20 +3024,23 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
                 UPDATE_TABLE_12(); UPDATE_TABLE_12(); UPDATE_TABLE_12(); UPDATE_TABLE_12();
                 UPDATE_TABLE_12(); UPDATE_TABLE_12(); UPDATE_TABLE_12(); UPDATE_TABLE_12();
                 sprLine   += sprLine != NULL ? 8 : 0; 
-                charTable += 4; 
+                charTable += ofs[8]; 
                 linePtr12 += 8;
                 X++; 
+                vdp->render.sprFirstDot = 8;
             }
 
-            t0 = charTable[0];              UPDATE_TABLE_12();
-            t1 = charTable[vdp->vram128];   UPDATE_TABLE_12();
-            t2 = charTable[1];              UPDATE_TABLE_12();
-            t3 = charTable[vdp->vram128|1]; UPDATE_TABLE_12();
+            t0 = charTable[ofs[0]];              UPDATE_TABLE_12();
+            t1 = charTable[ofs[1]];   UPDATE_TABLE_12();
+            t2 = charTable[ofs[2]];              UPDATE_TABLE_12();
+            t3 = charTable[ofs[3]]; UPDATE_TABLE_12();
 
             K=(t0 & 0x07) | ((t1 & 0x07) << 3);
             J=(t2 & 0x07) | ((t3 & 0x07) << 3);
 
             if (vdp->screenOn && vdp->drawArea) {
+                vdp->render.sprShift = hscroll & 3;
+                vdp->render.sprEndDot = 256;
                 switch (hscroll & 3) {
                 case 0:
                     col = sprLine[0]; *linePtr12++ = col ? vdp->palette[col >> 1] : vdp->yjkColor[t0 >> 3][J][K];
@@ -2792,15 +3052,15 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
                     col = sprLine[3]; *linePtr12++ = col ? vdp->palette[col >> 1] : vdp->yjkColor[t3 >> 3][J][K];
                 }
                 sprLine += 4;
-                charTable += 2;
+                charTable += ofs[4];
             }
         }
 
         while (X < X2) {
-            t0 = charTable[0];         UPDATE_TABLE_12();
-            t1 = charTable[vdp->vram128];   UPDATE_TABLE_12();
-            t2 = charTable[1];         UPDATE_TABLE_12();
-            t3 = charTable[vdp->vram128|1]; UPDATE_TABLE_12();
+            t0 = charTable[ofs[0]];         UPDATE_TABLE_12();
+            t1 = charTable[ofs[1]];   UPDATE_TABLE_12();
+            t2 = charTable[ofs[2]];         UPDATE_TABLE_12();
+            t3 = charTable[ofs[3]]; UPDATE_TABLE_12();
 
             K=(t0 & 0x07) | ((t1 & 0x07) << 3);
             J=(t2 & 0x07) | ((t3 & 0x07) << 3);
@@ -2810,21 +3070,21 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
             col = sprLine[2]; linePtr12[2] = col ? vdp->palette[col >> 1] : vdp->yjkColor[t2 >> 3][J][K];
             col = sprLine[3]; linePtr12[3] = col ? vdp->palette[col >> 1] : vdp->yjkColor[t3 >> 3][J][K];
 
-            t0 = charTable[2];        UPDATE_TABLE_12();
-            t1 = charTable[vdp->vram128|2];  UPDATE_TABLE_12();
-            t2 = charTable[3];        UPDATE_TABLE_12();
-            t3 = charTable[vdp->vram128|3];  UPDATE_TABLE_12();
+            t0 = charTable[ofs[4]];        UPDATE_TABLE_12();
+            t1 = charTable[ofs[5]];  UPDATE_TABLE_12();
+            t2 = charTable[ofs[6]];        UPDATE_TABLE_12();
+            t3 = charTable[ofs[7]];  UPDATE_TABLE_12();
 
             K=(t0 & 0x07) | ((t1 & 0x07) << 3);
             J=(t2 & 0x07) | ((t3 & 0x07) << 3);
 
             if (X == 31) {
                 switch (hscroll & 3) {
-                case 1:
+                case 3:
                     col = sprLine[6]; linePtr12[6] = col ? vdp->palette[col >> 1] : vdp->yjkColor[t2 >> 3][J][K];
                 case 2:
                     col = sprLine[5]; linePtr12[5] = col ? vdp->palette[col >> 1] : vdp->yjkColor[t1 >> 3][J][K];
-                case 3:
+                case 1:
                     col = sprLine[4]; linePtr12[4] = col ? vdp->palette[col >> 1] : vdp->yjkColor[t0 >> 3][J][K];
                 }
             }
@@ -2836,13 +3096,58 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
                 sprLine += 8; 
             }
 
-            charTable += 4; linePtr12 += 8;
+            charTable += ofs[8]; linePtr12 += 8;
             X++;
         }
     }
 
     if (rightBorder) {
 //        colorSpritesLine(vdp, Y, 0);
-        RefreshRightBorder(vdp, Y, vdp->palette[vdp->BGColor], 0, 0);
+        RefreshRightBorder(vdp, Y, vdpBackdropYjk(vdp), 0, 0);
     }
+done:
+    st->linePtr    = linePtr12;
+    st->charTable  = charTable;
+    st->sprLine    = sprLine;
+    st->hScroll512 = hScroll512;
+    st->jump       = jump;
+    st->page       = page;
+    st->scroll     = scroll;
+    st->vscroll    = vscroll;
+    st->hscroll    = hscroll;
+    st->chrTabO    = chrTabO;
+    st->pairStep   = pairStep;
+}
+
+/* Where the active area of line Y begins, or NULL if the line has not been
+** started or another line was drawn since. */
+static Pixel* RefreshLineStart(VDP* vdp, int Y)
+{
+    return vdp->render.linePtrStartLine == Y ? vdp->render.linePtrStart : NULL;
+}
+
+/* How many entries of the active area the renderer has written. A mode this
+** does not know about answers none. */
+static int RefreshLineDrawn(VDP* vdp)
+{
+    Pixel* cur = NULL;
+
+    VdpRender* r = &vdp->render;
+
+    if      (vdp->RefreshLine == RefreshLine0)     cur = r->line0.linePtr;
+    else if (vdp->RefreshLine == RefreshLine0Plus) cur = r->line0Plus.linePtr;
+    else if (vdp->RefreshLine == RefreshLine0Mix)  cur = r->line0Mix.linePtr;
+    else if (vdp->RefreshLine == RefreshLineTx80)  cur = r->tx80.linePtr;
+    else if (vdp->RefreshLine == RefreshLine1)     cur = r->line1.linePtr;
+    else if (vdp->RefreshLine == RefreshLine2)     cur = r->line2.linePtr;
+    else if (vdp->RefreshLine == RefreshLine3)     cur = r->line3.linePtr;
+    else if (vdp->RefreshLine == RefreshLine4)     cur = r->line4.linePtr;
+    else if (vdp->RefreshLine == RefreshLine5)     cur = r->line5.linePtr;
+    else if (vdp->RefreshLine == RefreshLine6)     cur = r->line6.linePtr;
+    else if (vdp->RefreshLine == RefreshLine7)     cur = r->line7.linePtr;
+    else if (vdp->RefreshLine == RefreshLine8)     cur = r->line8.linePtr;
+    else if (vdp->RefreshLine == RefreshLine10)    cur = r->line10.linePtr;
+    else if (vdp->RefreshLine == RefreshLine12)    cur = r->line12.linePtr;
+
+    return cur == NULL || r->linePtrStart == NULL ? 0 : (int)(cur - r->linePtrStart);
 }

@@ -26,6 +26,7 @@
 #include "Y8950BackendBase.h"
 extern "C" {
 #include "AudioMixer.h"
+#include "Board.h"
 }
 
 struct __OPL;
@@ -52,12 +53,38 @@ public:
     virtual void   copyAdpcmRamFrom(const UInt8* src, UInt32 len);
 
     virtual void   onTimerOverflow(int timer_idx);
+    virtual bool   irqPending();
+
+    virtual bool   setVoices(struct MixerVoices* voices, bool active);
+    virtual float  readOperators(struct SoundFmState& fm, struct SoundAdpcmState& pcm) const;
 
 private:
+    void          syncAdpcm();
+    void          restartCursor();
+    void          armEos();
+    static void   onEosTimer(void* ref, UInt32 time);
+    void          raiseAdpcmEos();
+    static void   onMemEosTimer(void* ref, UInt32 time);
+    static void   voiceHook(void* ref, short* chOut, int count);
+
     struct __OPL* opl;
+    struct MixerVoices* voices;
+    bool          voicesActive;       /* gains to apply, read once per update */
+    bool          voicesMetered;      /* levels to sum, likewise */
     UInt32        mixerRate;
     Int32         off, e1, e2;
     Int32         buffer[AUDIO_MONO_BUFFER_SIZE];
+    BoardTimer*   eosTimer;
+    /* ADPCM position the CPU sees, kept in emulated time; the chip's own
+    ** position follows the rendered audio. */
+    UInt32        curPlay, curDelta;
+    UInt8         curStart;
+    UInt32        curBase;            /* board time the cursor is up to */
+    UInt32        curRem;             /* board cycles since the last step */
+    /* EOS after the last byte written to the sample memory comes a little later. */
+    BoardTimer*   memEosTimer;
+    bool          memEosPending;
+    UInt32        memEosTime;
 };
 
 #endif

@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -124,7 +127,7 @@ static void onRecv(YM2148* midi, UInt32 time)
         midi->status |= STAT_RXRDY;
         if (midi->command & CMD_RDINT) {
             boardSetDataBus(midi->vector, 0, 0);
-            boardSetInt(0x800);
+            boardSetIntUnit(BOARD_INT_YM2148, midi);
             midi->status |= ST_INT;
         }
     }
@@ -148,14 +151,21 @@ static void onTrans(YM2148* midi, UInt32 time)
         midi->status |= STAT_TXEMPTY;
         if (midi->command & CMD_WRINT) {
             boardSetDataBus(midi->vector, 0, 0);
-            boardSetInt(0x800);
+            boardSetIntUnit(BOARD_INT_YM2148, midi);
             midi->status |= ST_INT;
         }
     }
 }
 
+static void ym2148ArmRecvTimer(YM2148* midi)
+{
+    midi->timeRecv = boardSystemTime() + midi->charTime;
+    boardTimerAdd(midi->timerRecv, midi->timeRecv);
+}
+
 static void ym2148Reset(YM2148* midi)
 {
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
     midi->status = STAT_TXEMPTY;
     midi->txPending = 0;
     midi->rxPending = 0;
@@ -167,8 +177,7 @@ static void ym2148Reset(YM2148* midi)
     boardTimerRemove(midi->timerRecv);
     boardTimerRemove(midi->timerTrans);
     
-    midi->timeRecv = boardSystemTime() + midi->charTime;
-    boardTimerAdd(midi->timerRecv, midi->timeRecv);
+    ym2148ArmRecvTimer(midi);
 }
 
 static YM2148* ym2148Create()
@@ -188,15 +197,19 @@ static YM2148* ym2148Create()
 
 static void ym2148Destroy(YM2148* midi)
 {
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
+    boardTimerDestroy(midi->timerRecv);
+    boardTimerDestroy(midi->timerTrans);
     midiIoDestroy(midi->midiIo);
     archSemaphoreDestroy(midi->semaphore);
+    free(midi);
 }
 
 static UInt8 ym2148ReadStatus(YM2148* midi)
 {
     UInt8 val = midi->status;
 
-    boardClearInt(0x800);
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
     midi->status &= ~ST_INT;
 
     return val;
@@ -205,6 +218,16 @@ static UInt8 ym2148ReadStatus(YM2148* midi)
 static UInt8 ym2148ReadData(YM2148* midi)
 {
     midi->status &= ~(STAT_RXRDY | STAT_OE);
+    return midi->rxData;
+}
+
+static UInt8 ym2148PeekStatus(YM2148* midi)
+{
+    return midi->status;
+}
+
+static UInt8 ym2148PeekData(YM2148* midi)
+{
     return midi->rxData;
 }
 
@@ -265,6 +288,13 @@ static void ym2148LoadState(YM2148* midi)
     midi->vector  = (UInt8)saveStateGet(state, "vector", 0);
 
     saveStateClose(state);
+
+    /* Nothing of the transmitter is saved, so it resumes idle. */
+    midi->txPending = 0;
+    midi->status |= STAT_TXEMPTY;
+    ym2148ArmRecvTimer(midi);
+    /* A pending request is not saved either (status is too narrow for ST_INT). */
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
 }
 
 
@@ -392,6 +422,21 @@ static UInt8 read(RomMapperNet* rm, UInt16 address)
     return 0xff;
 }
 
+/* Reading the MIDI data and status ports clears the receive and
+** interrupt flags.  The switch takes the address unmasked, unlike the
+** one in read, so a 32 KB ROM keeps its image bytes at 0x7ff5. */
+static UInt8 peek(RomMapperNet* rm, UInt16 address)
+{
+    switch (address) {
+    case 0x3ff5:
+        return ym2148PeekData(rm->ym2148);
+    case 0x3ff6:
+        return ym2148PeekStatus(rm->ym2148);
+    }
+
+    return read(rm, address);
+}
+
 static void reset(RomMapperNet* rm) 
 {
     ym2151Reset(rm->ym2151);
@@ -455,7 +500,7 @@ int romMapperNetCreate(const char* filename, UInt8* romData,
     rm->deviceHandle = deviceManagerRegister(ROM_YAMAHANET, &callbacks, rm);
     rm->debugHandle = debugDeviceRegister(DBGTYPE_BIOS, "Yamaha Net", &dbgCallbacks, rm);
 
-    slotRegister(slot, sslot, startPage, pages, read, read, write, destroy, rm);
+    slotRegister(slot, sslot, startPage, pages, read, peek, write, destroy, rm);
 
     rm->romData = malloc(size);
     memcpy(rm->romData, romData, size);

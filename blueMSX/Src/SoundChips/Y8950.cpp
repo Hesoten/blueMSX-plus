@@ -32,6 +32,7 @@ extern "C" {
 #include "Y8950.h"
 #include "Board.h"
 #include "SaveState.h"
+#include "SoundOpl.h"
 #include "IoPort.h"
 #include "MediaDb.h"
 #include "MidiIO.h"
@@ -64,6 +65,10 @@ struct Y8950 {
     UInt32         timeout1,    timeout2;
     UInt32         timerRunning1, timerRunning2;
     UInt32         timerEnabled1, timerEnabled2;
+
+    /* For the tool windows: presses of each key, and the registers as written */
+    UInt8          keyOns[9], drumOns[5], pcmOns;
+    UInt8          regs[256];
 };
 
 extern "C" {
@@ -75,6 +80,11 @@ extern Int32 outd;
 extern Int32 ams;
 extern Int32 vib;
 extern Int32 feedback2;
+
+/* The voices in emu8950's ch_out order: 9 FM, the rhythm, then ADPCM. */
+static const char* const y8950VoiceNames[15] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "BD", "HH", "SD", "TOM", "CYM", "ADPCM"
+};
 
 static void y8950ScheduleTimer(Y8950* y8950, int timer);
 static void y8950CancelTimer  (Y8950* y8950, int timer);
@@ -171,7 +181,9 @@ UInt8 y8950Peek(Y8950* y8950, UInt16 ioPort)
 
 UInt8 y8950Read(Y8950* y8950, UInt16 ioPort)
 {
-    if ((ioPort & 1) == 1 && y8950->address == 0x14) {
+    /* Reading R#0F moves the ADPCM, which may end a sample: the mixer
+    ** goes first, as for a write. */
+    if ((ioPort & 1) == 1 && (y8950->address == 0x0f || y8950->address == 0x14)) {
         mixerSync(y8950->mixer);
     }
     return y8950->backend->readIo(ioPort & 1);
@@ -194,7 +206,7 @@ void y8950Write(Y8950* y8950, UInt16 ioPort, UInt8 value)
         case 0x04:
             if (value & 0x80) {
                 /* IRQ flag clear: enable / mask bits unaffected. */
-                boardClearInt(0x10);
+                boardClearInt(BOARD_INT_Y8950);
             }
             else {
                 if (value & 0x01) {
@@ -221,7 +233,39 @@ void y8950Write(Y8950* y8950, UInt16 ioPort, UInt8 value)
             break;
         }
     }
+    if ((ioPort & 1) == 1) {
+        if (soundOplWriteAudible(y8950->address, value, 1) ||
+            (y8950->address == 0x07 && (value & 0xc0) == 0x80)) {      /* ADPCM start, not record */
+            boardEndBoost();
+        }
+        soundOplKeyOns(y8950->keyOns, y8950->drumOns, y8950->address, y8950->regs[y8950->address], value);
+        y8950->pcmOns += y8950->address == 0x07 && (value & 0x81) == 0x80;    /* each START restarts it */
+        y8950->regs[y8950->address] = value;
+    }
     y8950->backend->writeIo(ioPort & 1, value);
+}
+
+static UInt32 y8950ReadState(void* ref, SoundChipState* dst)
+{
+    const Y8950* y8950 = (const Y8950*)ref;
+    SoundFmState& fm = dst->fm;
+
+    dst->voiceFull = y8950->backend->readOperators(fm, dst->adpcm);
+    for (int i = 0; i < 9; i++) {
+        soundOplChannel(&fm.ch[i], y8950->regs, i, 0);
+        fm.ch[i].keyOns = y8950->keyOns[i];
+    }
+    soundOplDrums(&fm, y8950->regs, y8950->drumOns);
+    soundOplAdpcm(&dst->adpcm, y8950->regs);
+    dst->adpcm.keyOns = y8950->pcmOns;
+    dst->adpcm.full   = dst->voiceFull;
+    fm.channels = 9;
+    return SOUND_PART_FM | SOUND_PART_ADPCM;
+}
+
+static UInt32 y8950ReadMemory(void* ref, UInt32 address, UInt8* dst, UInt32 count)
+{
+    return ((Y8950*)ref)->backend->readSamples(address, dst, count);
 }
 
 static char* regText(int d)
@@ -255,7 +299,7 @@ void y8950GetDebugInfo(Y8950* y8950, DbgDevice* dbgDevice)
     regBank = dbgDeviceAddRegisterBank(dbgDevice, langDbgRegsAy8950(), c);
 
     c = 0;
-    dbgRegisterBankAddRegister(regBank, c++, "SR", 8, y8950->backend->readIo(0));
+    dbgRegisterBankAddRegister(regBank, c++, "SR", 8, y8950->backend->peekIo(0));
 
     for (r = 0; r < (int)sizeof(regsAvailAY8950); r++) {
         if (regsAvailAY8950[r]) {
@@ -277,8 +321,7 @@ static Int32* y8950Sync(void* ref, UInt32 count)
 
 
 /* msxaudio1 = pre-multi-backend layout (address + timer + fmopl
-** globals).  Load also reads fmopl_host as the abstract-refactor
-** interim fallback. */
+** globals). */
 void y8950SaveState(Y8950* y8950)
 {
     SaveState* state = saveStateOpenForWrite("msxaudio1");
@@ -314,7 +357,7 @@ void y8950LoadState(Y8950* y8950)
     y8950CancelTimer(y8950, 1);
     y8950->timerEnabled1 = 0;
     y8950->timerEnabled2 = 0;
-    boardClearInt(0x10);
+    boardClearInt(BOARD_INT_Y8950);
 
     y8950->address       = (UInt8)saveStateGet(state, "address",       0);
     y8950->timerValue1   =        saveStateGet(state, "timerValue1",   0);
@@ -331,22 +374,10 @@ void y8950LoadState(Y8950* y8950)
     feedback2 = saveStateGet(state, "feedback2", 0);
     saveStateClose(state);
 
-    /* Abstract-refactor fallback: timer + fmopl globals were in
-    ** fmopl_host then.  Override with anything present there. */
-    state = saveStateOpenForRead("fmopl_host");
-    y8950->timerValue1   = saveStateGet(state, "timerValue1",   y8950->timerValue1);
-    y8950->timerValue2   = saveStateGet(state, "timerValue2",   y8950->timerValue2);
-    y8950->timerRunning1 = saveStateGet(state, "timerRunning1", y8950->timerRunning1);
-    y8950->timerRunning2 = saveStateGet(state, "timerRunning2", y8950->timerRunning2);
-    y8950->timeout1      = saveStateGet(state, "timeout1",      y8950->timeout1);
-    y8950->timeout2      = saveStateGet(state, "timeout2",      y8950->timeout2);
-    outd      = saveStateGet(state, "outd",      outd);
-    ams       = saveStateGet(state, "ams",       ams);
-    vib       = saveStateGet(state, "vib",       vib);
-    feedback2 = saveStateGet(state, "feedback2", feedback2);
-    saveStateClose(state);
-
     if (y8950->backend) y8950->backend->loadState();
+    for (int i = 0; y8950->backend && i < 256; i++) {
+        y8950->regs[i] = y8950->backend->readReg(i);
+    }
 
     /* Re-propagate the mixer rate so backends recover correct
     ** resampling cadence even if a legacy save path left their cached
@@ -385,8 +416,9 @@ void y8950Reset(Y8950* y8950)
     y8950->timerEnabled2 = 0;
     y8950CancelTimer(y8950, 0);
     y8950CancelTimer(y8950, 1);
-    boardClearInt(0x10);
+    boardClearInt(BOARD_INT_Y8950);
     if (y8950->backend) y8950->backend->reset();
+    memset(y8950->regs, 0, sizeof(y8950->regs));
 }
 
 void y8950SetSampleRate(void* ref, UInt32 rate)
@@ -408,15 +440,19 @@ Y8950* y8950Create(Mixer* mixer)
     y8950->timer2 = boardTimerCreate(onTimeout2, y8950);
 
     y8950->backend = new Y8950MultiBackend(y8950);
+    /* Only the backend that is heard feeds the voices; it also sets scale. */
+    y8950->backend->setVoices(mixerAttachVoices(mixer, y8950->handle, 15, y8950VoiceNames, 1.0f), true);
+    mixerSetStateCallback(mixer, y8950->handle, y8950ReadState);
+    mixerSetMemoryCallback(mixer, y8950->handle, y8950ReadMemory);
     y8950->rate    = mixerGetSampleRate(mixer);
     y8950->backend->setSampleRate(y8950->rate);
 
-    /* Active backend comes from Properties; clamp to fmopl if the
+    /* Active backend comes from Properties; clamp to emu8950 if the
     ** chosen backend was opted out of. */
     {
         Properties* props = propGetGlobalProperties();
-        int desired = props ? props->sound.chip.y8950BackendActive : PROP_Y8950_BACKEND_FMOPL;
-        if (!y8950BackendIsEnabled(desired)) desired = PROP_Y8950_BACKEND_FMOPL;
+        int desired = props ? props->sound.chip.y8950BackendActive : PROP_Y8950_BACKEND_EMU8950;
+        if (!y8950BackendIsEnabled(desired)) desired = PROP_Y8950_BACKEND_EMU8950;
         y8950BackendActiveSet(desired);
     }
 

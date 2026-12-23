@@ -37,7 +37,9 @@
 /* Type definitions */
 typedef struct AY8910 AY8910;
 
-typedef enum { AY8910_MSX, AY8910_MSX_SCCPLUS, AY8910_SVI } Ay8910Connector;
+/* AY8910_NONE claims no I/O ports: the owning device decodes the bus itself
+** and calls the register accessors. */
+typedef enum { AY8910_MSX, AY8910_MSX_SCCPLUS, AY8910_SVI, AY8910_NONE } Ay8910Connector;
 
 typedef enum { PSGTYPE_AY8910, PSGTYPE_YM2149, PSGTYPE_SN76489 } PsgType;
 
@@ -53,6 +55,31 @@ void ay8910WriteAddress(AY8910* ay8910, UInt16 ioPort, UInt8 address);
 UInt8 ay8910PeekData(AY8910* ay8910, UInt16 ioPort);
 UInt8 ay8910ReadData(AY8910* ay8910, UInt16 ioPort);
 void ay8910WriteData(AY8910* ay8910, UInt16 ioPort, UInt8 data);
+
+/* The name the debugger lists the chip under, for a machine with several. */
+void ay8910SetDebugName(AY8910* ay8910, const char* name);
+
+/* Scales what the chip sends to the mixer; 4096 is unity, the default. */
+void ay8910SetOutputGain(AY8910* ay8910, Int32 gain);
+
+/* Whether writing value to PSG register reg makes a channel audible; regs are
+** the registers before the write. A level with tone and noise both off in R7
+** is silent DC, and an R7 write that turns one on makes that level audible. */
+static __inline int ay8910WriteAudible(const UInt8* regs, UInt8 reg, UInt8 value)
+{
+    int ch;
+
+    if (reg >= 8 && reg <= 10) {
+        ch = reg - 8;
+        return (value & 0x10) || ((value & 0x0f) && (~regs[7] & 0x09 << ch));
+    }
+    for (ch = 0; reg == 7 && ch < 3; ch++) {
+        if ((~value & 0x09 << ch) && (regs[8 + ch] & 0x0f) && !(regs[8 + ch] & 0x10)) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 typedef UInt8 (*AY8910ReadCb)(void*, UInt16);
 typedef void (*AY8910WriteCb)(void*, UInt16, UInt8);

@@ -37,6 +37,8 @@
 
 typedef struct {
     MMRESULT timerId;
+    int      period;
+    int      onWindow;  /* the SetTimer fallback, which only the window's thread may change */
 } Win32Timer;
 
 static void (*timerCb)(void*) = NULL;
@@ -98,9 +100,11 @@ void* archCreateTimer(int period, int (*callback)(void*))
 
     win32Timer->timerId = 0;
     
-    win32Timer->timerId = timeSetEvent(period, period, timerCallback, 0, TIME_PERIODIC);
+    win32Timer->timerId  = timeSetEvent(period, period, timerCallback, 0, TIME_PERIODIC);
+    win32Timer->period   = period;
+    win32Timer->onWindow = win32Timer->timerId == 0;
 
-    if (win32Timer->timerId == 0) {
+    if (win32Timer->onWindow) {
         SetTimer(getMainHwnd(), 0, period, TimerProc);
     }
 
@@ -108,6 +112,30 @@ void* archCreateTimer(int period, int (*callback)(void*))
     timerId = win32Timer;
 
     return win32Timer;
+}
+
+int archTimerSetPeriod(void* timer, int period)
+{
+    Win32Timer* win32Timer = (Win32Timer*)timer;
+    MMRESULT    newId;
+
+    /* The old event goes first: one left running beside the new keeps the coarser
+    ** rate. An event lost to a failed switch is made again on the next call. */
+    if (win32Timer == NULL || win32Timer->onWindow) {
+        return 0;
+    }
+    if (win32Timer->timerId != 0) {
+        timeKillEvent(win32Timer->timerId);
+    }
+    newId = timeSetEvent(period, period, timerCallback, 0, TIME_PERIODIC);
+    if (newId == 0) {
+        win32Timer->timerId = timeSetEvent(win32Timer->period, win32Timer->period,
+                                           timerCallback, 0, TIME_PERIODIC);
+        return 0;
+    }
+    win32Timer->timerId = newId;
+    win32Timer->period  = period;
+    return 1;
 }
 
 void archTimerDestroy(void* timer) 
@@ -118,11 +146,11 @@ void archTimerDestroy(void* timer)
         return;
     }
 
-    if (win32Timer->timerId != 0) {
-        timeKillEvent(win32Timer->timerId);
-    }
-    else {
+    if (win32Timer->onWindow) {
         KillTimer(getMainHwnd(), 0);
+    }
+    else if (win32Timer->timerId != 0) {
+        timeKillEvent(win32Timer->timerId);
     }
 
     free(win32Timer);

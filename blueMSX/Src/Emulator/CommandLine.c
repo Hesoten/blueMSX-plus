@@ -40,13 +40,21 @@
 #include "FileHistory.h"
 #include "LaunchFile.h"
 #include "Emulator.h"
+#include "Actions.h"
 #include "StrcmpNoCase.h"
 #include "AppConfig.h"
+#include "ArchDialog.h"
 #include "ArchFile.h"
 #include "SaveState.h"
+#include "GameReader.h"
+#include "DiskFormat.h"
+#include "Language.h"
 #include <stdlib.h>
 #include <errno.h>
 #include <string.h>
+#if defined(_WIN32) || defined(WIN32)
+#include <windows.h>
+#endif
 
 /* The SRAM cartridges (MEGA-SCSI, ESE-RAM, ESE-SCC, WAVE-SCSI) are only ever
 ** named by their short string, so match on that as well. */
@@ -163,6 +171,17 @@ static int isRomFileType(char* filename, char* inZip) {
            isFileExtension(filename, ".sc");
 }
 
+/* /rom1 and /rom2 take a file of any extension, its mapper guessed from the
+** contents unless /romtype1 or /romtype2 names one; a zip still has to hold
+** an entry with a ROM extension. */
+static int isRomArgument(char* filename, char* inZip) {
+    if (isFileExtension(filename, ".zip")) {
+        return isRomFileType(filename, inZip);
+    }
+    inZip[0] = 0;
+    return 1;
+}
+
 static int isDskFileType(char* filename, char* inZip) {
     inZip[0] = 0;
 
@@ -247,6 +266,51 @@ static int isCasFileType(char* filename, char* inZip) {
 
     return isFileExtension(filename, ".cas") || isFileExtension(filename, ".tsx") ||
            isFileExtension(filename, ".wav");
+}
+
+/* A directory named like a zip file is left to the zip handling, which refuses it. */
+static int isDirPath(const char* path) {
+    return !isFileExtension(path, ".zip") && diskIsDirPath(path);
+}
+
+/* Drops the separators after a directory name, but not the one that names a root. */
+static void trimDirPath(char* path) {
+    size_t len = strlen(path);
+
+    while (len > 1 && (path[len - 1] == '\\' || path[len - 1] == '/') && path[len - 2] != ':') {
+        path[--len] = 0;
+    }
+}
+
+/* The working directory changes later on, so a directory is kept by its full
+** path; path holds PROP_MAXPATH bytes. Zero when it cannot be made. */
+static int makeFullDirPath(char* path) {
+#if defined(_WIN32) || defined(WIN32)
+    wchar_t given[1024];
+    wchar_t full[1024];
+    char utf8[PROP_MAXPATH];
+    DWORD length;
+
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, given, 1024) == 0) {
+        return 0;
+    }
+    length = GetFullPathNameW(given, 1024, full, NULL);
+    if (length == 0 || length >= 1024 ||
+        WideCharToMultiByte(CP_UTF8, 0, full, -1, utf8, sizeof(utf8), NULL, NULL) == 0) {
+        return 0;
+    }
+    trimDirPath(utf8);
+    strcpy(path, utf8);
+#endif
+    return 1;
+}
+
+static int dirFormatFromName(const char* name) {
+    if (strlen(name) > 8) return 0;
+    if (strcmpnocase(name, "msxdos1") == 0) return DiskFormatMsxDos1;
+    if (strcmpnocase(name, "msxdos2") == 0) return DiskFormatMsxDos2;
+    if (strcmpnocase(name, "nextor")  == 0) return DiskFormatNextor;
+    return 0;
 }
 
 int emuNormalizeOneArg(const char* cmdLine, char* out, int outSize) {
@@ -341,14 +405,24 @@ static const CmdLineOption cmdLineOptions[] = {
     { "romtype2",      "<type>",  "Mapper of the /rom2 file; see /listromtypes"      },
     { "rom2zip",       "<name>",  "File inside the /rom2 zip, if it holds several"   },
     { "special2",      "<name>",  "Built-in cartridge in slot 2; see /listspecials"  },
-    { "diskA",         "<file>",  "Insert a diskette image in drive A"               },
+    { "diskA",         "<file>",  "Insert a diskette image or a directory in drive A" },
     { "diskAzip",      "<name>",  "File inside the /diskA zip, if it holds several"  },
-    { "diskB",         "<file>",  "Insert a diskette image in drive B"               },
+    { "diskAformat",   "<format>", "/diskA directory format: msxdos1 msxdos2 nextor" },
+    { "diskAwriteback", NULL,     "With /hidden, write the MSX's /diskA changes"     },
+    { "diskB",         "<file>",  "Insert a diskette image or a directory in drive B" },
     { "diskBzip",      "<name>",  "File inside the /diskB zip, if it holds several"  },
+    { "diskBformat",   "<format>", "/diskB directory format: msxdos1 msxdos2 nextor" },
+    { "diskBwriteback", NULL,     "With /hidden, write the MSX's /diskB changes"     },
     { "cas",           "<file>",  "Insert a cassette image"                          },
     { "caszip",        "<name>",  "File inside the /cas zip, if it holds several"    },
-    { "ide1primary",   "<file>",  "Attach a hard disk image as IDE 1 primary"        },
-    { "ide1secondary", "<file>",  "Attach a hard disk image as IDE 1 secondary"      },
+    { "hd1",           "<file>",  "Image or directory for the first hard disk drive" },
+    { "hd1format",     "<format>", "/hd1 directory format; as /diskAformat"          },
+    { "hd1writeback",  NULL,      "With /hidden, write the MSX's /hd1 changes"       },
+    { "hd2",           "<file>",  "Image or directory for the second hard disk drive" },
+    { "hd2format",     "<format>", "/hd2 directory format; as /diskAformat"          },
+    { "hd2writeback",  NULL,      "With /hidden, write the MSX's /hd2 changes"       },
+    { "ide1primary",   "<file>",  "Old name of /hd1"                                 },
+    { "ide1secondary", "<file>",  "Old name of /hd2"                                 },
     { "state",         "<file>",  "Resume from a saved state instead of booting"     },
     { "scc",           NULL,      "Insert an SCC cartridge in a free slot"           },
     { "sccplus",       NULL,      "Insert an SCC-I cartridge in a free slot"         },
@@ -360,18 +434,28 @@ static const CmdLineOption cmdLineOptions[] = {
     { "machine",       "<name>",  "Machine to boot; see /listmachines",
       "Override a setting for this run only. Not written to the settings\r\n"
       "  file unless you save the settings from the settings dialog:"                 },
-    { "theme",         "<name>",  "Theme to start with; see /listthemes"             },
+    { "theme",         "<name>",  "Theme to start with; see /listthemes (None: the screen only)" },
     { "language",      "<name>",  "Language to start with"                           },
     { "fullscreen",    NULL,      "Start in full screen"                             },
     { "nofullscreen",  NULL,      "Start windowed, overriding the settings file"     },
     { "windowsize",    "<1-8>",   "Window scale to start at"                         },
     { "windowpos",     "<x,y>",   "Position of the top left corner of the window"    },
+    { "menu",          "<always|hover|hidden>",
+                                  "Menu bar of the None theme in a window"           },
     { "speed",         "<pct>",   "Emulation speed, 10 to 1000 percent of normal"    },
     { "vdpspeed",      "<pct>",   "VDP command engine timing, 0 to 100 percent"      },
     { "mute",          NULL,      "Start with the sound muted"                       },
-    { "msxmusic",      "<on|off>","Enable or disable MSX-Music (YM2413)"             },
-    { "msxaudio",      "<on|off>","Enable or disable MSX-Audio (Y8950)"              },
+    { "hidden",        NULL,      "Run without a window, sound or dialogs"           },
+    { "topmost",       NULL,      "Keep the window above other windows"              },
+    { "title",         "<text>",  "Window caption to show instead of the usual one"  },
+    { "msxmusic",      "<on|off>","Enable or disable MSX-MUSIC (YM2413)"             },
+    { "msxaudio",      "<on|off>","Enable or disable MSX-AUDIO (Y8950)"              },
     { "moonsound",     "<on|off>","Enable or disable MoonSound (OPL4)"               },
+    { "agentcontrol",  "<off|read|full>",
+                                  "Let a debugging tool connect over the local socket" },
+    { "paused",        NULL,      "Pause the machine as soon as it has started"     },
+    { "exitafter",     "<frames>","Quit after that many emulated frames"            },
+    { "screenshot",    "<file>",  "Write a screenshot when /exitafter quits"        },
     { "debugger",      NULL,      "Open the debugger after the emulator starts",
       "File locations and other options:"                                             },
     { "rootdir",       "<dir>",   "Directory for the settings and everything written" },
@@ -422,7 +506,16 @@ int emuCommandLineGetHelpText(char* out, int size) {
         "  is also -h and /?. Quote names that contain spaces (machine, theme,\r\n"
         "  language and cartridge names do). /rootdir, /machinedir and\r\n"
         "  /inifile take a path relative to the current directory; all other\r\n"
-        "  paths are relative to the install directory.\r\n");
+        "  paths are relative to the install directory.\r\n"
+        "\r\n"
+        "  /hd1 and /hd2 are the first two drives of the hard disk interface\r\n"
+        "  in cartridge slot 1, not of a built-in one. A directory path is taken\r\n"
+        "  from the install directory when it is not a full one. What the MSX\r\n"
+        "  changes in a directory is written to it on eject, power off and exit\r\n"
+        "  after a question; files that are replaced or deleted move to\r\n"
+        "  .blueMSX-trash inside it. With /hidden nothing asks: the changes\r\n"
+        "  are written only to the directories whose writeback option is given\r\n"
+        "  and dropped from the others.\r\n");
 
     for (opt = cmdLineOptions; opt->name != NULL; opt++) {
         if (opt->help == NULL) {
@@ -517,6 +610,31 @@ void emuCommandLineDropOverrides(void) {
     overrideCount = 0;
 }
 
+int emuCommandLineSavedInt(const int* field, int* saved) {
+    int i;
+
+    /* The first one holds the value from before the command line. */
+    for (i = 0; i < overrideCount; i++) {
+        if (overrides[i].intField == field) {
+            *saved = overrides[i].savedInt;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void emuCommandLineDropOverridesExcept(const int* keep) {
+    int i;
+    int kept = 0;
+
+    for (i = 0; i < overrideCount; i++) {
+        if (keep != NULL && overrides[i].intField == keep) {
+            overrides[kept++] = overrides[i];
+        }
+    }
+    overrideCount = kept;
+}
+
 static char cmdLineError[640];
 
 static void errAppend(const char* text) {
@@ -543,6 +661,16 @@ static int argError(const char* option, const char* reason, const char* detail) 
         errAppend(detail);
     }
     return 0;
+}
+
+/* A refusal insertCartridge has already told the user about is not told again;
+** the empty message only ends the run. */
+static int cartError(const char* option, const char* path) {
+    if (launchFileAnswered()) {
+        cmdLineError[0] = 0;
+        return 0;
+    }
+    return argError(option, "cannot insert", path);
 }
 
 const char* emuCommandLineGetError(void) {
@@ -743,6 +871,90 @@ static int chipArgument(char* cmdLine, const char* name, int* field) {
     return 1;
 }
 
+static int menuBarArgument(char* cmdLine, Properties* properties) {
+    char* argument = emuCheckValueArgument(cmdLine, "menu");
+
+    if (argument == NULL) {
+        if (emuCheckFlagArgument(cmdLine, "menu")) {
+            return settingError("menu", "needs always, hover or hidden");
+        }
+        return 1;
+    }
+
+    if (strcmpnocase(argument, "always") == 0) {
+        emuCommandLineOverrideInt(&properties->settings.menuBarMode, P_MENUBAR_ALWAYS);
+    }
+    else if (strcmpnocase(argument, "hover") == 0) {
+        emuCommandLineOverrideInt(&properties->settings.menuBarMode, P_MENUBAR_HOVER);
+    }
+    else if (strcmpnocase(argument, "hidden") == 0) {
+        emuCommandLineOverrideInt(&properties->settings.menuBarMode, P_MENUBAR_HIDDEN);
+    }
+    else {
+        return settingError("menu", "wants always, hover or hidden");
+    }
+    return 1;
+}
+
+/* Only checked here; the window reads the text once it is created. */
+static int titleArgument(char* cmdLine) {
+    char* argument = emuCheckValueArgument(cmdLine, "title");
+
+    if (emuCheckFlagArgument(cmdLine, "title") && (argument == NULL || argument[0] == 0)) {
+        return settingError("title", "needs a text");
+    }
+    return 1;
+}
+
+static int agentControlArgument(char* cmdLine, Properties* properties) {
+    char* argument = emuCheckValueArgument(cmdLine, "agentcontrol");
+
+    if (argument == NULL) {
+        if (emuCheckFlagArgument(cmdLine, "agentcontrol")) {
+            return settingError("agentcontrol", "needs off, read or full");
+        }
+        return 1;
+    }
+
+    if (strcmpnocase(argument, "off") == 0) {
+        emuCommandLineOverrideInt(&properties->emulation.agentControl, 0);
+    }
+    else if (strcmpnocase(argument, "read") == 0) {
+        emuCommandLineOverrideInt(&properties->emulation.agentControl, 1);
+    }
+    else if (strcmpnocase(argument, "full") == 0) {
+        emuCommandLineOverrideInt(&properties->emulation.agentControl, 2);
+    }
+    else {
+        return settingError("agentcontrol", "wants off, read or full");
+    }
+    return 1;
+}
+
+/* Only checked here; the emulator reads both values once it is running. */
+static int exitAfterArgument(char* cmdLine) {
+    char* argument = emuCheckValueArgument(cmdLine, "exitafter");
+    int   exitAfter = argument != NULL;
+    int   frames;
+
+    if (argument == NULL && emuCheckFlagArgument(cmdLine, "exitafter")) {
+        return settingError("exitafter", "needs a number of frames");
+    }
+    if (argument != NULL && (!parseIntToken(argument, &frames) || frames < 1)) {
+        return settingError("exitafter", "wants a number of frames, 1 or more");
+    }
+
+    argument = emuCheckValueArgument(cmdLine, "screenshot");
+    if ((argument == NULL && emuCheckFlagArgument(cmdLine, "screenshot")) ||
+        (argument != NULL && (argument[0] == '/' || argument[0] == '-'))) {
+        return settingError("screenshot", "needs a file name");
+    }
+    if (argument != NULL && !exitAfter) {
+        return settingError("screenshot", "only works with /exitafter");
+    }
+    return 1;
+}
+
 /* The scale is 1 based on the command line and 0 based in the property, so
 ** this cannot go through rangeArgument. */
 static int windowSizeArgument(char* cmdLine, Properties* properties) {
@@ -833,6 +1045,18 @@ int emuCheckSettingArguments(Properties* properties, char* cmdLine) {
     if (!windowPosArgument(cmdLine, properties)) {
         return 0;
     }
+    if (!menuBarArgument(cmdLine, properties)) {
+        return 0;
+    }
+    if (!titleArgument(cmdLine)) {
+        return 0;
+    }
+    if (!agentControlArgument(cmdLine, properties)) {
+        return 0;
+    }
+    if (!exitAfterArgument(cmdLine)) {
+        return 0;
+    }
 
     return 1;
 }
@@ -850,8 +1074,43 @@ static void overrideMachineName(Properties* properties, const char* machineName)
     emuCommandLineOverrideString(properties->emulation.machineName, previous);
 }
 
+/* Decides the format before the insert. */
+static int prepareDirDrive(Properties* properties, int drive, const char* path, int format) {
+    if (format == 0) {
+        format = drive < MAX_FDC_COUNT ? DiskFormatMsxDos2 : DiskFormatNextor;
+    }
+    properties->media.disks[drive].dirFormat = format;
+#if defined(_WIN32) || defined(WIN32)
+    if (!diskPrepareDir(drive, path, format)) {
+        return 0;
+    }
+#endif
+    return 1;
+}
+
+/* Without /hidden every change is asked about, so the option would do nothing. */
+static int checkWriteBack(const char* option, const char* mediaOption, int given, int isDir, const char* path, char* cmdLine) {
+    char text[64];
+
+    if (!given) {
+        return 1;
+    }
+    if (!emuCheckFlagArgument(cmdLine, "hidden")) {
+        return argError(option, "only works with /hidden", NULL);
+    }
+    if (!*path) {
+        snprintf(text, sizeof(text), "describes the directory in %s", mediaOption);
+        return argError(option, text, NULL);
+    }
+    if (!isDir) {
+        return argError(option, "only applies to a directory:", path);
+    }
+    return 1;
+}
+
 static int launchBareFile(Properties* properties, char* fileName) {
     int i;
+    int launched;
 
     if (*fileName == '\"') fileName++;
     if (*fileName == 0) {
@@ -862,6 +1121,9 @@ static int launchBareFile(Properties* properties, char* fileName) {
     ** media options check theirs. */
     if (!archFileExists(fileName)) {
         return argError(NULL, "No such file:", fileName);
+    }
+    if (isDirPath(fileName)) {
+        return argError(NULL, "Is a directory; give it to /diskA or /hd1:", fileName);
     }
 
     for (i = 0; i < PROP_MAX_CARTS; i++) {
@@ -878,8 +1140,10 @@ static int launchBareFile(Properties* properties, char* fileName) {
     }
 
     /* Only a plain refusal is reported: -1 means the user was asked and
-    ** declined, and saying so again over the dialog would read as a fault. */
-    if (tryLaunchUnknownFile(properties, fileName, 1) == 0) {
+    ** declined, and saying so again over the dialog would read as a fault.
+    ** An unattended run asks no one, so its -1 is a refusal already reported. */
+    launched = tryLaunchUnknownFile(properties, fileName, 1);
+    if (launched == 0 || (launched < 0 && archUnattended())) {
         return argError(NULL, "Cannot open:", fileName);
     }
 
@@ -933,8 +1197,8 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
     char    diskB[512] = "";
     char    diskAzip[256] = "";
     char    diskBzip[256] = "";
-    char    ide1p[256] = "";
-    char    ide1s[256] = "";
+    char    hd1[512] = "";
+    char    hd2[512] = "";
     char    cas[512] = "";
     char    caszip[256] = "";
     char    stateFile[512] = "";
@@ -945,6 +1209,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
     RomType specialType2 = ROM_UNKNOWN;
     int     romTypeGiven1 = 0;
     int     romTypeGiven2 = 0;
+    int     dirA = 0, dirB = 0, dirP = 0, dirS = 0;
+    int     writeA = 0, writeB = 0, writeP = 0, writeS = 0;
+    int     formatA = 0, formatB = 0, formatP = 0, formatS = 0;
 #ifdef WII
     int     startEmu = 1; // always start
 #else
@@ -1006,8 +1273,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (emuArgMatches(argument, "rom1")) {
             argument = extractTokenEx(cmdLine, ++i, gamedir);
             if (argument == NULL) return argError(option, "needs a file name", NULL);
-            if (!isRomFileType(argument, rom1zip)) return argError(option, "not a ROM image:", argument);
             if (!archFileExists(argument)) return argError(option, "no such file:", argument);
+            if (isDirPath(argument)) return argError(option, "is a directory:", argument);
+            if (!isRomArgument(argument, rom1zip)) return argError(option, "no ROM image in the zip:", argument);
             copyArg(rom1, sizeof(rom1), argument);
             startEmu = 1;
             continue;
@@ -1022,7 +1290,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
             argument = extractToken(cmdLine, ++i);
             if (argument == NULL) return argError(option, "needs a mapper name", NULL);
             romType1 = romNameToType(argument);
-            if (romType1 == ROM_UNKNOWN) return argError(option, "unknown mapper:", argument);
+            /* A cartridge name or an unused number resolves too, so the type
+            ** has to be a mapper that reads the image. */
+            if (romTypeListMapperCategory(romType1) == ROMCAT_NONE) return argError(option, "unknown mapper:", argument);
             romTypeGiven1 = 1;
             startEmu = 1;
             continue;
@@ -1030,8 +1300,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (emuArgMatches(argument, "rom2")) {
             argument = extractTokenEx(cmdLine, ++i, gamedir);
             if (argument == NULL) return argError(option, "needs a file name", NULL);
-            if (!isRomFileType(argument, rom2zip)) return argError(option, "not a ROM image:", argument);
             if (!archFileExists(argument)) return argError(option, "no such file:", argument);
+            if (isDirPath(argument)) return argError(option, "is a directory:", argument);
+            if (!isRomArgument(argument, rom2zip)) return argError(option, "no ROM image in the zip:", argument);
             copyArg(rom2, sizeof(rom2), argument);
             startEmu = 1;
             continue;
@@ -1046,7 +1317,7 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
             argument = extractToken(cmdLine, ++i);
             if (argument == NULL) return argError(option, "needs a mapper name", NULL);
             romType2 = romNameToType(argument);
-            if (romType2 == ROM_UNKNOWN) return argError(option, "unknown mapper:", argument);
+            if (romTypeListMapperCategory(romType2) == ROMCAT_NONE) return argError(option, "unknown mapper:", argument);
             romTypeGiven2 = 1;
             startEmu = 1;
             continue;
@@ -1054,8 +1325,16 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (emuArgMatches(argument, "diskA")) {
             argument = extractTokenEx(cmdLine, ++i, gamedir);
             if (argument == NULL) return argError(option, "needs a file name", NULL);
-            if (!isDskFileType(argument, diskAzip)) return argError(option, "not a disk image:", argument);
-            if (!archFileExists(argument)) return argError(option, "no such file:", argument);
+            trimDirPath(argument);
+            dirA = isDirPath(argument);
+            if (dirA) {
+                if (!makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+                diskAzip[0] = 0;
+            }
+            else {
+                if (!archFileExists(argument)) return argError(option, "no such file or directory:", argument);
+                if (!isDskFileType(argument, diskAzip)) return argError(option, "not a disk image or a directory:", argument);
+            }
             copyArg(diskA, sizeof(diskA), argument);
             startEmu = 1;
             continue;
@@ -1069,8 +1348,16 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (emuArgMatches(argument, "diskB")) {
             argument = extractTokenEx(cmdLine, ++i, gamedir);
             if (argument == NULL) return argError(option, "needs a file name", NULL);
-            if (!isDskFileType(argument, diskBzip)) return argError(option, "not a disk image:", argument);
-            if (!archFileExists(argument)) return argError(option, "no such file:", argument);
+            trimDirPath(argument);
+            dirB = isDirPath(argument);
+            if (dirB) {
+                if (!makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+                diskBzip[0] = 0;
+            }
+            else {
+                if (!archFileExists(argument)) return argError(option, "no such file or directory:", argument);
+                if (!isDskFileType(argument, diskBzip)) return argError(option, "not a disk image or a directory:", argument);
+            }
             copyArg(diskB, sizeof(diskB), argument);
             startEmu = 1;
             continue;
@@ -1096,20 +1383,54 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
             copyArg(caszip, sizeof(caszip), argument);
             continue;
         }
-        if (emuArgMatches(argument, "ide1primary")) {
+        if (emuArgMatches(argument, "hd1") || emuArgMatches(argument, "ide1primary")) {
             argument = extractToken(cmdLine, ++i);
             if (argument == NULL) return argError(option, "needs a file name", NULL);
-            copyArg(ide1p, sizeof(ide1p), argument);
+            trimDirPath(argument);
+            dirP = isDirPath(argument);
+            if (dirP) {
+                if (!makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+            }
+            /* /ide1primary and /ide1secondary start without the check, for old scripts. */
+            else if (emuArgMatches(option, "hd1") && !archFileExists(argument)) {
+                return argError(option, "no such file or directory:", argument);
+            }
+            copyArg(hd1, sizeof(hd1), argument);
             startEmu = 1;
             continue;
         }
-        if (emuArgMatches(argument, "ide1secondary")) {
+        if (emuArgMatches(argument, "hd2") || emuArgMatches(argument, "ide1secondary")) {
             argument = extractToken(cmdLine, ++i);
             if (argument == NULL) return argError(option, "needs a file name", NULL);
-            copyArg(ide1s, sizeof(ide1s), argument);
+            trimDirPath(argument);
+            dirS = isDirPath(argument);
+            if (dirS) {
+                if (!makeFullDirPath(argument)) return argError(option, "cannot read the directory:", argument);
+            }
+            else if (emuArgMatches(option, "hd2") && !archFileExists(argument)) {
+                return argError(option, "no such file or directory:", argument);
+            }
+            copyArg(hd2, sizeof(hd2), argument);
             startEmu = 1;
             continue;
         }
+        if (emuArgMatches(argument, "diskAformat") || emuArgMatches(argument, "diskBformat") ||
+            emuArgMatches(argument, "hd1format") || emuArgMatches(argument, "hd2format")) {
+            int* format = emuArgMatches(argument, "diskAformat") ? &formatA :
+                          emuArgMatches(argument, "diskBformat") ? &formatB :
+                          emuArgMatches(argument, "hd1format") ? &formatP : &formatS;
+
+            argument = extractToken(cmdLine, ++i);
+            if (argument == NULL) return argError(option, "needs a format name", NULL);
+            *format = dirFormatFromName(argument);
+            if (*format == 0) return argError(option, "unknown format (msxdos1, msxdos2 or nextor):", argument);
+            startEmu = 1;
+            continue;
+        }
+        if (emuArgMatches(argument, "diskAwriteback")) { writeA = 1; startEmu = 1; continue; }
+        if (emuArgMatches(argument, "diskBwriteback")) { writeB = 1; startEmu = 1; continue; }
+        if (emuArgMatches(argument, "hd1writeback"))   { writeP = 1; startEmu = 1; continue; }
+        if (emuArgMatches(argument, "hd2writeback"))   { writeS = 1; startEmu = 1; continue; }
         if (emuArgMatches(argument, "special1") || emuArgMatches(argument, "special2")) {
             int slot2 = emuArgMatches(argument, "special2");
             RomType special;
@@ -1172,6 +1493,9 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
                 if (machineIsValid(machineName, 0)) {
                     return argError(option, "rom files are not installed for:", machineName);
                 }
+                if (machineDiagnose(machineName) == MACHINE_LOAD_MACHINES_DIR_MISSING) {
+                    return argError(option, "the Machines folder was not found:", machineGetDirectory());
+                }
                 return argError(option, "unknown machine:", machineName);
             }
             startEmu = 1;
@@ -1185,6 +1509,10 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         }
         if (opt->value != NULL && extractToken(cmdLine, ++i) == NULL) {
             return argError(option, "needs a value", NULL);
+        }
+        /* A line that has to quit by itself needs a machine to count frames on. */
+        if (strcmp(opt->name, "exitafter") == 0) {
+            startEmu = 1;
         }
     }
 
@@ -1206,13 +1534,30 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
     ** the line with an option that puts something in one. */
     if (bareFile[0]) {
         if (strlen(rom1) || strlen(rom2) || strlen(diskA) || strlen(diskB) ||
-            strlen(cas) || strlen(ide1p) || strlen(ide1s) || builtinCount ||
+            strlen(cas) || strlen(hd1) || strlen(hd2) || builtinCount ||
             strlen(stateFile) || romTypeGiven1 || romTypeGiven2 ||
+            formatA || formatB || formatP || formatS ||
+            writeA || writeB || writeP || writeS ||
             specialType1 != ROM_UNKNOWN || specialType2 != ROM_UNKNOWN) {
             return argError(NULL, "Cannot be combined with the other media:", bareFile);
         }
         overrideMachineName(properties, machineName);
         return launchBareFile(properties, bareFile);
+    }
+
+    if (formatA && !*diskA) return argError("/diskAformat", "describes the directory in /diskA", NULL);
+    if (formatA && !dirA) return argError("/diskAformat", "only applies to a directory:", diskA);
+    if (formatB && !*diskB) return argError("/diskBformat", "describes the directory in /diskB", NULL);
+    if (formatB && !dirB) return argError("/diskBformat", "only applies to a directory:", diskB);
+    if (formatP && !*hd1) return argError("/hd1format", "describes the directory in /hd1", NULL);
+    if (formatP && !dirP) return argError("/hd1format", "only applies to a directory:", hd1);
+    if (formatS && !*hd2) return argError("/hd2format", "describes the directory in /hd2", NULL);
+    if (formatS && !dirS) return argError("/hd2format", "only applies to a directory:", hd2);
+    if (!checkWriteBack("/diskAwriteback", "/diskA", writeA, dirA, diskA, cmdLine) ||
+        !checkWriteBack("/diskBwriteback", "/diskB", writeB, dirB, diskB, cmdLine) ||
+        !checkWriteBack("/hd1writeback", "/hd1", writeP, dirP, hd1, cmdLine) ||
+        !checkWriteBack("/hd2writeback", "/hd2", writeS, dirS, hd2, cmdLine)) {
+        return 0;
     }
 
     for (i = 0; i < PROP_MAX_CARTS; i++) {
@@ -1245,6 +1590,22 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
         if (romTypeGiven2) return argError("/special2", "cannot be used with /romtype2", NULL);
         if (strlen(rom2))  return argError("/special2", "slot 2 already holds", rom2);
         romType2 = specialType2;
+    }
+
+    {
+        const char* machine = strlen(machineName) ? machineName : properties->emulation.machineName;
+        CartTwin twin1 = romTypeListCartTwin(romType1, specialType1 != ROM_UNKNOWN, romType2,
+                                             specialType2 != ROM_UNKNOWN, machine);
+        CartTwin twin2 = romTypeListCartTwin(romType2, specialType2 != ROM_UNKNOWN, romType1,
+                                             specialType1 != ROM_UNKNOWN, machine);
+        if (twin1 != CART_TWIN_NONE || twin2 != CART_TWIN_NONE) {
+            CartTwin twin = twin1 != CART_TWIN_NONE ? twin1 : twin2;
+            char text[1024];
+            RomType romType = twin1 != CART_TWIN_NONE ? romType1 : romType2;
+            snprintf(text, sizeof(text), romTypeListCartTwinText(romType, twin), romTypeToString(romType));
+            return argError(twin1 != CART_TWIN_NONE ? (specialType1 != ROM_UNKNOWN ? "/special1" : "/romtype1")
+                                                    : (specialType2 != ROM_UNKNOWN ? "/special2" : "/romtype2"), text, NULL);
+        }
     }
 
     if (romTypeGiven1 && !strlen(rom1)) {
@@ -1280,21 +1641,51 @@ static int emuStartWithArguments(Properties* properties, char* commandLine, char
 
     if (properties->cassette.rewindAfterInsert) tapeRewindNextInsert();
 
-    if (strlen(rom1)  && !insertCartridge(properties, 0, rom1, *rom1zip ? rom1zip : NULL, romType1, -1)) return argError("/rom1", "cannot insert", rom1);
-    if (strlen(rom2)  && !insertCartridge(properties, 1, rom2, *rom2zip ? rom2zip : NULL, romType2, -1)) return argError("/rom2", "cannot insert", rom2);
+    /* Asked slot by slot, so the slot named is the first one the readers to
+    ** hand cannot cover. */
+    {
+        int grNth = 0;
+
+        if (romType1 == ROM_GAMEREADER && gameReaderAvailability(++grNth) != GAMEREADER_AVAILABLE) {
+            return argError("/special1", "the MSX Game Reader is not available; check "
+                            "MSXGr.dll and that the reader is connected", NULL);
+        }
+        if (romType2 == ROM_GAMEREADER && gameReaderAvailability(++grNth) != GAMEREADER_AVAILABLE) {
+            return argError("/special2", "the MSX Game Reader is not available; check "
+                            "MSXGr.dll and that the reader is connected", NULL);
+        }
+    }
+
+    /* A cartridge is judged against the machine that will run it. */
+    overrideMachineName(properties, machineName);
+
+    if (strlen(rom1)  && !insertCartridge(properties, 0, rom1, *rom1zip ? rom1zip : NULL, romType1, -1)) return cartError("/rom1", rom1);
+    if (strlen(rom2)  && !insertCartridge(properties, 1, rom2, *rom2zip ? rom2zip : NULL, romType2, -1)) return cartError("/rom2", rom2);
+    if (dirA && !prepareDirDrive(properties, 0, diskA, formatA)) return argError("/diskA", "cannot read the directory:", diskA);
+    if (dirB && !prepareDirDrive(properties, 1, diskB, formatB)) return argError("/diskB", "cannot read the directory:", diskB);
+    if (dirP && !prepareDirDrive(properties, diskGetHdDriveId(0, 0), hd1, formatP)) return argError("/hd1", "cannot read the directory:", hd1);
+    if (dirS && !prepareDirDrive(properties, diskGetHdDriveId(0, 1), hd2, formatS)) return argError("/hd2", "cannot read the directory:", hd2);
     if (strlen(diskA) && !insertDiskette(properties, 0, diskA, *diskAzip ? diskAzip : NULL, -1)) return argError("/diskA", "cannot insert", diskA);
     if (strlen(diskB) && !insertDiskette(properties, 1, diskB, *diskBzip ? diskBzip : NULL, -1)) return argError("/diskB", "cannot insert", diskB);
-    if (strlen(ide1p) && !insertDiskette(properties, diskGetHdDriveId(0, 0), ide1p, NULL, -1)) return argError("/ide1primary", "cannot attach", ide1p);
-    if (strlen(ide1s) && !insertDiskette(properties, diskGetHdDriveId(0, 1), ide1s, NULL, -1)) return argError("/ide1secondary", "cannot attach", ide1s);
+    if (strlen(hd1) && !insertDiskette(properties, diskGetHdDriveId(0, 0), hd1, NULL, -1)) return argError("/hd1", "cannot attach", hd1);
+    if (strlen(hd2) && !insertDiskette(properties, diskGetHdDriveId(0, 1), hd2, NULL, -1)) return argError("/hd2", "cannot attach", hd2);
+    if (dirA) diskNotifyDirSkipped(0);
+    if (dirB) diskNotifyDirSkipped(1);
+    if (dirP) diskNotifyDirSkipped(diskGetHdDriveId(0, 0));
+    if (dirS) diskNotifyDirSkipped(diskGetHdDriveId(0, 1));
+    actionDirSetUnattendedWrite(0, writeA);
+    actionDirSetUnattendedWrite(1, writeB);
+    actionDirSetUnattendedWrite(diskGetHdDriveId(0, 0), writeP);
+    actionDirSetUnattendedWrite(diskGetHdDriveId(0, 1), writeS);
     if (strlen(cas)   && !insertCassette(properties, 0, cas, *caszip ? caszip : NULL, -1)) return argError("/cas", "cannot insert", cas);
 
-    overrideMachineName(properties, machineName);
 #ifdef WII
     if (!strlen(machineName)) strcpy(properties->emulation.machineName, "MSX2 - No Moonsound"); /* If not specified, use MSX2 without moonsound as default */
 #endif
 
     emulatorStop();
     emulatorStart(strlen(stateFile) ? stateFile : NULL);
+    actionDirStateNotice();
 
     return 1;
 }
@@ -1306,6 +1697,7 @@ int emuTryStartWithArguments(Properties* properties, char* cmdLine, char *gamedi
         if (appConfigGetInt("autostart", 0) != 0) {
             emulatorStop();
             emulatorStart(properties->filehistory.quicksave);
+            actionDirStateNotice();
         }
         return 0;
     }

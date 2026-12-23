@@ -18,9 +18,13 @@
 #include <stdarg.h>
 #include <math.h>
 #include "Fmopl.h"
+#include "SoundState.h"
 #include "Switches.h"
 #include "SaveState.h"
 #include "Board.h"
+#include "Properties.h"
+#include "AudioMixer.h"
+#include "Y8950.h"
 
 #ifndef	PI
 #define	PI 3.14159265358979323846
@@ -205,6 +209,12 @@ INT32  *vib_table;
 INT32 amsIncr;
 INT32 vibIncr;
 INT32 outd;
+
+/* Detailed mixer: while set, OPL_CALC_RH adds each rhythm instrument here
+** (BD, SD, TOM, CYM, HH) instead of into outd. */
+static INT32* rh_parts;
+#define RH_OUT(part, value) \
+	do { if (rh_parts) rh_parts[part] += (value); else outd += (value); } while (0)
 INT32 ams;
 INT32 vib;
 INT32 feedback2;		/* connect for SLOT	2 */
@@ -231,7 +241,7 @@ void OPL_STATUS_SET(FM_OPL *OPL,int	flag)
 		if(OPL->status & OPL->statusmask)
 		{	/* IRQ on */
 			OPL->status	|= 0x80;
-			boardSetInt(0x10);
+			y8950BackendIrq(PROP_Y8950_BACKEND_FMOPL, 1);
 		}
 	}
 }
@@ -246,7 +256,7 @@ void OPL_STATUS_RESET(FM_OPL *OPL,int flag)
 		if (!(OPL->status &	OPL->statusmask) )
 		{
 			OPL->status	&= 0x7f;
-			boardClearInt(0x10);
+			y8950BackendIrq(PROP_Y8950_BACKEND_FMOPL, 0);
 		}
 	}
 }
@@ -500,7 +510,7 @@ void OPL_CALC_RH( OPL_CH *CH )
 		if(SLOT->vib) SLOT->Cnt	+= (SLOT->Incr*vib/VIB_RATE);
 		else		  SLOT->Cnt	+= SLOT->Incr;
 		/* connectoion */
-		outd +=	OP_OUT(SLOT,env_out, feedback2)*2;
+		RH_OUT(0, OP_OUT(SLOT,env_out, feedback2)*2);
 	}
 
 	/* SD  (17)	= mul14[fnum7] + white noise */
@@ -526,16 +536,16 @@ void OPL_CALC_RH( OPL_CH *CH )
 
 	/* SD */
 	if(	env_sd < EG_ENT-1 )
-		outd +=	OP_OUT(SLOT7_1,env_sd, 0)*8;
+		RH_OUT(1, OP_OUT(SLOT7_1,env_sd, 0)*8);
 	/* TAM */
 	if(	env_tam	< EG_ENT-1 )
-		outd +=	OP_OUT(SLOT8_1,env_tam,	0)*2;
+		RH_OUT(2, OP_OUT(SLOT8_1,env_tam,	0)*2);
 	/* TOP-CY */
 	if(	env_top	< EG_ENT-1 )
-		outd +=	OP_OUT(SLOT7_2,env_top,tone8)*2;
+		RH_OUT(3, OP_OUT(SLOT7_2,env_top,tone8)*2);
 	/* HH */
 	if(	env_hh	< EG_ENT-1 )
-		outd +=	OP_OUT(SLOT7_2,env_hh,tone8)*2;
+		RH_OUT(4, OP_OUT(SLOT7_2,env_hh,tone8)*2);
 }
 
 /* ----------- initialize time tabls ----------- */
@@ -705,8 +715,8 @@ static void	OPL_initalize(FM_OPL *OPL)
 		OPL->FN_TABLE[fn] =	(UINT32)(OPL->freqbase * fn	* FREQ_RATE	* (1<<7) / 2);
 	}
 	/* LFO freq.table */
-	OPL->amsIncr = (INT32)(OPL->rate ? (DoubleT)AMS_ENT*(1<<AMS_SHIFT) /	OPL->rate *	3.7	* ((DoubleT)OPL->clock/3600000) : 0);
-	OPL->vibIncr = (INT32)(OPL->rate ? (DoubleT)VIB_ENT*(1<<VIB_SHIFT) /	OPL->rate *	6.4	* ((DoubleT)OPL->clock/3600000) : 0);
+	OPL->amsIncr = (INT32)(OPL->rate ? (DoubleT)AMS_ENT*(1<<AMS_SHIFT) /	OPL->baseRate *	3.7	* ((DoubleT)OPL->clock/3600000) : 0);
+	OPL->vibIncr = (INT32)(OPL->rate ? (DoubleT)VIB_ENT*(1<<VIB_SHIFT) /	OPL->baseRate *	6.4	* ((DoubleT)OPL->clock/3600000) : 0);
 }
 
 /* ---------- write	a OPL registers	---------- */
@@ -988,6 +998,9 @@ int	Y8950UpdateOne(FM_OPL *OPL)
 	UINT8 rythm	= OPL->rythm&0x20;
 	OPL_CH *CH,*R_CH;
 	YM_DELTAT *DELTAT =	OPL->deltat;
+	struct MixerVoices* voices = OPL->voices;
+	int voicesActive = voices != NULL && voices->active;
+	INT32 voiceSum[15];
 
 	/* setup DELTA-T unit */
 	YM_DELTAT_DECODE_PRESET(DELTAT);
@@ -1017,6 +1030,44 @@ int	Y8950UpdateOne(FM_OPL *OPL)
 	/* FM part */
 	outd = 0;
     count = OPL->rate / OPL->baseRate;
+    if (voices != NULL) {
+        /* Same calls in the same order; each voice's share is what it adds
+        ** to outd, scaled by its gain when any gain is set. */
+        memset(voiceSum, 0, sizeof(voiceSum));
+        while (count--) {
+	        for(CH=S_CH	; CH < R_CH	; CH++) {
+	            INT32 before = outd;
+	            INT32 share;
+		        OPL_CALC_CH(CH);
+		        share = outd - before;
+		        if (voicesActive) {
+		            share = (INT32)(((Int64)share * voices->gain[CH - S_CH]) >> 12);
+		            outd = before + share;
+		        }
+		        voiceSum[CH - S_CH] += share;
+	        }
+	        if(rythm) {
+	            static const int rhVoice[5] = { 9, 11, 12, 13, 10 };   /* BD SD TOM CYM HH */
+	            INT32 parts[5] = { 0, 0, 0, 0, 0 };
+	            int p;
+	            rh_parts = parts;
+		        OPL_CALC_RH(S_CH);
+		        rh_parts = NULL;
+		        for (p = 0; p < 5; p++) {
+		            INT32 share = parts[p];
+		            if (voicesActive) {
+		                share = (INT32)(((Int64)share * voices->gain[rhVoice[p]]) >> 12);
+		            }
+		            outd += share;
+		            voiceSum[rhVoice[p]] += share;
+		        }
+	        }
+        }
+        for (count = 0; count < 14; count++) {
+            voiceSum[count] /= OPL->rate / OPL->baseRate;
+        }
+    }
+    else
     while (count--) {
 	    for(CH=S_CH	; CH < R_CH	; CH++)
 		    OPL_CALC_CH(CH);
@@ -1033,6 +1084,24 @@ int	Y8950UpdateOne(FM_OPL *OPL)
     outd += OPL->dacDaVolume << 14;
 
 	/* deltaT ADPCM	*/
+	if (voices != NULL) {
+	    INT32 before = outd;
+	    if(	DELTAT->flag )
+		    YM_DELTAT_ADPCM_CALC(DELTAT);
+	    voiceSum[14] = outd - before;
+	    if (voicesActive) {
+	        voiceSum[14] = (INT32)(((Int64)voiceSum[14] * voices->gain[14]) >> 12);
+	        outd = before + voiceSum[14];
+	    }
+	    /* Metered in output units so sumSq cannot overflow (SD reaches 2^29). */
+	    if (voices->metering) {
+	        for (count = 0; count < 15; count++) {
+	            mixerMeterVoice(voices, count, voiceSum[count] >> (OPL_OUTSB - 3));
+	        }
+	        voices->samples++;
+	    }
+	}
+	else
 	if(	DELTAT->flag )
 		YM_DELTAT_ADPCM_CALC(DELTAT);
 	/* limit check */
@@ -1082,7 +1151,7 @@ void OPLResetChip(FM_OPL *OPL)
 	{
 		YM_DELTAT *DELTAT =	OPL->deltat;
 
-		DELTAT->freqbase = OPL->freqbase;
+		DELTAT->freqbase = OPL->freqbase * (OPL->rate / OPL->baseRate);
 		DELTAT->output_pointer = &outd;
 #ifdef MSX_AUDIO
 		DELTAT->portshift =	2;
@@ -1294,9 +1363,7 @@ int Y8950LoadState(FM_OPL *OPL)
     OPL->ams_table_idx      = saveStateGet(state, "ams_table_idx",      0);
     OPL->vib_table_idx      = saveStateGet(state, "vib_table_idx",      0);
     OPL->amsCnt             = saveStateGet(state, "amsCnt",             0);
-    OPL->amsIncr            = saveStateGet(state, "amsIncr",            0);
     OPL->vibCnt             = saveStateGet(state, "vibCnt",             0);
-    OPL->vibIncr            = saveStateGet(state, "vibIncr",            0);
     OPL->wavesel            = (UInt8)saveStateGet(state, "wavesel",            0);
     OPL->dacSampleVolume    = saveStateGet(state, "dacSampleVolume",    0);
     OPL->dacOldSampleVolume = saveStateGet(state, "dacOldSampleVolume", 0);
@@ -1576,3 +1643,26 @@ void Y8950SaveState(FM_OPL *OPL)
     saveStateClose(state);
 }
 
+float OPLReadState(const FM_OPL *OPL, SoundFmState *fm, SoundAdpcmState *pcm)
+{
+	int i;
+
+	for (i = 0; i < 18; i++) {
+		const OPL_SLOT *SLOT = &OPL->P_CH[i / 2].SLOT[i & 1];
+		SoundFmOperator *op = &fm->ch[i / 2].op[i & 1];
+		int level = ENV_CURVE[SLOT->evc >> ENV_BITS];
+		int keyOn = OPL->P_CH[i / 2].keyon;
+
+		/* With the key down, a percussive envelope falls in what this engine calls the release. */
+		op->stage    = SLOT->evc >= EG_OFF ? SOUND_OFF :
+		               SLOT->evm == ENV_MOD_AR ? SOUND_ATTACK :
+		               SLOT->evm == ENV_MOD_DR ? (SLOT->evs == 0 && SLOT->evc >= SLOT->SL ? SOUND_SUSTAIN : SOUND_DECAY) :
+		               keyOn ? SOUND_SUSTAIN : SOUND_RELEASE;
+		op->envelope = (UInt16)(level * 32 * EG_STEP);
+		op->total    = (UInt16)(SLOT->TLL * 32 * EG_STEP);
+	}
+	pcm->position = OPL->deltat->now_addr >> 1;
+	pcm->playing  = OPL->deltat->flag && (OPL->deltat->reg[0] & 0x20);    /* heard with SP-OFF too in this core */
+	/* A voice's samples have 10 of the table's 26 bits cut off. */
+	return (float)(((1 << TL_BITS) - 1) >> (OPL_OUTSB - 3));
+}

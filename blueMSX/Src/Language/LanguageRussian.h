@@ -84,18 +84,52 @@ void langInitRussian(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "Не удалось создать файл образа диска.";
     ls->errorCreateTapeImage    = "Не удалось создать файл образа кассеты.";
     ls->errorNoCasInZip         = "Не нашлось .cas файла в zip архиве.";
-    ls->errorDirAsDskOverflow   = "%d файл(ов) (всего %d КБ) не поместились в образ диска 720 КБ и были пропущены.";
-    ls->errorNoHelp             = "Не нашлось файла помощи blueMSX+.";
+    ls->errorUnknownFileType    = "Не удаётся открыть файл: неизвестный тип файла.";
+    ls->errorCartV9968WithV9990 = "Картридж V9968 нельзя вставить вместе с GFX9000 или Video9000, так как оба берут на себя вывод изображения. Сначала извлеките другой картридж.";
+    ls->errorCartTwice          = "Картридж %s нельзя вставить в оба слота одновременно, так как оба использовали бы одни и те же порты ввода-вывода. Сначала извлеките другой картридж.";
+    ls->errorCartTwiceEthernet  = "Картридж %s нельзя вставить в оба слота одновременно, так как оба использовали бы один и тот же сетевой интерфейс. Сначала извлеките другой картридж.";
+    ls->errorCartTwiceSaveFile  = "Картридж %s нельзя вставить в оба слота одновременно, так как оба использовали бы один и тот же файл сохранения. Сначала извлеките другой картридж.";
+    ls->errorCartBuiltIn        = "В этой машине есть встроенный %s, поэтому его нельзя вставить как картридж.";
+    ls->errorCartBuiltInRemoved = "В этой машине есть встроенный %s, поэтому картридж извлечён.";
+    ls->errorDirDiskTooLarge    = "Файлов, которые не поместились на диск и были пропущены: %d.";
+    ls->errorDirDiskOnline      = "Пропущено файлов, доступных только в сети: %d. Чтобы включить их, сделайте их доступными на этом устройстве.";
+    ls->errorDirDiskSubdirs     = "Пропущено папок, которые не поддерживает выбранный формат: %d.";
+    ls->errorDirDiskUnreadable  = "Не удалось вставить папку, так как её невозможно прочитать:\n%s";
+    ls->dlgDirWriteSummary      = "MSX изменил содержимое этой папки:\n%s\n\nНовых файлов: %d\nИзменённых файлов: %d\nУдалённых файлов (перемещены в .blueMSX-trash): %d\nПропущено: %d\n\nЗаписать изменения в папку?";
+    ls->dlgDirWriteMass         = "Большинство файлов удалено. Возможно, MSX отформатировал том.";
+    ls->dlgDirWriteApply        = "Записать";
+    ls->dlgDirWriteDiscard      = "Отбросить";
+    ls->dlgDirWriteDiscardSure  = "Действительно отбросить изменения, сделанные MSX? Их нельзя будет восстановить.";
+    ls->errorDirWriteInvalid    = "Изменения, сделанные MSX в этой папке, невозможно записать, так как файловая система на диске (FAT и папки) записана не до конца или повреждена:\n%s\n\nЕсли запись MSX на диск, возможно, ещё не завершилась, выберите «Нет», дождитесь её окончания (появления приглашения MSX-DOS или Ok в BASIC) и повторите попытку. Если на MSX диск был отформатирован или заново разбит на разделы, изменения записать невозможно.\n\nОтбросить изменения?";
+    ls->errorDirWriteFailed     = "Не удалось записать элементов: %d. Они перечислены в файле log.txt в этой папке:\n%s";
+    ls->errorDirWriteHost       = "Изменения, сделанные MSX, не удалось записать в эту папку:\n%s\n\nВозможно, папка доступна только для чтения или диск заполнен.\n\nОтбросить изменения?";
+    ls->infoDirWriteState       = "MSX работает из сохранённого состояния. Изменения в этой папке не будут записываться, пока MSX не будет выключен и включён снова.";
+    ls->infoDirMemory           = "Память для хранения изменений в папке превысила %d МБ.";
+    ls->errorNoHelp             = "Не удалось открыть руководство blueMSX+.";
     ls->errorStartEmu           = "Не удалось начать эмуляцию.";
     ls->errorStartEmuNoMachine           = "Не выбрана MSX-машина для эмуляции. Выберите её в разделе Опции -> Эмуляция -> Машина MSX.";
     ls->errorStartEmuMachinesDirMissing  = "Папка Machines не найдена.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Использовать с этого момента следующую папку Machines?";
     ls->errorStartEmuMachineNotFound     = "Выбранная конфигурация машины '%s' не найдена.";
     ls->errorStartEmuConfigInvalid       = "Не удалось прочитать config.ini конфигурации машины '%s'. Возможно, файл повреждён или относится к несовместимой версии.";
     ls->errorMissingFiles       = "Не удалось загрузить следующие файлы:";
+    ls->errorSharedRomsFailed   = "Не удалось загрузить из Shared Roms:";
+    ls->errorFileUnusable       = " (несоответствие содержимого)";
+    ls->errorFlashInvalid       = "Сохранение %s повреждено и не может быть загружено.";
+    ls->errorFlashSramSize      = "Сохранение %s имеет неверный размер и не может быть загружено.";
+    ls->errorFlashUnreadable    = "Не удалось открыть сохранение %s. Возможно, его использует другая программа.";
+    ls->errorFlashNotKept       = "Запуск возможен, но сохранения не будут записаны.";
+    ls->errorFlashFixFile       = "Чтобы исправить это, удалите или переместите указанный ниже файл и запустите заново.";
+    ls->errorFlashFixInUse      = "Чтобы исправить это, закройте программу, использующую указанный ниже файл, и запустите заново.";
+    ls->errorFlashUnwritable    = "Не удалось записать сохранение %s.";
+    ls->errorFlashFixWritable   = "Чтобы исправить это, убедитесь, что в указанный ниже файл можно записывать, и запустите заново.";
     ls->errorPortableReadonly   = "Портативное устройство только для чтения";
     ls->errorMidiOpenFailed     = "Не удалось открыть MIDI-устройство '%s'. Возможно, оно используется другим приложением.";
     ls->infoTitle               = "Информация blueMSX+";
-    ls->infoGameReaderRedirect  = "blueMSX+ не поддерживает MSX Game Reader напрямую (оригинальный драйвер ASCII эпохи XP больше не работает на современном Windows).\n\nОткрыть MSX Game Reader - Web Dumper (автор Kunihiko Ohnaka) в браузере?";
+    ls->infoGameReaderNoDll     = "Для работы с MSX Game Reader нужен MSXGr.dll.\nОригинальная библиотека ASCII не работает в современном Windows, поэтому установите MSXGr-WinUSB (автор Sebbeug) или воспользуйтесь MSX Game Reader - Web Dumper (автор Kunihiko Ohnaka).";
+    ls->infoGameReaderNoDevice  = "Для картриджного слота %d не найден MSX Game Reader. Проверьте, правильно ли он подключен.";
+    ls->dlgGameReaderGetDll     = "Открыть загрузку MSXGr-WinUSB";
+    ls->dlgGameReaderWebDumper  = "Открыть Web Dumper";
     ls->infoColorDepth          = "blueMSX+ лучше всего работает при глубине цвета 16 или 32 бита.";
     ls->errorKeyboardThemeMissing = "Не удалось найти тему редактора клавиатуры.";
     ls->errorMixerThemeMissing    = "Не удалось найти тему микшера.";
@@ -107,6 +141,9 @@ void langInitRussian(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Видеофайл сохранён:\n  %s";
     ls->infoToastSaved          = "Сохранено: %s";
     ls->infoToastAlreadyRecording   = "Запись уже идёт";
+    ls->errorRecorderStopped        = "Запись видео остановлена из-за ошибки";
+    ls->infoRecorderNothingSaved    = "Ничего не записано, поэтому файл не сохранён.";
+    ls->errorRecorderStillSaving    = "Запись видео ещё сохраняется, поэтому не удалось преобразовать повтор в видео.";
     ls->infoToastMouseConnected    = "ПК мышь подключена к MSX";
     ls->infoToastMouseDisconnected = "ПК мышь отключена от MSX";
     ls->propControlsMouseSens      = "Чувствительность:";
@@ -134,6 +171,9 @@ void langInitRussian(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Авто-имя файла";
     ls->propCapturePromptName       = "Запрашивать имя файла";
     ls->propCaptureShowToast        = "Показывать уведомление по завершении";
+    ls->propCaptureSpeed            = "Запись при другой скорости:";
+    ls->propCaptureSpeedShown       = "С видимой скоростью";
+    ls->propCaptureSpeedNormal      = "С обычной скоростью";
 
 
     //----------------------
@@ -177,10 +217,13 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Внешняя RAM";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash-картриджи";
+    ls->menuCartSound           = "Звуковые картриджи";
+    ls->menuCartVdp             = "VDP-картриджи";
 
     ls->menuDiskInsertNew       = "Вставить новый образ дискеты";
+    ls->menuDiskInsertPhysical  = "Вставить физический диск";
     ls->menuDiskInsertCdrom     = "Вставить CD-Rom диск";       // New in 2.7
     ls->menuDiskDirInsert       = "Вставить папку";
     ls->menuDiskAutoStart       = "Сбросить после загрузки дискеты";
@@ -234,8 +277,9 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Файл Bitmap";
     
     ls->menuEthInterface        = "Сетевой интерфейс"; 
+    ls->menuEthAcceptOthers     = "Принимать подключения с других устройств";
 
-    ls->menuHelpHelp            = "Помощь";
+    ls->menuHelpHelp            = "Онлайн-руководство";
     ls->menuHelpAbout           = "О blueMSX+";
 
     ls->menuFileCart            = "Слот для картриджа";
@@ -267,7 +311,85 @@ void langInitRussian(LanguageStrings* ls)
     ls->menuToolsShortcuts      = "Настройка быстрого вызова";
     ls->menuToolsCtrlEditor     = "Настройка контроллеров / клавиатуры"; 
     ls->menuToolsMixer          = "Эквалайзер";
+    ls->menuToolsMixerDetailed  = "Подробный микшер";
+    ls->menuToolsAudioViewer    = "Просмотр звука";
+    ls->menuToolsVdpViewer      = "Просмотр VDP";
+    ls->menuToolsControlDeck    = "Управление эмуляцией";
     ls->menuToolsLoadMemory     = "Загрузить память";
+    ls->menuToolsAgentControl   = "Управление агентом";
+    ls->menuToolsAgentActivity  = "Действия агента...";
+    ls->menuAgentOff            = "Откл.";
+    ls->menuAgentReadOnly       = "Только чтение";
+    ls->menuAgentFull           = "Полный доступ";
+    ls->activityTitle        = "blueMSX+: действия агента";
+    ls->activityListening    = "Ожидание подключений на 127.0.0.1:%d     доступ: %s";
+    ls->activityNotListening = "Подключения не принимаются. Инструменты → Управление агентом → «Только чтение» или «Полный доступ».";
+    ls->activityStillClosing = "Подключения пока не принимаются: запрос, начатый до отключения управления агентом, ещё завершается. Чуть позже снова выберите «Только чтение» или «Полный доступ».";
+    ls->activityNoTool       = "Нет подключённых инструментов.";
+    ls->activityRevokedTag   = "отключён";
+    ls->activityConnected    = "Подключено: %s";
+    ls->activityColTime      = "Время";
+    ls->activityColClient    = "Клиент";
+    ls->activityColOperation = "Операция";
+    ls->activityColTarget    = "Объект";
+    ls->activityColResult    = "Результат";
+    ls->activityFailed       = "ошибка";
+    ls->activityFailedWhy    = "ошибка (%s)";
+    ls->activityWhyNoMachine = "эмулятор остановлен";
+    ls->activityWhyNotPaused = "не на паузе";
+    ls->activityWhyBusy      = "эмулятор занят";
+    ls->activityWhyBadAddress = "неверный адрес";
+    ls->activityWhyOutOfRange = "вне диапазона";
+    ls->activityNotKeptSame  = "не сохранилось (по-прежнему %s)";
+    ls->activityNotKeptRom   = "не сохранилось: ПЗУ (по-прежнему %s)";
+    ls->activityNotKeptChange = "не сохранилось (%s)";
+    ls->activityWhyReadOnly  = "доступ только для чтения";
+    ls->activityWhyCutOff    = "подключение разорвано";
+    ls->activityWasNow       = "было %s, стало %s";
+    ls->activityNow          = "стало %s";
+    ls->activityWas          = "было %s";
+    ls->activityRefused      = "отклонено (%s)";
+    ls->activityTimedOut     = "время ожидания истекло";
+    ls->activityInstructions = "инструкций: %u";
+    ls->activityCandidates   = "кандидатов: %u";
+    ls->activityLeft         = "осталось: %u";
+    ls->activityDropped      = "Удалено старых строк: %u";
+    ls->activityVerbRead       = "чтение";
+    ls->activityVerbWrite      = "запись";
+    ls->activityVerbRun        = "продолжить";
+    ls->activityVerbPause      = "пауза";
+    ls->activityVerbStep       = "шаг";
+    ls->activityVerbReset      = "аппаратный сброс";
+    ls->activityVerbBreakSet   = "установить точку останова";
+    ls->activityVerbBreakClear = "снять точку останова";
+    ls->activityVerbWatchSet   = "установить наблюдение";
+    ls->activityVerbWatchClear = "снять наблюдение";
+    ls->activityVerbHuntStart  = "начать поиск";
+    ls->activityVerbHuntRefine = "сузить поиск";
+    ls->activityVerbHuntList   = "список совпадений";
+    ls->activityVerbHuntEnd    = "завершить поиск";
+    ls->activityVerbConnect    = "подключение";
+    ls->activityVerbDisconnect = "отключение";
+    ls->activityVerbRevoked    = "отключён";
+    ls->activityVerbKeyTap     = "нажать и отпустить клавишу";
+    ls->activityVerbLoadSymbols = "загрузить символы";
+    ls->activityVerbUndo       = "отменить запись";
+    ls->activityVerbSnapshot   = "сделать снимок";
+    ls->activityVerbRegWrite   = "изменить регистр";
+    ls->activityVerbBankSwitch = "переключить банк";
+    ls->activityVerbScreenSave = "сохранить скриншот";
+    ls->activityVerbType       = "ввести текст";
+    ls->activityVerbResetSoft  = "программный сброс";
+    ls->activityVerbKeyPress   = "нажать клавишу";
+    ls->activityVerbKeyRelease = "отпустить клавишу";
+    ls->activityVerbSnapshotRestore = "вернуться к снимку";
+    ls->activityVerbStepOver   = "шаг с обходом";
+    ls->activityVerbStepOut    = "шаг с выходом";
+    ls->activityVerbRunUntilStop = "выполнять до остановки";
+    ls->activityVerbBreakClearAll = "снять все точки останова";
+    ls->activityVerbScreenText = "прочитать текст с экрана";
+    ls->activityVerbSnapshotDelete = "удалить снимок";
+    ls->activityVerbMemorySave = "сохранить память";
     ls->menuToolsDebugger       = "Дебаггер";               
     ls->menuToolsTrainer        = "Коды";                
     ls->menuToolsTraceLogger    = "Логгер клавиатуры";           
@@ -333,6 +455,19 @@ void langInitRussian(LanguageStrings* ls)
     ls->dlgTabFilename          = "Название";
     ls->dlgZipReset             = "Сброс после загрузки";
 
+    ls->dlgPhysDriveTitle       = "blueMSX+ - Физический диск";
+    ls->dlgPhysDriveChoose      = "Выберите съёмный диск, который нужно вставить:";
+    ls->dlgPhysDriveNone        = "Съёмные диски не найдены.";
+    ls->dlgPhysDriveWarning     = "Для прямого доступа к физическому диску требуются права администратора.\n\n"
+                                  "Пока диск вставлен в blueMSX+, Windows не имеет к нему доступа. Действия со стороны MSX, а также ошибка эмулятора или аварийное завершение во время записи могут повредить или стереть файловую систему и данные на диске. Заранее сделайте резервную копию важных данных.\n\n"
+                                  "Не отсоединяйте диск от компьютера, пока не уберёте его в эмуляторе.";
+    ls->dlgPhysDriveNoWarning   = "Больше не показывать это предупреждение";
+    ls->dlgPhysDriveContinue    = "Продолжить";
+    ls->dlgPhysDriveInUse       = "Диск используется Windows или другой программой. Закройте файлы и окна, которые его используют, и повторите попытку.";
+    ls->dlgPhysDriveFailed      = "Не удалось открыть диск.";
+    ls->infoRewindNoMedium      = "Перемотка назад недоступна, пока вставлен физический диск или пока изменения, сделанные MSX в папке, ещё не записаны в неё.";
+    ls->infoRewindNoNetwork     = "Перемотка назад недоступна, пока используется сеть, и сразу после её использования.";
+
     ls->dlgAboutTitle           = "blueMSX+ - О blueMSX+";
 
     ls->dlgLangLangText         = "Выберите язык для blueMSX+";
@@ -349,8 +484,7 @@ void langInitRussian(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "Эта программа распространяется \"как есть\", без всякой гарантии. "
                                   "Автор не несет никакой ответственности за любые убытки, являющиеся "
-                                  "результатом действия этой программы.\r\n\r\n"
-                                  "Посетите сайт www.bluemsx.com для большей информации.";
+                                  "результатом действия этой программы.";
 
     ls->dlgSavePreview          = "Показать превью";
     ls->dlgSaveDate             = "Время:";
@@ -462,7 +596,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Польз.";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Map MT-32 инструменты для основного MIDI";
 
     ls->propPortsLptGB          = "Параллельный порт ";
@@ -499,6 +633,12 @@ void langInitRussian(LanguageStrings* ls)
 
     ls->propThemeGB             = "Тема ";
     ls->propTheme               = "Тема:";
+    ls->propThemeNone           = "Нет (только окно)";
+    ls->propMenuBar             = "Строка меню:";
+    ls->propMenuBarAlways       = "Всегда видна";
+    ls->propMenuBarHover        = "Видна, когда указатель у верхнего края";
+    ls->propMenuBarHidden       = "Скрыта";
+    ls->sysMenuShowMenuBar      = "Показать строку меню";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Метод доступа:";  // New in 2.7
@@ -742,6 +882,7 @@ void langInitRussian(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Переключить бэкенд MSX-AUDIO";
     ls->shortcutSizeMinimized   = "Свернуть";
     ls->shortcutToggleFullscren = "Во весь экран";
+    ls->shortcutMenuBarToggle   = "Показать/спрятать строку меню";
     ls->shortcutVolumeIncrease  = "Увеличить громкость";
     ls->shortcutVolumeDecrease  = "Уменьшить громкость";
     ls->shortcutVolumeMute      = "Убрать звук";
@@ -752,6 +893,10 @@ void langInitRussian(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "Подключить/отключить ПК мышь к MSX";
     ls->shortcutEmuSpeedMax     = "Максимальная скорость эмуляции";
     ls->shortcutEmuPlayReverse  = "Перемотать эмуляцию";                     // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "Вперёд на один кадр";
+    ls->shortcutEmuAdvanceToChange = "Вперёд до следующего обновления экрана";
+    ls->shortcutEmuBackFrame    = "Назад на один кадр";
+    ls->shortcutEmuBackToChange = "Назад до предыдущего обновления экрана";
     ls->shortcutEmuSpeedToggle  = "Включить максимальную скорость эмуляции";
     ls->shortcutEmuSpeedNormal  = "Обыная скорость эмуляции";
     ls->shortcutEmuSpeedInc     = "Увеличить скорость эмуляции";

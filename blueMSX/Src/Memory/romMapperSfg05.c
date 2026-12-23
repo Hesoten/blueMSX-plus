@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -121,7 +124,7 @@ static void onRecv(YM2148* midi, UInt32 time)
             midi->status |= STAT_RXRBSY;
             if (midi->command & CMD_RXINT) {
                 boardSetDataBus(midi->vector, 0, 0);
-                boardSetInt(0x800);
+                boardSetIntUnit(BOARD_INT_YM2148, midi);
                 midi->status |= ST_INT;
             }
         }
@@ -140,7 +143,7 @@ static void onTrans(YM2148* midi, UInt32 time)
 		midi->status |= STAT_TXEMPTY;
         if (midi->command & CMD_TXINT) {
             boardSetDataBus(midi->vector, 0, 0);
-            boardSetInt(0x800);
+            boardSetIntUnit(BOARD_INT_YM2148, midi);
             midi->status |= ST_INT;
         }
 	}
@@ -154,8 +157,15 @@ static void onTrans(YM2148* midi, UInt32 time)
 	}
 }
 
+static void ym2148ArmRecvTimer(YM2148* midi)
+{
+    midi->timeRecv = boardSystemTime() + midi->charTime;
+    boardTimerAdd(midi->timerRecv, midi->timeRecv);
+}
+
 static void ym2148Reset(YM2148* midi)
 {
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
     midi->status = STAT_TXEMPTY;
     midi->txPending = 0;
     midi->rxPending = 0;
@@ -167,8 +177,7 @@ static void ym2148Reset(YM2148* midi)
     boardTimerRemove(midi->timerRecv);
     boardTimerRemove(midi->timerTrans);
     
-    midi->timeRecv = boardSystemTime() + midi->charTime;
-    boardTimerAdd(midi->timerRecv, midi->timeRecv);
+    ym2148ArmRecvTimer(midi);
 }
 
 static YM2148* ym2148Create()
@@ -187,15 +196,19 @@ static YM2148* ym2148Create()
 
 static void ym2148Destroy(YM2148* midi)
 {
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
+    boardTimerDestroy(midi->timerRecv);
+    boardTimerDestroy(midi->timerTrans);
     midiIoDestroy(midi->midiIo);
     archSemaphoreDestroy(midi->semaphore);
+    free(midi);
 }
 
 static UInt8 ym2148ReadStatus(YM2148* midi)
 {
     UInt8 val = midi->status;
 
-    boardClearInt(0x800);
+    boardClearIntUnit(BOARD_INT_YM2148, midi);
     midi->status &= ~ST_INT;
 
     return val;
@@ -205,6 +218,18 @@ static UInt8 ym2148ReadData(YM2148* midi)
 {
     midi->status &= ~STAT_OE;
     midi->status &= ~STAT_RXRBSY;
+    return midi->rxData;
+}
+
+/* The cast matches ym2148ReadStatus, which drops everything above the
+** low byte before the guest sees it. */
+static UInt8 ym2148PeekStatus(YM2148* midi)
+{
+    return (UInt8)midi->status;
+}
+
+static UInt8 ym2148PeekData(YM2148* midi)
+{
     return midi->rxData;
 }
 
@@ -229,7 +254,7 @@ static void ym2148WriteCommand(YM2148* midi, UInt8 value)
         if ((midi->status & STAT_TXEMPTY) && (value & CMD_TXEN)) {
                 if (midi->command & CMD_TXINT) {
                 boardSetDataBus(midi->vector, 0, 0);
-                boardSetInt(0x800);
+                boardSetIntUnit(BOARD_INT_YM2148, midi);
                 midi->status |= ST_INT;
             }
         }
@@ -289,6 +314,21 @@ static void ym2148LoadState(YM2148* midi)
     midi->vector = saveStateGet(state, "vector", 0);
 
     saveStateClose(state);
+
+    ym2148ArmRecvTimer(midi);
+    if (!(midi->status & STAT_TXEMPTY)) {
+        midi->timeTrans = boardSystemTime() + midi->charTime;
+        boardTimerAdd(midi->timerTrans, midi->timeTrans);
+    }
+
+    /* The board does not save which unit holds the bit.
+    ** The data bus came back with the CPU. */
+    if (midi->status & ST_INT) {
+        boardSetIntUnit(BOARD_INT_YM2148, midi);
+    }
+    else {
+        boardClearIntUnit(BOARD_INT_YM2148, midi);
+    }
 }
 
 
@@ -406,6 +446,21 @@ static UInt8 read(RomMapperSfg05* rm, UInt16 address)
     return 0xff;
 }
 
+/* Reading the MIDI data and status ports clears the receive and
+** interrupt flags.  The switch takes the address unmasked, unlike the
+** one in read, so a 32 KB ROM keeps its image bytes at 0x7ff5. */
+static UInt8 peek(RomMapperSfg05* rm, UInt16 address)
+{
+    switch (address) {
+    case 0x3ff5:
+        return ym2148PeekData(rm->ym2148);
+    case 0x3ff6:
+        return ym2148PeekStatus(rm->ym2148);
+    }
+
+    return read(rm, address);
+}
+
 static void reset(RomMapperSfg05* rm) 
 {
     ym2151Reset(rm->ym2151);
@@ -459,20 +514,31 @@ int romMapperSfg05Create(const char* filename, UInt8* romData,
     RomMapperSfg05* rm;
     int i;
     int pages = size / 0x2000;
-    
-    if (size != 0x4000 && size != 0x8000) {
+
+    if (size != SFG01_ROM_SIZE && size != SFG05_ROM_SIZE) {
         return 0;
     }
 
     rm = malloc(sizeof(RomMapperSfg05));
 
-    rm->deviceHandle = deviceManagerRegister(pages == 2 ? ROM_YAMAHASFG01 : ROM_YAMAHASFG05, &callbacks, rm);
-    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, langDbgDevSfg05(), &dbgCallbacks, rm);
+    rm->deviceHandle = deviceManagerRegister(size == SFG01_ROM_SIZE ? ROM_YAMAHASFG01 : ROM_YAMAHASFG05, &callbacks, rm);
+    rm->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, size == SFG01_ROM_SIZE ? langRomTypeSfg01() : langDbgDevSfg05(),
+                                          &dbgCallbacks, rm);
 
-    slotRegister(slot, sslot, startPage, pages, read, read, write, destroy, rm);
+    slotRegister(slot, sslot, startPage, pages, read, peek, write, destroy, rm);
 
+    /* Without a ROM image the unit reads FFh outside its registers and ID. */
     rm->romData = malloc(size);
-    memcpy(rm->romData, romData, size);
+    if (romData != NULL) {
+        memcpy(rm->romData, romData, size);
+    }
+    else {
+        memset(rm->romData, 0xff, size);
+        /* The ID string and model byte that SFG drivers check, so that software
+        ** driving the YM2151 directly finds the unit; 0088h high nibble 0 is SFG-01. */
+        memcpy(rm->romData + 0x80, "MCHFM0", 6);
+        rm->romData[0x88] = size == SFG01_ROM_SIZE ? 0x00 : 0x10;
+    }
     rm->slot  = slot;
     rm->sslot = sslot;
     rm->startPage  = startPage;

@@ -30,6 +30,7 @@
 */
 #include "Board.h"
 #include "MSX.h"
+#include "MsxPPI.h"
 #include "SVI.h"
 #include "SG1000.h"
 #include "Coleco.h"
@@ -39,11 +40,14 @@
 #include "Y8950.h"
 #include "Moonsound.h"
 #include "SaveState.h"
+#include "Debugger.h"
 #include "ziphelper.h"
 #include "ArchNotifications.h"
 #include "VideoManager.h"
 #include "DebugDeviceManager.h"
+#include "DebugTrace.h"
 #include "V9938.h"
+#include "VdpDebug.h"
 #include "MegaromCartridge.h"
 #include "Disk.h"
 #include "VideoManager.h"
@@ -53,8 +57,14 @@
 #include "MediaDb.h"
 #include "RomLoader.h"
 #include "JoystickPort.h"
+#include "KeyMatrixInput.h"
+#include "RewindInput.h"
+#include "R800Debug.h"
 #include "FileHistory.h"
 #include "Utf8Conv.h"
+#include "ArchTimer.h"
+#include "ArchThread.h"
+#include "ArchFile.h"
 
 #ifndef _WIN32
 /* Non-Windows: paths are already UTF-8, so just copy. */
@@ -69,6 +79,7 @@ static void AnyToUtf8(const char* src, char* dst, int dstCap) {
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <assert.h>
 /* Route fopen() through pkg_fopen so UTF-8 .cap paths (e.g. ROM names with
 ** Japanese characters) reach _wfopen instead of being mangled by the runtime
 ** ACP. Must come after <stdio.h>. */
@@ -77,7 +88,14 @@ static void AnyToUtf8(const char* src, char* dst, int dstCap) {
 extern void PatchReset(BoardType boardType);
 
 static int skipSync;
+static int replaySlice;
+static int parkedInBreakpointStop;
 static int pendingInt;
+/* Who holds each BOARD_INT_UNIT_BITS bit; emptied when a new machine is built
+** and when an in-place load replaces pendingInt. */
+#define INT_UNITS_MAX 16
+static struct { UInt32 irq; const void* unit; } intUnits[INT_UNITS_MAX];
+static int intUnitCount;
 static int boardType;
 static Mixer* boardMixer = NULL;
 static int (*syncToRealClock)(int, int) = NULL;
@@ -94,6 +112,7 @@ static int casActive        = 0;
 static BoardTimer* fdcTimer;
 static BoardTimer* casTimer;
 static BoardTimer* syncTimer;
+static UInt32 inPlaceLoads;
 static BoardTimer* mixerTimer;
 static BoardTimer* stateTimer;
 static BoardTimer* breakpointTimer;
@@ -102,7 +121,11 @@ static Machine* boardMachine;
 static BoardInfo boardInfo;
 static UInt32 boardRamSize;
 static UInt32 boardVramSize;
+static UInt32 boardVramBanks = 1;
 static int boardRunning = 0;
+/* Set while the machine is created: the cartridges go in one at a time, so
+** removed chips are forgotten once boardRun has built everything. */
+static int boardBuilding = 0;
 
 static HdType hdType[MAX_HD_COUNT];
   
@@ -110,7 +133,38 @@ static int     ramMaxStates;
 static int     ramStateCur;
 static int     ramStateCount;
 static UInt32* ramStateTime;
+/* The same moments on the 64-bit clock, which the input log is kept by. */
+static UInt64* ramStateTime64;
 static int     stateFrequency;
+
+/* The "mem" prefix keeps them in memory, beside the rewind ring's memN states. */
+#define SNAPSHOT_STATE       "memsnapshot"
+#define SNAPSHOT_NAMED_STATE "memsnap_%s"
+/* Dropped when the machine is built again or a cartridge changes, as they no longer fit;
+** the names a cartridge change dropped are kept until the machine is built again. */
+typedef struct {
+    const UInt8* live;
+    UInt32       length;
+    UInt32       offset;
+    char         part[64];      /* "" for zeros */
+} SnapshotSpan;
+
+typedef struct {
+    int                inUse;
+    int                breakpointTested; /* r800DebugBreakpointTested() */
+    BoardSnapshotInfo  info;
+    KeyMatrixSnapshot* keys;
+    SnapshotSpan*      spans;            /* the memory it contains, and where in its state */
+    int                spanCount;
+    int                spanMax;
+} Snapshot;
+static Snapshot snapshots[BOARD_SNAPSHOT_MAX];
+/* Oldest first. */
+static struct {
+    char   name[BOARD_SNAPSHOT_NAME_MAX + 1];
+    UInt32 tick;
+} droppedSnapshots[BOARD_SNAPSHOT_MAX];
+static int      droppedSnapshotCount;
 static int     enableSnapshots;
 static int     useRom;
 static int     useMegaRom;
@@ -120,6 +174,7 @@ static RomType currentRomType[2];
 
 static BoardType boardLoadState(void);
 static void boardUpdateDisketteInfo();
+static void boardForgetCartridge(int cartNo);
 
 /* Missing-file list populated by boardRun pre-validation; surfaced via
 ** boardGetMissingFile* in the failure dialog. */
@@ -166,6 +221,63 @@ void boardReportMissingFile(const char* file, const char* inZip) {
     missingFileCount++;
 }
 
+static BoardDeviceFile         deviceFiles[MISSING_FILES_MAX];
+static int                     deviceFileCount;
+static BoardDeviceFilesHandler deviceFilesHandler;
+static int                     deviceFilesUserInsert;
+static int                     cartUserInsert[2];
+
+void boardSetDeviceFilesHandler(BoardDeviceFilesHandler handler) {
+    deviceFilesHandler = handler;
+}
+
+void boardReportDeviceFile(RomType device, const char* path, DeviceFileProblem problem) {
+    BoardDeviceFile* entry;
+    int i;
+
+    if (deviceFileCount >= MISSING_FILES_MAX) return;
+    entry = &deviceFiles[deviceFileCount];
+    AnyToUtf8(path, entry->path, sizeof(entry->path));
+    for (i = 0; i < deviceFileCount; i++) {
+        if (0 == strcmp(deviceFiles[i].path, entry->path)) {
+            deviceFiles[i].userInsert |= deviceFilesUserInsert;
+            return;
+        }
+    }
+    entry->device     = device;
+    entry->problem    = problem;
+    entry->userInsert = deviceFilesUserInsert;
+    deviceFileCount++;
+}
+
+void boardDeviceFilesFatal(RomType device) {
+    int i, kept = 0;
+
+    for (i = 0; i < deviceFileCount; i++) {
+        if (deviceFiles[i].device == device) {
+            boardReportMissingFile(deviceFiles[i].path, NULL);
+        }
+        else {
+            deviceFiles[kept++] = deviceFiles[i];
+        }
+    }
+    deviceFileCount = kept;
+}
+
+void boardNoteUserCartridge(int cartNo) {
+    if (cartNo >= 0 && cartNo < 2) {
+        cartUserInsert[cartNo] = 1;
+    }
+}
+
+/* Called on the thread that built the devices; the handler copies what it needs. */
+static void boardFlushDeviceFiles(void) {
+    if (deviceFileCount > 0 && deviceFilesHandler != NULL) {
+        deviceFilesHandler(deviceFiles, deviceFileCount);
+    }
+    deviceFileCount = 0;
+}
+
 static void boardProbeMissingFile(const char* file, const char* inZip) {
     if (!file || *file == 0) return;
     /* fileExist(memberName, zipPath) for zip case, else plain path. */
@@ -198,19 +310,43 @@ int boardStateLoadIsOldFormat(void)
 static BoardTimerCb periodicCb;
 static void*        periodicRef;
 static UInt32       periodicInterval;
+/* An interval is periodicInterval and periodicRem / periodicDiv ticks; the fractions
+** add up in periodicCarry and come out as whole ticks. */
+static UInt32       periodicRem;
+static UInt32       periodicDiv = 1;
+static UInt32       periodicCarry;
+/* The time the timer's current wait began. */
+static UInt32       periodicFrom;
+/* Counts the rate changes, which may re-arm the timer while its callback is parked. */
+static UInt32       periodicRateSets;
 static BoardTimer*  periodicTimer;
 
 void boardTimerCleanup();
+static int boardTimerYieldToDue(BoardTimer* timer);
 
-#define HIRES_CYCLES_PER_LORES_CYCLE (UInt64)100000
+#define HIRES_CYCLES_PER_LORES_CYCLE (UInt64)BOARD_TIME64_PER_TICK
 #define boardFrequency64() (HIRES_CYCLES_PER_LORES_CYCLE * boardFrequency())
 
 
 static void boardPeriodicCallback(void* ref, UInt32 time)
 {
-    if (periodicCb != NULL && periodicInterval > 0) {
-        periodicCb(periodicRef, time);
-        boardTimerAdd(periodicTimer, time + periodicInterval);
+    /* Read once: the UI thread clears it while a recording stops. */
+    BoardTimerCb cb = periodicCb;
+    periodicFrom = time;
+    if (cb != NULL && periodicInterval > 0) {
+        UInt32 interval = periodicInterval;
+        UInt32 loads = inPlaceLoads;
+        UInt32 rateSets = periodicRateSets;
+        periodicCarry += periodicRem;
+        if (periodicCarry >= periodicDiv) {
+            periodicCarry -= periodicDiv;
+            interval++;
+        }
+        cb(periodicRef, time);
+        /* A replay's end pauses inside the callback; a load or a new rate meanwhile re-armed it. */
+        if (inPlaceLoads == loads && periodicRateSets == rateSets) {
+            boardTimerAdd(periodicTimer, time + interval);
+        }
     }
     else {
         /* Re-arm so a mid-emulation boardSetPeriodicCallback install
@@ -233,6 +369,26 @@ void boardSetPeriodicCallback(BoardTimerCb cb, void* ref, UInt32 freq)
     periodicRef      = ref;
     if (periodicCb != NULL && freq > 0) {
         periodicInterval = boardFrequency() / freq;
+        periodicRem      = 0;
+    }
+}
+
+void boardSetPeriodicRate(BoardTimerCb cb, void* ref, UInt32 num, UInt32 den)
+{
+    UInt64 ticks = (UInt64)boardFrequency() * den;
+
+    periodicCb       = cb;
+    periodicRef      = ref;
+    if (periodicCb != NULL && num > 0) {
+        periodicInterval = (UInt32)(ticks / num);
+        periodicRem      = (UInt32)(ticks % num);
+        periodicDiv      = num;
+        periodicCarry    = 0;
+        /* A machine parked before its first call takes that call at the new rate. */
+        if (periodicTimer != NULL) {
+            periodicRateSets++;
+            boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
+        }
     }
 }
 
@@ -393,20 +549,19 @@ int boardCaptureCompleteAmount() {
     return (int)(1000 * current / length);
 }
 
-extern void actionEmuTogglePause();
-
 /* Snapshot the initial state and begin RLE encoding; returns 1 if armed.
 ** Separate so the deferred (emu-was-stopped) start can arm without first
 ** dropping cap.state to IDLE, which raced the menu refresh (see boardTimerCb). */
 static int boardCaptureArmRecording(void)
 {
     FILE* f;
+    int saved;
 
     cap.initStateSize = 0;
     capSavingInitState = 1;
-    boardSaveState("cap.tmp", 1);
+    saved = boardSaveState("cap.tmp", 1);
     capSavingInitState = 0;
-    f = fopen("cap.tmp", "rb");
+    f = saved ? fopen("cap.tmp", "rb") : NULL;
     if (f != NULL) {
         cap.initStateSize = (int)fread(cap.initState, 1, sizeof(cap.initState), f);
         fclose(f);
@@ -420,6 +575,17 @@ static int boardCaptureArmRecording(void)
     return cap.initStateSize > 0;
 }
 
+static void doSync(UInt32 time, int cause);
+
+/* The replay is over: its sound is mixed up to here and the machine pauses here, on this
+** thread, before it runs another instruction. */
+static void captureFinish(void)
+{
+    cap.state = CAPTURE_IDLE;
+    mixerSync(boardMixer);
+    doSync(boardSystemTime(), DBG_STOP_USER);
+}
+
 static void boardTimerCb(void* dummy, UInt32 time)
 {
     if (cap.state == CAPTURE_PLAY) {
@@ -430,8 +596,8 @@ static void boardTimerCb(void* dummy, UInt32 time)
 
         if (boardSysTime64 >= cap.endTime64
             || cap.endTime64 - boardSysTime64 < HIRES_CYCLES_PER_LORES_CYCLE * 100) {
-            actionEmuTogglePause();
-            cap.state = CAPTURE_IDLE;
+            captureFinish();
+            return;
         }
         else {
             /* Fire at cap.endTime64 when it fits the 32-bit timer window;
@@ -447,6 +613,9 @@ static void boardTimerCb(void* dummy, UInt32 time)
         /* Deferred arm: emu was stopped when the user hit Record, so the
         ** snapshot waited until emulation actually started. Keep cap.state
         ** at CAPTURE_REC throughout so a concurrent menu refresh sees it. */
+        if (boardTimerYieldToDue(cap.timer)) {
+            return;
+        }
         if (!boardCaptureArmRecording()) {
             cap.state = CAPTURE_IDLE;
         }
@@ -460,8 +629,7 @@ int boardCaptureCheckFinish(void)
     if (cap.state != CAPTURE_PLAY) return 0;
     boardSystemTime64();   // sync 64-bit clock from r800
     if (boardCaptureCompleteAmount() < 1000) return 0;
-    actionEmuTogglePause();
-    cap.state = CAPTURE_IDLE;
+    captureFinish();
     return 1;
 }
 
@@ -583,18 +751,26 @@ int boardCaptureConsumePendingToast(char* out, int outSize) {
 }
 
 UInt8 boardCaptureUInt8(UInt8 logId, UInt8 value) {
+    /* Playback first, so the rewind log keeps what a .cap gave the machine. A
+    ** recording that runs full stops and never turns into playback. */
+    if (cap.state == CAPTURE_PLAY) {
+        if (!rleEncEof()) {
+            value= rleEncGet(logId);
+        }
+    }
+    value = rewindInputFilter(boardSystemTime64(), logId, value);
     if (cap.state == CAPTURE_REC) {
         rleEncAdd(logId, value);
         if (rleEncEof()) {
             boardCaptureStop();
         }
     }
-    if (cap.state == CAPTURE_PLAY) {
-        if (!rleEncEof()) {
-            value= rleEncGet(logId);
-        }
-    }
     return value;
+}
+
+UInt8 boardRewindInput(UInt8 logId, UInt8 value)
+{
+    return rewindInputFilter(boardSystemTime64(), logId, value);
 }
 
 static void boardCaptureSaveState()
@@ -612,16 +788,17 @@ static void boardCaptureSaveState()
         saveStateSet(state, "endTime64Lo", (UInt32)cap.endTime64);
         saveStateSet(state, "startTime64Hi", (UInt32)(cap.startTime64 >> 32));
         saveStateSet(state, "startTime64Lo", (UInt32)cap.startTime64);
-        saveStateSet(state, "inputCnt", cap.inputCnt);
-        if (cap.inputCnt > 0) {
-            saveStateSetBuffer(state, "inputs", cap.inputs, cap.inputCnt * sizeof(RleData));
-        }
+        /* The log that grows goes last, so what stays the same while recording
+        ** keeps its place and a rewind snapshot shares it with the one before. */
         saveStateSet(state, "initStateSize", cap.initStateSize);
         if (cap.initStateSize > 0) {
             saveStateSetBuffer(state, "initState", cap.initState, cap.initStateSize);
         }
-        
         saveStateSetBuffer(state, "rleCache", rleCache, sizeof(rleCache));
+        saveStateSet(state, "inputCnt", cap.inputCnt);
+        if (cap.inputCnt > 0) {
+            saveStateSetBuffer(state, "inputs", cap.inputs, cap.inputCnt * sizeof(RleData));
+        }
 
         saveStateClose(state);
     }
@@ -684,10 +861,11 @@ static void boardCaptureLoadState()
         ** savestate-during-recording carries its own initState — skip in that case. */
         if (cap.initStateSize == 0) {
             FILE* f;
+            int saved;
             capSavingInitState = 1;
-            boardSaveState("cap.tmp", 1);
+            saved = boardSaveState("cap.tmp", 1);
             capSavingInitState = 0;
-            f = fopen("cap.tmp", "rb");
+            f = saved ? fopen("cap.tmp", "rb") : NULL;
             if (f != NULL) {
                 cap.initStateSize = (int)fread(cap.initState, 1, sizeof(cap.initState), f);
                 fclose(f);
@@ -728,13 +906,6 @@ int boardGetFdcTimingEnable() {
     return fdcTimingEnable;
 }
 
-/* True while the FDC/HDD access boost is engaged. Used by the emulator core
-** to decouple the display during the boost (same as user max-speed) so the
-** per-frame present is not on the fast-forward critical path. */
-int boardGetFdcActive(void) {
-    return fdcActive;
-}
-
 void boardSetFdcTimingEnable(int enable) {
     fdcTimingEnable = enable;
 }
@@ -760,7 +931,7 @@ static void fdcScheduleTail(void) {
 
 /* End the current boost session: clear the flag and cancel the
 ** pending release timer to keep "active iff timer scheduled". Both boosts go
-** down together: the kill list fires on the sound a game makes once its load
+** down together: boardEndBoost fires on the sound a game makes once its load
 ** has finished, and neither should outlive that. */
 static void fdcKillBoost(void) {
     fdcActive = 0;
@@ -769,14 +940,24 @@ static void fdcKillBoost(void) {
     boardTimerRemove(casTimer);
 }
 
+/* Also ends the boosted sync slice, so whatever ended the boost already runs
+** at real speed. */
+static void fdcKillBoostNow(void) {
+    int boosted = fdcActive || casActive;
+    fdcKillBoost();
+    if (boosted) {
+        boardSyncSoon();
+    }
+}
+
 void boardSetFdcActive() {
     if (!fdcTimingEnable) {
         fdcScheduleTail();
     }
 }
 
-/* HDD/SD boost: same mechanism as FDC, gated separately; shares the
-** FDC audio-write kill-list (boardCheckFdcBoostKill). */
+/* HDD/SD boost: same mechanism as FDC, gated separately; boardEndBoost ends
+** both. */
 void boardSetHddSdActive() {
     if (hddSdBoostEnable) {
         fdcScheduleTail();
@@ -809,185 +990,30 @@ void boardSetCasActive(void) {
     }
 }
 
-int boardGetCasActive(void) {
-    return casActive;
-}
-
 void boardSetCasBoostEnable(int enable) {
     casBoostEnable = enable;
 }
 
-/* PSG channel ch (0=A,1=B,2=C) produces an audible AC signal only if
-** its tone or noise is enabled in mixer R7 (bit set = disabled): with
-** both off, a fixed level is just silent DC (see AY8910.c). */
-static int psgChannelAudibleViaMixer(UInt8 r7, int ch) {
-    return !(r7 & (1 << ch)) || !(r7 & (1 << (ch + 3)));
+void boardEndBoost(void)
+{
+    if (fdcActive || casActive) {
+        fdcKillBoostNow();
+    }
 }
 
-/* Drop the FDC boost on melodic sound-chip writes that cause the
-** audible "BGM at double speed" tail. Excluded: VDP VRAM (sector
-** streaming), PPI (VBLANK keyboard scan), PSG R15. Included: VDP
-** palette R0x9A (fades), key-on / volume / TL / pitch writes on
-** YM2413, Y8950, OPL3, OPL4 FM+wave, Turbo-R PCM, OPL4 mix. */
-void boardCheckFdcBoostKill(UInt16 port, UInt8 value) {
-    static UInt8  ym2413LatchedReg = 0;
-    static UInt8  y8950LatchedReg  = 0;
-    static UInt16 ymf262LatchedReg = 0;     /* low byte = reg, 0x100 = bank 1 */
-    static UInt8  ymf278LatchedReg = 0;
-    static UInt8  psgLatchedReg    = 0;
-    static UInt8  psgReg7          = 0xff;  /* PSG mixer R7 (1 = ch disabled) */
-    static UInt8  psgVol[3]        = { 0, 0, 0 }; /* PSG R8-R10 ch volumes */
-    static UInt8  pcmStatus        = 0;     /* Turbo-R PCM status (port 0xA5), low 5 bits */
-    static UInt32 ymf278KeyOn      = 0;     /* wave key-on bits, ch 0-23 */
-    UInt8 p = (UInt8)(port & 0xff);
+/* Compared per frame rather than per write: a split-screen panel rewrites the
+** same registers every frame without the picture moving. */
+void boardCheckVdpBoostKill(UInt32 origin)
+{
+    static UInt32 lastOrigin;
+    UInt32 prevOrigin = lastOrigin;
 
-    /* Address latches: keep in sync regardless of boost state. */
-    if (p == 0x7c) { ym2413LatchedReg = value;           return; }
-    if (p == 0xc0) { y8950LatchedReg  = value;           return; }
-    if (p == 0xc4) { ymf262LatchedReg = value;           return; }
-    if (p == 0xc6) { ymf262LatchedReg = value | 0x100;   return; }
-    if (p == 0x7e) { ymf278LatchedReg = value;           return; }
-    if (p == 0xa0) { psgLatchedReg    = value & 0x0f;    return; }
-
-    /* PSG data-register value latches: track the mixer (R7) and per-channel
-    ** volumes (R8-R10) regardless of boost state so the audibility test below
-    ** stays in sync with the chip across boost on/off transitions. */
-    if (p == 0xa1) {
-        if (psgLatchedReg == 7)                             psgReg7 = value;
-        else if (psgLatchedReg >= 8 && psgLatchedReg <= 10) psgVol[psgLatchedReg - 8] = value;
-    }
-    /* Turbo-R PCM status (port 0xA5): low 5 bits matter (see romMapperTurboRPcm
-    ** write handler). Tracked regardless of boost state so the 0xA4 sample
-    ** audibility test stays correct across boost on/off transitions. */
-    if (p == 0xa5) pcmStatus = value & 0x1f;
-    /* YMF278 wave key-on bits (regs 0x68-0x7F, bit 7): tracked regardless of
-    ** boost state so the wave audibility tests below stay in sync with the
-    ** chip across boost on/off transitions. */
-    if (p == 0x7f && ymf278LatchedReg >= 0x68 && ymf278LatchedReg <= 0x7f) {
-        UInt32 bit = 1ul << (ymf278LatchedReg - 0x68);
-        if (value & 0x80) ymf278KeyOn |= bit;
-        else              ymf278KeyOn &= ~bit;
-    }
+    lastOrigin = origin;
 
     if (!fdcActive && !casActive) return;
 
-    if (p == 0x9a) {                                    /* VDP palette data (V9938+) */
-        /* A palette write during a load is the signature of a visible fade.
-        ** Drop the boost so the fade animates at real speed; the next FDC
-        ** access re-engages the boost if the load continues. */
-        fdcKillBoost();
-        return;
-    }
-    if (p == 0xa5) {                                    /* Turbo-R PCM status */
-        /* Bit 1 = mixer enable. Kill on the un-mute itself, not on the
-        ** first 0xA4 sample after it, so no PCM frame slips out at
-        ** fast-forward. */
-        if (value & 0x02) {
-            fdcKillBoost();
-        }
-        return;
-    }
-    if (p == 0xa4) {                                    /* Turbo-R PCM sample */
-        /* Sample reaches the DAC only when status bit 1 is set. Skip 0x80
-        ** (DAC mid-level = silence) so an explicit-silence write is not a
-        ** false positive. */
-        if ((pcmStatus & 0x02) && value != 0x80) {
-            fdcKillBoost();
-        }
-        return;
-    }
-    if (p == 0x7d) {                                    /* YM2413 data */
-        if ((ym2413LatchedReg >= 0x20 && ym2413LatchedReg <= 0x28 && (value & 0x10)) ||
-            (ym2413LatchedReg >= 0x30 && ym2413LatchedReg <= 0x38 && (value & 0x0f) != 0x0f) ||
-            (ym2413LatchedReg == 0x0e && (value & 0x1f))) {
-            fdcKillBoost();
-        }
-        return;
-    }
-    if (p == 0xc1) {                                    /* Y8950 data */
-        if ((y8950LatchedReg >= 0xb0 && y8950LatchedReg <= 0xb8 && (value & 0x20)) ||
-            (y8950LatchedReg >= 0x40 && y8950LatchedReg <= 0x55 && (value & 0x3f) != 0x3f) ||
-            (y8950LatchedReg == 0xbd && (value & 0x1f)) ||
-            (y8950LatchedReg == 0x07 && (value & 0x80) && !(value & 0x40))) {
-            fdcKillBoost();
-        }
-        return;
-    }
-    if (p == 0xc5 || p == 0xc7) {                       /* YMF262 data, either bank */
-        UInt8 reg   = (UInt8)(ymf262LatchedReg & 0xff);
-        int   bank1 = (ymf262LatchedReg & 0x100) != 0;
-        if ((reg >= 0xb0 && reg <= 0xb8 && (value & 0x20)) ||
-            (reg >= 0x40 && reg <= 0x55 && (value & 0x3f) != 0x3f) ||
-            (!bank1 && reg == 0xbd && (value & 0x1f))) {
-            fdcKillBoost();
-        }
-        return;
-    }
-    if (p == 0x7f) {                                    /* YMF278 data */
-        UInt8 r = ymf278LatchedReg;
-        if (r >= 0x68 && r <= 0x7f && (value & 0xc0) == 0x80) {
-            fdcKillBoost();                             /* key on, damp off */
-            return;
-        }
-        /* Sounds on a keyed-on channel without a key-on write: wave number
-        ** (0x08, retrigger), pitch (0x20/0x38, slides), TL in bits 7:1 of
-        ** 0x50 (fades; mute 0x7F excluded, bit 0 is the LD flag). */
-        if (r >= 0x08 && r <= 0x67 &&
-            (ymf278KeyOn & (1ul << ((UInt8)(r - 0x08) % 24)))) {
-            if (r < 0x50 || (value & 0xfe) != 0xfe) {
-                fdcKillBoost();
-            }
-            return;
-        }
-        /* Wave mix control (F9h): a master fade on held wave notes. The FM
-        ** mix (F8h) cannot be gated on the wave key-on mask, so it is left
-        ** to the YMF262 key-on / TL tests above. */
-        if (r == 0xf9 && ymf278KeyOn) {
-            fdcKillBoost();
-        }
-        return;
-    }
-    if (p == 0xa1) {                                    /* PSG data */
-        /* Volume registers 8-10. Fixed level (bit 4 clear) is audible only
-        ** when the channel's tone or noise is enabled in mixer R7 -- a level
-        ** written to a fully-disabled channel just sets a DC offset (common
-        ** false positive: drivers poke levels on silenced channels).
-        ** Envelope mode (bit 4) plays through even with tone+noise off, so
-        ** it always counts. R11-15 (env period/shape, keyboard scan) and
-        ** R0-6 (tone / noise period, audible only after volume) are skipped. */
-        if (psgLatchedReg >= 8 && psgLatchedReg <= 10) {
-            int ch = psgLatchedReg - 8;
-            if ((value & 0x10) ||
-                ((value & 0x0f) && psgChannelAudibleViaMixer(psgReg7, ch))) {
-                fdcKillBoost();
-            }
-        }
-        /* R7 (mixer) write: catch the "set level first, enable channel later"
-        ** ordering. If un-muting a channel now makes a fixed-level channel
-        ** audible, drop the boost; envelope-mode was caught at volume write. */
-        else if (psgLatchedReg == 7) {
-            int ch;
-            for (ch = 0; ch < 3; ch++) {
-                if (psgChannelAudibleViaMixer(value, ch) &&
-                    (psgVol[ch] & 0x0f) && !(psgVol[ch] & 0x10)) {
-                    fdcKillBoost();
-                    break;
-                }
-            }
-        }
-        return;
-    }
-}
-
-void boardCheckSccBoostKill(UInt8 address, UInt8 value)
-{
-    if (!fdcActive) return;
-    /* address has been masked to low 4 bits by sccUpdateFreqAndVol's
-    ** dispatch. 0x0a-0x0e = per-channel volume (lower 4 bits = level
-    ** 0-15); 0x0f = channel enable bitmask (bit 0-4 = ch A-E). */
-    if ((address >= 0x0a && address <= 0x0e && (value & 0x0f)) ||
-        (address == 0x0f && (value & 0x1f))) {
-        fdcKillBoost();
+    if (origin != prevOrigin) {
+        fdcKillBoostNow();
     }
 }
 
@@ -1008,20 +1034,56 @@ static void onFdcDone(void* ref, UInt32 time)
     fdcActive = 0;
 }
 
-static void doSync(UInt32 time, int breakpointHit)
+/* A key held on the MSX keyboard holds the boost off, so the machine sees the
+** key down only as long as it really is down. A .cap playback gives the
+** machine its recorded keys instead, so the host's keys do not count then. */
+static int boostLevel(void)
+{
+    if (!fdcActive && !casActive) {
+        return BOARD_BOOST_NONE;
+    }
+    if (cap.state != CAPTURE_PLAY && msxPPIKeyHeld()) {
+        return BOARD_BOOST_NONE;
+    }
+    return casActive ? BOARD_BOOST_TAPE : BOARD_BOOST_DISK;
+}
+
+void boardSetReplaySlice(int replay)
+{
+    replaySlice = replay;
+}
+
+int boardIsSkippingSync(void)
+{
+    return skipSync;
+}
+
+/* cause is DBG_STOP_NONE for a plain sync, else why the machine is to stop there. */
+static void doSync(UInt32 time, int cause)
 {
     int execTime = 10;
+    UInt32 loads = inPlaceLoads;
     if (!skipSync) {
-        execTime = syncToRealClock(casActive ? BOARD_BOOST_TAPE :
-                                   fdcActive ? BOARD_BOOST_DISK : BOARD_BOOST_NONE,
-                                   breakpointHit);
+        /* What ran since the last sync goes to the WAV and the recording under
+        ** the gate it ran with, before the sync may load an earlier snapshot. */
+        if (mixerIsLogging(boardMixer) || mixerIsTapped(boardMixer)) {
+            mixerSync(boardMixer);
+        }
+        execTime = syncToRealClock(boostLevel(), cause);
     }
+    /* A replay of time already run stays out of a WAV capture and a recording;
+    ** a step back runs its replay with the sync skipped. */
+    mixerSetReplay(boardMixer, replaySlice || skipSync);
     if (execTime == -99) {
         boardInfo.stop(boardInfo.cpuRef);
         return;
     }
 
     boardSystemTime64();
+    /* An in-place load during the park moved the clock; the cadence restarts from it. */
+    if (inPlaceLoads != loads) {
+        time = boardSystemTime();
+    }
 
     if (execTime == 0) {
         boardTimerAdd(syncTimer, boardSystemTime() + 1);
@@ -1042,10 +1104,124 @@ static void onMixerSync(void* ref, UInt32 time)
     boardTimerAdd(mixerTimer, boardSystemTime() + boardFrequency() / 50);
 }
 
+static int boardRewindOldest(void)
+{
+    return (ramStateCur + ramMaxStates - (ramStateCount - 1)) % ramMaxStates;
+}
+
+/* A snapshot older than the input and key logs reach would run again with the wrong input. */
+static void boardRewindKeepCovered(void)
+{
+    UInt64 from = rewindInputCoveredFrom();
+    UInt64 keys = keyMatrixInputDoneCoveredFrom();
+
+    if (keys > from) {
+        from = keys;
+    }
+    while (ramStateCount > 0 && ramStateTime64[boardRewindOldest()] < from) {
+        ramStateCount--;
+    }
+}
+
+/* At max speed or in a load boost a snapshot every this many emulated ms is
+** enough. The ring's times are compared in 32 bits (100 s), so it spans 80 s at most. */
+#define BOOST_SNAPSHOT_MS 250
+#define BOOST_RING_MAX_S  80
+
+static int thinSnapshots;
+
+void boardThinSnapshots(int enable)
+{
+    thinSnapshots = enable;
+}
+
+static int snapshotTooSoon(void)
+{
+    UInt32 spacing = boardFrequency() / 1000 * BOOST_SNAPSHOT_MS;
+    UInt32 cap     = (UInt32)((UInt64)boardFrequency() * BOOST_RING_MAX_S / ramMaxStates);
+    Int32  since   = (Int32)(boardSystemTime() - ramStateTime[ramStateCur]);
+
+    /* Snapshots fall on the stateFrequency ticks: a gap is the cap rounded down to them. */
+    cap -= cap % stateFrequency;
+    if (spacing > cap) {
+        spacing = cap;
+    }
+    return thinSnapshots && ramStateCount > 0 && since >= 0 && (UInt32)since < spacing;
+}
+
+/* Drops the ring and the inputs kept to replay from it. */
+static void rewindForgetAll(void)
+{
+    ramStateCount = 0;
+    rewindInputReset();
+    keyMatrixInputForgetDone();
+}
+
+typedef struct {
+    BoardRewindBlocker blocker;
+    void* ref;
+} RewindBlocker;
+
+/* Published as one pointer, so another thread sees the function with its ref or nothing. */
+static RewindBlocker rewindBlockerSet;
+static RewindBlocker* volatile rewindBlocker;
+
+void boardSetRewindBlocker(BoardRewindBlocker blocker, void* ref)
+{
+    rewindBlocker = NULL;
+    archMemoryBarrier();
+    if (blocker != NULL) {
+        rewindBlockerSet.blocker = blocker;
+        rewindBlockerSet.ref = ref;
+        archMemoryBarrier();
+        rewindBlocker = &rewindBlockerSet;
+    }
+}
+
+/* Written on the emulation thread only. Kept when the device that sent is removed. */
+static int hostUsed;
+
+void boardNoteHostUse(void)
+{
+    hostUsed = 1;
+}
+
+/* withUsed: also refuse after host traffic since the last call with forget. */
+static int rewindRefusal(int withUsed, int forget)
+{
+    RewindBlocker* set = rewindBlocker;
+    int network = set != NULL && set->blocker(set->ref);
+
+    if (withUsed) {
+        network |= hostUsed;
+        if (forget) {
+            hostUsed = 0;
+        }
+    }
+    return diskHasHostMedium() ? BOARD_SNAPSHOT_HOST_MEDIUM : network ? BOARD_SNAPSHOT_HOST_NETWORK : 0;
+}
+
+int boardRewindBlocked(void)
+{
+    return rewindRefusal(1, 0);
+}
+
 static void onStateSync(void* ref, UInt32 time)
-{    
-    if (enableSnapshots) {
+{
+    if (boardTimerYieldToDue(stateTimer)) {
+        return;
+    }
+    /* Host state that cannot be taken back with the MSX leaves nothing to rewind to. */
+    if (enableSnapshots && rewindRefusal(1, 1)) {
+        rewindForgetAll();
+    }
+    else if (enableSnapshots && !snapshotTooSoon()) {
         char memFilename[16];
+        int    prevCur   = ramStateCur;
+        int    prevCount = ramStateCount;
+        UInt32 prevTime;
+        UInt64 prevTime64;
+
         ramStateCur = (ramStateCur + 1) % ramMaxStates;
         if (ramStateCount < ramMaxStates) {
             ramStateCount++;
@@ -1055,9 +1231,25 @@ static void onStateSync(void* ref, UInt32 time)
         
         /* What the clock will read once this snapshot is restored; step back
         ** uses it to pick a snapshot instead of restoring them to find out. */
+        prevTime = ramStateTime[ramStateCur];
+        prevTime64 = ramStateTime64[ramStateCur];
         ramStateTime[ramStateCur] = boardSystemTime();
+        ramStateTime64[ramStateCur] = boardSystemTime64();
 
-        boardSaveState(memFilename, 0);
+        if (!boardSaveState(memFilename, 0)) {
+            /* A partial snapshot would restore the parts left out as devices
+            ** starting afresh. In a full ring the oldest it overwrote is gone too. */
+            memZipFileDelete(memFilename);
+            ramStateTime[ramStateCur] = prevTime;
+            ramStateTime64[ramStateCur] = prevTime64;
+            ramStateCur   = prevCur;
+            ramStateCount = prevCount == ramMaxStates ? prevCount - 1 : prevCount;
+        }
+        boardRewindKeepCovered();
+        if (ramStateCount > 0) {
+            rewindInputTrim(ramStateTime64[boardRewindOldest()]);
+            keyMatrixInputTrimDone(ramStateTime64[boardRewindOldest()]);
+        }
     }
 
     boardTimerAdd(stateTimer, boardSystemTime() + stateFrequency);
@@ -1065,10 +1257,19 @@ static void onStateSync(void* ref, UInt32 time)
 
 static void onSync(void* ref, UInt32 time)
 {
-    doSync(time, 0);
+    /* Saves made from the UI wait in the park this sync enters. */
+    if (boardTimerYieldToDue(syncTimer)) {
+        return;
+    }
+    doSync(time, DBG_STOP_NONE);
 }
 
-void boardOnBreakpoint(UInt16 pc)
+void boardSyncSoon(void)
+{
+    boardTimerAdd(syncTimer, boardSystemTime() + 1);
+}
+
+void boardOnBreakpoint(int cause)
 {
     /* Parking here would never come back on the UI thread, which is where a
     ** debugger callback runs. A caller that must hold the hit rather than lose
@@ -1076,7 +1277,14 @@ void boardOnBreakpoint(UInt16 pc)
     if (debugDeviceIsInspecting()) {
         return;
     }
-    doSync(boardSystemTime(), 1);
+    parkedInBreakpointStop = 1;
+    doSync(boardSystemTime(), cause);
+    parkedInBreakpointStop = 0;
+}
+
+int boardIsParkedInBreakpointStop(void)
+{
+    return parkedInBreakpointStop;
 }
 
 int boardInsertExternalDevices()
@@ -1088,12 +1296,21 @@ int boardInsertExternalDevices()
                                  boardDeviceInfo->carts[i].name,
                                  boardDeviceInfo->carts[i].inZipName);
         }
+        else {
+            /* A slot left empty must not keep the type of what it held before. */
+            boardForgetCartridge(i);
+        }
     }
 
     for (i = 0; i < MAXDRIVES; i++) {
         if (boardDeviceInfo->disks[i].inserted) {
             boardChangeDiskette(i, boardDeviceInfo->disks[i].name,
                                 boardDeviceInfo->disks[i].inZipName);
+        }
+        else {
+            /* Only drives 0 and 1 are emptied at a switch off: an empty hard disk
+            ** must not go on serving what it held before. A kept folder stays kept. */
+            diskChange(i, NULL, NULL);
         }
     }
 
@@ -1115,11 +1332,15 @@ int boardRemoveExternalDevices()
 }
 
 static void onBreakpointSync(void* ref, UInt32 time) {
+    if (boardTimerYieldToDue(breakpointTimer)) {
+        return;
+    }
     skipSync = 0;
-    doSync(time, 1);
+    doSync(time, DBG_STOP_STEP_BACK);
 }
 
 static int boardRewindLoad(int drop);
+static int boardLoadStateInPlace(const char* stateFile, int traceReason);
 
 /* Discard the newest snapshot without restoring it. */
 static int boardRewindDrop()
@@ -1135,9 +1356,10 @@ static int boardRewindDrop()
 int boardRewindOne() {
     UInt32 rewindTime;
     int skip;
-    if (stateFrequency <= 0) {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
         return 0;
     }
+    boardRewindKeepCovered();
     rewindTime = boardInfo.getTimeTrace(1);
     if (rewindTime == 0 || ramStateCount < 2) {
         return 0;
@@ -1173,12 +1395,97 @@ int boardRewindOne() {
     }
     boardTimerAdd(breakpointTimer, rewindTime);
     skipSync = 1;
+    mixerSetReplay(boardMixer, 1);
     return 1;
 }
 
-int boardRewind()
+/* Drops that many snapshots, newest first, loading the last one dropped. It never drops the
+** oldest, so at the ring's end it loads the one a snapshot at a time would. */
+int boardRewind(int snapshots)
 {
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
+        return 0;
+    }
+    boardRewindKeepCovered();
+    while (--snapshots > 0 && ramStateCount > 2) {
+        boardRewindDrop();
+    }
     return boardRewindLoad(1);
+}
+
+int boardRewindTo(UInt32 loadAt, UInt32 dropAfter)
+{
+    int skip, back;
+    char stateFile[16];
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
+        return 0;
+    }
+    boardRewindKeepCovered();
+    for (skip = 0; skip < ramStateCount; skip++) {
+        int slot = (ramStateCur + ramMaxStates - skip) % ramMaxStates;
+        if ((Int32)(ramStateTime[slot] - dropAfter) <= 0) {
+            break;
+        }
+    }
+    if (skip >= ramStateCount) {
+        return 0;
+    }
+    while (skip-- > 0) {
+        boardRewindDrop();
+    }
+    for (back = 0; back < ramStateCount - 1; back++) {
+        int slot = (ramStateCur + ramMaxStates - back) % ramMaxStates;
+        if ((Int32)(ramStateTime[slot] - loadAt) <= 0) {
+            break;
+        }
+    }
+    /* Kept: the next step back may land on it again. */
+    if (back == 0) {
+        return boardRewindLoad(0);
+    }
+    /* An older one, loaded without dropping those after it, which later steps still use. */
+    sprintf(stateFile, "mem%d", (ramStateCur + ramMaxStates - back) % ramMaxStates);
+    return boardLoadStateInPlace(stateFile, DEBUG_TRACE_REWIND);
+}
+
+int boardRewindReaches(UInt32 at)
+{
+    int oldest;
+    if (stateFrequency <= 0 || boardRewindBlocked()) {
+        return 0;
+    }
+    boardRewindKeepCovered();
+    if (ramStateCount < 1) {
+        return 0;
+    }
+    oldest = boardRewindOldest();
+    return (Int32)(ramStateTime[oldest] - at) <= 0 && (Int32)(at - boardSystemTime()) <= 0;
+}
+
+void boardRewindForget(UInt32 after)
+{
+    while (ramStateCount > 1 && (Int32)(ramStateTime[ramStateCur] - after) > 0) {
+        boardRewindDrop();
+    }
+}
+
+int boardRewindReplaying(void)
+{
+    return rewindInputReplaying(boardSystemTime64());
+}
+
+UInt32 boardRewindTakeOver(int requeue)
+{
+    UInt64 now = boardSystemTime64();
+    UInt64 dropped = rewindInputTakeOver(now);
+
+    if (dropped == 0) {
+        return 0;
+    }
+    /* Snapshots past now belong to the run given up. */
+    boardRewindForget(boardSystemTime());
+    keyMatrixInputTakeOver(now, requeue);
+    return (UInt32)(dropped / HIRES_CYCLES_PER_LORES_CYCLE * 1000 / boardFrequency()) + 1;
 }
 
 static int boardRewindLoad(int drop)
@@ -1186,11 +1493,351 @@ static int boardRewindLoad(int drop)
     char stateFile[16];
 
     sprintf(stateFile, "mem%d", ramStateCur);
+    if (boardRewindBlocked()) {
+        return 0;
+    }
+    boardRewindKeepCovered();
     if (drop ? !boardRewindDrop() : ramStateCount < 1) {
         return 0;
     }
+    return boardLoadStateInPlace(stateFile, DEBUG_TRACE_REWIND);
+}
 
+/* NULL names the one with no name; 0 for a name that is not 1 to 16 of A-Z a-z 0-9 _ . - */
+static int snapshotCheckName(const char* name, const char** checked)
+{
+    int i;
+
+    *checked = name != NULL ? name : "";
+    if (name == NULL) {
+        return 1;
+    }
+    for (i = 0; name[i] != 0; i++) {
+        char c = name[i];
+
+        if (i == BOARD_SNAPSHOT_NAME_MAX ||
+            !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '.' || c == '-')) {
+            return 0;
+        }
+    }
+    return i > 0;
+}
+
+static void snapshotZipName(const char* name, char* zip)
+{
+    if (name[0] == 0) {
+        strcpy(zip, SNAPSHOT_STATE);
+    }
+    else {
+        sprintf(zip, SNAPSHOT_NAMED_STATE, name);
+    }
+}
+
+static Snapshot* snapshotFind(const char* name)
+{
+    int i;
+
+    for (i = 0; boardRunning && i < BOARD_SNAPSHOT_MAX; i++) {
+        if (snapshots[i].inUse && strcmp(snapshots[i].info.name, name) == 0) {
+            return &snapshots[i];
+        }
+    }
+    return NULL;
+}
+
+/* A span that cannot be allocated is left out, so a read of it returns NOT_INCLUDED. */
+static void snapshotAddSpan(void* ref, const void* buffer, UInt32 length, const char* part,
+                            UInt32 offset)
+{
+    Snapshot*     snapshot = (Snapshot*)ref;
+    SnapshotSpan* span;
+
+    if (snapshot->spanCount == snapshot->spanMax) {
+        int           max = snapshot->spanMax > 0 ? snapshot->spanMax * 2 : 64;
+        SnapshotSpan* spans = (SnapshotSpan*)realloc(snapshot->spans, max * sizeof(SnapshotSpan));
+
+        if (spans == NULL) {
+            return;
+        }
+        snapshot->spans   = spans;
+        snapshot->spanMax = max;
+    }
+    span = &snapshot->spans[snapshot->spanCount++];
+    span->live   = (const UInt8*)buffer;
+    span->length = length;
+    span->offset = offset;
+    snprintf(span->part, sizeof(span->part), "%s", part != NULL ? part : "");
+}
+
+static void snapshotFreeSpans(Snapshot* snapshot)
+{
+    free(snapshot->spans);
+    snapshot->spans     = NULL;
+    snapshot->spanCount = 0;
+    snapshot->spanMax   = 0;
+}
+
+static void snapshotDrop(Snapshot* snapshot)
+{
+    char zip[32];
+
+    snapshotZipName(snapshot->info.name, zip);
+    memZipFileDelete(zip);
+    keyMatrixInputFreeSnapshot(snapshot->keys);
+    snapshot->keys = NULL;
+    snapshotFreeSpans(snapshot);
+    snapshot->inUse = 0;
+}
+
+/* The index in droppedSnapshots, or -1. */
+static int droppedSnapshotFind(const char* name)
+{
+    int i;
+
+    for (i = 0; i < droppedSnapshotCount; i++) {
+        if (strcmp(droppedSnapshots[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void droppedSnapshotRemove(int index)
+{
+    if (index >= 0) {
+        droppedSnapshotCount--;
+        memmove(&droppedSnapshots[index], &droppedSnapshots[index + 1],
+                (droppedSnapshotCount - index) * sizeof(droppedSnapshots[0]));
+    }
+}
+
+/* The machine is built again: their states went with the memory store of the last run. */
+static void snapshotsClear(void)
+{
+    int i;
+
+    for (i = 0; i < BOARD_SNAPSHOT_MAX; i++) {
+        keyMatrixInputFreeSnapshot(snapshots[i].keys);
+        snapshotFreeSpans(&snapshots[i]);
+    }
+    memset(snapshots, 0, sizeof(snapshots));
+    droppedSnapshotCount = 0;
+}
+
+/* A cartridge change: the states no longer fit the machine, so their memory goes now. */
+static void snapshotsDropAll(void)
+{
+    int i;
+
+    for (i = 0; i < BOARD_SNAPSHOT_MAX; i++) {
+        if (!snapshots[i].inUse) {
+            continue;
+        }
+        /* A take removed its name, so none is in the list twice. */
+        if (droppedSnapshotCount == BOARD_SNAPSHOT_MAX) {
+            droppedSnapshotRemove(0);
+        }
+        strcpy(droppedSnapshots[droppedSnapshotCount].name, snapshots[i].info.name);
+        droppedSnapshots[droppedSnapshotCount++].tick = boardSystemTime();
+        snapshotDrop(&snapshots[i]);
+    }
+}
+
+int boardSnapshotTake(const char* name, Int32 pc)
+{
+    Snapshot* snapshot;
+    UInt64 time64;
+    char zip[32];
+    int  saved;
+    int  refused;
+    int  i;
+
+    if (!boardRunning) {
+        return BOARD_SNAPSHOT_FAILED;
+    }
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    if ((refused = rewindRefusal(0, 0)) != 0) {
+        return refused;
+    }
+    snapshot = snapshotFind(name);
+    for (i = 0; snapshot == NULL && i < BOARD_SNAPSHOT_MAX; i++) {
+        if (!snapshots[i].inUse) {
+            snapshot = &snapshots[i];
+        }
+    }
+    if (snapshot == NULL) {
+        return BOARD_SNAPSHOT_FULL;
+    }
+    snapshotZipName(name, zip);
+    strcpy(snapshot->info.name, name);
+    snapshot->inUse = 1;
+    keyMatrixInputFreeSnapshot(snapshot->keys);
+    snapshot->keys = keyMatrixInputSave(boardSystemTime64());
+    /* Runs the VDP's command engine up to now, so the video memory saved includes its writes. */
+    vdpForceSync();
+    snapshot->spanCount = 0;
+    saveStateSetBufferCb(snapshotAddSpan, snapshot);
+    saved = snapshot->keys != NULL && boardSaveState(zip, 0);
+    saveStateSetBufferCb(NULL, NULL);
+    if (!saved) {
+        snapshotDrop(snapshot);
+        return BOARD_SNAPSHOT_FAILED;
+    }
+    slotDebugGetWindows(snapshot->info.windows);
+    snapshot->info.vramLayout = vdpDebugGetVramLayout();
+    snapshot->info.vdpBusy    = vdpDebugCommandRunning();
+    time64 = boardSystemTime64();
+    snapshot->breakpointTested = r800DebugBreakpointTested();
+    snapshot->info.pc         = pc;
+    snapshot->info.tick       = boardSystemTime();
+    snapshot->info.frame      = vdpGetMachineFrame();
+    snapshot->info.emulatedMs = (UInt32)(time64 / boardFrequency64() * 1000 +
+                                         time64 % boardFrequency64() * 1000 / boardFrequency64());
+    snapshot->info.takenMs    = archGetSystemUpTime(1000);
+    droppedSnapshotRemove(droppedSnapshotFind(name));
+    return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotRestore(const char* name, int* droppedKeys, int* requeuedKeys)
+{
+    Snapshot* snapshot;
+    char zip[32];
+    int  dropped;
+    int  refused;
+
+    *droppedKeys = 0;
+    *requeuedKeys = 0;
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    if ((snapshot = snapshotFind(name)) == NULL) {
+        return BOARD_SNAPSHOT_NONE;
+    }
+    /* A load of a zip that is not there would put every device back to its defaults. */
+    snapshotZipName(name, zip);
+    if (!memZipFileExists(zip)) {
+        snapshotDrop(snapshot);
+        return BOARD_SNAPSHOT_NONE;
+    }
+    if ((refused = rewindRefusal(0, 0)) != 0) {
+        return refused;
+    }
+    /* First, as the load cannot be refused any more. */
+    if ((dropped = keyMatrixInputRestore(snapshot->keys, requeuedKeys)) < 0) {
+        return BOARD_SNAPSHOT_KEYS_FULL;
+    }
+    *droppedKeys = dropped;
+    boardLoadStateInPlace(zip, DEBUG_TRACE_LOAD);
+    r800DebugSetResumePoint(snapshot->breakpointTested);
+    /* The ring holds moments after the snapshot, so a step back would jump forward. */
+    rewindForgetAll();
+    return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotDelete(const char* name)
+{
+    Snapshot* snapshot;
+
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    if ((snapshot = snapshotFind(name)) == NULL) {
+        return BOARD_SNAPSHOT_NONE;
+    }
+    snapshotDrop(snapshot);
+    return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotRead(const char* name, const UInt8* live, UInt8* dst, UInt32 size)
+{
+    Snapshot* snapshot;
+    char zip[32];
+
+    if (!snapshotCheckName(name, &name)) {
+        return BOARD_SNAPSHOT_BAD_NAME;
+    }
+    snapshotZipName(name, zip);
+    if ((snapshot = snapshotFind(name)) == NULL || !memZipFileExists(zip)) {
+        return BOARD_SNAPSHOT_NONE;
+    }
+    while (size > 0) {
+        const SnapshotSpan* span = snapshot->spans;
+        const SnapshotSpan* end  = span + snapshot->spanCount;
+        UInt32 at;
+        UInt32 length;
+
+        while (span < end && (live < span->live || live >= span->live + span->length)) {
+            span++;
+        }
+        if (span == end) {
+            return BOARD_SNAPSHOT_NOT_INCLUDED;
+        }
+        at     = (UInt32)(live - span->live);
+        length = span->length - at < size ? span->length - at : size;
+        if (span->part[0] == 0) {
+            memset(dst, 0, length);
+        }
+        else if (memZipFileRead(zip, span->part, (int)(span->offset + at), dst, (int)length) !=
+                 (int)length)
+        {
+            return BOARD_SNAPSHOT_NOT_INCLUDED;
+        }
+        live += length;
+        dst  += length;
+        size -= length;
+    }
+    return BOARD_SNAPSHOT_OK;
+}
+
+int boardSnapshotFind(const char* name, BoardSnapshotInfo* info)
+{
+    Snapshot* snapshot;
+
+    if (!snapshotCheckName(name, &name) || (snapshot = snapshotFind(name)) == NULL) {
+        return 0;
+    }
+    *info = snapshot->info;
+    return 1;
+}
+
+int boardSnapshotList(BoardSnapshotInfo* infos, int max)
+{
+    int n = 0;
+    int i;
+
+    for (i = 0; boardRunning && i < BOARD_SNAPSHOT_MAX && n < max; i++) {
+        if (snapshots[i].inUse) {
+            infos[n++] = snapshots[i].info;
+        }
+    }
+    return n;
+}
+
+int boardSnapshotDroppedByCartridge(const char* name, UInt32* tick)
+{
+    int index;
+
+    snapshotCheckName(name, &name);
+    if ((index = droppedSnapshotFind(name)) < 0) {
+        return 0;
+    }
+    *tick = droppedSnapshots[index].tick;
+    return 1;
+}
+
+/* Loads a state of this same machine over the running one without building it
+** again, so no device is destroyed and no SRAM is written to its file. traceReason tells the
+** trace a rewind step from any other load. */
+static int boardLoadStateInPlace(const char* stateFile, int traceReason)
+{
+    UInt64 loadedFrom = boardSystemTime64();
+
+    debugTraceBreak(traceReason);
     boardTimerCleanup();
+    inPlaceLoads++;
     /* The cleanup drops fdcTimer without ever running onFdcDone, so the boost
     ** would stay engaged with no timer to release it. */
     fdcKillBoost();
@@ -1208,32 +1855,51 @@ static int boardRewindLoad(int drop)
         SaveState* bs = saveStateOpenForRead("board");
         UInt64 stashedTime = (UInt64)saveStateGet(bs, "boardSysTime64Hi", 0) << 32
                            | (UInt64)saveStateGet(bs, "boardSysTime64Lo", 0);
+        UInt32 stashedOldTime = saveStateGet(bs, "oldTime", 0);
         UInt32 snapInt = saveStateGet(bs, "pendingInt", 0);
         saveStateClose(bs);
         /* boardLoadState is not called here, so this field is taken by hand. */
         pendingInt = (int)snapInt;
+        intUnitCount = 0;
         boardInfo.loadState();
-        if (stashedTime != 0) boardSysTime64 = stashedTime;
+        videoManagerLoadState();
+        videoManagerApplyLoadedState();
+        /* The 64-bit clock was saved as of the saved oldTime, which can be earlier than
+        ** the snapshot. Both are put back, before the tape below reads the clock;
+        ** otherwise the time between them is lost. */
+        if (stashedTime != 0) {
+            boardSysTime64 = stashedTime;
+            oldTime = stashedOldTime;
+        }
+        else {
+            oldTime = boardSystemTime();
+        }
     }
     /* The tape clock is anchored to boardSysTime64, which just went backwards.
     ** Without this the next update underflows and seeks to the end of the tape. */
     tapeSignalReset();
-    /* boardSystemTime64 accumulates from oldTime, so it has to follow the clock
-    ** back too. Left alone the next call adds a wrapped UInt32 delta. */
-    oldTime = boardSystemTime();
+    if (traceReason == DEBUG_TRACE_REWIND) {
+        rewindInputLoaded(loadedFrom, boardSystemTime64());
+    }
     boardCaptureLoadState();
 
 #if 1
     if (stateFrequency > 0) {
         boardTimerAdd(stateTimer, boardSystemTime() + stateFrequency);
     }
-    //boardTimerAdd(syncTimer, boardSystemTime() + 1);
+    /* A load inside a sync park is re-armed by that sync; this covers a load made anywhere else. */
+    boardTimerAdd(syncTimer, boardSystemTime() + 1);
     boardTimerAdd(mixerTimer, boardSystemTime() + boardFrequency() / 50);
     
     if (boardPeriodicCallback != NULL) {
-        boardTimerAdd(periodicTimer, boardSystemTime() + periodicInterval);
+        periodicFrom = boardSystemTime();
+        boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
     }
 #endif
+    keyMatrixInputBoardRearm();
+    /* A hunt or a write journal kept by an agent was about the machine before this. */
+    dbgNotifyMachineChanged();
+    debugTraceResume(traceReason, boardSystemTime(), 0);
     return 1;
 }
 
@@ -1257,13 +1923,17 @@ int boardRun(Machine* machine,
     /* Stash boardSysTime64 across msxCreate / boardInfo.loadState since
     ** boardInit clobbers it; reapply after all init runs. */
     UInt64 stashedSysTime64 = 0;
+    UInt32 stashedInt = 0;
 
     syncToRealClock = syncCallback;
+    snapshotsClear();
 
     videoManagerReset();
     debugDeviceManagerReset();
 
     boardMixer      = mixer;
+    replaySlice     = 0;
+    mixerSetReplay(mixer, 0);
     boardDeviceInfo = deviceInfo;
     boardMachine    = machine;
 
@@ -1271,6 +1941,12 @@ int boardRun(Machine* machine,
 
     /* Shared list: state pre-validation and machineInitialize both feed it. */
     boardClearMissingFiles();
+    deviceFileCount = 0;
+    /* A state brings its own cartridges, not the one the user inserted. */
+    if (stateFile != NULL) {
+        cartUserInsert[0] = 0;
+        cartUserInsert[1] = 0;
+    }
 
     if (stateFile != NULL) {
         int   size;
@@ -1288,8 +1964,11 @@ int boardRun(Machine* machine,
 
                 boardType = boardLoadState();
                 stashedSysTime64 = boardSysTime64;
+                stashedInt = (UInt32)pendingInt;
 
                 machineLoadState(boardMachine);
+                /* The state's machine replaces the one the start was set up for. */
+                boardSetMachine(boardMachine);
             }
             free(version);
         }
@@ -1348,12 +2027,14 @@ int boardRun(Machine* machine,
 #endif
 
     pendingInt = 0;
+    intUnitCount = 0;
 
     boardSetFrequency(frequency);
 
     memset(&boardInfo, 0, sizeof(boardInfo));
 
     boardRunning = 1;
+    boardBuilding = 1;
     switch (boardType) {
     case BOARD_MSX:
     case BOARD_MSX_S3527:
@@ -1380,11 +2061,29 @@ int boardRun(Machine* machine,
     default:
         success = 0;
     }
-    
+    boardBuilding = 0;
+
+    /* A failed start has its own dialog, which names what it needs. */
+    if (success) {
+        boardFlushDeviceFiles();
+    }
+    deviceFileCount = 0;
+    /* An insert this build could not use must not mark a later one. */
+    cartUserInsert[0] = 0;
+    cartUserInsert[1] = 0;
+
     boardCaptureInit();
 
     if (success && loadState) {
+        /* The CPU line comes back as saved, so the mask has to match it. Units take
+        ** their bits again in their loads, and a chip switched off now could never lower
+        ** its bit (MSX-AUDIO off also leaves its MIDI status port unmapped). */
+        stashedInt &= ~BOARD_INT_UNIT_BITS;
+        if (!boardGetY8950Enable())     stashedInt &= ~(BOARD_INT_Y8950 | BOARD_INT_MSX_AUDIO_MIDI);
+        if (!boardGetMoonsoundEnable()) stashedInt &= ~BOARD_INT_YMF262;
+        pendingInt = (int)stashedInt;
         boardInfo.loadState();
+        videoManagerApplyLoadedState();
         /* Re-apply the stashed boardSysTime64 (boardInit clobbered it). The
         ** tape clock is anchored to it, so it has to be re-anchored too. */
         if (stashedSysTime64 != 0) boardSysTime64 = stashedSysTime64;
@@ -1392,9 +2091,16 @@ int boardRun(Machine* machine,
         boardCaptureLoadState();
     }
 
+    if (success) {
+        mixerForgetRemovedInstances(mixer);
+    }
+
     if (stateFile != NULL) {
         saveStateDestroy();
     }
+
+    /* This is the emulator thread, the only one whose trace records are kept. */
+    debugTraceResume(loadState ? DEBUG_TRACE_LOAD : DEBUG_TRACE_START, boardSystemTime(), 1);
 
     if (success) {
         /* fdcActive is module-static and survives across boardRun cycles
@@ -1410,16 +2116,19 @@ int boardRun(Machine* machine,
         
         stateFrequency = boardFrequency() / 1000 * reversePeriod;
 
-        /* Outside the test below on purpose: with reverse off there is no ram
-        ** file system at all, and a count left over from the previous run would
-        ** let boardRewind load a memN that no longer exists. */
+        /* Outside the test below on purpose: a count left over from the previous
+        ** run would let boardRewind load a memN this run never saved. */
         ramStateCur   = 0;
         ramStateCount = 0;
+        hostUsed      = 0;
+        ramMaxStates  = stateFrequency > 0 ? reverseBufferCnt : 0;
+        /* More than the ring uses, so a snapshot never takes a slot from step back. */
+        memZipFileSystemCreate(ramMaxStates + BOARD_SNAPSHOT_MAX);
 
         if (stateFrequency > 0) {
-            ramMaxStates = reverseBufferCnt;
-            memZipFileSystemCreate(ramMaxStates);
             ramStateTime = calloc(ramMaxStates, sizeof(UInt32));
+            ramStateTime64 = calloc(ramMaxStates, sizeof(UInt64));
+            rewindInputCreate();
             stateTimer = boardTimerCreate(onStateSync, NULL);
             breakpointTimer = boardTimerCreate(onBreakpointSync, NULL); 
             boardTimerAdd(stateTimer, boardSystemTime() + stateFrequency);
@@ -1434,14 +2143,19 @@ int boardRun(Machine* machine,
         
         if (boardPeriodicCallback != NULL) {
             periodicTimer = boardTimerCreate(boardPeriodicCallback, periodicRef);
-            boardTimerAdd(periodicTimer, boardSystemTime() + periodicInterval);
+            periodicFrom = boardSystemTime();
+            boardTimerAdd(periodicTimer, periodicFrom + periodicInterval);
         }
+
+        keyMatrixInputBoardStart();
 
         if (!skipSync) {
             syncToRealClock(0, 0);
         }
 
         boardInfo.run(boardInfo.cpuRef);
+
+        keyMatrixInputBoardStop();
 
         if (periodicTimer != NULL) {
             boardTimerDestroy(periodicTimer);
@@ -1467,15 +2181,19 @@ int boardRun(Machine* machine,
         if (stateTimer != NULL) {
             boardTimerDestroy(stateTimer);
             stateTimer = NULL;
-            memZipFileSystemDestroy();
             free(ramStateTime);
             ramStateTime = NULL;
+            free(ramStateTime64);
+            ramStateTime64 = NULL;
+            rewindInputDestroy();
         }
+        memZipFileSystemDestroy();
     }
     else {
         boardCaptureStop();
     }
 
+    debugTraceBreak(DEBUG_TRACE_STOP);
     boardRunning = 0;
 
     return success;
@@ -1500,7 +2218,11 @@ void boardSetMachine(Machine* machine)
     for (i = FIRST_INTERNAL_HD_INDEX; i < MAX_HD_COUNT; i++) {
         hdType[i] = HD_NONE;
     }
-    for (i = 0; i < machine->slotInfoCount; i++) {
+    /* In the order machineInitialize hands out the drives, skipping the same entries. */
+    for (i = 0; i < machine->slotInfoCount && hdIndex < MAX_HD_COUNT; i++) {
+        if (machine->slotInfo[i].error) {
+            continue;
+        }
         switch (machine->slotInfo[i].romType) {
         case ROM_SUNRISEIDE:  hdType[hdIndex++] = HD_SUNRISEIDE; break;
         case ROM_BEERIDE:     hdType[hdIndex++] = HD_BEERIDE;    break;
@@ -1517,6 +2239,7 @@ void boardSetMachine(Machine* machine)
     // Update RAM info
     boardRamSize  = 0;
     boardVramSize = machine->video.vramSize;
+    boardVramBanks = machine->video.vdpVersion == VDP_V9968 ? VDP_DEBUG_BANKS : 1;
 
     for (i = 0; i < machine->slotInfoCount; i++) {
         if (machine->slotInfo[i].romType == RAM_1KB_MIRRORED) {
@@ -1544,7 +2267,9 @@ void boardSetMachine(Machine* machine)
 void boardReset()
 {
     if (boardRunning) {
+        debugTraceBreak(DEBUG_TRACE_RESET);
         boardInfo.softReset();
+        debugTraceResume(DEBUG_TRACE_RESET, boardSystemTime(), 0);
     }
 }
 
@@ -1595,6 +2320,12 @@ static BoardType boardLoadState(void)
         saveStateGetBuffer(state, tag, di->disks[i].name, sizeof(di->disks[i].name));
         sprintf(tag, "diskInZip%.2d", i);
         saveStateGetBuffer(state, tag, di->disks[i].inZipName, sizeof(di->disks[i].inZipName));
+        /* A state never brings a host medium back. */
+        if (diskIsHostMediumName(di->disks[i].name)) {
+            di->disks[i].inserted = 0;
+            di->disks[i].name[0] = 0;
+            di->disks[i].inZipName[0] = 0;
+        }
     }
 #endif
 
@@ -1626,7 +2357,7 @@ static BoardType boardLoadState(void)
 }
 
 
-void boardSaveState(const char* stateFile, int screenshot)
+int boardSaveState(const char* stateFile, int screenshot)
 {
     BoardDeviceInfo* di = boardDeviceInfo;
     char buf[128];
@@ -1638,14 +2369,14 @@ void boardSaveState(const char* stateFile, int screenshot)
     int i;
 
     if (!boardRunning) {
-        return;
+        return 0;
     }
 
     saveStateCreateForWrite(stateFile);
     
     rv = zipSaveFile(stateFile, "version", 0, saveStateVersion, (int)strlen(saveStateVersion) + 1);
     if (!rv) {
-        return;
+        return 0;
     }
     
     state = saveStateOpenForWrite("board");
@@ -1704,7 +2435,7 @@ void boardSaveState(const char* stateFile, int screenshot)
     machineSaveState(boardMachine);
 
     // Call board dependent save state
-    boardInfo.saveState(stateFile);
+    boardInfo.saveState();
 
     if (screenshot) {
         bitmap = archScreenCapture(SC_SMALL, &size, 1);
@@ -1712,7 +2443,7 @@ void boardSaveState(const char* stateFile, int screenshot)
 #ifdef WII
             zipSaveFile(stateFile, "screenshot.png", 1, bitmap, size);
 #else
-            zipSaveFile(stateFile, "screenshot.bmp", 1, bitmap, size);
+            rv = zipSaveFile(stateFile, "screenshot.bmp", 1, bitmap, size);
 #endif
         }
         if( bitmap != NULL ) {
@@ -1723,9 +2454,19 @@ void boardSaveState(const char* stateFile, int screenshot)
     memset(buf, 0, 128);
     time(&ltime);
     strftime(buf, 128, "%X   %A, %B %d, %Y", localtime(&ltime));
-    zipSaveFile(stateFile, "date.txt", 1, buf, (int)strlen(buf) + 1);
+    rv = zipSaveFile(stateFile, "date.txt", 1, buf, (int)strlen(buf) + 1) && rv;
 
     saveStateDestroy();
+
+    /* A part left out would load as that device starting afresh, so a state
+    ** file that failed after it was started is removed. */
+    if (!rv || saveStateWriteFailed()) {
+        if (strncmp(stateFile, "mem", 3) != 0) {
+            archFileDelete(stateFile);
+        }
+        return 0;
+    }
+    return 1;
 }
 
 
@@ -1738,19 +2479,81 @@ void boardSetFrequency(int frequency)
 
 int boardGetRefreshRate()
 {
-    if (boardRunning) {
+    /* Running is set before the machine fills in its board info. */
+    if (boardRunning && boardInfo.getRefreshRate != NULL) {
         return boardInfo.getRefreshRate();
     }
     return 0;
 }
 
-void  boardSetInt(UInt32 irq)
+/* The board ticks that the shown display takes for *frames frames (2 for a pair of
+** interlaced fields, else 1); 0 without a machine running, or while a display that
+** gives no period is shown. */
+UInt32 boardGetFramePeriod(int* frames)
+{
+    UInt32 ticks;
+    if (!boardRunning || boardInfo.getRefreshRate == NULL) {
+        return 0;
+    }
+    *frames = videoManagerGetActiveFramePeriod(&ticks);
+    if (*frames > 0) {
+        return ticks;
+    }
+    if (videoManagerGetActiveRefreshRate() != 0) {
+        return 0;
+    }
+    *frames = 1;
+    return (UInt32)vdpGetFramePeriod();
+}
+
+/* Every BOARD_INT_* name with what the status calls it. */
+#define BOARD_INT_EACH(X) \
+    X(BOARD_INT_VDP_IE0,        "VDP IE0") \
+    X(BOARD_INT_VDP_IE1,        "VDP IE1") \
+    X(BOARD_INT_VDP_IE2,        "VDP IE2") \
+    X(BOARD_INT_YMF262,         "MoonSound") \
+    X(BOARD_INT_Y8950,          "MSX-AUDIO") \
+    X(BOARD_INT_MAKOTO,         "Makoto") \
+    X(BOARD_INT_YM2151,         "YM2151") \
+    X(BOARD_INT_MSX_RS232,      "RS-232C") \
+    X(BOARD_INT_MSX_MIDI_TMR,   "MSX-MIDI timer") \
+    X(BOARD_INT_MSX_MIDI_RXRDY, "MSX-MIDI RxRDY") \
+    X(BOARD_INT_MSX_AUDIO_MIDI, "MSX-AUDIO MIDI") \
+    X(BOARD_INT_YM2148,         "YM2148") \
+    X(BOARD_INT_V9990,          "V9990") \
+    X(BOARD_INT_V9968_CART_IE0, "V9968 cartridge IE0") \
+    X(BOARD_INT_V9968_CART_IE1, "V9968 cartridge IE1") \
+    X(BOARD_INT_V9968_CART_IE2, "V9968 cartridge IE2") \
+    X(BOARD_INT_Y8960_TIMER,    "Y8960 timer") \
+    X(BOARD_INT_Y8960_OPL2EX,   "Y8960 OPL2EX") \
+    X(BOARD_INT_Y8960_OPM,      "Y8960 OPM")
+
+/* Fails the build when a BOARD_INT_* name is 0 or two of them overlap (their sum
+** then exceeds their OR). */
+#define BOARD_INT_AND(bit, name) (bit) &&
+#define BOARD_INT_SUM(bit, name) (bit) +
+#define BOARD_INT_OR(bit, name)  (bit) |
+typedef char boardIntBitsMustNotOverlap[(BOARD_INT_EACH(BOARD_INT_AND) 1) &&
+    (BOARD_INT_EACH(BOARD_INT_SUM) 0) == (BOARD_INT_EACH(BOARD_INT_OR) 0) ? 1 : -1];
+#undef BOARD_INT_AND
+#undef BOARD_INT_SUM
+#undef BOARD_INT_OR
+
+const char* boardIntName(UInt32 bit)
+{
+#define BOARD_INT_NAME(b, name) if (bit == (b)) return name;
+    BOARD_INT_EACH(BOARD_INT_NAME)
+#undef BOARD_INT_NAME
+    return NULL;
+}
+
+static void setIntBits(UInt32 irq)
 {
     pendingInt |= irq;
     boardInfo.setInt(boardInfo.cpuRef);
 }
 
-void   boardClearInt(UInt32 irq)
+static void clearIntBits(UInt32 irq)
 {
     pendingInt &= ~irq;
     if (pendingInt == 0) {
@@ -1758,9 +2561,76 @@ void   boardClearInt(UInt32 irq)
     }
 }
 
+void  boardSetInt(UInt32 irq)
+{
+    assert(!(irq & BOARD_INT_UNIT_BITS));
+    setIntBits(irq);
+}
+
+void   boardClearInt(UInt32 irq)
+{
+    assert(!(irq & BOARD_INT_UNIT_BITS));
+    clearIntBits(irq);
+}
+
+void boardSetIntUnit(UInt32 irq, const void* unit)
+{
+    int i;
+
+    assert(irq != 0 && (irq & (irq - 1)) == 0 && !(irq & ~BOARD_INT_UNIT_BITS));
+    for (i = 0; i < intUnitCount; i++) {
+        if (intUnits[i].irq == irq && intUnits[i].unit == unit) {
+            break;
+        }
+    }
+    if (i == intUnitCount) {
+        /* With the table full the request goes unrecorded and falls back
+        ** to the plain shared bit. */
+        assert(intUnitCount < INT_UNITS_MAX);
+        if (intUnitCount < INT_UNITS_MAX) {
+            intUnits[intUnitCount].irq  = irq;
+            intUnits[intUnitCount].unit = unit;
+            intUnitCount++;
+        }
+    }
+    setIntBits(irq);
+}
+
+void boardClearIntUnit(UInt32 irq, const void* unit)
+{
+    int held = 0;
+    int i = 0;
+
+    assert(irq != 0 && (irq & (irq - 1)) == 0 && !(irq & ~BOARD_INT_UNIT_BITS));
+    while (i < intUnitCount) {
+        if (intUnits[i].irq == irq && intUnits[i].unit == unit) {
+            intUnits[i] = intUnits[--intUnitCount];
+            continue;
+        }
+        if (intUnits[i].irq == irq) {
+            held = 1;
+        }
+        i++;
+    }
+    if (!held) {
+        clearIntBits(irq);
+    }
+}
+
 UInt32 boardGetInt(UInt32 irq)
 {
     return pendingInt & irq;
+}
+
+int boardGetIntUnitCount(UInt32 irq)
+{
+    int count = 0;
+    int i;
+
+    for (i = 0; i < intUnitCount; i++) {
+        count += intUnits[i].irq == irq;
+    }
+    return count;
 }
 
 UInt8* boardGetRamPage(int page)
@@ -1779,6 +2649,12 @@ UInt32 boardGetRamSize()
 UInt32 boardGetVramSize()
 {
     return boardVramSize;
+}
+
+/* All of the VRAM: on a V9968, every bank. Taken from the machine, so it holds while no VDP exists. */
+UInt32 boardGetVramTotalSize()
+{
+    return boardVramSize * boardVramBanks;
 }
 
 int boardUseRom()
@@ -1807,6 +2683,52 @@ HdType boardGetHdType(int hdIndex)
         return HD_NONE;
     }
     return hdType[hdIndex];
+}
+
+/* The drives each controller reads through Disk.c. Nowind hands its images to its
+** own DLL by name, so a folder in any of its drives never reaches the MSX. */
+static int hdUnitCount(HdType type)
+{
+    switch (type) {
+    case HD_BEERIDE:
+    case HD_GIDE:
+    case HD_RSIDE:
+    case HD_ROOKIEDRIVE:
+        return 1;
+    case HD_SUNRISEIDE:
+    case HD_MFRSD:
+        return 2;
+    case HD_MEGASCSI:
+    case HD_WAVESCSI:
+    case HD_GOUDASCSI:
+        return 8;
+    default:
+        return 0;
+    }
+}
+
+int boardDriveAttached(int driveId)
+{
+    int unit;
+
+    if (driveId < MAX_FDC_COUNT) {
+        return diskEnabled(driveId);
+    }
+    if (driveId >= MAXDRIVES) {
+        return 0;
+    }
+    unit = (driveId - MAX_FDC_COUNT) % MAX_DRIVES_PER_HD;
+    return unit < hdUnitCount(boardGetHdType((driveId - MAX_FDC_COUNT) / MAX_DRIVES_PER_HD));
+}
+
+static void boardForgetCartridge(int cartNo)
+{
+    useRom     -= romTypeIsRom(currentRomType[cartNo]);
+    useMegaRom -= romTypeIsMegaRom(currentRomType[cartNo]);
+    useMegaRam -= romTypeIsMegaRam(currentRomType[cartNo]);
+    useFmPac   -= romTypeIsFmPac(currentRomType[cartNo]);
+    hdType[cartNo] = HD_NONE;
+    currentRomType[cartNo] = ROM_UNKNOWN;
 }
 
 void boardChangeCartridge(int cartNo, RomType romType, char* cart, char* cartZip)
@@ -1841,12 +2763,7 @@ void boardChangeCartridge(int cartNo, RomType romType, char* cart, char* cartZip
         }
     }
 
-    useRom     -= romTypeIsRom(currentRomType[cartNo]);
-    useMegaRom -= romTypeIsMegaRom(currentRomType[cartNo]);
-    useMegaRam -= romTypeIsMegaRam(currentRomType[cartNo]);
-    useFmPac   -= romTypeIsFmPac(currentRomType[cartNo]);
-    hdType[cartNo] = HD_NONE;
-    currentRomType[cartNo] = ROM_UNKNOWN;
+    boardForgetCartridge(cartNo);
 
     if (cart != NULL) {
         currentRomType[cartNo] = romType;
@@ -1871,13 +2788,29 @@ void boardChangeCartridge(int cartNo, RomType romType, char* cart, char* cartZip
         if (currentRomType[cartNo] == SRAM_WAVESCSI1MB) hdType[cartNo] = HD_WAVESCSI;
         if (currentRomType[cartNo] == ROM_GOUDASCSI)    hdType[cartNo] = HD_GOUDASCSI;
         if (currentRomType[cartNo] == ROM_MEGAFLSHSCCPLUS_SD) hdType[cartNo] = HD_MFRSD;
+        if (currentRomType[cartNo] == ROM_ROOKIEDRIVE)  hdType[cartNo] = HD_ROOKIEDRIVE;
+    }
+
+    if (cart == NULL) {
+        cartUserInsert[cartNo] = 0;
     }
 
     if (boardRunning && cartNo < boardInfo.cartridgeCount) {
-        int inserted = cartridgeInsert(cartNo, romType, cart, cartZip);
+        int inserted;
+        deviceFilesUserInsert = cartUserInsert[cartNo];
+        cartUserInsert[cartNo] = 0;
+        inserted = cartridgeInsert(cartNo, romType, cart, cartZip);
+        deviceFilesUserInsert = 0;
         if (boardInfo.changeCartridge != NULL) {
             boardInfo.changeCartridge(boardInfo.cpuRef, cartNo, inserted);
         }
+        if (!boardBuilding) {
+            mixerForgetRemovedInstances(boardMixer);
+            boardFlushDeviceFiles();
+        }
+        dbgBreakpointsOnCartridgeChanged();
+        snapshotsDropAll();
+        dbgNotifyMachineChanged();
     }
 }
 
@@ -2070,6 +3003,20 @@ void boardTimerCleanup()
     }
 
     timeoutCheckBreak = 1;
+}
+
+/* A state saved while another timer is overdue would hold its past time, which
+** the load drops for good. Returns 1 after setting the caller's timer again
+** at the current time, to run after the overdue ones in the same check. */
+static int boardTimerYieldToDue(BoardTimer* timer)
+{
+    BoardTimer* next = timerList->next;
+
+    if (next == timerList || (Int32)(next->timeout - boardSystemTime()) >= 0) {
+        return 0;
+    }
+    boardTimerAdd(timer, boardSystemTime());
+    return 1;
 }
 
 void boardTimerCheckTimeout(void* dummy)

@@ -84,18 +84,52 @@ void langInitSwedish(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "Kunde inte skapa diskavbildsfilen.";
     ls->errorCreateTapeImage    = "Kunde inte skapa kassettfilen.";
     ls->errorNoCasInZip         = "Kunde inte hitta en .cas fil i zip arkivet.";
-    ls->errorDirAsDskOverflow   = "%d fil(er) (%d KB totalt) får inte plats i 720 KB-diskavbilden och hoppades över.";
-    ls->errorNoHelp             = "Kunde inte hitta hjälpfilen.";
+    ls->errorUnknownFileType    = "Kan inte öppna filen: okänd filtyp.";
+    ls->errorCartV9968WithV9990 = "V9968-kassetten kan inte sättas i samtidigt som en GFX9000 eller Video9000, eftersom båda tar över bilden. Ta först ur den andra kassetten.";
+    ls->errorCartTwice          = "%s-kassetten kan inte sättas i båda platserna samtidigt, eftersom båda skulle använda samma I/O-portar. Ta först ur den andra kassetten.";
+    ls->errorCartTwiceEthernet  = "%s-kassetten kan inte sättas i båda platserna samtidigt, eftersom båda skulle använda samma nätverksanslutning. Ta först ur den andra kassetten.";
+    ls->errorCartTwiceSaveFile  = "%s-kassetten kan inte sättas i båda platserna samtidigt, eftersom båda skulle använda samma sparfil. Ta först ur den andra kassetten.";
+    ls->errorCartBuiltIn        = "Den här maskinen har %s inbyggd; den kan inte sättas in som kassett.";
+    ls->errorCartBuiltInRemoved = "Den här maskinen har %s inbyggd; kassetten togs bort.";
+    ls->errorDirDiskTooLarge    = "%d fil(er) fick inte plats på disken och utelämnades.";
+    ls->errorDirDiskOnline      = "%d fil(er) som bara finns online utelämnades. Gör dem tillgängliga på den här enheten för att ta med dem.";
+    ls->errorDirDiskSubdirs     = "%d mapp(ar) utelämnades eftersom det valda formatet inte kan innehålla dem.";
+    ls->errorDirDiskUnreadable  = "Det gick inte att sätta in mappen eftersom den inte kunde läsas:\n%s";
+    ls->dlgDirWriteSummary      = "MSX har ändrat innehållet i den här mappen:\n%s\n\nNya filer: %d\nÄndrade filer: %d\nBorttagna filer (flyttade till .blueMSX-trash): %d\nÖverhoppade: %d\n\nVill du skriva ändringarna till mappen?";
+    ls->dlgDirWriteMass         = "De flesta filerna har tagits bort. MSX kan ha formaterat volymen.";
+    ls->dlgDirWriteApply        = "Skriv";
+    ls->dlgDirWriteDiscard      = "Förkasta";
+    ls->dlgDirWriteDiscardSure  = "Vill du verkligen förkasta ändringarna som MSX har gjort? De kan inte återställas.";
+    ls->errorDirWriteInvalid    = "De ändringar MSX har gjort i den här mappen kan inte skrivas, eftersom filsystemet på disken (FAT och mappar) är ofullständigt skrivet eller skadat:\n%s\n\nOm MSX fortfarande kan ha skrivit till disken väljer du Nej, väntar tills den är klar (MSX-DOS-prompten eller Ok i BASIC) och försöker igen. Om MSX har formaterat eller partitionerat om disken kan ändringarna inte skrivas.\n\nVill du förkasta ändringarna?";
+    ls->errorDirWriteFailed     = "%d objekt kunde inte skrivas tillbaka. log.txt i den här mappen listar dem:\n%s";
+    ls->errorDirWriteHost       = "De ändringar MSX har gjort kunde inte skrivas till den här mappen:\n%s\n\nMappen kan vara skrivskyddad eller disken full.\n\nVill du förkasta ändringarna?";
+    ls->infoDirWriteState       = "MSX körs från ett sparat tillstånd. Ändringar i den här mappen skrivs inte tillbaka förrän MSX har stängts av och slagits på igen.";
+    ls->infoDirMemory           = "Minnet som krävs för ändringarna i mappen överstiger nu %d MB.";
+    ls->errorNoHelp             = "Kunde inte öppna blueMSX+-handboken.";
     ls->errorStartEmu           = "Misslyckades att starta emulatorn.";
     ls->errorStartEmuNoMachine           = "Ingen MSX-maskin är inställd för emulering. Välj en under Egenskaper -> Emulering -> MSX familj.";
     ls->errorStartEmuMachinesDirMissing  = "Mappen Machines hittades inte.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Vill du använda följande Machines-mapp från och med nu?";
     ls->errorStartEmuMachineNotFound     = "Den valda maskinkonfigurationen '%s' hittades inte.";
     ls->errorStartEmuConfigInvalid       = "Det gick inte att läsa config.ini för maskinkonfigurationen '%s'. Filen kan vara skadad eller från en inkompatibel version.";
     ls->errorMissingFiles       = "Följande filer kunde inte laddas:";
+    ls->errorSharedRomsFailed   = "Kunde inte laddas från Shared Roms:";
+    ls->errorFileUnusable       = " (innehållsavvikelse)";
+    ls->errorFlashInvalid       = "Sparade data för %s är skadade och kunde inte läsas in.";
+    ls->errorFlashSramSize      = "Sparade data för %s har fel storlek och kunde inte läsas in.";
+    ls->errorFlashUnreadable    = "Sparade data för %s kunde inte öppnas. Kanske använder ett annat program dem.";
+    ls->errorFlashNotKept       = "Det går ändå att starta, men det du sparar behålls inte.";
+    ls->errorFlashFixFile       = "Ta bort eller flytta filen nedan och starta om för att åtgärda detta.";
+    ls->errorFlashFixInUse      = "Stäng programmet som använder filen nedan och starta om för att åtgärda detta.";
+    ls->errorFlashUnwritable    = "Sparade data för %s kunde inte skrivas.";
+    ls->errorFlashFixWritable   = "Se till att filen nedan går att skriva till och starta om för att åtgärda detta.";
     ls->errorPortableReadonly   = "Flyttbar enhet är inte skrivbar";
     ls->errorMidiOpenFailed     = "Det gick inte att öppna MIDI-enheten '%s'. Kan användas av annan applikation.";
     ls->infoTitle               = "blueMSX+ Info";
-    ls->infoGameReaderRedirect  = "blueMSX+ stöder inte MSX Game Reader direkt (den ursprungliga XP-drivrutinen från ASCII fungerar inte längre på moderna Windows).\n\nÖppna MSX Game Reader - Web Dumper (av Kunihiko Ohnaka) i webbläsaren istället?";
+    ls->infoGameReaderNoDll     = "MSXGr.dll krävs för att använda MSX Game Reader.\nASCII:s original-DLL fungerar inte på nuvarande Windows, så installera MSXGr-WinUSB (av Sebbeug) eller använd MSX Game Reader - Web Dumper (av Kunihiko Ohnaka).";
+    ls->infoGameReaderNoDevice  = "Ingen MSX Game Reader hittades för kassettplats %d. Kontrollera att den är korrekt ansluten.";
+    ls->dlgGameReaderGetDll     = "Öppna hämtningssidan för MSXGr-WinUSB";
+    ls->dlgGameReaderWebDumper  = "Öppna Web Dumper";
     ls->infoColorDepth          = "blueMSX+ fungerar bäst med 16 eller 32 bitars färgdjup.";
     ls->errorKeyboardThemeMissing = "Tangentbordsredigerarens tema kunde inte hittas.";
     ls->errorMixerThemeMissing    = "Mixerns tema kunde inte hittas.";
@@ -107,6 +141,9 @@ void langInitSwedish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Videofil sparad:\n  %s";
     ls->infoToastSaved          = "Sparat: %s";
     ls->infoToastAlreadyRecording   = "Spelar redan in";
+    ls->errorRecorderStopped        = "Videoinspelningen stoppades på grund av ett fel";
+    ls->infoRecorderNothingSaved    = "Inget spelades in, så ingen fil sparades.";
+    ls->errorRecorderStillSaving    = "Videoinspelningen sparas fortfarande, så replayen kunde inte renderas till video.";
     ls->infoToastMouseConnected    = "PC-mus ansluten till MSX";
     ls->infoToastMouseDisconnected = "PC-mus frånkopplad från MSX";
     ls->propControlsMouseSens      = "Känslighet:";
@@ -134,6 +171,9 @@ void langInitSwedish(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Automatiskt filnamn";
     ls->propCapturePromptName       = "Fråga efter filnamn";
     ls->propCaptureShowToast        = "Visa avisering vid avslutning";
+    ls->propCaptureSpeed            = "Vid ändrad hastighet:";
+    ls->propCaptureSpeedShown       = "Spela in med visad hastighet";
+    ls->propCaptureSpeedNormal      = "Spela in i normal hastighet";
 
 
     //----------------------
@@ -177,10 +217,13 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Externt RAM";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash-kassetter";
+    ls->menuCartSound           = "Ljudkassetter";
+    ls->menuCartVdp             = "VDP-kassetter";
 
     ls->menuDiskInsertNew       = "Sätt in ny diskett fil";
+    ls->menuDiskInsertPhysical  = "Sätt in fysisk enhet";
     ls->menuDiskInsertCdrom     = "Sätt in CD-Rom";      // New in 2.7
     ls->menuDiskDirInsert       = "Sätt in mapp";
     ls->menuDiskAutoStart       = "Starta om efter insättning/urdragning";
@@ -234,8 +277,9 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bitmap fil";
     
     ls->menuEthInterface        = "Nätverksanslutning"; 
+    ls->menuEthAcceptOthers     = "Acceptera anslutningar från andra enheter";
 
-    ls->menuHelpHelp            = "Hjälp";
+    ls->menuHelpHelp            = "Handbok online";
     ls->menuHelpAbout           = "Om blueMSX+";
 
     ls->menuFileCart            = "Cartridge slot";
@@ -268,7 +312,85 @@ void langInitSwedish(LanguageStrings* ls)
     ls->menuToolsKeyboard       = "Tangentbordseditor";
     ls->menuToolsCtrlEditor     = "Kontrollers / Tangenbordseditor"; 
     ls->menuToolsMixer          = "Mixer";
+    ls->menuToolsMixerDetailed  = "Detaljerad mixer";
+    ls->menuToolsAudioViewer    = "Ljudvisare";
+    ls->menuToolsVdpViewer      = "VDP-visare";
+    ls->menuToolsControlDeck    = "Emuleringskontroller";
     ls->menuToolsLoadMemory     = "Ladda Minne";
+    ls->menuToolsAgentControl   = "Agentstyrning";
+    ls->menuToolsAgentActivity  = "Agentaktivitet...";
+    ls->menuAgentOff            = "Av";
+    ls->menuAgentReadOnly       = "Endast läsning";
+    ls->menuAgentFull           = "Full";
+    ls->activityTitle        = "blueMSX+ agentaktivitet";
+    ls->activityListening    = "Lyssnar på 127.0.0.1:%d     åtkomst: %s";
+    ls->activityNotListening = "Lyssnar inte. Verktyg, Agentstyrning, Endast läsning eller Full.";
+    ls->activityStillClosing = "Lyssnar inte än: en begäran från innan Agentstyrning slogs Av håller fortfarande på att avslutas. Välj Endast läsning eller Full igen om en stund.";
+    ls->activityNoTool       = "Inget verktyg är anslutet.";
+    ls->activityRevokedTag   = "avbruten";
+    ls->activityConnected    = "Ansluten: %s";
+    ls->activityColTime      = "Tid";
+    ls->activityColClient    = "Klient";
+    ls->activityColOperation = "Åtgärd";
+    ls->activityColTarget    = "Mål";
+    ls->activityColResult    = "Resultat";
+    ls->activityFailed       = "misslyckades";
+    ls->activityFailedWhy    = "misslyckades (%s)";
+    ls->activityWhyNoMachine = "emulatorn stoppad";
+    ls->activityWhyNotPaused = "inte pausad";
+    ls->activityWhyBusy      = "emulatorn upptagen";
+    ls->activityWhyBadAddress = "ogiltig adress";
+    ls->activityWhyOutOfRange = "utanför intervallet";
+    ls->activityNotKeptSame  = "behölls inte (fortfarande %s)";
+    ls->activityNotKeptRom   = "behölls inte: ROM (fortfarande %s)";
+    ls->activityNotKeptChange = "behölls inte (%s)";
+    ls->activityWhyReadOnly  = "åtkomsten är Endast läsning";
+    ls->activityWhyCutOff    = "anslutningen avbruten";
+    ls->activityWasNow       = "var %s nu %s";
+    ls->activityNow          = "nu %s";
+    ls->activityWas          = "var %s";
+    ls->activityRefused      = "nekad (%s)";
+    ls->activityTimedOut     = "väntetiden löpte ut";
+    ls->activityInstructions = "%u instruktioner";
+    ls->activityCandidates   = "%u kandidater";
+    ls->activityLeft         = "%u kvar";
+    ls->activityDropped      = "Äldre rader borttagna: %u";
+    ls->activityVerbRead       = "läs";
+    ls->activityVerbWrite      = "skriv";
+    ls->activityVerbRun        = "återuppta";
+    ls->activityVerbPause      = "paus";
+    ls->activityVerbStep       = "stega";
+    ls->activityVerbReset      = "hård omstart";
+    ls->activityVerbBreakSet   = "sätt brytpunkt";
+    ls->activityVerbBreakClear = "ta bort brytpunkt";
+    ls->activityVerbWatchSet   = "sätt bevakning";
+    ls->activityVerbWatchClear = "ta bort bevakning";
+    ls->activityVerbHuntStart  = "starta sökning";
+    ls->activityVerbHuntRefine = "begränsa sökning";
+    ls->activityVerbHuntList   = "lista träffar";
+    ls->activityVerbHuntEnd    = "avsluta sökning";
+    ls->activityVerbConnect    = "ansluten";
+    ls->activityVerbDisconnect = "frånkopplad";
+    ls->activityVerbRevoked    = "avbruten";
+    ls->activityVerbKeyTap     = "tryck tangent";
+    ls->activityVerbLoadSymbols = "ladda symboler";
+    ls->activityVerbUndo       = "ångra skrivning";
+    ls->activityVerbSnapshot   = "ta ögonblicksbild";
+    ls->activityVerbRegWrite   = "sätt register";
+    ls->activityVerbBankSwitch = "byt bank";
+    ls->activityVerbScreenSave = "spara skärmdump";
+    ls->activityVerbType       = "skriv text";
+    ls->activityVerbResetSoft  = "mjuk omstart";
+    ls->activityVerbKeyPress   = "tryck ned tangent";
+    ls->activityVerbKeyRelease = "släpp tangent";
+    ls->activityVerbSnapshotRestore = "återställ ögonblicksbild";
+    ls->activityVerbStepOver   = "stega över";
+    ls->activityVerbStepOut    = "stega ut";
+    ls->activityVerbRunUntilStop = "kör till stopp";
+    ls->activityVerbBreakClearAll = "ta bort alla brytpunkter";
+    ls->activityVerbScreenText = "läs skärmtext";
+    ls->activityVerbSnapshotDelete = "ta bort ögonblicksbild";
+    ls->activityVerbMemorySave = "spara minne";
     ls->menuToolsDebugger       = "Avlusare";               
     ls->menuToolsTrainer        = "Spelfusk";                
     ls->menuToolsTraceLogger    = "Spårutskrift";           
@@ -333,6 +455,19 @@ void langInitSwedish(LanguageStrings* ls)
     ls->dlgTabType              = "Typ";
     ls->dlgTabFilename          = "Filnamn";
     ls->dlgZipReset             = "Starta om vid insättning";
+
+    ls->dlgPhysDriveTitle       = "blueMSX+ - Fysisk enhet";
+    ls->dlgPhysDriveChoose      = "Välj den flyttbara enhet som ska sättas in:";
+    ls->dlgPhysDriveNone        = "Ingen flyttbar enhet hittades.";
+    ls->dlgPhysDriveWarning     = "Administratörsrättigheter krävs för direkt åtkomst till en fysisk enhet.\n\n"
+                                  "Windows kan inte komma åt enheten medan den är insatt i blueMSX+. Åtgärder från MSX-sidan, liksom ett fel i emulatorn eller en krasch under skrivning, kan skada eller radera filsystemet och data på enheten. Säkerhetskopiera viktiga data först.\n\n"
+                                  "Koppla inte bort enheten från datorn innan du har tagit ur den i emulatorn.";
+    ls->dlgPhysDriveNoWarning   = "Visa inte den här varningen igen";
+    ls->dlgPhysDriveContinue    = "Fortsätt";
+    ls->dlgPhysDriveInUse       = "Enheten används av Windows eller ett annat program. Stäng de filer och fönster som använder den och försök igen.";
+    ls->dlgPhysDriveFailed      = "Enheten kunde inte öppnas.";
+    ls->infoRewindNoMedium      = "Tillbakaspolning är inte tillgänglig medan en fysisk enhet är insatt, eller medan ändringar som MSX har gjort i en mapp ännu inte har skrivits till den.";
+    ls->infoRewindNoNetwork     = "Tillbakaspolning är inte tillgänglig medan nätverket används eller strax efter att det har använts.";
     
     ls->dlgAboutTitle           = "blueMSX+ - Information";
 
@@ -350,8 +485,7 @@ void langInitSwedish(LanguageStrings* ls)
                                   "=====\r\n\r\n"
                                   "Denna programvara är erbjuden 'som den är', utan någon explicit eller "
                                   "implicit garanti. Inte av någon händelse kommer författaren/na att hållas "
-                                  "ansvariga för några skador orsakade av detta program.\r\n\r\n"
-                                  "Besök www.bluemsx.com for mer information.";
+                                  "ansvariga för några skador orsakade av detta program.";
 
     ls->dlgSavePreview          = "Förvisning";
     ls->dlgSaveDate             = "Tid Sparad:";
@@ -463,7 +597,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Anpassad";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Konvertera MT-32 instrument till General MIDI";
 
     ls->propPortsLptGB          = "Parallellport ";
@@ -500,6 +634,12 @@ void langInitSwedish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Tema ";
     ls->propTheme               = "Tema";
+    ls->propThemeNone           = "Inget (endast fönster)";
+    ls->propMenuBar             = "Menyrad";
+    ls->propMenuBarAlways       = "Alltid synlig";
+    ls->propMenuBarHover        = "Synlig när pekaren är vid överkanten";
+    ls->propMenuBarHidden       = "Dold";
+    ls->sysMenuShowMenuBar      = "Visa menyraden";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Åtkomstmetod:";   // New in 2.7
@@ -743,6 +883,7 @@ void langInitSwedish(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Växla MSX-AUDIO ljudbackend";
     ls->shortcutSizeMinimized   = "Minimera fönster";
     ls->shortcutToggleFullscren = "Växla till/från Fullskärm";
+    ls->shortcutMenuBarToggle   = "Visa/dölj menyraden";
     ls->shortcutVolumeIncrease  = "Öka Volymen";
     ls->shortcutVolumeDecrease  = "Minska Volymen";
     ls->shortcutVolumeMute      = "Stäng av Volymen";
@@ -753,6 +894,10 @@ void langInitSwedish(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "Anslut/koppla från PC-mus till MSX";
     ls->shortcutEmuSpeedMax     = "Maximal Emuleringshastighet";
     ls->shortcutEmuPlayReverse  = "Spola tillbaka";                     // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "En bildruta framåt";
+    ls->shortcutEmuAdvanceToChange = "Framåt till nästa skärmuppdatering";
+    ls->shortcutEmuBackFrame    = "En bildruta bakåt";
+    ls->shortcutEmuBackToChange = "Bakåt till föregående skärmuppdatering";
     ls->shortcutEmuSpeedToggle  = "Växla Mellan Normal och Max Emuleringshastighet";
     ls->shortcutEmuSpeedNormal  = "Minska Emuleringhastigheten";
     ls->shortcutEmuSpeedInc     = "Öka Emuleringhastigheten";

@@ -186,7 +186,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPar
         case MENU_HELP_ABOUT:
             {
                 char text[512];
-                sprintf(text, "%s\r\n\r\n%s: " __DATE__ "\r\n\r\n%s    \r\n\r\n\r\n",
+                sprintf(text, "%s\r\n\r\n%s " __DATE__ "\r\n\r\n%s    \r\n\r\n\r\n",
                     Language::traceWindowCaption, Language::aboutBuilt, Language::aboutVisit);
                 ShowMessageBox(hwnd, text, Language::traceWindowCaption, MB_ICONINFORMATION | MB_OK);
             }

@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -103,7 +106,7 @@ static void destroy(RomMapperPlayBall* rm)
 static UInt8 read(RomMapperPlayBall* rm, UInt16 address) 
 {
     if (address == 0x7fff) {
-        return samplePlayerIsIdle(rm->samplePlayer) ? 1 : 0;
+        return samplePlayerIsIdleOnBoard(rm->samplePlayer) ? 1 : 0;
     }
 
     return rm->romData[address];
@@ -113,7 +116,7 @@ static void write(RomMapperPlayBall* rm, UInt16 address, UInt8 value)
 {
     if (address == 0x7fff) {
         samplePlayerDoSync(rm->samplePlayer);
-        if (samplePlayerIsIdle(rm->samplePlayer)) {
+        if (samplePlayerIsIdleOnBoard(rm->samplePlayer)) {
             switch (value) {
             case 0:  samplePlayerWrite(rm->samplePlayer, playball_0,  sizeof(playball_0)  / sizeof(playball_0[0]),  NULL, 0); break;
             case 1:  samplePlayerWrite(rm->samplePlayer, playball_1,  sizeof(playball_1)  / sizeof(playball_1[0]),  NULL, 0); break;
@@ -136,10 +139,20 @@ static void write(RomMapperPlayBall* rm, UInt16 address, UInt8 value)
     }
 }
 
+static void saveState(RomMapperPlayBall* rm)
+{
+    samplePlayerSaveState(rm->samplePlayer);
+}
+
+static void loadState(RomMapperPlayBall* rm)
+{
+    samplePlayerLoadState(rm->samplePlayer);
+}
+
 int romMapperPlayBallCreate(const char* filename, UInt8* romData, 
                           int size, int slot, int sslot, int startPage) 
 {
-    DeviceCallbacks callbacks = { destroy, NULL, NULL, NULL };
+    DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
     RomMapperPlayBall* rm;
 
     rm = malloc(sizeof(RomMapperPlayBall));

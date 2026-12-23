@@ -83,6 +83,7 @@ vpath % $(ROOT_DIR)/Src/Common
 vpath % $(ROOT_DIR)/Src/Debugger
 vpath % $(ROOT_DIR)/Src/Emulator
 vpath % $(ROOT_DIR)/Src/Input
+vpath % $(ROOT_DIR)/Src/SoundChips/ymfm
 vpath % $(ROOT_DIR)/Src/IoDevice
 vpath % $(ROOT_DIR)/Src/Language
 vpath % $(ROOT_DIR)/Src/Media
@@ -112,8 +113,11 @@ SOURCE_FILES += Win32D3D.cpp
 SOURCE_FILES += Win32directX.c 
 SOURCE_FILES += Win32directXSound.c 
 SOURCE_FILES += Win32Eth.c
+SOURCE_FILES += Win32SmxWifi.c
+SOURCE_FILES += Win32SmxWifiTls.c
 SOURCE_FILES += Win32Event.c 
 SOURCE_FILES += Win32file.c 
+SOURCE_FILES += Win32PhysicalDisk.c
 SOURCE_FILES += Win32FileTypes.c
 SOURCE_FILES += Win32Glob.c
 SOURCE_FILES += Win32Help.c 
@@ -206,6 +210,7 @@ SOURCE_FILES += romMapperHalnote.c
 SOURCE_FILES += romMapperHarryFox.c
 SOURCE_FILES += romMapperHolyQuran.c
 SOURCE_FILES += romMapperJoyrexPsg.c
+SOURCE_FILES += romMapperMakoto.c
 SOURCE_FILES += romMapperKanji.c
 SOURCE_FILES += romMapperKanji12.c
 SOURCE_FILES += romMapperKoei.c
@@ -241,6 +246,7 @@ SOURCE_FILES += romMapperNms8280VideoDa.c
 SOURCE_FILES += romMapperNormal.c
 SOURCE_FILES += romMapperNoWind.cpp
 SOURCE_FILES += romMapperObsonet.c
+SOURCE_FILES += romMapperSmxWifi.c
 SOURCE_FILES += romMapperOpcodeBios.c
 SOURCE_FILES += romMapperOpcodeMegaRam.c
 SOURCE_FILES += romMapperOpcodeModule.c
@@ -275,6 +281,16 @@ SOURCE_FILES += romMapperSvi80Col.c
 SOURCE_FILES += romMapperTC8566AF.c
 SOURCE_FILES += romMapperTurboRPcm.c
 SOURCE_FILES += romMapperTurboRTimer.c
+SOURCE_FILES += romMapperY8960Opllex.c
+SOURCE_FILES += romMapperY8960Opl2ex.c
+SOURCE_FILES += romMapperY8960Ssgs.c
+SOURCE_FILES += romMapperY8960Timer.c
+SOURCE_FILES += romMapperY8960Mixer.c
+SOURCE_FILES += romMapperY8960Opm.c
+SOURCE_FILES += romMapperY8960SysCtrl.c
+SOURCE_FILES += romMapperY8960Scc.c
+SOURCE_FILES += romMapperY8960Pcm.c
+SOURCE_FILES += romMapperY8960Keyclick.c
 SOURCE_FILES += SlotManager.c
 SOURCE_FILES += sramMapperMatsuchita.c
 SOURCE_FILES += sramMapperS1985.c
@@ -306,7 +322,8 @@ SOURCE_FILES += R800Debug.c
 SOURCE_FILES += R800SaveState.c 
 
 SOURCE_FILES += Casette.c 
-SOURCE_FILES += DirAsDisk.c
+SOURCE_FILES += DirDisk.c
+SOURCE_FILES += DirWriteBack.c
 SOURCE_FILES += Disk.c
 SOURCE_FILES += FdcAudio.c
 SOURCE_FILES += ft245.c
@@ -349,6 +366,7 @@ SOURCE_FILES += ColecoJoystick.c
 SOURCE_FILES += ColecoSteeringWheel.c
 SOURCE_FILES += ColecoSuperAction.c
 SOURCE_FILES += InputEvent.c
+SOURCE_FILES += KeyMatrixInput.c
 SOURCE_FILES += JoystickPort.c
 SOURCE_FILES += MagicKeyDongle.c
 SOURCE_FILES += MsxArkanoidPad.c
@@ -377,6 +395,10 @@ SOURCE_FILES += KeyClick.c
 SOURCE_FILES += MameVLM5030.c
 SOURCE_FILES += MameYM2151.c
 SOURCE_FILES += Moonsound.cpp
+SOURCE_FILES += ymfm_opn.cpp
+SOURCE_FILES += ymfm_adpcm.cpp
+SOURCE_FILES += ymfm_ssg.cpp
+SOURCE_FILES += YM2608.cpp
 SOURCE_FILES += MsxAudio.cpp
 SOURCE_FILES += MsxPsg.c
 SOURCE_FILES += OpenMsxY8950.cpp
@@ -386,6 +408,17 @@ SOURCE_FILES += OpenMsxYM2413_2.cpp
 SOURCE_FILES += OpenMsxYMF262.cpp
 SOURCE_FILES += OpenMsxYMF278.cpp
 SOURCE_FILES += SCC.c
+SOURCE_FILES += Y8960Scc.c
+SOURCE_FILES += Y8960OpllCore.c
+SOURCE_FILES += Y8960Opllex.c
+SOURCE_FILES += Y8960Opm.c
+SOURCE_FILES += Y8960Ssgs.c
+SOURCE_FILES += Y8960Pcm.c
+# These three need C++20; the msvc projects set it per file, and there is no
+# per-file mechanism here.
+SOURCE_FILES += Y8960Opl2Core.cpp
+SOURCE_FILES += Y8960Opl2Adpcm.cpp
+SOURCE_FILES += Y8960Opl2ex.cpp
 SOURCE_FILES += SN76489.c
 SOURCE_FILES += SamplePlayer.c
 SOURCE_FILES += VLM5030.c

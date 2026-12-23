@@ -48,6 +48,10 @@ typedef struct ActiveItem ActiveItem;
 
 void activeItemGetRect(void* activeItem, ActiveRect* rect);
 
+/* Fires the events the controls recorded. Call it once nothing will touch the
+** page again: an event can destroy the whole theme. */
+void activeItemDispatchPending(void);
+
 
 
 typedef struct ActiveImage ActiveImage;
@@ -72,6 +76,8 @@ int activeButtonShow(ActiveButton* activeButton, int show);
 void activeButtonDraw(ActiveButton* activeButton, void* dc, ActiveRect* rect);
 int activeButtonForcePushed(ActiveButton* activeButton, int pushed);
 int activeButtonActivate(ActiveButton* activeButton, int active);
+/* An orange mark over the button's centre; returns 1 when it changed. */
+int activeButtonSetMark(ActiveButton* activeButton, int mark);
 
 
 typedef struct ActiveToggleButton ActiveToggleButton;
@@ -108,6 +114,8 @@ typedef struct ActiveText ActiveText;
 
 ActiveText* activeTextCreate(int x, int y, int cols, ArchBitmap* bitmap, int startChar, int charCount, int width, int type, int color, int rightAligned);
 void activeTextDestroy(ActiveText* activeText);
+/* Whether the font can draw every character of the UTF-8 text. */
+int activeTextCanDraw(ActiveText* activeText, const char* string);
 int activeTextSetText(ActiveText* activeText, const char* string);
 void activeTextDraw(ActiveText* activeText, void* dc, ActiveRect* rect);
 int activeTextShow(ActiveText* activeText, int show);

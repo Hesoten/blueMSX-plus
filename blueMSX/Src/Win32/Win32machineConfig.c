@@ -621,7 +621,7 @@ static void getSlotControl(HWND hDlg)
         editSlotInfo.romType == ROM_KANJI || editSlotInfo.romType == ROM_KANJI12 ||
         editSlotInfo.romType == ROM_JISYO || editSlotInfo.romType == ROM_MSXAUDIODEV ||
         editSlotInfo.romType == ROM_TURBORPCM || editSlotInfo.romType == ROM_SVI328FDC ||
-        editSlotInfo.romType == ROM_JOYREXPSG || 
+        editSlotInfo.romType == ROM_JOYREXPSG || editSlotInfo.romType == ROM_MAKOTO ||
         editSlotInfo.romType == ROM_OPCODEPSG || editSlotInfo.romType == ROM_OPCODESLOT ||
         editSlotInfo.romType == ROM_SVI328COL80 || editSlotInfo.romType == ROM_SVI328PRN ||
         editSlotInfo.romType == ROM_SVI727COL80 || editSlotInfo.romType == ROM_SVI328RSIDE ||
@@ -653,6 +653,7 @@ static void getAddressControl(HWND hDlg)
         editSlotInfo.romType == ROM_NORMAL       || 
         editSlotInfo.romType == ROM_DRAM         ||
         editSlotInfo.romType == ROM_MSXMUSIC     ||
+        editSlotInfo.romType == ROM_MSXMUSIC_WX  ||
         editSlotInfo.romType == ROM_DISKPATCH    || 
         editSlotInfo.romType == ROM_CASPATCH     ||
         editSlotInfo.romType == ROM_MICROSOL     ||
@@ -774,6 +775,7 @@ static void endEditControls(HWND hDlg)
     case ROM_MSXAUDIODEV:
     case ROM_TURBORPCM:
     case ROM_JOYREXPSG:
+    case ROM_MAKOTO:
     case ROM_OPCODEPSG:
     case ROM_OPCODESLOT:
     case ROM_TURBORTIMER:
@@ -806,19 +808,20 @@ static void endEditControls(HWND hDlg)
 
     case ROM_MSXDOS2:
     case ROM_ASCII8:
+    case ROM_ASCII8R:
+    case ROM_NAMCO:
     case ROM_ASCII8SRAM:
     case ROM_ASCII16:
     case ROM_TC8566AF:
     case ROM_TC8566AF_TR:
     case ROM_ASCII16SRAM:
+    case ROM_ASCII16SRAM8:
     case ROM_KONAMI4:
     case ROM_KONAMI5:
     case ROM_MANBOW2:
     case ROM_MANBOW2_V2:
     case ROM_HAMARAJANIGHT:
     case ROM_MEGAFLSHSCC:
-    case ROM_MEGAFLSHSCCPLUS:
-    case ROM_MEGAFLSHSCCPLUS_SD:
     case ROM_ASCII16X:
     case ROM_YAMANOOTO:
     case ROM_FLASHROMSCC:
@@ -836,6 +839,15 @@ static void endEditControls(HWND hDlg)
     case ROM_KOREAN80:
     case ROM_KOREAN90:
     case ROM_KOREAN126:
+    case ROM_KOREAN128:
+    case ROM_GENERIC16KB:
+    case ROM_MSXWRITE:
+    case ROM_MATRACOMP:
+    case ROM_SUPERSWANGI:
+    case ROM_RBSCFLASH:
+    case ROM_REPRO1:
+    case ROM_REPRO2:
+    case ROM_KONAMIUC:
     case ROM_HOLYQURAN:
     case ROM_SONYHBIV1:
     case ROM_PLAYBALL:
@@ -852,6 +864,7 @@ static void endEditControls(HWND hDlg)
     case ROM_PANASONICWX16:
     case ROM_NEO8:
     case ROM_NEO16:
+    case ROM_WONDERKID:
         editSlotInfo.startPage = 0;
         editSlotInfo.pageCount = 6;
         break;
@@ -871,6 +884,11 @@ static void endEditControls(HWND hDlg)
     case ROM_OPCODESAVE:
         editSlotInfo.startPage = 4;
         editSlotInfo.pageCount = 4;
+        break;
+
+    case ROM_0x0000:
+        editSlotInfo.startPage = 0;
+        editSlotInfo.pageCount = 8;
         break;
 
     case ROM_0x4000:
@@ -910,6 +928,11 @@ static void endEditControls(HWND hDlg)
     case ROM_PANASONIC16:
     case ROM_PANASONIC32:
     case ROM_GAMEREADER:
+    case ROM_ALALAMIAH30:
+    case ROM_RETROHARD31:
+    case ROM_ZEMINA25:
+    case ROM_MEGAFLSHSCCPLUS:
+    case ROM_MEGAFLSHSCCPLUS_SD:
         editSlotInfo.startPage = 0;
         editSlotInfo.pageCount = 8;
         break;
@@ -964,7 +987,7 @@ static void setEditControls(HWND hDlg)
         romType != ROM_TURBORTIMER && romType != ROM_TURBORIO && romType != ROM_GIDE && romType != ROM_NMS1210 && 
         romType != ROM_MSXAUDIODEV && romType != ROM_TURBORPCM && romType != ROM_SVI328FDC &&
         romType != ROM_MSXMIDI && romType != ROM_MSXMIDI_EXTERNAL &&
-        romType != ROM_MSXPRN && romType != ROM_JOYREXPSG && 
+        romType != ROM_MSXPRN && romType != ROM_JOYREXPSG && romType != ROM_MAKOTO &&
         romType != ROM_OPCODEPSG && romType != ROM_OPCODESLOT && romType != ROM_OPCODEMEGA &&
         romType != SRAM_MEGASCSI && romType != SRAM_ESERAM && romType != SRAM_WAVESCSI && romType != SRAM_ESESCC &&
         romType != ROM_SVI328RSIDE &&
@@ -992,6 +1015,7 @@ static void setEditControls(HWND hDlg)
         romType == ROM_NMS8280DIGI || 
         romType == ROM_MOONSOUND || romType == ROM_MSXMIDI || romType == ROM_MSXMIDI_EXTERNAL ||
         romType == ROM_MSXAUDIODEV || romType == ROM_TURBORPCM || romType == ROM_JOYREXPSG ||
+        romType == ROM_MAKOTO ||
         romType == ROM_KANJI12 || romType == ROM_JISYO || 
         romType == ROM_OPCODEPSG || romType == ROM_OPCODESLOT ||
         romType == ROM_SVI328FDC || romType == ROM_SVI328COL80 || romType == ROM_SVI727COL80 ||
@@ -1032,7 +1056,7 @@ static void setEditControls(HWND hDlg)
     if (romType == RAM_NORMAL || romType == RAM_1KB_MIRRORED || romType == RAM_2KB_MIRRORED ||
         romType == ROM_NORMAL || romType == ROM_DISKPATCH || romType == ROM_CASPATCH ||
         romType == ROM_MICROSOL || romType == ROM_NATIONALFDC || romType == ROM_PHILIPSFDC || 
-        romType == ROM_SVI707FDC || romType == ROM_SVI738FDC || romType == ROM_MSXMUSIC || 
+        romType == ROM_SVI707FDC || romType == ROM_SVI738FDC || romType == ROM_MSXMUSIC || romType == ROM_MSXMUSIC_WX ||
 		romType == ROM_BEERIDE || romType == ROM_DRAM || romType == ROM_FMPAC || romType == ROM_PAC || 
 		romType == ROM_BUNSETU || romType == ROM_MICROSOL80)
     {
@@ -1231,6 +1255,7 @@ static void setEditControls(HWND hDlg)
     case ROM_FMPAC:
     case ROM_BUNSETU:
     case ROM_MSXMUSIC:
+    case ROM_MSXMUSIC_WX:
     case ROM_MICROSOL80:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         break;
@@ -1289,6 +1314,17 @@ static void setEditControls(HWND hDlg)
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
         break;
 
+    case ROM_0x0000:
+        SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
+        if (romPages > 8) romPages = 8;
+        {
+            char buffer[32];
+            sprintf(buffer, "%.4X - %.4X", 0, romPages * 0x2000 - 1);
+            SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), buffer);
+        }
+        EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
+        break;
+
     case ROM_0x4000:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         if (romPages > 6) romPages = 6;
@@ -1308,19 +1344,20 @@ static void setEditControls(HWND hDlg)
 
     case ROM_MSXDOS2:
     case ROM_ASCII8:
+    case ROM_ASCII8R:
+    case ROM_NAMCO:
     case ROM_ASCII8SRAM:
     case ROM_ASCII16:
     case ROM_TC8566AF:
     case ROM_TC8566AF_TR:
     case ROM_ASCII16SRAM:
+    case ROM_ASCII16SRAM8:
     case ROM_KONAMI4:
     case ROM_KONAMI5:
     case ROM_MANBOW2:
     case ROM_MANBOW2_V2:
     case ROM_HAMARAJANIGHT:
     case ROM_MEGAFLSHSCC:
-    case ROM_MEGAFLSHSCCPLUS:
-    case ROM_MEGAFLSHSCCPLUS_SD:
     case ROM_ASCII16X:
     case ROM_YAMANOOTO:
     case ROM_FLASHROMSCC:
@@ -1338,6 +1375,15 @@ static void setEditControls(HWND hDlg)
     case ROM_KOREAN80:
     case ROM_KOREAN90:
     case ROM_KOREAN126:
+    case ROM_KOREAN128:
+    case ROM_GENERIC16KB:
+    case ROM_MSXWRITE:
+    case ROM_MATRACOMP:
+    case ROM_SUPERSWANGI:
+    case ROM_RBSCFLASH:
+    case ROM_REPRO1:
+    case ROM_REPRO2:
+    case ROM_KONAMIUC:
     case ROM_HOLYQURAN:
     case ROM_SONYHBIV1:
     case ROM_PLAYBALL:
@@ -1356,12 +1402,18 @@ static void setEditControls(HWND hDlg)
     case ROM_PANASONICWX16:
     case ROM_NEO8:
     case ROM_NEO16:
+    case ROM_WONDERKID:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), "0x0000 - 0xBFFF");
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
         break;
 
     case ROM_GAMEREADER:
+    case ROM_ALALAMIAH30:
+    case ROM_RETROHARD31:
+    case ROM_ZEMINA25:
+    case ROM_MEGAFLSHSCCPLUS:
+    case ROM_MEGAFLSHSCCPLUS_SD:
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMIMAGE), editSlotInfo.name);
         SetWindowTextU(GetDlgItem(hDlg, IDC_ROMADDR), "0x0000 - 0xFFFF");
         EnableWindow(GetDlgItem(hDlg, IDC_ROMADDR), FALSE);
@@ -1416,6 +1468,7 @@ static void setEditControls(HWND hDlg)
     case ROM_MSXAUDIODEV:
     case ROM_TURBORPCM:
     case ROM_JOYREXPSG:
+    case ROM_MAKOTO:
     case ROM_OPCODEPSG:
     case ROM_OPCODESLOT:
     case ROM_SVI328FDC:
@@ -1480,6 +1533,7 @@ static RomType romTypeList[] = {
     ROM_MSXMIDI_EXTERNAL,
     ROM_MUPACK,
     ROM_MSXMUSIC,
+    ROM_MSXMUSIC_WX,
     ROM_MSXAUDIO,
     ROM_MSXAUDIODEV,
     ROM_MOONSOUND,
@@ -1487,9 +1541,9 @@ static RomType romTypeList[] = {
     ROM_YAMAHASFG01,
     ROM_YAMAHASFG05,
     ROM_JOYREXPSG,
+    ROM_MAKOTO,
     ROM_OPCODEPSG,
     
-    ROM_GAMEREADER,
     ROM_NOWIND,
     ROM_OBSONET,
     ROM_YAMAHANET,
@@ -1518,13 +1572,17 @@ static RomType romTypeList[] = {
     
     /* normally used with games */
     ROM_PLAIN, /* mirror */
+    ROM_0x0000,
     ROM_0x4000,
     ROM_BASIC, /* 8000 */
     ROM_0xC000,
+    ROM_NAMCO,
     ROM_ASCII8,
+    ROM_ASCII8R,
     ROM_ASCII8SRAM,
     ROM_ASCII16,
     ROM_ASCII16SRAM,
+    ROM_ASCII16SRAM8,
     ROM_KOEI,
     ROM_GAMEMASTER2,
     ROM_KONAMI4NF,
@@ -1564,9 +1622,22 @@ static RomType romTypeList[] = {
     ROM_PLAYBALL,
     ROM_DOOLY,
     ROM_ASCII16NF, /* super pierrot */
+    ROM_WONDERKID,
+    ROM_GENERIC16KB,
+    ROM_MSXWRITE,
+    ROM_SUPERSWANGI,
+    ROM_RBSCFLASH,
+    ROM_REPRO1,
+    ROM_REPRO2,
+    ROM_KONAMIUC,
     ROM_KOREAN80,
     ROM_KOREAN90,
     ROM_KOREAN126,
+    ROM_KOREAN128,
+    ROM_MATRACOMP,
+    ROM_ALALAMIAH30,
+    ROM_RETROHARD31,
+    ROM_ZEMINA25,
     ROM_ARC,
     
     /* no msx */
@@ -1584,10 +1655,24 @@ static RomType romTypeList[] = {
     ROM_UNKNOWN,
 };
 
+/* Also the item index in IDC_ROMTYPE, which is filled from this list in order.
+** -1 for a type the list does not offer. */
+static int romTypeListIndex(RomType romType)
+{
+    int i;
+
+    for (i = 0; romTypeList[i] != ROM_UNKNOWN; i++) {
+        if (romTypeList[i] == romType) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void setEditProps(HWND hDlg, char* fileName)
 {
     int size;
-    int idx = 0;
+    int idx;
     char* buf = romLoad(fileName, NULL, &size);
 
     if ((buf != NULL) &&
@@ -1620,17 +1705,16 @@ static void setEditProps(HWND hDlg, char* fileName)
 
     if (buf != NULL) {
         MediaType* mediaType = mediaDbLookupRom(buf, size);
-        if (mediaType != NULL && mediaDbGetRomType(mediaType) != ROM_UNKNOWN) {
+        /* A detected type the list cannot show would leave the box naming
+        ** something else, so the slot keeps the default instead. */
+        if (mediaType != NULL && romTypeListIndex(mediaDbGetRomType(mediaType)) >= 0) {
             editSlotInfo.romType = mediaDbGetRomType(mediaType);
         }
 
         free(buf);
     }
 
-    while (romTypeList[idx] != editSlotInfo.romType) {
-        idx++;
-    }
-
+    idx = romTypeListIndex(editSlotInfo.romType);
     SendMessage(GetDlgItem(hDlg, IDC_ROMTYPE), CB_SETCURSEL, idx, 0);
 }
 
@@ -1714,7 +1798,7 @@ static BOOL_DLG_RET CALLBACK slotEditProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
                 if (strlen(defDir) == 0) {
                     strcpy(defDir, curDir);
                 }
-                sprintf(extensionList, "%s   (*.rom, *.ri, *.mx1, *.mx2, *.col, *.sms, *.sg, *.sc, *.sram, *.zip)#*.rom; *.ri; *.mx1; *.mx2; *.col; *.sg; *.sc; *.sram; *.zip#%s   (*.*)#*.*#", langFileRom(), langFileAll());
+                sprintf(extensionList, "%s   (*.rom, *.ri, *.mx1, *.mx2, *.col, *.sms, *.sg, *.sc, *.sram, *.zip)#*.rom; *.ri; *.mx1; *.mx2; *.col; *.sms; *.sg; *.sc; *.sram; *.zip#%s   (*.*)#*.*#", langFileRom(), langFileAll());
                 replaceCharInString(extensionList, '#', 0);
 
                 fileName = openFile(hDlg, langConfOpenRom(), extensionList, defDir, -1, NULL, NULL);
@@ -1740,10 +1824,13 @@ static BOOL_DLG_RET CALLBACK slotEditProc(HWND hDlg, UINT iMsg, WPARAM wParam, L
             return TRUE;
 
         case IDC_ROMTYPE:
-            {
+            if (HIWORD(wParam) == 1) {
                 int idx = (int)SendMessage(GetDlgItem(hDlg, IDC_ROMTYPE), CB_GETCURSEL, 0, 0);
 
-                editSlotInfo.romType = idx == CB_ERR ? -1 : romTypeList[idx];
+                /* An unselected box cannot name the slot's current type. */
+                if (idx != CB_ERR) {
+                    editSlotInfo.romType = romTypeList[idx];
+                }
 
                 setEditControls(hDlg);
             }
@@ -1818,8 +1905,12 @@ static void addMachineEntry(HWND hwnd, int entry) {
             end   = 0xbfff;
         }
         else {
-            start = machine->slotInfo[entry].startPage * 0x2000;
-            end   = start + machine->slotInfo[entry].pageCount * 0x2000 - 1;
+            int startPage;
+            int pageCount;
+
+            machineSlotPages(&machine->slotInfo[entry], &startPage, &pageCount);
+            start = startPage * 0x2000;
+            end   = start + pageCount * 0x2000 - 1;
             if (end > 0xffff) end = 0xffff;
         }
         wsprintfW(wbuf, L"%.4X-%.4X", start, end);
@@ -2225,6 +2316,14 @@ static void updateVramList(HWND hDlg) {
         maxVram = 256;
     }
 
+    /* The V9968 always has sixteen 256kB banks: list their total; vramSize holds one bank. */
+    if (machine->video.vdpVersion == VDP_V9968) {
+        ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VRAM), "4 MB");
+        SendDlgItemMessage(hDlg, IDC_CONF_VRAM, CB_SETCURSEL, 0, 0);
+        machine->video.vramSize = 256 * 1024;
+        return;
+    }
+
     for (i = 0; vram <= maxVram; i++) {
         char buffer[128];
         if (vram == 256) vram = 192;
@@ -2259,6 +2358,9 @@ static int getVramList(HWND hDlg) {
     if (0 == strcmp(vramSel, "192 kB")) {
         machine->video.vramSize = 192 * 1024;
     }
+    if (0 == strcmp(vramSel, "4 MB")) {
+        machine->video.vramSize = 256 * 1024;
+    }
 
     return vramSize != machine->video.vramSize;
 }
@@ -2276,6 +2378,7 @@ static INT_PTR CALLBACK chipsProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM lP
         ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VIDEOCHIP), "TMS9918A   (NTSC)");
         ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VIDEOCHIP), "V9938");
         ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VIDEOCHIP), "V9958");
+        ComboAddStringU(GetDlgItem(hDlg, IDC_CONF_VIDEOCHIP), "V9968");
 
         SetWindowTextU(GetDlgItem(hDlg, IDC_AUDIOGROUPBOX), langConfChipSoundGB());
         SetWindowTextU(GetDlgItem(hDlg, IDC_AUDIOPSGSTEREO), langConfChipPsgStereoText());
@@ -2314,6 +2417,9 @@ static INT_PTR CALLBACK chipsProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM lP
                         if (0 == strcmp(videoSel, "V9958")) {
                             machine->video.vdpVersion = VDP_V9958;
                         }
+                        if (0 == strcmp(videoSel, "V9968")) {
+                            machine->video.vdpVersion = VDP_V9968;
+                        }
                     }
                     change = vdpVersion != machine->video.vdpVersion;
                     if (change) {
@@ -2345,6 +2451,7 @@ static INT_PTR CALLBACK chipsProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM lP
         case VDP_TMS9918A:  SendDlgItemMessage(hDlg, IDC_CONF_VIDEOCHIP, CB_SETCURSEL, 2, 0); break;
         case VDP_V9938: SendDlgItemMessage(hDlg, IDC_CONF_VIDEOCHIP, CB_SETCURSEL, 3, 0); break;
         case VDP_V9958: SendDlgItemMessage(hDlg, IDC_CONF_VIDEOCHIP, CB_SETCURSEL, 4, 0); break;
+        case VDP_V9968: SendDlgItemMessage(hDlg, IDC_CONF_VIDEOCHIP, CB_SETCURSEL, 5, 0); break;
         }
         updateVramList(hDlg);
         setBtCheck(hDlg, IDC_AUDIOPSGSTEREO, machine->audio.psgstereo, 1);
@@ -2593,7 +2700,7 @@ static BOOL_DLG_RET CALLBACK configProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPA
         ShowWindow(hDlgSlots, SW_NORMAL);
 
         if (CB_ERRSPACE == SendMessage(GetDlgItem(hDlg, IDC_CONF_CONFIGS), CB_INITSTORAGE, (WPARAM)256, (LPARAM)64))
-            MessageBoxU(NULL, "Error allocating machine config", "blueMSX Error", MB_OK |  MB_ICONERROR);
+            MessageBoxU(hDlg, "Error allocating machine config", "blueMSX Error", MB_OK |  MB_ICONERROR);
 
         updateMachineList(hDlg);
 
@@ -2822,7 +2929,8 @@ int confShowDialog(HWND hwnd, char* initMachineName) {
 
     rv = (int)DialogBox(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_MACHINECONFIG), hwnd, configProc);
 
-    if (rv) {
+    /* No name is selected while the Machines folder is missing. */
+    if (rv && machineName[0] != 0) {
         strcpy(initMachineName, machineName);
     }
 

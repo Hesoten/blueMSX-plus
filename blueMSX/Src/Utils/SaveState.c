@@ -46,6 +46,11 @@ struct SaveState {
 };
 
 static char stateFile[512];
+/* Set when a part of the state being written could not be stored. */
+static int  writeFailed;
+
+static SaveStateBufferCb bufferCb;
+static void*             bufferCbRef;
 
 static UInt32 tagFromName(const char* tagName)
 {
@@ -97,6 +102,9 @@ static char* getIndexedFilename(const char* fileName)
             return indexedFileName;
         }
     }
+    if (tableCount == sizeof(saveFileTable) / sizeof(saveFileTable[0])) {
+        return NULL;
+    }
     strcpy(saveFileTable[tableCount].fileName, fileName);
     saveFileTable[tableCount++].count = 0;
 
@@ -116,6 +124,7 @@ void saveStateCreateForRead(const char* fileName)
 void saveStateCreateForWrite(const char* fileName)
 {
     tableCount = 0;
+    writeFailed = 0;
     strcpy(stateFile, fileName);
 }
 
@@ -127,7 +136,8 @@ void saveStateDestroy(void)
 SaveState* saveStateOpenForRead(const char* fileName) {
     SaveState* state = (SaveState*)malloc(sizeof(SaveState));
     Int32 size = 0;
-    void* buffer = zipLoadFile(stateFile, getIndexedFilename(fileName), &size);
+    char* name = getIndexedFilename(fileName);
+    void* buffer = name != NULL ? zipLoadFile(stateFile, name, &size) : NULL;
 
     state->allocSize = size;
     state->buffer = buffer;
@@ -140,15 +150,28 @@ SaveState* saveStateOpenForRead(const char* fileName) {
 
 SaveState* saveStateOpenForWrite(const char* fileName) {
     SaveState* state = (SaveState*)malloc(sizeof(SaveState));
+    char* name = getIndexedFilename(fileName);
 
     state->size      = 0;
     state->offset    = 0;
     state->buffer    = NULL;
     state->allocSize = 0;
 
-    strcpy(state->fileName, getIndexedFilename(fileName));
+    /* A part with no name left is not written, and the save as a whole fails. */
+    if (name != NULL) {
+        strcpy(state->fileName, name);
+    }
+    else {
+        state->fileName[0] = 0;
+        writeFailed = 1;
+    }
 
     return state;
+}
+
+int saveStateWriteFailed(void)
+{
+    return writeFailed;
 }
 
 int saveStateIsEmpty(SaveState* state) {
@@ -156,8 +179,10 @@ int saveStateIsEmpty(SaveState* state) {
 }
 
 void saveStateClose(SaveState* state) {
-    if (state->fileName[0]) {
-        zipSaveFile(stateFile, state->fileName, 1, state->buffer, state->offset * sizeof(UInt32));
+    if (state->fileName[0] &&
+        !zipSaveFile(stateFile, state->fileName, 1, state->buffer, state->offset * sizeof(UInt32)))
+    {
+        writeFailed = 1;
     }
     if (state->buffer != NULL) {
         free(state->buffer);
@@ -166,33 +191,63 @@ void saveStateClose(SaveState* state) {
     free(state);
 }
 
-static void stateExtendBuffer(SaveState* state, UInt32 extend) {
-    state->size += extend;
-    if (state->size > state->allocSize)
+/* On failure the buffer and size are kept and the save as a whole fails. */
+static int stateExtendBuffer(SaveState* state, UInt32 extend) {
+    UInt32 size = state->size + extend;
+    if (size > state->allocSize)
     {
-        state->allocSize = (state->size + ALLOC_BLOCK_SIZE - 1) & ~(ALLOC_BLOCK_SIZE - 1);
-        state->buffer = realloc(state->buffer, state->allocSize * sizeof(UInt32));
+        UInt32 allocSize = (size + ALLOC_BLOCK_SIZE - 1) & ~(ALLOC_BLOCK_SIZE - 1);
+        UInt32* buffer = realloc(state->buffer, allocSize * sizeof(UInt32));
+        if (buffer == NULL) {
+            writeFailed = 1;
+            return 0;
+        }
+        state->buffer    = buffer;
+        state->allocSize = allocSize;
     }
+    state->size = size;
+    return 1;
 }
 
 void saveStateSet(SaveState* state, const char* tagName, UInt32 value)
 {
     checkTag(state, tagName);
 
-    stateExtendBuffer(state, 3);
+    if (!stateExtendBuffer(state, 3)) {
+        return;
+    }
     state->buffer[state->offset++] = tagFromName(tagName);
     state->buffer[state->offset++] = sizeof(UInt32);
     state->buffer[state->offset++] = value;
+}
+
+void saveStateSetBufferCb(SaveStateBufferCb cb, void* ref)
+{
+    bufferCb    = cb;
+    bufferCbRef = ref;
+}
+
+void saveStateReportZeros(const void* buffer, UInt32 length)
+{
+    if (bufferCb != NULL) {
+        bufferCb(bufferCbRef, buffer, length, NULL, 0);
+    }
 }
 
 void saveStateSetBuffer(SaveState* state, const char* tagName, void* buffer, UInt32 length)
 {
     checkTag(state, tagName);
 
-    stateExtendBuffer(state, 2 + (length + sizeof(UInt32) - 1) / sizeof(UInt32));
+    if (!stateExtendBuffer(state, 2 + (length + sizeof(UInt32) - 1) / sizeof(UInt32))) {
+        return;
+    }
     state->buffer[state->offset++] = tagFromName(tagName);
     state->buffer[state->offset++] = length;
     memcpy(state->buffer + state->offset, buffer, length);
+    if (bufferCb != NULL) {
+        bufferCb(bufferCbRef, buffer, length, state->fileName,
+                 state->offset * sizeof(UInt32));
+    }
     state->offset += (length + sizeof(UInt32) - 1) / sizeof(UInt32);
 }
 
@@ -225,6 +280,8 @@ UInt32 saveStateGet(SaveState* state, const char* tagName, UInt32 defValue)
         }
     } while (offset != startOffset && elemTag != tag);
 
+    /* Loads read mostly in the order they were saved: the next lookup starts here. */
+    state->offset = offset;
     return value;
 }
 

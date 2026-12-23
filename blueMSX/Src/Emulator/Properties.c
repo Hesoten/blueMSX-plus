@@ -40,6 +40,7 @@
 #include "JoystickPort.h"
 #include "Board.h"
 #include "AppConfig.h"
+#include "Disk.h"
 #include "ziphelper.h"           /* zipResolveUtf8EntryName for fileNameInZip migration */
 #ifdef _WIN32
 #include "Utf8Conv.h"            /* AnyToUtf8 for fileNameInZip save-side conversion */
@@ -233,6 +234,19 @@ ValueNamePair CapVideoCodecPair[] = {
     { -1,                          "" },
 };
 
+ValueNamePair CapSpeedPair[] = {
+    { CAP_SPEED_SHOWN,             "shown" },
+    { CAP_SPEED_NORMAL,            "normal" },
+    { -1,                          "" },
+};
+
+ValueNamePair MenuBarModePair[] = {
+    { P_MENUBAR_ALWAYS,            "always" },
+    { P_MENUBAR_HOVER,             "hover" },
+    { P_MENUBAR_HIDDEN,            "hidden" },
+    { -1,                          "" },
+};
+
 ValueNamePair CapImgFormatPair[] = {
     { CAP_IMG_PNG,                 "png" },
     { CAP_IMG_BMP,                 "bmp" },
@@ -274,6 +288,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->settings.portable             = 0;
     
     strcpy(properties->settings.themeName, themeName);
+    properties->settings.menuBarMode          = P_MENUBAR_HOVER;
 
     memset(properties->settings.windowPos, 0, sizeof(properties->settings.windowPos));
 
@@ -301,6 +316,8 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->emulation.reverseMaxTime    = 15;
     properties->emulation.vdpCmdSpeed       = 100;
     properties->emulation.mouseSensitivity  = 5;
+    properties->emulation.agentControl      = 0;
+    properties->emulation.activityFontSize  = 10;
 
     properties->video.monitorColor          = P_VIDEO_COLOR;
     properties->video.monitorType           = P_VIDEO_PALNONE;
@@ -337,7 +354,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->video.recordHdr             = 0;     /* default: SDR recording */
     properties->video.colorSaturationWidth  = 2;
     properties->video.detectActiveMonitor   = 1;
-    properties->video.captureFps            = 60;
+    properties->video.captureFps            = 0;     /* 0: the replay's own frame rate */
     properties->video.captureSize           = 1;
     
     properties->video.d3d.aspectRatioType   = P_D3D_AR_AUTO;
@@ -375,19 +392,18 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->sound.chip.moonsoundOversampling = 2;
 
     /* YM2413: openmsx_2 + emu2413 + nuked enabled by default; openmsx
-    ** (initial) is dead-coded.  Active = openmsx_2 (historical default). */
+    ** (initial) is dead-coded. */
     properties->sound.chip.ym2413BackendOpenmsxEnabled    = 0;
     properties->sound.chip.ym2413BackendOpenmsx2Enabled   = 1;
     properties->sound.chip.ym2413BackendEmu2413Enabled    = 1;
     properties->sound.chip.ym2413BackendNukedEnabled      = 1;
-    properties->sound.chip.ym2413BackendActive            = PROP_YM2413_BACKEND_OPENMSX_2;
+    properties->sound.chip.ym2413BackendActive            = PROP_YM2413_BACKEND_EMU2413;
 
-    /* Y8950: fmopl + emu8950 + openmsx all enabled by default.  Active =
-    ** fmopl (historical default). */
+    /* Y8950: fmopl + emu8950 + openmsx all enabled by default. */
     properties->sound.chip.y8950BackendFmoplEnabled       = 1;
     properties->sound.chip.y8950BackendEmu8950Enabled     = 1;
     properties->sound.chip.y8950BackendOpenmsxEnabled     = 1;
-    properties->sound.chip.y8950BackendActive             = PROP_Y8950_BACKEND_FMOPL;
+    properties->sound.chip.y8950BackendActive             = PROP_Y8950_BACKEND_EMU8950;
 
     /* OPLL analog stage filter defaults.  The Custom Hz fields persist
     ** even while a named preset is selected, so toggling back to Custom
@@ -435,6 +451,18 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->sound.mixerChannel[MIXER_CHANNEL_CASSETTE].enable = 1;
     properties->sound.mixerChannel[MIXER_CHANNEL_CASSETTE].pan = 50;
     properties->sound.mixerChannel[MIXER_CHANNEL_CASSETTE].volume = 75;
+
+    properties->sound.mixerChannel[MIXER_CHANNEL_OPNA_FM].enable = 1;
+    properties->sound.mixerChannel[MIXER_CHANNEL_OPNA_FM].pan = 50;
+    properties->sound.mixerChannel[MIXER_CHANNEL_OPNA_FM].volume = 95;
+
+    properties->sound.mixerChannel[MIXER_CHANNEL_OPNA_SSG].enable = 1;
+    properties->sound.mixerChannel[MIXER_CHANNEL_OPNA_SSG].pan = 50;
+    properties->sound.mixerChannel[MIXER_CHANNEL_OPNA_SSG].volume = 95;
+
+    properties->sound.mixerChannel[MIXER_CHANNEL_Y8960].enable = 1;
+    properties->sound.mixerChannel[MIXER_CHANNEL_Y8960].pan = 50;
+    properties->sound.mixerChannel[MIXER_CHANNEL_Y8960].volume = 90;
 
     properties->sound.mixerChannel[MIXER_CHANNEL_KEYBOARD].enable = 1;
     properties->sound.mixerChannel[MIXER_CHANNEL_KEYBOARD].pan = 55;
@@ -490,6 +518,93 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->nowind.partitionNumber = 0xff;
     properties->nowind.ignoreBootFlag = 0;
 
+    properties->vdpViewer.window.dpi = 96;
+    properties->vdpViewer.window.x = 0;
+    properties->vdpViewer.window.y = 0;
+    properties->vdpViewer.window.width = 0;
+    properties->vdpViewer.window.height = 0;
+    properties->vdpViewer.window.zoomPct = 100;
+    properties->vdpViewer.open = 0;
+    properties->vdpViewer.mapOpen = 1;
+    properties->vdpViewer.paneOpen = 1;
+    properties->vdpViewer.paneWidth = 358;
+    properties->vdpViewer.pictureZoom = 2;
+    properties->vdpViewer.pictureFit = 0;
+    properties->vdpViewer.pagesOpen = 1;
+    properties->vdpViewer.pagesHeight = 200;
+    properties->vdpViewer.pagesSize = 0;
+    strcpy(properties->vdpViewer.viewV99x8, "screen");
+    strcpy(properties->vdpViewer.viewV9990, "screen");
+    properties->vdpViewer.cardsV99x8[0] = 0;
+    properties->vdpViewer.cardsV9990[0] = 0;
+    properties->vdpViewer.v99x8.outBorders = 1;
+    properties->vdpViewer.v99x8.sprShown = 1;
+    properties->vdpViewer.v99x8.sprOnly = 0;
+    properties->vdpViewer.v99x8.boxes = 0;
+    properties->vdpViewer.v99x8.outGrid = 0;
+    properties->vdpViewer.v99x8.patNumbers = 0;
+    properties->vdpViewer.v99x8.patGrid = 0;
+    properties->vdpViewer.v99x8.transparent0 = 0;
+    properties->vdpViewer.v99x8.layout = 0;
+    properties->vdpViewer.v99x8.bitmapGrid = 0;
+    properties->vdpViewer.v99x8.sprDropped = 1;
+    properties->vdpViewer.v99x8.sprGrid = 0;
+    properties->vdpViewer.v99x8.vramTint = 1;
+    properties->vdpViewer.v99x8.vramGrid = 0;
+    properties->vdpViewer.v99x8.g3dPage = 0;
+    properties->vdpViewer.v99x8.g3dPerf = 1;
+    properties->vdpViewer.v99x8.g3dPerfH = 320;
+    properties->vdpViewer.v99x8.g3dPerfWhyW = 330;
+    properties->vdpViewer.v99x8.g3dHeat = 0;
+    properties->vdpViewer.v9990.sprShown = 1;
+    properties->vdpViewer.v9990.sprOnly = 0;
+    properties->vdpViewer.v9990.outGrid = 0;
+    properties->vdpViewer.v9990.ysClear = 0;
+    properties->vdpViewer.v9990.bitmapGrid = 0;
+    properties->vdpViewer.v9990.vramOrder = 0;
+    properties->vdpViewer.v9990.vramTint = 1;
+    properties->vdpViewer.v9990.vramGrid = 0;
+    properties->vdpViewer.v9990.patLayer = 0;
+    properties->vdpViewer.v9990.patNumbers = 0;
+    properties->vdpViewer.v9990.patGrid = 0;
+    properties->vdpViewer.v9990.transparent0 = 0;
+    properties->vdpViewer.v9990.sprDropped = 1;
+    properties->vdpViewer.v9990.sprBoxes = 0;
+    properties->vdpViewer.v9990.sprGrid = 0;
+    properties->vdpViewer.v9990.curShown = 1;
+    properties->vdpViewer.v9990.curOnly = 0;
+    properties->vdpViewer.v9990.curBoxes = 0;
+
+    properties->controlDeck.window.dpi = 96;
+    properties->controlDeck.window.x = 0;
+    properties->controlDeck.window.y = 0;
+    properties->controlDeck.window.width = 0;
+    properties->controlDeck.window.height = 0;
+    properties->controlDeck.window.zoomPct = 100;
+    properties->controlDeck.open = 0;
+
+    properties->detailedMixer.window.dpi = 96;
+    properties->detailedMixer.window.x = 0;
+    properties->detailedMixer.window.y = 0;
+    properties->detailedMixer.window.width = 0;
+    properties->detailedMixer.window.height = 0;
+    properties->detailedMixer.window.zoomPct = 100;
+    properties->detailedMixer.open = 0;
+    strcpy(properties->detailedMixer.view, "strips");
+    properties->detailedMixer.chips[0] = 0;
+    properties->detailedMixer.folded[0] = 0;
+
+    properties->audioViewer.window.dpi = 96;
+    properties->audioViewer.window.x = 0;
+    properties->audioViewer.window.y = 0;
+    properties->audioViewer.window.width = 0;
+    properties->audioViewer.window.height = 0;
+    properties->audioViewer.window.zoomPct = 100;
+    properties->audioViewer.open = 0;
+    properties->audioViewer.chips[0] = 0;
+    properties->audioViewer.folded[0] = 0;
+    properties->audioViewer.outputOverlay = 0;
+
     for (i = 0; i < PROP_MAX_CARTS; i++) {
         properties->media.carts[i].fileName[0] = 0;
         properties->media.carts[i].fileNameInZip[0] = 0;
@@ -504,6 +619,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
         properties->media.disks[i].directory[0] = 0;
         properties->media.disks[i].extensionFilter = 0;
         properties->media.disks[i].type = 0;
+        properties->media.disks[i].dirFormat = 0;
     }
 
     for (i = 0; i < PROP_MAX_TAPES; i++) {
@@ -528,6 +644,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->diskdrive.quickStartDrive = 0;
     properties->diskdrive.cdromMethod     = P_CDROM_DRVNONE;
     properties->diskdrive.cdromDrive      = 0;
+    properties->diskdrive.physicalDriveWarning = 1;
 
     properties->cassette.defDir[0]       = 0;
     properties->cassette.showCustomFiles = 1;
@@ -549,6 +666,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->ports.Eth.ethIndex       = -1;
     properties->ports.Eth.disabled       = 0;
     strcpy(properties->ports.Eth.macAddress, "00:00:00:00:00:00");
+    properties->ports.Eth.acceptOtherDevices = 0;
 
 #ifndef NO_FILE_HISTORY
     for (i = 0; i < MAX_HISTORY; i++) {
@@ -558,6 +676,8 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
         properties->filehistory.cartridgeType[1][i] = ROM_UNKNOWN;
         properties->filehistory.diskdrive[0][i][0] = 0;
         properties->filehistory.diskdrive[1][i][0] = 0;
+        properties->filehistory.diskdriveFormat[0][i] = 0;
+        properties->filehistory.diskdriveFormat[1][i] = 0;
         properties->filehistory.cassette[0][i][0] = 0;
     }
 
@@ -574,6 +694,7 @@ void propInitDefaults(Properties* properties, int langType, PropKeyboardLanguage
     properties->capture.audioFormat              = CAP_AUDIO_WAV;
     properties->capture.audioBitrateKbps         = 192;
     properties->capture.videoCodec               = CAP_VIDEO_H264;
+    properties->capture.speedRecording           = CAP_SPEED_SHOWN;
     properties->capture.screenshotFormat         = CAP_IMG_PNG;
     properties->capture.audioPromptFilename      = 0;
     properties->capture.videoPromptFilename      = 0;
@@ -646,6 +767,7 @@ static void propLoad(Properties* properties)
     /* usePngScreenshots no longer loaded from INI -- PNG is the only format. */
     GET_ENUM_VALUE_2(propFile, settings, portable, BoolPair);
     GET_STR_VALUE_2(propFile, settings, themeName);
+    GET_ENUM_VALUE_2(propFile, settings, menuBarMode, MenuBarModePair);
 
     GET_ENUM_VALUE_2(propFile, emulation, ejectMediaOnExit, BoolPair);
     GET_ENUM_VALUE_2(propFile, emulation, registerFileTypes, BoolPair);
@@ -671,6 +793,8 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_2(propFile, emulation, reverseMaxTime);
     GET_INT_VALUE_2(propFile, emulation, vdpCmdSpeed);
     GET_INT_VALUE_2(propFile, emulation, mouseSensitivity);
+    GET_INT_VALUE_2(propFile, emulation, agentControl);
+    GET_INT_VALUE_2(propFile, emulation, activityFontSize);
 
     GET_ENUM_VALUE_2(propFile, video, monitorColor, MonitorColorPair);
     GET_ENUM_VALUE_2(propFile, video, monitorType, MonitorTypePair);
@@ -818,6 +942,15 @@ static void propLoad(Properties* properties)
     GET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_CASSETTE, enable, BoolPair);
     GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_CASSETTE, pan);
     GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_CASSETTE, volume);
+    GET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_FM, enable, BoolPair);
+    GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_FM, pan);
+    GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_FM, volume);
+    GET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_SSG, enable, BoolPair);
+    GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_SSG, pan);
+    GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_SSG, volume);
+    GET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_Y8960, enable, BoolPair);
+    GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_Y8960, pan);
+    GET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_Y8960, volume);
     
     GET_ENUM_VALUE_2(propFile, joystick, disablePOV0Dpad, BoolPair);
     
@@ -845,12 +978,14 @@ static void propLoad(Properties* properties)
     GET_INT_VALUE_3(propFile, ports, Eth, ethIndex);
     GET_INT_VALUE_3(propFile, ports, Eth, disabled);
     GET_STR_VALUE_3(propFile, ports, Eth, macAddress);
+    GET_ENUM_VALUE_3(propFile, ports, Eth, acceptOtherDevices, YesNoPair);
     
     
     GET_INT_VALUE_2(propFile, cartridge, defaultType);
 
     GET_ENUM_VALUE_2(propFile, diskdrive, cdromMethod, CdromDrvPair);
     GET_INT_VALUE_2(propFile, diskdrive, cdromDrive);
+    GET_ENUM_VALUE_2(propFile, diskdrive, physicalDriveWarning, BoolPair);
     
     GET_INT_VALUE_2(propFile, cassette, showCustomFiles);
     GET_ENUM_VALUE_2(propFile, cassette, readOnly, BoolPair);
@@ -863,6 +998,93 @@ static void propLoad(Properties* properties)
     GET_ENUM_VALUE_2(propFile, nowind, ignoreBootFlag, BoolPair);   
     GET_INT_VALUE_2(propFile, nowind,  partitionNumber);
 
+    GET_INT_VALUE_3(propFile, vdpViewer, window, dpi);
+    GET_INT_VALUE_3(propFile, vdpViewer, window, x);
+    GET_INT_VALUE_3(propFile, vdpViewer, window, y);
+    GET_INT_VALUE_3(propFile, vdpViewer, window, width);
+    GET_INT_VALUE_3(propFile, vdpViewer, window, height);
+    GET_INT_VALUE_3(propFile, vdpViewer, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, vdpViewer, open, YesNoPair);
+    GET_ENUM_VALUE_2(propFile, vdpViewer, mapOpen, BoolPair);
+    GET_ENUM_VALUE_2(propFile, vdpViewer, paneOpen, BoolPair);
+    GET_INT_VALUE_2(propFile, vdpViewer, paneWidth);
+    GET_INT_VALUE_2(propFile, vdpViewer, pictureZoom);
+    GET_ENUM_VALUE_2(propFile, vdpViewer, pictureFit, BoolPair);
+    GET_ENUM_VALUE_2(propFile, vdpViewer, pagesOpen, BoolPair);
+    GET_INT_VALUE_2(propFile, vdpViewer, pagesHeight);
+    GET_INT_VALUE_2(propFile, vdpViewer, pagesSize);
+    GET_STR_VALUE_2(propFile, vdpViewer, viewV99x8);
+    GET_STR_VALUE_2(propFile, vdpViewer, viewV9990);
+    GET_STR_VALUE_2(propFile, vdpViewer, cardsV99x8);
+    GET_STR_VALUE_2(propFile, vdpViewer, cardsV9990);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, outBorders, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprShown, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprOnly, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, boxes, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, outGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, patNumbers, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, patGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, transparent0, BoolPair);
+    GET_INT_VALUE_3(propFile, vdpViewer, v99x8, layout);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, bitmapGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprDropped, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, vramTint, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, vramGrid, BoolPair);
+    GET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dPage);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, g3dPerf, BoolPair);
+    GET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dPerfH);
+    GET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dPerfWhyW);
+    GET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dHeat);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprShown, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprOnly, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, outGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, ysClear, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, bitmapGrid, BoolPair);
+    GET_INT_VALUE_3(propFile, vdpViewer, v9990, vramOrder);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, vramTint, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, vramGrid, BoolPair);
+    GET_INT_VALUE_3(propFile, vdpViewer, v9990, patLayer);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, patNumbers, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, patGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, transparent0, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprDropped, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprBoxes, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprGrid, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, curShown, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, curOnly, BoolPair);
+    GET_ENUM_VALUE_3(propFile, vdpViewer, v9990, curBoxes, BoolPair);
+
+    GET_INT_VALUE_3(propFile, controlDeck, window, dpi);
+    GET_INT_VALUE_3(propFile, controlDeck, window, x);
+    GET_INT_VALUE_3(propFile, controlDeck, window, y);
+    GET_INT_VALUE_3(propFile, controlDeck, window, width);
+    GET_INT_VALUE_3(propFile, controlDeck, window, height);
+    GET_INT_VALUE_3(propFile, controlDeck, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, controlDeck, open, BoolPair);
+
+    GET_INT_VALUE_3(propFile, detailedMixer, window, dpi);
+    GET_INT_VALUE_3(propFile, detailedMixer, window, x);
+    GET_INT_VALUE_3(propFile, detailedMixer, window, y);
+    GET_INT_VALUE_3(propFile, detailedMixer, window, width);
+    GET_INT_VALUE_3(propFile, detailedMixer, window, height);
+    GET_INT_VALUE_3(propFile, detailedMixer, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, detailedMixer, open, YesNoPair);
+    GET_STR_VALUE_2(propFile, detailedMixer, view);
+    GET_STR_VALUE_2(propFile, detailedMixer, chips);
+    GET_STR_VALUE_2(propFile, detailedMixer, folded);
+
+    GET_INT_VALUE_3(propFile, audioViewer, window, dpi);
+    GET_INT_VALUE_3(propFile, audioViewer, window, x);
+    GET_INT_VALUE_3(propFile, audioViewer, window, y);
+    GET_INT_VALUE_3(propFile, audioViewer, window, width);
+    GET_INT_VALUE_3(propFile, audioViewer, window, height);
+    GET_INT_VALUE_3(propFile, audioViewer, window, zoomPct);
+    GET_ENUM_VALUE_2(propFile, audioViewer, open, YesNoPair);
+    GET_STR_VALUE_2(propFile, audioViewer, chips);
+    GET_STR_VALUE_2(propFile, audioViewer, folded);
+    GET_ENUM_VALUE_2(propFile, audioViewer, outputOverlay, YesNoPair);
+
     GET_STR_VALUE_2(propFile,  capture, audioDir);
     GET_STR_VALUE_2(propFile,  capture, videoDir);
     GET_STR_VALUE_2(propFile,  capture, screenshotDir);
@@ -870,6 +1092,7 @@ static void propLoad(Properties* properties)
     GET_ENUM_VALUE_2(propFile, capture, audioFormat,              CapAudioFormatPair);
     GET_INT_VALUE_2(propFile,  capture, audioBitrateKbps);
     GET_ENUM_VALUE_2(propFile, capture, videoCodec,               CapVideoCodecPair);
+    GET_ENUM_VALUE_2(propFile, capture, speedRecording,           CapSpeedPair);
     GET_ENUM_VALUE_2(propFile, capture, screenshotFormat,         CapImgFormatPair);
     GET_ENUM_VALUE_2(propFile, capture, audioPromptFilename,      BoolPair);
     GET_ENUM_VALUE_2(propFile, capture, videoPromptFilename,      BoolPair);
@@ -926,6 +1149,12 @@ static void propLoad(Properties* properties)
         GET_STR_VALUE_2i1(histFile, media, disks, i, directory);
         GET_INT_VALUE_2i1(histFile, media, disks, i, extensionFilter);
         GET_INT_VALUE_2i1(histFile, media, disks, i, type);
+        GET_INT_VALUE_2i1(histFile, media, disks, i, dirFormat);
+        /* A host medium is gone once the program has ended. */
+        if (diskIsHostMediumName(properties->media.disks[i].fileName)) {
+            properties->media.disks[i].fileName[0] = 0;
+            properties->media.disks[i].fileNameInZip[0] = 0;
+        }
         if (properties->media.disks[i].fileNameInZip[0] != '\0') {
             char raw[PROP_MAXPATH];
             if (zipResolveUtf8EntryName(properties->media.disks[i].fileName,
@@ -958,7 +1187,9 @@ static void propLoad(Properties* properties)
         GET_STR_VALUE_2i(histFile, filehistory, cartridge[1], i);
         GET_INT_VALUE_2i(histFile, filehistory, cartridgeType[1], i);
         GET_STR_VALUE_2i(histFile, filehistory, diskdrive[0], i);
+        GET_INT_VALUE_2i(histFile, filehistory, diskdriveFormat[0], i);
         GET_STR_VALUE_2i(histFile, filehistory, diskdrive[1], i);
+        GET_INT_VALUE_2i(histFile, filehistory, diskdriveFormat[1], i);
         GET_STR_VALUE_2i(histFile, filehistory, cassette[0], i);
     }
 
@@ -997,6 +1228,7 @@ void propSave(Properties* properties)
     if (appConfigGetString("singletheme", NULL) == NULL) {
         SET_STR_VALUE_2(propFile, settings, themeName);
     }
+    SET_ENUM_VALUE_2(propFile, settings, menuBarMode, MenuBarModePair);
 
     SET_ENUM_VALUE_2(propFile, emulation, ejectMediaOnExit, YesNoPair);
     SET_ENUM_VALUE_2(propFile, emulation, registerFileTypes, YesNoPair);
@@ -1024,6 +1256,8 @@ void propSave(Properties* properties)
     SET_INT_VALUE_2(propFile, emulation, reverseMaxTime);
     SET_INT_VALUE_2(propFile, emulation, vdpCmdSpeed);
     SET_INT_VALUE_2(propFile, emulation, mouseSensitivity);
+    SET_INT_VALUE_2(propFile, emulation, agentControl);
+    SET_INT_VALUE_2(propFile, emulation, activityFontSize);
 
     SET_ENUM_VALUE_2(propFile, video, monitorColor, MonitorColorPair);
     SET_ENUM_VALUE_2(propFile, video, monitorType, MonitorTypePair);
@@ -1164,6 +1398,15 @@ void propSave(Properties* properties)
     SET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_CASSETTE, enable, YesNoPair);
     SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_CASSETTE, pan);
     SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_CASSETTE, volume);
+    SET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_FM, enable, YesNoPair);
+    SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_FM, pan);
+    SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_FM, volume);
+    SET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_SSG, enable, YesNoPair);
+    SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_SSG, pan);
+    SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_OPNA_SSG, volume);
+    SET_ENUM_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_Y8960, enable, YesNoPair);
+    SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_Y8960, pan);
+    SET_INT_VALUE_2s1(propFile, sound, mixerChannel, MIXER_CHANNEL_Y8960, volume);
     
     SET_ENUM_VALUE_2(propFile, joystick, disablePOV0Dpad, YesNoPair);
     
@@ -1191,11 +1434,13 @@ void propSave(Properties* properties)
     SET_INT_VALUE_3(propFile, ports, Eth, ethIndex);
     SET_INT_VALUE_3(propFile, ports, Eth, disabled);
     SET_STR_VALUE_3(propFile, ports, Eth, macAddress);
+    SET_ENUM_VALUE_3(propFile, ports, Eth, acceptOtherDevices, YesNoPair);
     
     SET_INT_VALUE_2(propFile, cartridge, defaultType);
 
     SET_ENUM_VALUE_2(propFile, diskdrive, cdromMethod, CdromDrvPair);
     SET_INT_VALUE_2(propFile, diskdrive, cdromDrive);
+    SET_ENUM_VALUE_2(propFile, diskdrive, physicalDriveWarning, YesNoPair);
     
     SET_INT_VALUE_2(propFile, cassette, showCustomFiles);
     SET_ENUM_VALUE_2(propFile, cassette, readOnly, YesNoPair);
@@ -1208,6 +1453,93 @@ void propSave(Properties* properties)
     SET_ENUM_VALUE_2(propFile, nowind, ignoreBootFlag, BoolPair);   
     SET_INT_VALUE_2(propFile, nowind,  partitionNumber);
 
+    SET_INT_VALUE_3(propFile, vdpViewer, window, dpi);
+    SET_INT_VALUE_3(propFile, vdpViewer, window, x);
+    SET_INT_VALUE_3(propFile, vdpViewer, window, y);
+    SET_INT_VALUE_3(propFile, vdpViewer, window, width);
+    SET_INT_VALUE_3(propFile, vdpViewer, window, height);
+    SET_INT_VALUE_3(propFile, vdpViewer, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, vdpViewer, open, YesNoPair);
+    SET_ENUM_VALUE_2(propFile, vdpViewer, mapOpen, YesNoPair);
+    SET_ENUM_VALUE_2(propFile, vdpViewer, paneOpen, YesNoPair);
+    SET_INT_VALUE_2(propFile, vdpViewer, paneWidth);
+    SET_INT_VALUE_2(propFile, vdpViewer, pictureZoom);
+    SET_ENUM_VALUE_2(propFile, vdpViewer, pictureFit, YesNoPair);
+    SET_ENUM_VALUE_2(propFile, vdpViewer, pagesOpen, YesNoPair);
+    SET_INT_VALUE_2(propFile, vdpViewer, pagesHeight);
+    SET_INT_VALUE_2(propFile, vdpViewer, pagesSize);
+    SET_STR_VALUE_2(propFile, vdpViewer, viewV99x8);
+    SET_STR_VALUE_2(propFile, vdpViewer, viewV9990);
+    SET_STR_VALUE_2(propFile, vdpViewer, cardsV99x8);
+    SET_STR_VALUE_2(propFile, vdpViewer, cardsV9990);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, outBorders, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprShown, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprOnly, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, boxes, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, outGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, patNumbers, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, patGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, transparent0, YesNoPair);
+    SET_INT_VALUE_3(propFile, vdpViewer, v99x8, layout);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, bitmapGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprDropped, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, sprGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, vramTint, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, vramGrid, YesNoPair);
+    SET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dPage);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v99x8, g3dPerf, YesNoPair);
+    SET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dPerfH);
+    SET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dPerfWhyW);
+    SET_INT_VALUE_3(propFile, vdpViewer, v99x8, g3dHeat);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprShown, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprOnly, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, outGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, ysClear, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, bitmapGrid, YesNoPair);
+    SET_INT_VALUE_3(propFile, vdpViewer, v9990, vramOrder);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, vramTint, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, vramGrid, YesNoPair);
+    SET_INT_VALUE_3(propFile, vdpViewer, v9990, patLayer);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, patNumbers, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, patGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, transparent0, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprDropped, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprBoxes, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, sprGrid, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, curShown, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, curOnly, YesNoPair);
+    SET_ENUM_VALUE_3(propFile, vdpViewer, v9990, curBoxes, YesNoPair);
+
+    SET_INT_VALUE_3(propFile, controlDeck, window, dpi);
+    SET_INT_VALUE_3(propFile, controlDeck, window, x);
+    SET_INT_VALUE_3(propFile, controlDeck, window, y);
+    SET_INT_VALUE_3(propFile, controlDeck, window, width);
+    SET_INT_VALUE_3(propFile, controlDeck, window, height);
+    SET_INT_VALUE_3(propFile, controlDeck, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, controlDeck, open, YesNoPair);
+
+    SET_INT_VALUE_3(propFile, detailedMixer, window, dpi);
+    SET_INT_VALUE_3(propFile, detailedMixer, window, x);
+    SET_INT_VALUE_3(propFile, detailedMixer, window, y);
+    SET_INT_VALUE_3(propFile, detailedMixer, window, width);
+    SET_INT_VALUE_3(propFile, detailedMixer, window, height);
+    SET_INT_VALUE_3(propFile, detailedMixer, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, detailedMixer, open, YesNoPair);
+    SET_STR_VALUE_2(propFile, detailedMixer, view);
+    SET_STR_VALUE_2(propFile, detailedMixer, chips);
+    SET_STR_VALUE_2(propFile, detailedMixer, folded);
+
+    SET_INT_VALUE_3(propFile, audioViewer, window, dpi);
+    SET_INT_VALUE_3(propFile, audioViewer, window, x);
+    SET_INT_VALUE_3(propFile, audioViewer, window, y);
+    SET_INT_VALUE_3(propFile, audioViewer, window, width);
+    SET_INT_VALUE_3(propFile, audioViewer, window, height);
+    SET_INT_VALUE_3(propFile, audioViewer, window, zoomPct);
+    SET_ENUM_VALUE_2(propFile, audioViewer, open, YesNoPair);
+    SET_STR_VALUE_2(propFile, audioViewer, chips);
+    SET_STR_VALUE_2(propFile, audioViewer, folded);
+    SET_ENUM_VALUE_2(propFile, audioViewer, outputOverlay, YesNoPair);
+
     SET_STR_VALUE_2(propFile,  capture, audioDir);
     SET_STR_VALUE_2(propFile,  capture, videoDir);
     SET_STR_VALUE_2(propFile,  capture, screenshotDir);
@@ -1215,6 +1547,7 @@ void propSave(Properties* properties)
     SET_ENUM_VALUE_2(propFile, capture, audioFormat,              CapAudioFormatPair);
     SET_INT_VALUE_2(propFile,  capture, audioBitrateKbps);
     SET_ENUM_VALUE_2(propFile, capture, videoCodec,               CapVideoCodecPair);
+    SET_ENUM_VALUE_2(propFile, capture, speedRecording,           CapSpeedPair);
     SET_ENUM_VALUE_2(propFile, capture, screenshotFormat,         CapImgFormatPair);
     SET_ENUM_VALUE_2(propFile, capture, audioPromptFilename,      YesNoPair);
     SET_ENUM_VALUE_2(propFile, capture, videoPromptFilename,      YesNoPair);
@@ -1294,6 +1627,7 @@ void propSave(Properties* properties)
         SET_STR_VALUE_2i1(histFile, media, disks, i, directory);
         SET_INT_VALUE_2i1(histFile, media, disks, i, extensionFilter);
         SET_INT_VALUE_2i1(histFile, media, disks, i, type);
+        SET_INT_VALUE_2i1(histFile, media, disks, i, dirFormat);
     }
     
     for (i = 0; i < PROP_MAX_TAPES; i++) {
@@ -1327,7 +1661,9 @@ void propSave(Properties* properties)
         SET_STR_VALUE_2i(histFile, filehistory, cartridge[1], i);
         SET_INT_VALUE_2i(histFile, filehistory, cartridgeType[1], i);
         SET_STR_VALUE_2i(histFile, filehistory, diskdrive[0], i);
+        SET_INT_VALUE_2i(histFile, filehistory, diskdriveFormat[0], i);
         SET_STR_VALUE_2i(histFile, filehistory, diskdrive[1], i);
+        SET_INT_VALUE_2i(histFile, filehistory, diskdriveFormat[1], i);
         SET_STR_VALUE_2i(histFile, filehistory, cassette[0], i);
     }
 
@@ -1386,12 +1722,29 @@ void propertiesGetOpllFilterHz(int mode, const SoundChip* chip,
     if (outHpfHz) *outHpfHz = hpf;
 }
 
+int propVideoFilterSupported(int driver, int monitorType)
+{
+    /* The Direct3D 12 shader has no Scale2x or Hq2x. */
+    return driver != P_VIDEO_DRVDIRECTX_D3D12 ||
+           (monitorType != P_VIDEO_PALSCALE2X && monitorType != P_VIDEO_PALHQ2X);
+}
+
+int propVideoFitFilter(Properties* properties)
+{
+    if (propVideoFilterSupported(properties->video.driver, properties->video.monitorType)) {
+        return 0;
+    }
+    properties->video.monitorType = P_VIDEO_PALNONE;
+    return 1;
+}
+
 int propertiesIsSpecialCartName(const char* name)
 {
     static const char* const kMarkers[] = {
         CARTNAME_SNATCHER,    CARTNAME_SDSNATCHER,  CARTNAME_SCCMIRRORED,
         CARTNAME_SCCEXPANDED, CARTNAME_SCC,         CARTNAME_SCCPLUS,
-        CARTNAME_JOYREXPSG,   CARTNAME_FMPAC,       CARTNAME_PAC,
+        CARTNAME_JOYREXPSG,   CARTNAME_MAKOTO,      CARTNAME_FMPAC,
+        CARTNAME_PAC,         CARTNAME_MOONSOUND,   CARTNAME_MSXAUDIO,
         CARTNAME_GAMEREADER,  CARTNAME_SUNRISEIDE,  CARTNAME_BEERIDE,
         CARTNAME_GIDE,        CARTNAME_NMS1210,     CARTNAME_GOUDASCSI,
         CARTNAME_SONYHBI55,
@@ -1407,10 +1760,14 @@ int propertiesIsSpecialCartName(const char* name)
         CARTNAME_ESERAM1MB,
         CARTNAME_MEGAFLSHSCC, CARTNAME_MEGAFLSHSCCPLUS,
         CARTNAME_MEGAFLSHSCCPLUS_SD,
+        CARTNAME_ROOKIEDRIVE, CARTNAME_GFX9000,     CARTNAME_VIDEO9000,
+        CARTNAME_V9968CART,
         CARTNAME_ASCII16X,    CARTNAME_YAMANOOTO,   CARTNAME_FLASHROMSCC,
         CARTNAME_WAVESCSI128, CARTNAME_WAVESCSI256, CARTNAME_WAVESCSI512,
         CARTNAME_WAVESCSI1MB,
         CARTNAME_ESESCC128,   CARTNAME_ESESCC256,   CARTNAME_ESESCC512,
+        CARTNAME_Y8960,       CARTNAME_SMXWIFI,     CARTNAME_SFG01,
+        CARTNAME_SFG05,
     };
     size_t i;
     if (!name || !*name) return 0;
@@ -1443,21 +1800,34 @@ void propertiesSetDirectory(const char* defDir, const char* altDir)
     }
 }
 
+static const char* savedString(char* entry, char* buffer, int size)
+{
+    IniFile* propFile = iniFileOpen(settFilename);
+
+    buffer[0] = 0;
+    if (propFile != NULL) {
+        iniFileGetString(propFile, ROOT_ELEMENT, entry, "", buffer, size);
+        iniFileClose(propFile);
+    }
+
+    return buffer;
+}
+
 /* The machine name the settings file holds, or "" when it holds none.  propCreate
    silently replaces a name it cannot find under the machines directory, so a
    caller that has to notice that happening must read the file itself first. */
 const char* propGetSavedMachineName(void)
 {
     static char machineName[PROP_MAXPATH];
-    IniFile* propFile = iniFileOpen(settFilename);
 
-    machineName[0] = 0;
-    if (propFile != NULL) {
-        iniFileGetString(propFile, ROOT_ELEMENT, "emulation.machineName", "", machineName, sizeof(machineName));
-        iniFileClose(propFile);
-    }
+    return savedString("emulation.machineName", machineName, sizeof(machineName));
+}
 
-    return machineName;
+const char* propGetSavedMachinesDir(void)
+{
+    static char machinesDir[PROP_MAXPATH];
+
+    return savedString("emulation.machinesDir", machinesDir, sizeof(machinesDir));
 }
 
 /* Replaces the settings file propertiesSetDirectory just resolved, for a run

@@ -86,6 +86,9 @@ void OPL_ADPCM_reset(OPL_ADPCM *_this) {
     _this->reg[i] = 0;
 
   _this->play_start = 0;
+  _this->latch_start = 0;
+  _this->write_end = 0;
+  _this->read_delay = 0;
   _this->status = 0;
   _this->play_addr = 0;
   _this->start_addr = 0;
@@ -113,7 +116,6 @@ static inline int update_stage(OPL_ADPCM *_this) {
         _this->play_addr = _this->start_addr & (_this->play_addr_mask);
       } else {
         _this->play_start = 0;
-        _this->status &= ~STATUS_PCM_BSY;
         _this->status |= STATUS_EOS;
       }
     } else {
@@ -161,6 +163,9 @@ int16_t OPL_ADPCM_calc(OPL_ADPCM *_this) {
   if (_this->reg[0x07] & R07_SP_OFF)
     return 0;
 
+  if (!_this->play_start)
+    return 0;
+
   return calc(_this);
 }
 
@@ -189,10 +194,20 @@ void OPL_ADPCM_writeReg(OPL_ADPCM *_this, uint32_t adr, uint32_t data) {
 
   switch (adr) {
   case 0x07: /* START/REC/MEM DATA/REPEAT/SP-OFF/RESET */
+    /* On a real Y8950, PCM BSY follows the START bit as written, also with
+     * RESET and after the end of a sample (same as openMSX). */
+    if (data & R07_START) {
+      _this->status |= STATUS_PCM_BSY;
+    } else {
+      _this->status &= ~STATUS_PCM_BSY;
+    }
     if (data & R07_RESET) {
       _this->play_start = 0;
+      _this->reg[0x07] = 0; /* RESET also leaves the memory modes */
       break;
     }
+    _this->latch_start = (data & (R07_START | R07_REC | R07_MEMORY_DATA)) == (R07_REC | R07_MEMORY_DATA);
+    _this->read_delay = data & R07_MEMORY_DATA ? 2 : 0;
     if (data & R07_START) {
       _this->play_start = 1;
       _this->play_addr = _this->start_addr & _this->play_addr_mask;
@@ -200,7 +215,8 @@ void OPL_ADPCM_writeReg(OPL_ADPCM *_this, uint32_t adr, uint32_t data) {
       _this->output[0] = 0;
       _this->output[1] = 0;
       _this->diff = DDEF;
-      _this->status |= STATUS_PCM_BSY; 
+    } else {
+      _this->play_start = 0;
     }
     _this->reg[0x07] = data;
     break;
@@ -235,11 +251,17 @@ void OPL_ADPCM_writeReg(OPL_ADPCM *_this, uint32_t adr, uint32_t data) {
     _this->reg[0x0F] = data;
 
     if ((_this->reg[0x07] & R07_REC) && (_this->reg[0x07] & R07_MEMORY_DATA)) {
-      _this->wave[_this->play_addr >> 1] = data;
-      _this->play_addr = (_this->play_addr + 2) & (_this->play_addr_mask);
-      if (_this->play_addr >= (_this->stop_addr & _this->play_addr_mask)) {
-        //_this->status |= STATUS_EOS; /* Bug? */
+      if (_this->latch_start) {
+        _this->play_addr = _this->start_addr & _this->play_addr_mask;
+        _this->latch_start = 0;
       }
+      _this->wave[_this->play_addr >> 1] = data;
+      if (_this->play_addr == (_this->stop_addr & _this->play_addr_mask)) {
+        /* The last byte: the host raises EOS a little later, and the next byte goes to the start. */
+        _this->write_end = 1;
+        _this->latch_start = 1;
+      }
+      _this->play_addr = (_this->play_addr + 2) & (_this->play_addr_mask);
     }
     break;
 
@@ -272,6 +294,35 @@ uint8_t OPL_ADPCM_status(OPL_ADPCM *_this) {
 
 void OPL_ADPCM_resetStatus(OPL_ADPCM *_this) {
   _this->status = 0;
+}
+
+/* A CPU read of $0F in the memory read mode. The first two reads after $07
+ * give latch, the last byte written to $0F. EOS comes with the byte at the
+ * stop address, and reading then starts over, again after two dummy reads. */
+uint8_t OPL_ADPCM_readData(OPL_ADPCM *_this, uint8_t latch) {
+  uint32_t at = _this->play_addr;
+  uint8_t data;
+
+  if (_this->read_delay) {
+    _this->read_delay--;
+    _this->play_addr = _this->start_addr & _this->play_addr_mask;
+    return latch;
+  }
+  data = OPL_ADPCM_peekData(_this, latch);
+  _this->play_addr = (at + 2) & _this->play_addr_mask;
+  if (at == (_this->stop_addr & _this->play_addr_mask)) {
+    _this->status |= STATUS_EOS;
+    _this->play_addr = _this->start_addr & _this->play_addr_mask;
+    _this->read_delay = 2;
+  }
+  return data;
+}
+
+/* The value the next read would give, without moving on. The ROM is not read. */
+uint8_t OPL_ADPCM_peekData(const OPL_ADPCM *_this, uint8_t latch) {
+  if (_this->read_delay)
+    return latch;
+  return _this->reg[0x08] & R08_ROM ? 0 : _this->memory[0][_this->play_addr >> 1];
 }
 
 void OPL_ADPCM_writeRAM(OPL_ADPCM *_this, uint32_t start, uint32_t length, const uint8_t *data) {

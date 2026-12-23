@@ -187,7 +187,13 @@ typedef struct WindowInfo {
     int      rgnEnable;
 
     HWND     hwndSliderTip;   /* lazily created on first slider hover */
+    UINT     updateInterval;  /* ms between theme updates */
 } WindowInfo;
+
+/* Level meters follow the sound, so refresh pages that show them at about
+** the display rate; other pages keep the slower status update. */
+#define UPDATE_INTERVAL_METER   16
+#define UPDATE_INTERVAL_DEFAULT 100
 
 /* A button entry stores its notify id in place of a pointer. */
 static WindowInfo* windowInfoGet(HWND hwnd)
@@ -571,6 +577,7 @@ static void mouseSensCreateOverlay(HWND parent)
     /* Strip the visual style so WM_CTLCOLORSTATIC (below) actually paints
     ** the trackbar background white to match the surrounding card. */
     if (sld) SetWindowTheme(sld, L"", L"");
+    if (sld) ImmAssociateContext(sld, NULL);
     val = CreateWindowExW(0, L"STATIC", L"",
         WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE, 0, 0, 25, 20, parent,
         (HMENU)(INT_PTR)ID_MOUSESENS_VALUE, GetModuleHandle(NULL), NULL);
@@ -595,7 +602,7 @@ static LRESULT CALLBACK keyboardDlgProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPA
         keyboardStartConfig();
         objectUpdate(hwnd, WM_DROPDOWN_KEYBOARDCONFIG, (LPARAM)keyboardGetCurrentConfig());
         SetTimer(hwnd, TIMER_POLL_INPUT, 500, NULL);
-        /* Theme framework paints via GetDC(hwnd)+themePageUpdate every 100ms
+        /* Theme framework paints via GetDC(hwnd)+themePageUpdate periodically
         ** (TIMER_STATUSBAR_UPDATE), which clobbers our child controls unless
         ** WS_CLIPCHILDREN excludes their rects from parent drawing. */
         SetWindowLongPtr(hwnd, GWL_STYLE,
@@ -679,7 +686,7 @@ static LRESULT CALLBACK keyboardDlgProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPA
 
     case WM_CLOSE:
         if (keyboardConfigIsModified()) {
-            if (IDNO == MessageBoxU(NULL, langWarningDiscardChanges(), langWarningTitle(), MB_ICONWARNING | MB_YESNO)) {
+            if (IDNO == MessageBoxU(hwnd, langWarningDiscardChanges(), langWarningTitle(), MB_ICONWARNING | MB_YESNO)) {
                 return WM_CLOSE_RESULT_CANCEL;
             }
         }
@@ -727,7 +734,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM l
 
             ShowWindow(hwnd, TRUE); 
             
-            SetTimer(hwnd, TIMER_STATUSBAR_UPDATE, 100, NULL);
+            wi->updateInterval = UPDATE_INTERVAL_DEFAULT;
+            SetTimer(hwnd, TIMER_STATUSBAR_UPDATE, wi->updateInterval, NULL);
         }
         break;
 
@@ -740,6 +748,14 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM l
 
     case WM_CLOSE:
         // Special handling at the end
+        break;
+
+    /* No menu bar here, so Alt would only open a modal loop that starves the
+    ** pump the latched keys are rebuilt from; Alt is itself an MSX key. */
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_KEYMENU) {
+            return 0;
+        }
         break;
 
     case WM_ENTERSIZEMOVE:
@@ -759,9 +775,16 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM l
         if (wi != NULL) {
             switch(wParam) {
             case TIMER_STATUSBAR_UPDATE: {
+                ThemePage* page = themeGetCurrentPage(wi->theme);
+                UINT interval = themePageHasMeter(page) ? UPDATE_INTERVAL_METER
+                                                        : UPDATE_INTERVAL_DEFAULT;
                 HDC hdc = GetDC(hwnd);
-                themePageUpdate(themeGetCurrentPage(wi->theme), hdc);
+                themePageUpdate(page, hdc);
                 ReleaseDC(hwnd, hdc);
+                if (interval != wi->updateInterval) {
+                    wi->updateInterval = interval;
+                    SetTimer(hwnd, TIMER_STATUSBAR_UPDATE, interval, NULL);
+                }
                 break;
             }
             case TIMER_CLIP_REGION:
@@ -981,6 +1004,7 @@ void* archWindowCreate(Theme* theme, int childWindow)
     HINSTANCE hInstance = GetModuleHandle(NULL);
     WindowInfo* wi;
     wchar_t wTitle[128];
+    HWND hwnd;
 
     (void)childWindow;
 
@@ -1008,11 +1032,13 @@ void* archWindowCreate(Theme* theme, int childWindow)
     wi = calloc(1, sizeof(WindowInfo));
     wi->theme = theme;
     Utf8ToWide(theme->name, wTitle, _countof(wTitle));
-    return CreateWindowW(L"blueMSX Popup", wTitle,
+    hwnd = CreateWindowW(L"blueMSX Popup", wTitle,
                         WS_OVERLAPPED | WS_CLIPCHILDREN | WS_BORDER | WS_DLGFRAME |
                         WS_SYSMENU | WS_MINIMIZEBOX,
                         CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, NULL, NULL,
                         hInstance, wi);
+    ImmAssociateContext(hwnd, NULL);
+    return hwnd;
 }
 
 void archWindowApplyOwnership(void* p)
@@ -1022,20 +1048,22 @@ void archWindowApplyOwnership(void* p)
     HWND newOwner;
     HWND currentOwner;
     HWND zPos;
-    BOOL isFullscreen;
+    BOOL mainTopmost;
 
     if (hwnd == NULL) {
         return;
     }
     pProperties = propGetGlobalProperties();
-    isFullscreen = (pProperties != NULL &&
-                    pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN);
-    /* Fullscreen: owned by main so the aux floats above it; windowed:
+    /* Fullscreen or /topmost makes the main HWND_TOPMOST. */
+    mainTopmost = (pProperties != NULL &&
+                   pProperties->video.windowSize == P_VIDEO_SIZEFULLSCREEN) ||
+                  (GetWindowLongPtr(getMainHwnd(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    /* A topmost main: owned by main so the aux floats above it; otherwise
     ** unowned independent window. */
-    newOwner = isFullscreen ? getMainHwnd() : NULL;
-    /* The fullscreen main is HWND_TOPMOST, so the aux must join the same
-    ** topmost group or it sinks below the main (= invisible). */
-    zPos = isFullscreen ? HWND_TOPMOST : HWND_NOTOPMOST;
+    newOwner = mainTopmost ? getMainHwnd() : NULL;
+    /* The aux must join the main's topmost group or it sinks below the main
+    ** (= invisible). */
+    zPos = mainTopmost ? HWND_TOPMOST : HWND_NOTOPMOST;
 
     currentOwner = (HWND)GetWindowLongPtr(hwnd, GWLP_HWNDPARENT);
     if (currentOwner != newOwner) {
@@ -1047,8 +1075,10 @@ void archWindowApplyOwnership(void* p)
             ShowWindow(hwnd, SW_HIDE);
         }
         SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, (LONG_PTR)newOwner);
+        /* SW_SHOWNA, unlike SW_SHOWNOACTIVATE, keeps a minimised or
+        ** maximised window that way. */
         if (wasVisible) {
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            ShowWindow(hwnd, SW_SHOWNA);
         }
     }
 
@@ -1058,11 +1088,16 @@ void archWindowApplyOwnership(void* p)
 static BOOL CALLBACK reownEnumProc(HWND hwnd, LPARAM lParam)
 {
     wchar_t className[64];
+    DWORD pid = 0;
     (void)lParam;
-    /* All aux theme windows share the "blueMSX Popup" class; the class
-    ** filter is what makes a desktop-wide EnumWindows walk safe. */
-    if (GetClassNameW(hwnd, className, _countof(className)) > 0 &&
-        wcscmp(className, L"blueMSX Popup") == 0) {
+    /* Aux theme windows share the "blueMSX Popup" class and the ImGui tool
+    ** windows are "blueMSXImGuiWindow". The walk covers the whole desktop, so
+    ** skip the windows of other running instances. */
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == GetCurrentProcessId() &&
+        GetClassNameW(hwnd, className, _countof(className)) > 0 &&
+        (wcscmp(className, L"blueMSX Popup") == 0 ||
+         wcscmp(className, L"blueMSXImGuiWindow") == 0)) {
         archWindowApplyOwnership(hwnd);
     }
     return TRUE;

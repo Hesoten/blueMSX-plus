@@ -91,6 +91,35 @@ void archTextDraw(ArchText* text, void* dcDest, int xDest, int yDest, int width,
     }
 }
 
+int archTextToFontCodes(const char* utf8, char* codes, int size)
+{
+    /* Only size - 1 characters are kept, so convert no more than they take. */
+    wchar_t wide[4 * 128];
+    char    converted[4 * 128];
+    int     bytes = (int)strlen(utf8);
+    int     length;
+    BOOL    lost = FALSE;
+
+    if (size > 128) {
+        size = 128 + 1;
+    }
+    if (bytes > 4 * (size - 1)) {
+        bytes = 4 * (size - 1);
+        while (bytes > 0 && ((unsigned char)utf8[bytes] & 0xc0) == 0x80) {
+            bytes--;
+        }
+    }
+    length = bytes > 0 ? Utf8ToWideN(utf8, bytes, wide, 4 * 128) : 0;
+    if (length > size - 1) {
+        length = size - 1;
+    }
+    length = length > 0 ? WideCharToMultiByte(1252, WC_NO_BEST_FIT_CHARS, wide, length,
+                                              converted, sizeof(converted), "?", &lost) : 0;
+    memcpy(codes, converted, length);
+    codes[length] = 0;
+    return !lost;
+}
+
 struct ArchBitmap {
     HBITMAP hBitmapOrig;
     HBITMAP hBitmap;
@@ -261,6 +290,31 @@ void archBitmapDraw(ArchBitmap* bm, void* dcDest, int xDest, int yDest, int xSrc
 {
     if (bm == NULL || dcDest == NULL) return;
     BitBlt(dcDest, xDest, yDest, width, height, bm->hMemDC, xSrc, ySrc, SRCCOPY);
+}
+
+void archBitmapDrawMark(void* dcDest, int x, int y, int width, int height,
+                        int clipX, int clipY, int clipWidth, int clipHeight)
+{
+    HDC hdc = (HDC)dcDest;
+    HBRUSH brush;
+    HPEN pen;
+    HGDIOBJ oldBrush, oldPen;
+    int saved;
+    int r = (width < height ? width : height) / 2;
+
+    if (hdc == NULL || width <= 0 || height <= 0) return;
+    saved    = SaveDC(hdc);
+    IntersectClipRect(hdc, clipX, clipY, clipX + clipWidth, clipY + clipHeight);
+    brush    = CreateSolidBrush(RGB(255, 140, 26));
+    pen      = CreatePen(PS_SOLID, 1, RGB(150, 70, 0));
+    oldBrush = SelectObject(hdc, brush);
+    oldPen   = SelectObject(hdc, pen);
+    RoundRect(hdc, x, y, x + width, y + height, r, r);
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBrush);
+    DeleteObject(pen);
+    DeleteObject(brush);
+    RestoreDC(hdc, saved);
 }
 
 void archBitmapCopy(ArchBitmap* dst, int xDest, int yDest, ArchBitmap* src, int xSrc, int ySrc, int width, int height)

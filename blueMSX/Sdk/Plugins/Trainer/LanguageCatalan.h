@@ -36,6 +36,7 @@ public:
     LanguageCatalan() {
         trainerName             = "Trainer";
         trainerCaption          = "blueMSX+ - Trainer";
+        addCheatCaption         = "blueMSX+ - Afegeix un truc";
         saveCheatCaption        = "Desa el truc";
         loadCheatCaption        = "Carrega el truc";
         pause                   = "Posa en pausa";

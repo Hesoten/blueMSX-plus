@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik, Tomas Karlsson
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -32,6 +35,7 @@
 #include "DebugDeviceManager.h"
 #include "SaveState.h"
 #include "IoPort.h"
+#include "SlotManager.h"
 #include "Board.h"
 #include "Disk.h"
 #include "Language.h"
@@ -47,6 +51,8 @@ typedef struct {
     UInt8 intEnable;
     UInt8 drvSelect;
     UInt8 altStatus;
+    int slot;
+    int sslot;
 } RomMapperGIde;
 
 static void saveState(RomMapperGIde* rm)
@@ -79,20 +85,24 @@ static void destroy(RomMapperGIde* rm)
 {
     int portBase;
 
+    if (rm->slot >= 0) {
+        slotUnregister(rm->slot, rm->sslot, 0);
+    }
+
     portBase = (boardGetType() == BOARD_SVI) ? 0x40:0x60;
 
-    ioPortUnregister(portBase | 0x04);
-    ioPortUnregister(portBase | 0x05);
-    ioPortUnregister(portBase | 0x06);
-    ioPortUnregister(portBase | 0x07);
-    ioPortUnregister(portBase | 0x08);
-    ioPortUnregister(portBase | 0x09);
-    ioPortUnregister(portBase | 0x0a);
-    ioPortUnregister(portBase | 0x0b);
-    ioPortUnregister(portBase | 0x0c);
-    ioPortUnregister(portBase | 0x0d);
-    ioPortUnregister(portBase | 0x0e);
-    ioPortUnregister(portBase | 0x0f);
+    ioPortUnregister(portBase | 0x04, rm);
+    ioPortUnregister(portBase | 0x05, rm);
+    ioPortUnregister(portBase | 0x06, rm);
+    ioPortUnregister(portBase | 0x07, rm);
+    ioPortUnregister(portBase | 0x08, rm);
+    ioPortUnregister(portBase | 0x09, rm);
+    ioPortUnregister(portBase | 0x0a, rm);
+    ioPortUnregister(portBase | 0x0b, rm);
+    ioPortUnregister(portBase | 0x0c, rm);
+    ioPortUnregister(portBase | 0x0d, rm);
+    ioPortUnregister(portBase | 0x0e, rm);
+    ioPortUnregister(portBase | 0x0f, rm);
 
     deviceManagerUnregister(rm->deviceHandle);
     debugDeviceUnregister(rm->debugHandle);
@@ -287,19 +297,27 @@ static void getDebugInfo(RomMapperGIde* rm, DbgDevice* dbgDevice)
     }
 }
 
-int romMapperGIdeCreate(int hdId) 
+int romMapperGIdeCreate(int hdId, int slot, int sslot)
 {
     DeviceCallbacks callbacks = { destroy, reset, saveState, loadState };
     DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
     RomMapperGIde* rm;
     int portBase;
 
+    portBase = (boardGetType() == BOARD_SVI) ? 0x40:0x60;
+
+    /* A GFX9000 decodes 0x60-0x6F and would see every IDE access. */
+    if (portBase == 0x60 && ioPortGetRef(0x60) != NULL) {
+        return 0;
+    }
+
     rm = malloc(sizeof(RomMapperGIde));
+
+    rm->slot  = slot;
+    rm->sslot = sslot;
 
     rm->deviceHandle = deviceManagerRegister(ROM_GIDE, &callbacks, rm);
     rm->debugHandle = debugDeviceRegister(DBGTYPE_PORT, langDbgDevIdeGide(), &dbgCallbacks, rm);
-
-    portBase = (boardGetType() == BOARD_SVI) ? 0x40:0x60;
 
     ioPortRegister(portBase | 0x04, readIo, writeIo, rm);
     ioPortRegister(portBase | 0x05, readIo, writeIo, rm);
@@ -317,6 +335,10 @@ int romMapperGIdeCreate(int hdId)
     rm->hdide = harddiskIdeCreate(diskGetHdDriveId(hdId, 0));
 
     reset(rm);
+
+    if (slot >= 0) {
+        slotRegister(slot, sslot, 0, 8, NULL, NULL, NULL, destroy, rm);
+    }
 
     return 1;
 }

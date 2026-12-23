@@ -86,18 +86,52 @@ void langInitFinnish(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "Levykuvatiedoston luonti epäonnistui.";
     ls->errorCreateTapeImage    = "Kasettitiedoston luonti epäonnistui.";
     ls->errorNoCasInZip         = "Zip paketista ei löytynyt .CAS tiedostoa.";
-    ls->errorDirAsDskOverflow   = "%d tiedosto(a) (yhteensä %d KB) ei mahtunut 720 KB:n levykuvaan ja jäi väliin.";
-    ls->errorNoHelp             = "blueMSX+:n ohjetiedostoa ei löytynyt.";
+    ls->errorUnknownFileType    = "Tiedostoa ei voi avata: tuntematon tiedostotyyppi.";
+    ls->errorCartV9968WithV9990 = "V9968-moduulia ei voi asettaa yhtä aikaa GFX9000- tai Video9000-moduulin kanssa, koska molemmat ottavat näytön hallintaansa. Poista ensin toinen moduuli.";
+    ls->errorCartTwice          = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samoja I/O-portteja. Poista ensin toinen moduuli.";
+    ls->errorCartTwiceEthernet  = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samaa verkkokorttia. Poista ensin toinen moduuli.";
+    ls->errorCartTwiceSaveFile  = "%s-moduulia ei voi asettaa molempiin paikkoihin yhtä aikaa, koska molemmat käyttäisivät samaa tallennustiedostoa. Poista ensin toinen moduuli.";
+    ls->errorCartBuiltIn        = "Tässä koneessa on sisäänrakennettu %s, joten sitä ei voi asettaa moduulina.";
+    ls->errorCartBuiltInRemoved = "Tässä koneessa on sisäänrakennettu %s, joten moduuli poistettiin.";
+    ls->errorDirDiskTooLarge    = "%d tiedosto(a) ei mahtunut levylle, ja ne jätettiin pois.";
+    ls->errorDirDiskOnline      = "%d vain verkossa olevaa tiedostoa jätettiin pois. Ota ne käyttöön tässä laitteessa, jos haluat ne mukaan.";
+    ls->errorDirDiskSubdirs     = "%d hakemistoa jätettiin pois, koska valittu muoto ei tue niitä.";
+    ls->errorDirDiskUnreadable  = "Hakemiston asettaminen asemaan epäonnistui, koska sitä ei voitu lukea:\n%s";
+    ls->dlgDirWriteSummary      = "MSX muutti tämän hakemiston sisältöä:\n%s\n\nUusia tiedostoja: %d\nMuutettuja tiedostoja: %d\nPoistettuja tiedostoja (siirretty hakemistoon .blueMSX-trash): %d\nOhitettuja: %d\n\nKirjoitetaanko muutokset hakemistoon?";
+    ls->dlgDirWriteMass         = "Suurin osa tiedostoista poistettiin. MSX on ehkä alustanut taltion.";
+    ls->dlgDirWriteApply        = "Kirjoita";
+    ls->dlgDirWriteDiscard      = "Hylkää";
+    ls->dlgDirWriteDiscardSure  = "Haluatko varmasti hylätä MSX:n tekemät muutokset? Niitä ei voi palauttaa.";
+    ls->errorDirWriteInvalid    = "MSX:n tähän hakemistoon tekemiä muutoksia ei voi kirjoittaa, koska levyn tiedostojärjestelmä (FAT ja hakemistot) on puoliksi kirjoitettu tai vahingoittunut:\n%s\n\nJos MSX saattoi olla vielä kirjoittamassa levylle, valitse Ei, odota, kunnes se on valmis (MSX-DOS-kehote tai BASICin Ok), ja yritä uudelleen. Jos MSX alusti levyn tai osioi sen uudelleen, muutoksia ei voi kirjoittaa.\n\nHylätäänkö muutokset?";
+    ls->errorDirWriteFailed     = "%d kohdetta ei voitu kirjoittaa takaisin. Tämän hakemiston log.txt luettelee ne:\n%s";
+    ls->errorDirWriteHost       = "MSX:n tekemiä muutoksia ei voitu kirjoittaa tähän hakemistoon:\n%s\n\nHakemisto voi olla vain luku -tilassa tai levy täynnä.\n\nHylätäänkö muutokset?";
+    ls->infoDirWriteState       = "MSX toimii tallennetusta tilasta. Tämän hakemiston muutoksia ei kirjoiteta takaisin ennen kuin MSX on sammutettu ja käynnistetty uudelleen.";
+    ls->infoDirMemory           = "Hakemiston muutosten säilyttämiseen tarvittava muisti ylittää nyt %d Mt.";
+    ls->errorNoHelp             = "blueMSX+:n käyttöohjetta ei voitu avata.";
     ls->errorStartEmu           = "MSX emulaattorin käynnistys epäonnistui.";
     ls->errorStartEmuNoMachine           = "Emulaatiolle ei ole asetettu MSX-konetta. Valitse yksi kohdasta Asetukset -> Emulaatio -> MSX malli.";
     ls->errorStartEmuMachinesDirMissing  = "Machines-kansiota ei löytynyt.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Haluatko käyttää jatkossa seuraavaa Machines-kansiota?";
     ls->errorStartEmuMachineNotFound     = "Valittua koneen kokoonpanoa '%s' ei löytynyt.";
     ls->errorStartEmuConfigInvalid       = "Koneen kokoonpanon '%s' config.ini-tiedostoa ei voitu lukea. Tiedosto voi olla vioittunut tai peräisin epäyhteensopivasta versiosta.";
     ls->errorMissingFiles       = "Seuraavia tiedostoja ei voitu ladata:";
+    ls->errorSharedRomsFailed   = "Ei voitu ladata kansiosta Shared Roms:";
+    ls->errorFileUnusable       = " (sisältöristiriita)";
+    ls->errorFlashInvalid       = "Ohjelman %s tallennetut tiedot ovat vioittuneet, eikä niitä voitu ladata.";
+    ls->errorFlashSramSize      = "Ohjelman %s tallennetut tiedot ovat väärän kokoiset, eikä niitä voitu ladata.";
+    ls->errorFlashUnreadable    = "Ohjelman %s tallennettuja tietoja ei voitu avata. Jokin toinen ohjelma saattaa käyttää niitä.";
+    ls->errorFlashNotKept       = "Ohjelma käynnistyy silti, mutta tallennukset eivät säily.";
+    ls->errorFlashFixFile       = "Korjaa tilanne poistamalla tai siirtämällä alla oleva tiedosto ja käynnistämällä uudelleen.";
+    ls->errorFlashFixInUse      = "Korjaa tilanne sulkemalla alla olevaa tiedostoa käyttävä ohjelma ja käynnistämällä uudelleen.";
+    ls->errorFlashUnwritable    = "Ohjelman %s tallennettuja tietoja ei voitu kirjoittaa.";
+    ls->errorFlashFixWritable   = "Korjaa tilanne varmistamalla, että alla olevaan tiedostoon voi kirjoittaa, ja käynnistämällä uudelleen.";
     ls->errorPortableReadonly   = "Kannettava laite tukee vain lukemista.";
     ls->errorMidiOpenFailed     = "MIDI-laitteen '%s' avaus epäonnistui. Toinen sovellus voi käyttää sitä.";
     ls->infoTitle               = "blueMSX+-tiedot";
-    ls->infoGameReaderRedirect  = "blueMSX+ ei tue MSX Game Readeria suoraan (ASCII:n alkuperäinen XP-aikakauden ajuri ei enää toimi nykyaikaisessa Windowsissa).\n\nAvataanko sen sijaan MSX Game Reader - Web Dumper (tekijä Kunihiko Ohnaka) selaimessa?";
+    ls->infoGameReaderNoDll     = "MSX Game Readerin käyttöön tarvitaan MSXGr.dll.\nASCII:n alkuperäinen DLL ei toimi nykyisessä Windowsissa, joten asenna MSXGr-WinUSB (tekijä Sebbeug) tai käytä MSX Game Reader - Web Dumperia (tekijä Kunihiko Ohnaka).";
+    ls->infoGameReaderNoDevice  = "Korttipaikalle %d ei löytynyt MSX Game Readeria. Tarkista, että se on kytketty oikein.";
+    ls->dlgGameReaderGetDll     = "Avaa MSXGr-WinUSB:n lataussivu";
+    ls->dlgGameReaderWebDumper  = "Avaa Web Dumper";
     ls->infoColorDepth          = "blueMSX+ toimii parhaiten 16 tai 32 bitin värisyvyydellä.";
     ls->errorKeyboardThemeMissing = "Näppäimistön muokkaus -teemaa ei löydy.";
     ls->errorMixerThemeMissing    = "Mikserin teemaa ei löydy.";
@@ -109,6 +143,9 @@ void langInitFinnish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Videotiedosto tallennettu:\n  %s";
     ls->infoToastSaved          = "Tallennettu: %s";
     ls->infoToastAlreadyRecording   = "Tallennus jo käynnissä";
+    ls->errorRecorderStopped        = "Videotallennus pysähtyi virheen vuoksi";
+    ls->infoRecorderNothingSaved    = "Mitään ei tallentunut, joten tiedostoa ei tallennettu.";
+    ls->errorRecorderStillSaving    = "Videotallennusta tallennetaan vielä, joten uusinnasta ei voitu tehdä videota.";
     ls->infoToastMouseConnected    = "PC-hiiri yhdistetty MSX:aan";
     ls->infoToastMouseDisconnected = "PC-hiiri katkaistu MSX:sta";
     ls->propControlsMouseSens      = "Herkkyys:";
@@ -136,6 +173,9 @@ void langInitFinnish(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Nimeä automaattisesti";
     ls->propCapturePromptName       = "Kysy tiedostonimi";
     ls->propCaptureShowToast        = "Näytä ilmoitus tallennuksen päätyttyä";
+    ls->propCaptureSpeed            = "Muutetulla emulointinopeudella:";
+    ls->propCaptureSpeedShown       = "Tallenna näytetyllä nopeudella";
+    ls->propCaptureSpeedNormal      = "Tallenna normaalinopeudella";
 
 
     //----------------------
@@ -179,10 +219,13 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Ulkoinen muisti";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Flash-kasetit";
+    ls->menuCartSound           = "Äänikasetit";
+    ls->menuCartVdp             = "VDP-kasetit";
 
     ls->menuDiskInsertNew       = "Uusi levytiedosto";
+    ls->menuDiskInsertPhysical  = "Aseta fyysinen asema";
     ls->menuDiskInsertCdrom     = "Aseta CD-ROM";       // New in 2.7
     ls->menuDiskDirInsert       = "Aseta hakemisto";
     ls->menuDiskAutoStart       = "Käynnistä uudelleen asettamisen jälkeen";
@@ -236,8 +279,9 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Bittikarttatiedosto";
     
     ls->menuEthInterface        = "Verkkokortti"; 
+    ls->menuEthAcceptOthers     = "Hyväksy yhteydet muista laitteista";
 
-    ls->menuHelpHelp            = "Ohjeen aiheet";
+    ls->menuHelpHelp            = "Online-käyttöopas";
     ls->menuHelpAbout           = "Tietoja blueMSX+:stä";
 
     ls->menuFileCart            = "Moduliportti";
@@ -268,7 +312,85 @@ void langInitFinnish(LanguageStrings* ls)
     ls->menuToolsShortcuts      = "Pikanäppäinasetukset";
     ls->menuToolsCtrlEditor     = "Peliohjaimet / Näppäimistökartta"; 
     ls->menuToolsMixer          = "Mikseri";
+    ls->menuToolsMixerDetailed  = "Yksityiskohtainen mikseri";
+    ls->menuToolsAudioViewer    = "Äänikatselin";
+    ls->menuToolsVdpViewer      = "VDP-katselin";
+    ls->menuToolsControlDeck    = "Emuloinnin ohjaimet";
     ls->menuToolsLoadMemory     = "Lataa muisti";
+    ls->menuToolsAgentControl   = "Agenttiohjaus";
+    ls->menuToolsAgentActivity  = "Agentin toiminta...";
+    ls->menuAgentOff            = "Pois";
+    ls->menuAgentReadOnly       = "Vain luku";
+    ls->menuAgentFull           = "Täysi";
+    ls->activityTitle        = "blueMSX+ agentin toiminta";
+    ls->activityListening    = "Kuunnellaan osoitteessa 127.0.0.1:%d     oikeudet: %s";
+    ls->activityNotListening = "Ei kuunnella. Työkalut, Agenttiohjaus, Vain luku tai Täysi.";
+    ls->activityStillClosing = "Ei vielä kuunnella: ennen Agenttiohjauksen kytkemistä Pois tehty pyyntö on vielä päättymässä. Valitse Vain luku tai Täysi uudelleen hetken kuluttua.";
+    ls->activityNoTool       = "Yhtään työkalua ei ole yhdistetty.";
+    ls->activityRevokedTag   = "katkaistu";
+    ls->activityConnected    = "Yhdistetty: %s";
+    ls->activityColTime      = "Aika";
+    ls->activityColClient    = "Asiakas";
+    ls->activityColOperation = "Toiminto";
+    ls->activityColTarget    = "Kohde";
+    ls->activityColResult    = "Tulos";
+    ls->activityFailed       = "epäonnistui";
+    ls->activityFailedWhy    = "epäonnistui (%s)";
+    ls->activityWhyNoMachine = "emulaattori pysäytetty";
+    ls->activityWhyNotPaused = "ei keskeytetty";
+    ls->activityWhyBusy      = "emulaattori varattu";
+    ls->activityWhyBadAddress = "virheellinen osoite";
+    ls->activityWhyOutOfRange = "alueen ulkopuolella";
+    ls->activityNotKeptSame  = "ei säilynyt (yhä %s)";
+    ls->activityNotKeptRom   = "ei säilynyt: ROM (yhä %s)";
+    ls->activityNotKeptChange = "ei säilynyt (%s)";
+    ls->activityWhyReadOnly  = "oikeudet ovat Vain luku";
+    ls->activityWhyCutOff    = "yhteys katkaistu";
+    ls->activityWasNow       = "oli %s nyt %s";
+    ls->activityNow          = "nyt %s";
+    ls->activityWas          = "oli %s";
+    ls->activityRefused      = "hylätty (%s)";
+    ls->activityTimedOut     = "odotus aikakatkaistiin";
+    ls->activityInstructions = "%u käskyä";
+    ls->activityCandidates   = "%u ehdokasta";
+    ls->activityLeft         = "%u jäljellä";
+    ls->activityDropped      = "Vanhempia rivejä poistettu: %u";
+    ls->activityVerbRead       = "luku";
+    ls->activityVerbWrite      = "kirjoitus";
+    ls->activityVerbRun        = "jatka";
+    ls->activityVerbPause      = "keskeytä";
+    ls->activityVerbStep       = "askella";
+    ls->activityVerbReset      = "kylmäkäynnistys";
+    ls->activityVerbBreakSet   = "aseta keskeytyskohta";
+    ls->activityVerbBreakClear = "poista keskeytyskohta";
+    ls->activityVerbWatchSet   = "aseta vahti";
+    ls->activityVerbWatchClear = "poista vahti";
+    ls->activityVerbHuntStart  = "aloita haku";
+    ls->activityVerbHuntRefine = "rajaa hakua";
+    ls->activityVerbHuntList   = "listaa osumat";
+    ls->activityVerbHuntEnd    = "lopeta haku";
+    ls->activityVerbConnect    = "yhdistetty";
+    ls->activityVerbDisconnect = "yhteys katkaistu";
+    ls->activityVerbRevoked    = "katkaistu";
+    ls->activityVerbKeyTap     = "napauta näppäintä";
+    ls->activityVerbLoadSymbols = "lataa symbolit";
+    ls->activityVerbUndo       = "peru kirjoitus";
+    ls->activityVerbSnapshot   = "ota tilannekuva";
+    ls->activityVerbRegWrite   = "aseta rekisteri";
+    ls->activityVerbBankSwitch = "vaihda pankki";
+    ls->activityVerbScreenSave = "tallenna kuvaruutukaappaus";
+    ls->activityVerbType       = "kirjoita teksti";
+    ls->activityVerbResetSoft  = "lämminkäynnistys";
+    ls->activityVerbKeyPress   = "paina näppäintä";
+    ls->activityVerbKeyRelease = "vapauta näppäin";
+    ls->activityVerbSnapshotRestore = "palauta tilannekuva";
+    ls->activityVerbStepOver   = "askella yli";
+    ls->activityVerbStepOut    = "askella ulos";
+    ls->activityVerbRunUntilStop = "aja pysähdykseen";
+    ls->activityVerbBreakClearAll = "poista kaikki keskeytyskohdat";
+    ls->activityVerbScreenText = "lue näytön teksti";
+    ls->activityVerbSnapshotDelete = "poista tilannekuva";
+    ls->activityVerbMemorySave = "tallenna muisti";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Seurantalogi";         
@@ -334,6 +456,19 @@ void langInitFinnish(LanguageStrings* ls)
     ls->dlgTabFilename          = "Tiedostonimi";
     ls->dlgZipReset             = "Käynnistä uudelleen";
 
+    ls->dlgPhysDriveTitle       = "blueMSX+ - Fyysinen asema";
+    ls->dlgPhysDriveChoose      = "Valitse asetettava siirrettävä asema:";
+    ls->dlgPhysDriveNone        = "Siirrettävää asemaa ei löytynyt.";
+    ls->dlgPhysDriveWarning     = "Fyysisen aseman suora käyttö vaatii järjestelmänvalvojan oikeudet.\n\n"
+                                  "Windows ei voi käyttää asemaa sinä aikana, kun se on asetettuna blueMSX+:aan. MSX:n toiminnot sekä emulaattorin virhe tai kaatuminen kirjoituksen aikana voivat vioittaa tai tyhjentää aseman tiedostojärjestelmän ja tiedot. Varmuuskopioi tärkeät tiedot etukäteen.\n\n"
+                                  "Älä irrota asemaa tietokoneesta ennen kuin olet poistanut sen emulaattorista.";
+    ls->dlgPhysDriveNoWarning   = "Älä näytä tätä varoitusta uudelleen";
+    ls->dlgPhysDriveContinue    = "Jatka";
+    ls->dlgPhysDriveInUse       = "Asema on Windowsin tai toisen ohjelman käytössä. Sulje sitä käyttävät tiedostot ja ikkunat ja yritä uudelleen.";
+    ls->dlgPhysDriveFailed      = "Asemaa ei voitu avata.";
+    ls->infoRewindNoMedium      = "Taaksepäin suoritus ei ole käytettävissä, kun asetettuna on fyysinen asema tai kun MSX:n hakemistoon tekemiä muutoksia ei ole vielä kirjoitettu siihen.";
+    ls->infoRewindNoNetwork     = "Taaksepäin suoritus ei ole käytettävissä, kun verkkoa käytetään tai heti sen käytön jälkeen.";
+
     ls->dlgAboutTitle           = "Tietoja blueMSX+:stä";
 
     ls->dlgLangLangText         = "Valitse käytettävä kieli";
@@ -350,8 +485,7 @@ void langInitFinnish(LanguageStrings* ls)
                                   "=====\r\n\r\n"
                                   "Tämä ohjelmisto toimitetaan sellaisenaan ilman minkäänlaista takuuta. "
                                   "Kehittäjät eivät ota mitään vastuuta ohjelman kaytössä tai käytöstä "
-                                  "aiheutuneista mahdollisista ongelmista tai vahingoista.\r\n\r\n"
-                                  "Lisätietoja löydät osoitteesta www.bluemsx.com.";
+                                  "aiheutuneista mahdollisista ongelmista tai vahingoista.";
 
     ls->dlgSavePreview          = "Näytä esikatselu";
     ls->dlgSaveDate             = "Tallennettu:";
@@ -463,7 +597,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Mukautettu";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound        = " Moonsound";
+    ls->propSndMoonsound        = " MoonSound";
     ls->propSndMt32ToGm         = " Muunna MT-32 soittimet General MIDI soittimiksi";
 
     ls->propPortsLptGB          = "Rinnakkaisportti ";
@@ -500,6 +634,12 @@ void langInitFinnish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Teemat ";
     ls->propTheme               = "Teema:";
+    ls->propThemeNone           = "Ei teemaa (vain ikkuna)";
+    ls->propMenuBar             = "Valikkorivi:";
+    ls->propMenuBarAlways       = "Aina näkyvissä";
+    ls->propMenuBarHover        = "Näkyvissä, kun osoitin on yläreunassa";
+    ls->propMenuBarHidden       = "Piilotettu";
+    ls->sysMenuShowMenuBar      = "Näytä valikkorivi";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Käyttötapa:";  // New in 2.7
@@ -743,6 +883,7 @@ void langInitFinnish(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Vaihda MSX-AUDIO taustaohjainta";
     ls->shortcutSizeMinimized   = "Pienennä ikkuna";
     ls->shortcutToggleFullscren = "Vaihda kokoruututilaa";
+    ls->shortcutMenuBarToggle   = "Näytä/piilota valikkorivi";
     ls->shortcutVolumeIncrease  = "Nosta äänenvoimakkuutta";
     ls->shortcutVolumeDecrease  = "Laske äänenvoimakkuutta";
     ls->shortcutVolumeMute      = "Hiljennä äänet";
@@ -753,6 +894,10 @@ void langInitFinnish(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "Yhdistä/katkaise PC-hiiri MSX:ään";
     ls->shortcutEmuSpeedMax     = "Maksimi emulointinopeus";
     ls->shortcutEmuPlayReverse  = "Taaksepäin suoritus";                     // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "Yksi kuva eteenpäin";
+    ls->shortcutEmuAdvanceToChange = "Eteenpäin seuraavaan näytön päivitykseen";
+    ls->shortcutEmuBackFrame    = "Yksi kuva taaksepäin";
+    ls->shortcutEmuBackToChange = "Taaksepäin edelliseen näytön päivitykseen";
     ls->shortcutEmuSpeedToggle  = "Vaihda maksimi emulointinopeus";
     ls->shortcutEmuSpeedNormal  = "Normaali emulointinopeus";
     ls->shortcutEmuSpeedInc     = "Nopeuta emulointia";

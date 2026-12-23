@@ -46,6 +46,9 @@
  */
 
 #include "OpenMsxYMF262.h"
+extern "C" {
+#include "SoundOpl.h"
+}
 #include <cmath>
 #include <cstring>
 
@@ -558,11 +561,14 @@ void YMF262::advance()
 	for (i = 0; i < 18 * 2; i++) {
 		YMF262Channel &ch = channels[i / 2];
 		YMF262Slot &op = ch.slots[i & 1];
+		// The second channel of a 4-operator pair plays at the first one's frequency.
+		int n = (i / 2) % 9;
+		YMF262Channel &fc = (OPL3_mode && n >= 3 && n < 6 && channels[i / 2 - 3].extended) ? channels[i / 2 - 3] : ch;
 
-		// Phase Generator 
+		// Phase Generator
 		if (op.vib) {
 			byte block;
-			unsigned int block_fnum = ch.block_fnum;
+			unsigned int block_fnum = fc.block_fnum;
 			unsigned int fnum_lfo   = (block_fnum & 0x0380) >> 7;
 			signed int lfo_fn_table_index_offset = lfo_pm_table[LFO_PM + 16 * fnum_lfo];
 
@@ -732,6 +738,7 @@ void YMF262::chan_calc_rhythm(bool noise)
 	//  - output sample always is multiplied by 2
 
 	chanOut[PHASE_MOD1] = 0;
+	memset(rhythmOut, 0, sizeof(rhythmOut));
 
 	// SLOT 1 
 	int env = SLOT6_1.volume_calc(LFO_AM);
@@ -755,7 +762,8 @@ void YMF262::chan_calc_rhythm(bool noise)
 	// SLOT 2 
 	env = SLOT6_2.volume_calc(LFO_AM);
 	if (env < ENV_QUIET) {
-		chanout[6] += op_calc(SLOT6_2.Cnt, env, chanOut[PHASE_MOD1], SLOT6_2.wavetable) * 2;
+		rhythmOut[0] = op_calc(SLOT6_2.Cnt, env, chanOut[PHASE_MOD1], SLOT6_2.wavetable) * 2;
+		chanout[6] += rhythmOut[0];
 	}
 
 	// Phase generation is based on: 
@@ -812,7 +820,8 @@ void YMF262::chan_calc_rhythm(bool noise)
 				phase = 0xd0>>2;
 			}
 		}
-		chanout[7] += op_calc(phase<<FREQ_SH, env, 0, SLOT7_1.wavetable) * 2;
+		rhythmOut[1] = op_calc(phase<<FREQ_SH, env, 0, SLOT7_1.wavetable) * 2;
+		chanout[7] += rhythmOut[1];
 	}
 
 	// Snare Drum (verified on real YM3812) 
@@ -831,13 +840,15 @@ void YMF262::chan_calc_rhythm(bool noise)
 		if (noise) {
 			phase ^= 0x100;
 		}
-		chanout[7] += op_calc(phase<<FREQ_SH, env, 0, SLOT7_2.wavetable) * 2;
+		rhythmOut[2] = op_calc(phase<<FREQ_SH, env, 0, SLOT7_2.wavetable) * 2;
+		chanout[7] += rhythmOut[2];
 	}
 
 	// Tom Tom (verified on real YM3812) 
 	env = SLOT8_1.volume_calc(LFO_AM);
 	if (env < ENV_QUIET) {
-		chanout[8] += op_calc(SLOT8_1.Cnt, env, 0, SLOT8_1.wavetable) * 2;
+		rhythmOut[3] = op_calc(SLOT8_1.Cnt, env, 0, SLOT8_1.wavetable) * 2;
+		chanout[8] += rhythmOut[3];
 	}
 
 	// Top Cymbal (verified on real YM3812) 
@@ -861,7 +872,8 @@ void YMF262::chan_calc_rhythm(bool noise)
 		if (res2) {
 			phase = 0x300;
 		}
-		chanout[8] += op_calc(phase<<FREQ_SH, env, 0, SLOT8_2.wavetable) * 2;
+		rhythmOut[4] = op_calc(phase<<FREQ_SH, env, 0, SLOT8_2.wavetable) * 2;
+		chanout[8] += rhythmOut[4];
 	}
 }
 
@@ -1137,9 +1149,11 @@ void YMF262::set_ksl_tl(byte sl, byte v)
 	YMF262Channel &ch = channels[chan_no];
 	YMF262Slot &slot = ch.slots[sl & 1];
 
-	int ksl = v >> 6; // 0 / 1.5 / 3.0 / 6.0 dB/OCT 
+	// KSL [0..3] is {0.0, 3.0, 1.5, 6.0} dB/oct here; note the illogical
+	// order of the 2nd and 3rd elements. OPLL differs and is not swapped.
+	static const byte ksl_shift[4] = { 31, 1, 2, 0 };
 
-	slot.ksl = ksl ? 3 - ksl : 31;
+	slot.ksl = ksl_shift[v >> 6];
 	slot.TL  = (v & 0x3F) << (ENV_BITS - 1 - 7); // 7 bits TL (bit 6 = always 0) 
 
 	if (OPL3_mode) {
@@ -1813,13 +1827,17 @@ void YMF262::reset(const EmuTime &time)
 	writeRegForce(0x03, 0, time); // Timer2
 	writeRegForce(0x04, 0, time); // IRQ mask clear
 
-	//FIX IT  registers 101, 104 and 105
-	//FIX IT (dont change CH.D, CH.C, CH.B and CH.A in C0-C8 registers)
+	// After a reset the chip is in OPL2 mode with 2-operator channels. This
+	// comes before the writes to C0-C8 below, which in OPL2 mode enable the
+	// outputs of all channels.
+	writeRegForce(0x105, 0, time); // OPL2 mode
+	writeRegForce(0x104, 0, time); // no 4-operator channels
+
+	//FIX IT  register 101
     int c;
 	for (c = 0xFF; c >= 0x20; c--) {
 		writeRegForce(c, 0, time);
 	}
-	//FIX IT (dont change CH.D, CH.C, CH.B and CH.A in C0-C8 registers)
 	for (c = 0x1FF; c >= 0x120; c--) {
 		writeRegForce(c, 0, time);
 	}
@@ -1836,9 +1854,10 @@ void YMF262::reset(const EmuTime &time)
 }
 
 YMF262::YMF262(short volume, const EmuTime &time, void* ref)
-	: timer1(this, ref), timer2(this, ref)
+	: timer1(this, ref), timer2(this, ref), voices(NULL)
 {
     chanOut = chanout;
+    memset(rhythmOut, 0, sizeof(rhythmOut));
 
 	LFO_AM = LFO_PM = 0;
 	lfo_am_depth = lfo_pm_depth_range = lfo_am_cnt = lfo_pm_cnt = 0;
@@ -1848,7 +1867,7 @@ YMF262::YMF262(short volume, const EmuTime &time, void* ref)
 	status = status2 = statusMask = 0;
 	lastSampleRate = 0;
 	mixL = mixR = 96;	// OPL4 F8h reset value 0x1B = -9 dB
-	// power-on: all registers zero (reset() skips 0x101/0x104/0x105)
+	// power-on: all registers zero (reset() leaves 0x101 as it is)
 	for (int i = 0; i < 512; i++) {
 		reg[i] = 0;
 	}
@@ -1898,13 +1917,70 @@ bool YMF262::checkMuteHelper()
 	return true;
 }
 
+// Scale each voice's part of chanout by its gain when active, and add the
+// result to acc[voice]. Unity gain leaves chanout as it was.
+void YMF262::applyVoices(bool rhythmOn, bool active, int* acc)
+{
+	for (int i = 0; i < 18; i++) {
+		if (rhythmOn && i >= 6 && i <= 8) {
+			continue;
+		}
+		int n = i % 9;
+		int voice = (n >= 3 && n < 6 && channels[i - 3].extended) ? i - 3 : i;
+		if (active) {
+			chanout[i] = (int)(((Int64)chanout[i] * voices->gain[voice]) >> 12);
+		}
+		acc[voice] += chanout[i];
+	}
+	if (rhythmOn) {
+		int r[5];
+		for (int k = 0; k < 5; k++) {
+			r[k] = active ? (int)(((Int64)rhythmOut[k] * voices->gain[18 + k]) >> 12)
+			              : rhythmOut[k];
+			acc[18 + k] += r[k];
+		}
+		chanout[6] = r[0];
+		chanout[7] = r[1] + r[2];
+		chanout[8] = r[3] + r[4];
+	}
+}
+
 int* YMF262::updateBuffer(int length)
 {
 	if (isInternalMuted()) {
 		return NULL;
 	}
-	
+
 	bool rhythmEnabled = (rhythm & 0x20) != 0;
+	bool voicesActive = voices != NULL && voices->active;
+	bool voicesMetered = voices != NULL && voices->metering;
+	if (voices != NULL) {
+		/* Rhythm mode takes FM 7-9, and the second channel of a 4-op pair
+		** is heard through the first. */
+		static const int pairs[6] = { 0, 1, 2, 9, 10, 11 };
+		UInt32 idle = rhythmEnabled ? 0x1C0u : (0x1Fu << 18);
+		for (int k = 0; k < 6; k++) {
+			if (channels[pairs[k]].extended) idle |= 1u << (pairs[k] + 3);
+		}
+		voices->idle = idle;
+		/* Each voice's sides: the output bits it goes out through times the mix level of that side, the drums
+		** through FM 7-9 as the chip sends them. */
+		int sides[23][2];
+		for (int i = 0; i < 18; i++) {
+			bool left, right;
+			outputBits(i, left, right);
+			sides[i][0] = left ? mixL * 16 : 0;
+			sides[i][1] = right ? mixR * 16 : 0;
+		}
+		for (int k = 0; k < 5; k++) {
+			static const int from[5] = { 6, 7, 7, 8, 8 };
+			sides[18 + k][0] = sides[from[k]][0];
+			sides[18 + k][1] = sides[from[k]][1];
+		}
+		for (int k = 0; k < 23; k++) {
+			mixerVoiceSides(voices, k, sides[k][0], sides[k][1]);
+		}
+	}
 
 	int* buf = buffer;
 	while (length--) {
@@ -1912,6 +1988,7 @@ int* YMF262::updateBuffer(int length)
 		int b = 0;
 		int c = 0;
 		int d = 0;
+		int acc[23] = { 0 };
         int count = oplOversampling;
         while (count--) {
 		    advance_lfo();
@@ -1986,6 +2063,9 @@ int* YMF262::updateBuffer(int length)
 		    channels[16].chan_calc(LFO_AM);
 		    channels[17].chan_calc(LFO_AM);
 
+		    if (voicesActive || voicesMetered) {
+			    applyVoices(rhythmEnabled, voicesActive, acc);
+		    }
 		    for (int i = 0; i < 18; i++) {
 			    a += chanout[i] & pan[4 * i + 0];
 			    b += chanout[i] & pan[4 * i + 1];
@@ -2000,6 +2080,12 @@ int* YMF262::updateBuffer(int length)
 		// left the FM about 8.4 dB too low relative to the wave output.
 		*(buf++) = (((a * 21) / oplOversampling) * mixL) >> 8;
 		*(buf++) = (((b * 21) / oplOversampling) * mixR) >> 8;
+		if (voicesMetered) {
+			// Metered before the output bits and mix levels, which go to the mixer as the voice's sides.
+			for (int k = 0; k < 23; k++) {
+				mixerMeterVoice(voices, k, (acc[k] * 21) / oplOversampling);
+			}
+		}
 	}
 
 	checkMute();
@@ -2382,4 +2468,52 @@ void YMF262::saveState()
     }
 
     saveStateClose(state);
+}
+
+void YMF262::outputBits(int ch, bool& left, bool& right) const
+{
+	left  = pan[4 * ch] != 0;
+	right = pan[4 * ch + 1] != 0;
+	if (ch % 9 < 3 && channels[ch].extended) {
+		bool first = channels[ch].slots[SLOT1].CON || channels[ch + 3].slots[SLOT1].CON;	// all but 1-2-3-4
+		left  = (first && left) || pan[4 * (ch + 3)] != 0;
+		right = (first && right) || pan[4 * (ch + 3) + 1] != 0;
+	}
+}
+
+float YMF262::readState(SoundFmState& fm, const UInt8* drumOns) const
+{
+	static const UInt8 stages[5] = { SOUND_OFF, SOUND_RELEASE, SOUND_SUSTAIN, SOUND_DECAY, SOUND_ATTACK };
+
+	fm.channels = 18;
+	fm.panned   = 1;
+	for (int i = 0; i < 18; i++) {
+		SoundFmChannel& c = fm.ch[i];
+		bool left, right;
+		outputBits(i, left, right);
+		soundOplChannel(&c, reg + 256 * (i / 9), i % 9, 8);
+		c.pan = left && right ? 0 : left ? -100 : right ? 100 : SOUND_PAN_NONE;
+		for (int n = 0; n < 2; n++) {
+			const YMF262Slot& slot = channels[i].slots[n];
+			SoundFmOperator& op = c.op[n];
+			// 0.1875 dB a step
+			op.stage    = stages[slot.state];
+			op.envelope = (UInt16)(slot.volume * 6);
+			op.total    = (UInt16)(slot.TLL * 6);
+			op.wave     = slot.waveform_number;
+		}
+	}
+	for (int i = 0; i < 18; i++) {
+		if (i % 9 < 3 && channels[i].extended) {
+			SoundFmChannel& c = fm.ch[i];
+			SoundFmChannel& second = fm.ch[i + 3];
+			c.operators  = 4;
+			c.connection = c.connection * 2 + second.connection;
+			c.op[2] = second.op[0];
+			c.op[3] = second.op[1];
+			second.operators = 0;
+		}
+	}
+	soundOplDrums(&fm, reg, drumOns);
+	return 4084 * 21;	// as the voices are metered: before the F8h levels
 }

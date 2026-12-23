@@ -53,7 +53,8 @@ typedef enum {
 const char* romTypeListGroupName(int category);
 const char* romTypeListCartGroupName(int category);
 
-/* The mapper at index in display order, or ROM_UNKNOWN past the end. */
+/* The listed mapper at index in display order, or ROM_UNKNOWN past the end.
+** A hidden one is skipped here, but still has a category. */
 RomType         romTypeListMapperAt(int index);
 RomTypeCategory romTypeListMapperCategory(RomType romType);
 
@@ -66,6 +67,15 @@ int             romTypeListCartIsHiddenAt(int index);
 /* The name a cartridge is stored under, and the lookup back from that name. */
 const char* romTypeListCartName(RomType romType);
 RomType     romTypeListCartFromName(const char* cartName);
+
+/* Whether a cartridge of romType (withoutFile: inserted by name) would be a second
+** one of a chip that the other slot (otherWithoutFile: also by name) or machineName
+** already has. */
+typedef enum { CART_TWIN_NONE, CART_TWIN_OTHER_SLOT, CART_TWIN_BUILT_IN } CartTwin;
+CartTwin romTypeListCartTwin(RomType romType, int withoutFile, RomType otherCart, int otherWithoutFile,
+                             const char* machineName);
+/* The refusal for that answer, with %s for the cartridge's name. */
+const char* romTypeListCartTwinText(RomType romType, CartTwin twin);
 
 #ifdef __cplusplus
 }

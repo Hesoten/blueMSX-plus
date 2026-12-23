@@ -1,5 +1,7 @@
 /*
  * Copyright (C) 2019 Nuke.YKT
+ * Modified 2026 by Hesoten for blueMSX+ fork.
+ * See https://github.com/Hesoten/blueMSX-plus for change history.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -196,4 +198,8 @@ typedef struct {
 void OPLL_Reset(opll_t *chip, uint32_t chip_type);
 void OPLL_Clock(opll_t *chip, int32_t *buffer);
 void OPLL_Write(opll_t *chip, uint32_t port, uint8_t data);
+
+/* blueMSX addition: the settings an operator uses now. carrier: 0 for the modulator. ksltl: what total
+** level or volume and key scaling add to its envelope. Returns the index of its envelope. */
+uint32_t OPLL_GetOperator(const opll_t *chip, uint32_t ch, uint32_t carrier, const opll_patch_t **patch, uint32_t *ksltl);
 #endif

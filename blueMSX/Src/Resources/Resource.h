@@ -144,6 +144,12 @@
 
 #define IDD_LARGEMSG                    138
 
+#define IDD_GAMEREADER_NODLL            139
+
+#define IDD_PHYSDRIVE                   140
+
+#define IDD_PHYSDRIVE_WARNING           141
+
 #define IDC_JOY1                        1000
 #define IDC_JOY2                        1001
 #define IDC_CHARSET                     1002
@@ -360,6 +366,8 @@
 #define IDC_SETTINGSSCREENSHOTPNG       2410
 #define IDC_SETTINGSEJECTMEDIAONEXIT    2411
 #define IDC_SETTINGSOPENDEFAULTAPPS     2412
+#define IDC_APEARANCEMENUBARTEXT        2426
+#define IDC_APEARANCEMENUBAR            2427
 
 #define IDC_CDROMGROUPBOX               2500
 #define IDC_CDROMDISABLE                2501
@@ -373,6 +381,12 @@
 #define IDC_DSKLIST                     1200
 #define IDC_DSKRESET                    1201
 #define IDC_DSKLOADTXT                  1202
+
+#define IDC_PHYSDRIVE_TEXT              1205
+#define IDC_PHYSDRIVE_LIST              1206
+#define IDC_PHYSDRIVE_NOWARNING         1207
+#define IDC_PHYSDRIVE_ICON              1208
+#define IDC_PHYSDRIVE_OTHER             1209
 
 #define IDC_VIDEOPROGRESSTEXT           1210
 #define IDC_RECORDER_CAPLABEL           1211
@@ -501,6 +515,8 @@
 #define IDC_CAPTURE_VIDEO_PROMPT             2961
 #define IDC_CAPTURE_VIDEO_CODEC_TEXT         2977
 #define IDC_CAPTURE_VIDEO_CODEC              2978
+#define IDC_CAPTURE_VIDEO_SPEED_TEXT         2979
+#define IDC_CAPTURE_VIDEO_SPEED              2980
 
 #define IDC_CAPTURE_SCREENSHOT_GB            2962
 #define IDC_CAPTURE_SCREENSHOT_FORMAT_TEXT   2963
@@ -571,6 +587,11 @@
 
 #define IDC_LARGEMSG_TEXT                   3200
 #define IDC_LARGEMSG_ICON                   3201
+
+#define IDC_GRNODLL_TEXT                    3206
+#define IDC_GRNODLL_ICON                    3207
+#define IDC_GRNODLL_GETDLL                  3208
+#define IDC_GRNODLL_WEBDUMPER               3209
 
 #define IDC_STATIC                      -1
 

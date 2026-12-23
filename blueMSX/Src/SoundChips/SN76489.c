@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -27,7 +30,9 @@
 */
 #include "SN76489.h"
 #include "IoPort.h"
+#include "Board.h"
 #include "SaveState.h"
+#include "SoundState.h"
 #include "DebugDeviceManager.h"
 #include "Language.h"
 #include <stdlib.h>
@@ -85,18 +90,26 @@ struct SN76489 {
     int toneFrequency[4];
     int toneFlipFlop[4];
     float toneInterpol[4];
+    int noiseCount, noiseFlip, noiseShift;      /* of the noise as the last update began, for the tool windows */
 
     /* Filter params */
     Int32  ctrlVolume;
     Int32  oldSampleVolume;
     Int32  daVolume;
 
+    /* Lent by the mixer; NULL leaves the voices alone */
+    MixerVoices* voices;
+
     /* Audio buffer */
     Int32  buffer[AUDIO_MONO_BUFFER_SIZE];
 };
 
+static const char* const sn76489VoiceNames[4] = { "1", "2", "3", "Noise" };
 
+
+struct SoundChipState;
 static Int32* sn76489Sync(void* ref, UInt32 count);
+static UInt32 readState(void* ref, struct SoundChipState* dst);
 
 
 void sn76489LoadState(SN76489* sn76489)
@@ -224,6 +237,9 @@ SN76489* sn76489Create(Mixer* mixer)
     sn76489->mixer = mixer;
 
     sn76489->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_PSG, 0, sn76489Sync, NULL, sn76489);
+    /* A voice sample reaches the mixer roughly 4 times larger. */
+    sn76489->voices = mixerAttachVoices(mixer, sn76489->handle, 4, sn76489VoiceNames, 4.0f);
+    mixerSetStateCallback(mixer, sn76489->handle, readState);
     sn76489->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, "SN76489 PSG", &dbgCallbacks, sn76489);
 
 
@@ -254,6 +270,10 @@ void sn76489WriteData(SN76489* sn76489, UInt16 ioPort, UInt8 data)
             p->regs[p->latch] = data & 0x0f;
         }
     }
+    /* An attenuation that is not mute: 0Fh is off. */
+    if ((p->latch & 1) && (p->regs[p->latch] & 0x0f) != 0x0f) {
+        boardEndBoost();
+    }
     switch (p->latch) {
     case 0:
     case 2:
@@ -274,26 +294,76 @@ void sn76489WriteData(SN76489* sn76489, UInt16 ioPort, UInt8 data)
     }
 }
 
+static UInt32 readState(void* ref, SoundChipState* dst)
+{
+    const SN76489* p = (const SN76489*)ref;
+    SoundDcsgState* out = &dst->dcsg;
+    int period = p->noiseFreq > 0 ? p->noiseFreq : 1;
+    double part = (p->noiseFlip == 1 ? 1 : 2) - (double)p->noiseCount / period;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        if (i < 3) out->period[i] = (UInt16)p->regs[2 * i];
+        out->attenuation[i] = p->regs[2 * i + 1] & 15;
+    }
+    for (i = 0; i < 16; i++) {
+        out->amplitude[i] = (Int16)VoltTables[p->voltTableIdx][i];
+    }
+    /* The register moves on at every second turn of its counter. */
+    out->control     = (UInt8)p->regs[6];
+    out->noise.rule  = SOUND_NOISE_SN;
+    out->noise.taps  = p->regs[6] & 4 ? (UInt16)p->whiteNoiseFeedback : 1;
+    out->noise.width = (UInt8)p->shiftRegisterWidth;
+    out->noise.shift = p->noiseShift;
+    out->noise.bit   = p->noiseShift & 1;
+    out->noise.step  = p->noiseFreq > 0 ? (UInt32)(DELTA_CLOCK / 2 / period * 0x10000000) : 0;
+    out->noise.phase = (UInt32)((part < 0 ? 0 : part > 1.999 ? 1.999 : part) / 2 * 0x10000000);
+    dst->voiceFull   = out->amplitude[0];
+    return SOUND_PART_DCSG;
+}
+
 static Int32* sn76489Sync(void* ref, UInt32 count)
 {
     SN76489* p = (SN76489*)ref;
+    MixerVoices* voices = p->voices;
+    Int32 voicesActive = voices != NULL && voices->active;
+    Int32 voicesMetered = voices != NULL && voices->metering;
     int clocksPerSample;
     UInt32 j;
     int i;
 
+    p->noiseCount = p->toneFrequency[3];
+    p->noiseFlip  = p->toneFlipFlop[3];
+    p->noiseShift = p->shiftReg;
     for(j = 0; j < count; j++) {
         Int32 sampleVolume = 0;
+        Int32 voice[4];
 
         for (i = 0; i < 3; i++) {
             if (p->toneInterpol[i] > FLT_MIN) {
-                sampleVolume += (int)(VoltTables[p->voltTableIdx][p->regs[2 * i + 1]] * p->toneInterpol[i]);
+                voice[i] = (int)(VoltTables[p->voltTableIdx][p->regs[2 * i + 1]] * p->toneInterpol[i]);
             }
             else {
-                sampleVolume += VoltTables[p->voltTableIdx][p->regs[2 * i + 1]] * p->toneFlipFlop[i];
+                voice[i] = VoltTables[p->voltTableIdx][p->regs[2 * i + 1]] * p->toneFlipFlop[i];
             }
         }
 
-        sampleVolume += VoltTables[p->voltTableIdx][p->regs[7]] * ( p->shiftReg & 0x1 ) * 2;
+        voice[3] = VoltTables[p->voltTableIdx][p->regs[7]] * ( p->shiftReg & 0x1 ) * 2;
+
+        if (voicesActive) {
+            for (i = 0; i < 4; i++) {
+                voice[i] = (Int32)(((Int64)voice[i] * voices->gain[i]) >> 12);
+            }
+        }
+        if (voicesMetered) {
+            for (i = 0; i < 4; i++) {
+                mixerMeterVoice(voices, i, voice[i]);
+            }
+            voices->samples++;
+        }
+        for (i = 0; i < 4; i++) {
+            sampleVolume += voice[i];
+        }
 
         /* Perform DC offset filtering */
         p->ctrlVolume = sampleVolume - p->oldSampleVolume + 0x3fe7 * p->ctrlVolume / 0x4000;

@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -34,6 +37,8 @@ void archSoundCreate(Mixer* mixer, UInt32 sampleRate, UInt32 bufferSize, Int16 c
 void archSoundDestroy(void);
 void archSoundResume(void); 
 void archSoundSuspend(void);
+/* enable: the emulator runs ahead of real time (max speed or a load boost). */
+void archSoundSetFastForward(int enable);
 
 
 #endif

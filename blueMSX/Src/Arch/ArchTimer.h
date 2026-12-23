@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -33,6 +36,8 @@
 UInt32 archGetSystemUpTime(UInt32 frequency);
 void* archCreateTimer(int period, int (*timerCallback)(void*));
 void archTimerDestroy(void* timer);
+/* Non-zero when the timer now ticks at the new period. */
+int archTimerSetPeriod(void* timer, int period);
 UInt32 archGetHiresTimer();
 
 #define RDTSC_MAX_TIMERS 5

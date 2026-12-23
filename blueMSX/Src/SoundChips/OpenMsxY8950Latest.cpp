@@ -31,6 +31,7 @@
 #include "OpenMsxY8950LatestAdpcm.h"
 
 extern "C" {
+#include "SoundState.h"
 #include "../Utils/SaveState.h"
 }
 
@@ -101,14 +102,6 @@ static constexpr std::array<int8_t, LFO_AM_TAB_ELEMENTS> lfo_am_table = {
     10,10,10,10, 9,9,9,9, 8,8,8,8, 7,7,7,7, 6,6,6,6, 5,5,5,5,
     4,4,4,4, 3,3,3,3, 2,2,2,2, 1,1,1,1
 };
-
-static constexpr unsigned DB_POS(int x) {
-    int result = int(x / DB_STEP);
-    return unsigned(result);
-}
-static constexpr unsigned DB_NEG(int x) {
-    return 2 * DB_MUTE + DB_POS(x);
-}
 
 /* Tables that need runtime math (std::log/pow/sin/exp2/log10) cannot be
 ** constexpr until C++26 -- materialise them once at static-init time. */
@@ -365,9 +358,7 @@ Y8950::Y8950(const std::string& name_, const DeviceConfig& config,
     , timer2(EmuTimer::createOPL3_2(motherBoard.getScheduler(), *this))
     , irq(motherBoard, getName() + ".IRQ")
     , pm_phase(0), am_phase(0)
-    , noise_seed(0xffff)
-    , noiseA_phase(0), noiseB_phase(0)
-    , noiseA_dPhase(0), noiseB_dPhase(0)
+    , noise(1)
     , status(0), statusMask(0)
     , rythm_mode(false), am_mode(false), pm_mode(false)
     , enabled(true)
@@ -395,11 +386,7 @@ void Y8950::reset(EmuTime time)
     pm_mode = false;
     pm_phase = 0;
     am_phase = 0;
-    noise_seed = 0xffff;
-    noiseA_phase = 0;
-    noiseB_phase = 0;
-    noiseA_dPhase = 0;
-    noiseB_dPhase = 0;
+    noise = 1;
 
     updateStream(time);
     std::fill(reg.begin(), reg.end(), uint8_t(0));
@@ -541,6 +528,24 @@ unsigned Y8950::Slot::calc_envelope(int lfo_am)
     return egOut;
 }
 
+float Y8950::readState(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    /* In the order of EnvelopeState. */
+    static const UInt8 stages[5] = { SOUND_ATTACK, SOUND_DECAY, SOUND_SUSTAIN, SOUND_RELEASE, SOUND_OFF };
+
+    for (int i = 0; i < 18; i++) {
+        const Slot&      slot = ch[i / 2].slot[i % 2];
+        SoundFmOperator& op   = fm.ch[i / 2].op[i % 2];
+        int level = slot.eg_mode == EnvelopeState::FINISH ? EG_MUTE - 1 :
+                    slot.eg_mode == EnvelopeState::ATTACK ? int(adjustAR[slot.eg_phase.toInt()]) : slot.eg_phase.toInt();
+        op.stage    = stages[int(slot.eg_mode)];
+        op.envelope = (UInt16)(level * EG_STEP * 32);
+        op.total    = (UInt16)(slot.tll * EG_STEP * 32);
+    }
+    adpcm->readState(pcm);
+    return float(maxVolume);
+}
+
 int Y8950::Slot::calc_slot_car(int lfo_pm, int lfo_am, int fm)
 {
     unsigned egOut = calc_envelope(lfo_am);
@@ -569,26 +574,11 @@ int Y8950::Slot::calc_slot_tom(int lfo_pm, int lfo_am)
     return dB2LinTab[sinTable[pgout & PG_MASK] + egOut];
 }
 
-int Y8950::Slot::calc_slot_snare(int lfo_pm, int lfo_am, int whiteNoise)
+/* HH, SD and CYM: the phase is not the slot's own, see generateChannels(). */
+int Y8950::Slot::calc_slot_rhythm(int lfo_am, unsigned pgout)
 {
     unsigned egOut = calc_envelope(lfo_am);
-    unsigned pgout = calc_phase(lfo_pm);
-    unsigned tmp = (pgout & (1 << (PG_BITS - 1))) ? 0 : 2 * DB_MUTE;
-    return (dB2LinTab[tmp + egOut] + dB2LinTab[egOut + unsigned(whiteNoise)]) >> 1;
-}
-
-int Y8950::Slot::calc_slot_cym(int lfo_am, int a, int b)
-{
-    unsigned egOut = calc_envelope(lfo_am);
-    return (dB2LinTab[egOut + unsigned(a)] + dB2LinTab[egOut + unsigned(b)]) >> 1;
-}
-
-int Y8950::Slot::calc_slot_hat(int lfo_am, int a, int b, int whiteNoise)
-{
-    unsigned egOut = calc_envelope(lfo_am);
-    return (dB2LinTab[egOut + unsigned(whiteNoise)] +
-            dB2LinTab[egOut + unsigned(a)] +
-            dB2LinTab[egOut + unsigned(b)]) >> 2;
+    return dB2LinTab[sinTable[pgout & PG_MASK] + egOut];
 }
 
 float Y8950::getAmplificationFactorImpl() const
@@ -639,20 +629,14 @@ void Y8950::generateChannels(std::span<float*> bufs, unsigned num)
         pm_phase = (pm_phase + PM_DPHASE) & (PM_DP_WIDTH - 1);
         int lfo_pm = pmTable[pm_mode ? 1 : 0][pm_phase >> (PM_DP_BITS - PM_PG_BITS)];
 
-        if (noise_seed & 1) {
-            noise_seed ^= 0x24000;
+        /* The noise generator steps once per slot, as in Nuked-OPL3: 18
+        ** times a sample. HH reads it at slot 13 and SD at slot 16, which
+        ** is bit 13 and bit 16 of the state at the start of the sample. */
+        unsigned hhNoise = (noise >> 13) & 1;
+        unsigned sdNoise = (noise >> 16) & 1;
+        for (int i = 0; i < 2; ++i) { /* 9 steps at a time */
+            noise = (noise >> 9) | (((noise ^ (noise >> 14)) & 0x1ff) << 14);
         }
-        noise_seed >>= 1;
-        int whiteNoise = noise_seed & 1 ? int(DB_POS(6)) : int(DB_NEG(6));
-
-        noiseA_phase += noiseA_dPhase;
-        noiseA_phase &= (0x40 << 11) - 1;
-        if ((noiseA_phase >> 11) == 0x3f) noiseA_phase = 0;
-        int noiseA = noiseA_phase & (0x03 << 11) ? int(DB_POS(6)) : int(DB_NEG(6));
-
-        noiseB_phase += noiseB_dPhase;
-        noiseB_phase &= (0x10 << 11) - 1;
-        int noiseB = noiseB_phase & (0x0A << 11) ? int(DB_POS(6)) : int(DB_NEG(6));
 
         int upper = rythm_mode ? 6 : 9;
         for (int i = 0; i < upper; ++i) {
@@ -665,21 +649,42 @@ void Y8950::generateChannels(std::span<float*> bufs, unsigned num)
             }
         }
         if (rythm_mode) {
-            (void)ch[7].slot[MOD].calc_phase(lfo_pm);
-            (void)ch[8].slot[CAR].calc_phase(lfo_pm);
+            /* HH, SD and CYM don't play their own phase, but one built from
+            ** bits of the HH and CYM phase generators and the noise, as in
+            ** Nuked-OPL3, which matches a real Y8950 and YM3812 apart from
+            ** the CYM phase: these play CYM at 0x100 or 0x300, as in MAME,
+            ** where Nuked-OPL3 has 0x080 or 0x280. Nuked-OPL3 takes the CYM
+            ** bits for HH from the previous sample; here all bits come from
+            ** this sample. */
+            unsigned hh = ch[7].slot[MOD].calc_phase(lfo_pm);
+            unsigned cym = ch[8].slot[CAR].calc_phase(lfo_pm);
+            /* SD doesn't play its own phase, but its phase generator runs. */
+            (void)ch[7].slot[CAR].calc_phase(lfo_pm);
+            auto bit = [](unsigned v, unsigned n) { return (v >> n) & 1; };
+            unsigned rmXor = (bit(hh, 2) ^ bit(hh, 7)) |
+                             (bit(hh, 3) ^ bit(cym, 5)) |
+                             (bit(cym, 3) ^ bit(cym, 5));
+            unsigned hhPhase = (rmXor << 9) | ((rmXor ^ hhNoise) ? 0xd0 : 0x34);
+            unsigned sdPhase = (bit(hh, 8) << 9) | ((bit(hh, 8) ^ sdNoise) << 8);
+            unsigned cymPhase = (rmXor << 9) | 0x100;
 
+            /* BD: with connect = 1 only the carrier is heard, without FM, as
+            ** on a real Y8950 and a real YM3812. The modulator still runs. */
+            auto bd = [&] {
+                int mod = ch[6].slot[MOD].calc_slot_mod(lfo_pm, lfo_am);
+                return ch[6].slot[CAR].calc_slot_car(lfo_pm, lfo_am, ch[6].alg ? 0 : mod);
+            };
             bufs[ 9][sample] += (ch[6].slot[CAR].isActive())
-                ? float(2 * ch[6].slot[CAR].calc_slot_car(lfo_pm, lfo_am,
-                        ch[6].slot[MOD].calc_slot_mod(lfo_pm, lfo_am)))
+                ? float(2 * bd())
                 : 0.0f;
             bufs[10][sample] += (ch[7].slot[CAR].isActive())
-                ? float(2 * ch[7].slot[CAR].calc_slot_snare(lfo_pm, lfo_am, whiteNoise))
+                ? float(2 * ch[7].slot[CAR].calc_slot_rhythm(lfo_am, sdPhase))
                 : 0.0f;
             bufs[11][sample] += (ch[8].slot[CAR].isActive())
-                ? float(2 * ch[8].slot[CAR].calc_slot_cym(lfo_am, noiseA, noiseB))
+                ? float(2 * ch[8].slot[CAR].calc_slot_rhythm(lfo_am, cymPhase))
                 : 0.0f;
             bufs[12][sample] += (ch[7].slot[MOD].isActive())
-                ? float(2 * ch[7].slot[MOD].calc_slot_hat(lfo_am, noiseA, noiseB, whiteNoise))
+                ? float(2 * ch[7].slot[MOD].calc_slot_rhythm(lfo_am, hhPhase))
                 : 0.0f;
             bufs[13][sample] += (ch[8].slot[MOD].isActive())
                 ? float(2 * ch[8].slot[MOD].calc_slot_tom(lfo_pm, lfo_am))
@@ -691,7 +696,7 @@ void Y8950::generateChannels(std::span<float*> bufs, unsigned num)
 
 /* Wrapper-facing entry point: pull `num` chip-rate samples and mix to
 ** signed 32-bit mono. */
-void Y8950::generateMono(int32_t* out, unsigned num)
+void Y8950::generateMono(int32_t* out, unsigned num, struct MixerVoices* voices)
 {
     constexpr unsigned NCH = 9 + 5 + 1;
     /* Stack-friendly small allocations: mixer chunk is bounded by the
@@ -703,11 +708,32 @@ void Y8950::generateMono(int32_t* out, unsigned num)
     generateChannels(std::span<float*>(bufs.data(), NCH), num);
 
     float amp = getAmplificationFactorImpl() * float(maxVolume);
+    if (voices == NULL) {
+        for (unsigned s = 0; s < num; ++s) {
+            float sum = 0.0f;
+            for (unsigned i = 0; i < NCH; ++i) {
+                if (bufs[i]) sum += bufs[i][s];
+            }
+            out[s] = int32_t(sum * amp);
+        }
+        return;
+    }
+
+    /* Detailed mixer: the same sum with each channel's gain, metering each
+    ** channel in output units. Voice numbers follow emu8950's ch_out order
+    ** (9 BD, 10 HH, 11 SD, 12 TOM, 13 CYM, 14 ADPCM). */
+    static const int voiceOf[NCH] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 10, 12, 14 };
+    bool active = voices->active != 0;
+    bool metered = voices->metering != 0;
+    /* Rhythm mode takes FM 7-9; without it the rhythm voices are idle. */
+    voices->idle = rythm_mode ? 0x1C0u : 0x3E00u;
     for (unsigned s = 0; s < num; ++s) {
         float sum = 0.0f;
         for (unsigned i = 0; i < NCH; ++i) {
-            if (bufs[i]) sum += bufs[i][s];
+            float v = mixerVoiceSampleF(voices, voiceOf[i], bufs[i] ? bufs[i][s] : 0.0f, active, metered, amp);
+            if (bufs[i]) sum += v;
         }
+        if (metered) voices->samples++;
         out[s] = int32_t(sum * amp);
     }
 }
@@ -859,12 +885,6 @@ void Y8950::writeReg(uint8_t rg, uint8_t data, EmuTime time)
             freq = reg[rg - 0x10] | ((data & 0x1F) << 8);
         }
         ch[c].setFreq(freq);
-        unsigned fNum  = freq % 1024;
-        unsigned block = freq / 1024;
-        switch (c) {
-        case 7: noiseA_dPhase = fNum << block; break;
-        case 8: noiseB_dPhase = fNum << block; break;
-        }
         ch[c].slot[CAR].updateAll(freq);
         ch[c].slot[MOD].updateAll(freq);
         reg[rg] = data;
@@ -986,15 +1006,16 @@ void Y8950::changeStatusMask(uint8_t newMask)
 
 void Y8950::blueMsxSaveStateImpl(SaveState* s)
 {
+    /* The state carries the ADPCM's emu side, which is only brought up to
+    ** date when something asks. That can end a sample and so change the
+    ** status, hence before anything is written. */
+    if (adpcm) adpcm->sync((EmuTime)boardSystemTime());
+
     BMSAVE_INT(s, "hasChip", 1);
     BMSAVE_BUF(s, "reg", reg.data(), reg.size());
     BMSAVE_INT(s, "pm_phase",     pm_phase);
     BMSAVE_INT(s, "am_phase",     am_phase);
-    BMSAVE_INT(s, "noise_seed",   noise_seed);
-    BMSAVE_INT(s, "noiseA_phase", noiseA_phase);
-    BMSAVE_INT(s, "noiseB_phase", noiseB_phase);
-    BMSAVE_INT(s, "noiseA_dPhase", noiseA_dPhase);
-    BMSAVE_INT(s, "noiseB_dPhase", noiseB_dPhase);
+    BMSAVE_INT(s, "noise",        noise);
     BMSAVE_INT(s, "status",       status);
     BMSAVE_INT(s, "statusMask",   statusMask);
     BMSAVE_INT(s, "rythm_mode",   rythm_mode);
@@ -1033,11 +1054,10 @@ bool Y8950::blueMsxLoadStateImpl(SaveState* s)
     BMLOAD_BUF(s, "reg", reg.data(), reg.size());
     pm_phase     =        BMLOAD_INT(s, "pm_phase",      pm_phase);
     am_phase     =        BMLOAD_INT(s, "am_phase",      am_phase);
-    noise_seed   = (int)  BMLOAD_INT(s, "noise_seed",    noise_seed);
-    noiseA_phase =        BMLOAD_INT(s, "noiseA_phase",  noiseA_phase);
-    noiseB_phase =        BMLOAD_INT(s, "noiseB_phase",  noiseB_phase);
-    noiseA_dPhase =       BMLOAD_INT(s, "noiseA_dPhase", noiseA_dPhase);
-    noiseB_dPhase =       BMLOAD_INT(s, "noiseB_dPhase", noiseB_dPhase);
+    /* A state from before the 23-bit noise generator has no "noise"; the
+    ** generator then starts from its reset value. It must not be 0. */
+    noise        =        BMLOAD_INT(s, "noise",         1) & 0x7fffff;
+    if (noise == 0) noise = 1;
     status       = (uint8_t)BMLOAD_INT(s, "status",       status);
     statusMask   = (uint8_t)BMLOAD_INT(s, "statusMask",   statusMask);
     rythm_mode   = (bool) BMLOAD_INT(s, "rythm_mode",    rythm_mode);
@@ -1088,6 +1108,11 @@ void Y8950::blueMsxAdpcmCopyRamFrom(const uint8_t* src, size_t len)
 void Y8950::blueMsxAdpcmCopyRamTo(uint8_t* dst, size_t len) const
 {
     if (adpcm) adpcm->blueMsxCopyRamTo(dst, (unsigned)len);
+}
+
+UInt32 Y8950::blueMsxAdpcmRead(UInt32 address, UInt8* dst, UInt32 count) const
+{
+    return adpcm ? adpcm->blueMsxRead(address, dst, count) : 0;
 }
 
 size_t Y8950::blueMsxAdpcmRamSize() const

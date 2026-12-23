@@ -115,7 +115,7 @@ public:
         popupRemoveBreakpoints      = "중단점이 남아 있습니다. 닫기 전에 제거하시겠습니까?";
         
         aboutBuilt                  = "빌드:";
-        aboutVisit                  = "자세한 것은 http://www.bluemsx.com 을 방문하세요.";
+        aboutVisit                  = "자세한 것은 https://github.com/Hesoten/blueMSX-plus 을 방문하세요.";
     }
 };
 

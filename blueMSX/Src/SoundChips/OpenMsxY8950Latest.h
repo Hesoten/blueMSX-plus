@@ -43,12 +43,16 @@
 extern "C" {
 #include "Board.h"
 #include "AudioMixer.h"
+#include "Properties.h"
+#include "Y8950.h"
 }
 
 /* Forward-declare blueMSX's SaveState in the global namespace so the
 ** member-function signatures below resolve to ::SaveState rather than
 ** openmsx::SaveState (which would otherwise be an unrelated type). */
 struct SaveState;
+struct SoundFmState;
+struct SoundAdpcmState;
 
 namespace openmsx {
 
@@ -124,8 +128,8 @@ class IRQHelper {
 public:
     IRQHelper() = default;
     IRQHelper(MSXMotherBoard&, const std::string&) {}
-    void reset()  { boardClearInt(0x10); }
-    void set()    { boardSetInt  (0x10); }
+    void reset()  { y8950BackendIrq(PROP_Y8950_BACKEND_OPENMSX, 0); }
+    void set()    { y8950BackendIrq(PROP_Y8950_BACKEND_OPENMSX, 1); }
 };
 
 class EmuTimerCallback {
@@ -192,40 +196,58 @@ private:
     std::vector<uint8_t> data;
 };
 
+/* Board time is a 32 bit count of master clock cycles that wraps every 200 s,
+** so elapsed time is taken modulo 2^32 instead of by comparing two times.
+** The clock stays on a tick boundary: the part of a tick that has gone by at
+** one sync is still there at the next, however close together they come. */
 template<int FREQ, int DIV>
 class Clock {
 public:
-    explicit Clock(EmuTime now) : currentTime(now) {}
-    EmuTime  getTime() const { return currentTime; }
-    void     reset(EmuTime now) { currentTime = now; }
-    void     advance(EmuTime now) { if (now > currentTime) currentTime = now; }
+    explicit Clock(EmuTime now) : lastTick((UInt32)now) {}
+    EmuTime  getTime() const { return (EmuTime)lastTick; }
+    void     reset(EmuTime now) { lastTick = (UInt32)now; }
+    void     advance(EmuTime now) { lastTick += getTicksTill(now) * PERIOD; }
     unsigned getTicksTill(EmuTime now) const {
-        if (now <= currentTime) return 0;
-        UInt64 elapsed = (UInt64)(now - currentTime);
-        UInt64 ticksPerSec = (UInt64)FREQ / (UInt64)DIV;
-        UInt64 mclkPerSec  = (UInt64)boardFrequency();
-        return mclkPerSec ? (unsigned)(elapsed * ticksPerSec / mclkPerSec) : 0;
+        return (unsigned)(((UInt32)now - lastTick) / PERIOD);
     }
     Clock& operator+=(unsigned ticks) {
-        UInt64 mclkPerSec  = (UInt64)boardFrequency();
-        UInt64 ticksPerSec = (UInt64)FREQ / (UInt64)DIV;
-        if (ticksPerSec) currentTime += (EmuTime)((UInt64)ticks * mclkPerSec / ticksPerSec);
+        lastTick += (UInt32)ticks * PERIOD;
         return *this;
     }
 private:
-    EmuTime currentTime;
+    /* Master clock cycles per tick. */
+    static constexpr UInt32 PERIOD = (UInt32)((UInt64)boardFrequency() * DIV / FREQ);
+    static_assert((UInt64)boardFrequency() * DIV % FREQ == 0,
+                  "a tick must be a whole number of master clock cycles");
+    UInt32 lastTick;
 };
 
 class Scheduler {};
+
+/* A sync point is a board timer. */
 class Schedulable {
 public:
-    Schedulable() = default;
-    explicit Schedulable(Scheduler&) {}
-    virtual ~Schedulable() = default;
-    void removeSyncPoint() {}
-    void setSyncPoint(EmuTime) {}
+    Schedulable() : timer(boardTimerCreate(&Schedulable::onFire, this)) {}
+    explicit Schedulable(Scheduler&) : Schedulable() {}
+    Schedulable(const Schedulable&) = delete;
+    Schedulable& operator=(const Schedulable&) = delete;
+    virtual ~Schedulable() { boardTimerDestroy(timer); }
+    void removeSyncPoint() { boardTimerRemove(timer); }
+    void setSyncPoint(EmuTime time) { boardTimerAdd(timer, (UInt32)time); }
     EmuTime getCurrentTime() const { return (EmuTime)boardSystemTime(); }
     virtual void executeUntil(EmuTime) {}
+private:
+    static void onFire(void* ref, UInt32 /*time*/) {
+        Schedulable* self = (Schedulable*)ref;
+        /* A register write reaches the chip after the dispatcher has brought
+        ** the mixer up to date. A sync point changes the chip's state without
+        ** passing the dispatcher, so the mixer is brought up to date here. */
+        mixerSync(boardGetMixer());
+        /* The current time, not the one the timer was set for: a register
+        ** write in the instruction that crossed it may have synced past it. */
+        self->executeUntil(self->getCurrentTime());
+    }
+    BoardTimer* timer;
 };
 
 class MSXMotherBoard {
@@ -349,8 +371,13 @@ public:
     void resetStatus(uint8_t flags);
     uint8_t peekRawStatus() const;
 
-    /* Produce `num` chip-rate signed-32-bit mono samples into `out`. */
-    void generateMono(int32_t* out, unsigned num);
+    /* Produce `num` chip-rate signed-32-bit mono samples into `out`; with
+    ** voices, apply their gains and meter each channel as well. */
+    void generateMono(int32_t* out, unsigned num, struct MixerVoices* voices = NULL);
+
+    /* For the tool windows: envelopes and key scaling of the 18 operators, and where the ADPCM plays. Returns half
+    ** the swing of a channel at full volume. */
+    float readState(struct SoundFmState& fm, struct SoundAdpcmState& pcm) const;
 
     using ResampledSoundDevice::setVolume;
     using ResampledSoundDevice::getName;
@@ -361,6 +388,7 @@ public:
     void blueMsxAdpcmCopyRamFrom(const uint8_t* src, size_t len);
     void blueMsxAdpcmCopyRamTo(uint8_t* dst, size_t len) const;
     size_t blueMsxAdpcmRamSize() const;
+    UInt32 blueMsxAdpcmRead(UInt32 address, UInt8* dst, UInt32 count) const;
 
 private:
     float getAmplificationFactorImpl() const override;
@@ -428,9 +456,7 @@ private:
         int calc_slot_car(int lfo_pm, int lfo_am, int fm);
         int calc_slot_mod(int lfo_pm, int lfo_am);
         int calc_slot_tom(int lfo_pm, int lfo_am);
-        int calc_slot_snare(int lfo_pm, int lfo_am, int whiteNoise);
-        int calc_slot_cym(int lfo_am, int a, int b);
-        int calc_slot_hat(int lfo_am, int a, int b, int whiteNoise);
+        int calc_slot_rhythm(int lfo_am, unsigned pgout);
 
         void updateAll(unsigned freq);
         void updatePG(unsigned freq);
@@ -484,11 +510,7 @@ private:
     unsigned pm_phase;
     unsigned am_phase;
 
-    int      noise_seed;
-    unsigned noiseA_phase;
-    unsigned noiseB_phase;
-    unsigned noiseA_dPhase;
-    unsigned noiseB_dPhase;
+    unsigned noise; /* 23-bit noise generator of the rhythm sounds */
 
     uint8_t status;
     uint8_t statusMask;

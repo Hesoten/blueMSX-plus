@@ -36,6 +36,7 @@
 #include "Win32ToolLoader.h"
 #include "FileHistory.h"
 #include "LaunchFile.h"
+#include "RomTypeList.h"
 #include "Resource.h"
 #include "Language.h"
 #include "Board.h"
@@ -43,6 +44,7 @@
 #include "Actions.h"
 #include "Casette.h"
 #include "Disk.h"
+#include "Win32PhysicalDisk.h"
 #include "VideoManager.h"
 #include "Win32VideoIn.h"
 #include "Win32Eth.h"
@@ -51,7 +53,13 @@
 #include "ArchInput.h"
 #include "JoystickPort.h"
 #include "GameReader.h"
+#include "ArchDialog.h"
+#include "Emulator.h"
 #include "AppConfig.h"
+#include "ControlClient.h"
+#include "ControlSocket.h"
+#include "ControlInstance.h"
+#include "Win32ActivityPanel.h"
 
 /* showLoadMemoryDlg is the IDD_LOAD_MEMORY entry point, defined
    alongside the rest of the Win32 dialog handlers in Win32.c.
@@ -60,6 +68,10 @@
 extern int showLoadMemoryDlg(HWND hwnd);
 #include "IsFileExtension.h"
 #include "ziphelper.h"
+#include "ImGui/DetailedMixer/DetailedMixer.h"
+#include "ImGui/VdpViewer/VdpViewer.h"
+#include "ImGui/AudioViewer/AudioViewer.h"
+#include "ImGui/ControlDeck/ControlDeck.h"
 
 
 
@@ -69,6 +81,8 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_TOOLPLUGINS                  30400
 #define ID_VIDEOIN_CONNECTORS           30450
 #define ID_ETH_INTERFACE                30500
+/* Above ID_ETH_INTERFACE + 16, the adapter ids. */
+#define ID_ETH_ACCEPT_OTHERS            30540
 
 #define ID_FILE                         40011
 #define ID_FILE_LOAD                    40012
@@ -125,7 +139,17 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_TOOLS_SHORTCUTSEDITOR        40065
 #define ID_TOOLS_KEYBOARDEDITOR         40066
 #define ID_TOOLS_MIXER                  40061
+#define ID_TOOLS_MIXER_DETAILED         40062
+#define ID_TOOLS_CONTROL_DECK           40070
+#define ID_TOOLS_AUDIO_VIEWER           40071
+#define ID_TOOLS_VDP_VIEWER             40063
 #define ID_TOOLS_LOADMEMORY             40067
+/* Clear of 4006x (window sizes) and 41600-43099 (hard disk entries, multiplied
+** out by ID_HARDDISK_OFFSET); the next block above is 50000. */
+#define ID_TOOLS_AGENT_OFF              43200
+#define ID_TOOLS_AGENT_READONLY         43201
+#define ID_TOOLS_AGENT_FULL             43202
+#define ID_TOOLS_AGENT_ACTIVITY         43203
 
 #define ID_NOWIND_ENABLEDOS2            40100
 #define ID_NOWIND_ENABLEPHANTOMDRIVES   40101
@@ -182,6 +206,17 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_FILE_CART_ASCII16X           41119
 #define ID_FILE_CART_YAMANOOTO          41120
 #define ID_FILE_CART_FLASHROMSCC        41121
+#define ID_FILE_CART_ROOKIEDRIVE        41122
+#define ID_FILE_CART_GFX9000            41123
+#define ID_FILE_CART_VIDEO9000          41124
+#define ID_FILE_CART_V9968CART          41125
+#define ID_FILE_CART_MAKOTO             41126
+#define ID_FILE_CART_Y8960              41127
+#define ID_FILE_CART_MOONSOUND          41128
+#define ID_FILE_CART_MSXAUDIO           41129
+#define ID_FILE_CART_SMXWIFI            41130
+#define ID_FILE_CART_SFG01              41131
+#define ID_FILE_CART_SFG05              41132
 #define ID_FILE_CART_JOYREXPSG          41110
 #define ID_FILE_CART_EXTRAM16KB         41111
 #define ID_FILE_CART_EXTRAM32KB         41112
@@ -231,6 +266,7 @@ extern int showLoadMemoryDlg(HWND hwnd);
 #define ID_HARDDISK_HISTORY             41605
 #define ID_NOWINDHD_INSERT              41606
 #define ID_NOWINDDD_INSERT              41607
+#define ID_HARDDISK_INSERTPHYSICAL      41608
 
 
 
@@ -260,7 +296,7 @@ static int      menuItemCount  = 0;
 static int      menuX          = 0;
 static int      menuY          = 0;
 static int      menuDown       = -1;
-static int      menuPending    = 0;
+static int      menuPending    = -1; /* button whose menu opens once the open one closes */
 static MenuInfo menuInfo[10];
 
 static HMENU hMenuReset = NULL;
@@ -302,6 +338,11 @@ static const char* getCleanFileName(const char* fileName)
     if (strcmp(fileName, CARTNAME_SCC) == 0)            return langMenuCartSCC();
     if (strcmp(fileName, CARTNAME_SCCPLUS) == 0)        return langMenuCartSCCPlus();
     if (strcmp(fileName, CARTNAME_JOYREXPSG) == 0)      return langMenuCartJoyrexPsg();
+    if (strcmp(fileName, CARTNAME_MAKOTO) == 0)         return "Makoto";
+    if (strcmp(fileName, CARTNAME_MOONSOUND) == 0)      return romTypeToString(ROM_MOONSOUND);
+    if (strcmp(fileName, CARTNAME_MSXAUDIO) == 0)       return romTypeToString(ROM_MSXAUDIO);
+    if (strcmp(fileName, CARTNAME_SFG01) == 0)          return romTypeToString(ROM_YAMAHASFG01);
+    if (strcmp(fileName, CARTNAME_SFG05) == 0)          return romTypeToString(ROM_YAMAHASFG05);
     if (strcmp(fileName, CARTNAME_FMPAC) == 0)          return langMenuCartFMPac();
     if (strcmp(fileName, CARTNAME_PAC) == 0)            return langMenuCartPac();
     if (strcmp(fileName, CARTNAME_SONYHBI55) == 0)      return langMenuCartHBI55();
@@ -331,10 +372,16 @@ static const char* getCleanFileName(const char* fileName)
     if (strcmp(fileName, CARTNAME_NOWINDDOS2) == 0)     return "Nowind USB MSXDOS2";
     if (strcmp(fileName, CARTNAME_ESERAM128) == 0)      return langRomTypeEseRam128();
     if (strcmp(fileName, CARTNAME_MEGAFLSHSCC) == 0)    return langRomTypeMegaFlashRomScc();
-    if (strcmp(fileName, CARTNAME_MEGAFLSHSCCPLUS) == 0)return "Mega Flash Rom SCC+";
+    if (strcmp(fileName, CARTNAME_MEGAFLSHSCCPLUS) == 0)return "MegaFlashROM SCC+";
     if (strcmp(fileName, CARTNAME_ASCII16X) == 0)       return "ASCII16-X";
     if (strcmp(fileName, CARTNAME_YAMANOOTO) == 0)      return "Yamanooto";
     if (strcmp(fileName, CARTNAME_FLASHROMSCC) == 0)    return "Flash-ROM SCC";
+    if (strcmp(fileName, CARTNAME_ROOKIEDRIVE) == 0)    return "Rookie Drive NX";
+    if (strcmp(fileName, CARTNAME_SMXWIFI) == 0)        return romTypeToString(ROM_SMXWIFI);
+    if (strcmp(fileName, CARTNAME_GFX9000) == 0)        return "GFX9000";
+    if (strcmp(fileName, CARTNAME_VIDEO9000) == 0)      return "Video9000";
+    if (strcmp(fileName, CARTNAME_V9968CART) == 0)      return langRomTypeV9968Cart();
+    if (strcmp(fileName, CARTNAME_Y8960) == 0)          return langRomTypeY8960Cart();
     if (strcmp(fileName, CARTNAME_ESERAM256) == 0)      return langRomTypeEseRam256();
     if (strcmp(fileName, CARTNAME_ESERAM512) == 0)      return langRomTypeEseRam512();
     if (strcmp(fileName, CARTNAME_ESERAM1MB) == 0)      return langRomTypeEseRam1mb();
@@ -346,6 +393,8 @@ static const char* getCleanFileName(const char* fileName)
     if (strcmp(fileName, CARTNAME_ESESCC256) == 0)      return langRomTypeEseSCC256();
     if (strcmp(fileName, CARTNAME_ESESCC512) == 0)      return langRomTypeEseSCC512();
     if (strcmp(fileName, CARTNAME_GOUDASCSI) == 0)      return langRomTypeGoudaSCSI();
+
+    if (diskIsHostMediumName(fileName))                 return fileName + strlen(DISK_HOSTMEDIUM_PREFIX);
 
     return stripPath(fileName);
 }
@@ -482,6 +531,11 @@ static HMENU menuCreateEthInterface(Properties* pProperties, int isStopped)
         sprintf(langBuffer, "%s        ", ethIfGetName(i));
         AppendMenuU(hMenu, MF_STRING | (isStopped ? 0 : MF_GRAYED) | (ethIfIsActive(i) ? MFS_CHECKED : 0), ID_ETH_INTERFACE + i, langBuffer);
     }
+    if (count > 0) {
+        AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
+    }
+    AppendMenuU(hMenu, MF_STRING | (pProperties->ports.Eth.acceptOtherDevices ? MFS_CHECKED : 0),
+                ID_ETH_ACCEPT_OTHERS, langMenuEthAcceptOthers());
     
     return hMenu;
 }
@@ -549,6 +603,8 @@ static HMENU menuCreateCartSpecial(int cartNo, Properties* pProperties, Shortcut
 
     HMENU hMenuIde = CreatePopupMenu();
     HMENU hMenuScsi = CreatePopupMenu();
+    HMENU hMenuSound = CreatePopupMenu();
+    HMENU hMenuVdp = CreatePopupMenu();
 
     setMenuColor(hMenu);
     setMenuColor(hMenuExtRam);
@@ -562,6 +618,8 @@ static HMENU menuCreateCartSpecial(int cartNo, Properties* pProperties, Shortcut
     setMenuColor(hMenuEseSCC);
     setMenuColor(hMenuIde);
     setMenuColor(hMenuScsi);
+    setMenuColor(hMenuSound);
+    setMenuColor(hMenuVdp);
 
     AppendMenuU(hMenuExtRam, MF_STRING, idOffset + ID_FILE_CART_EXTRAM16KB, "16 kB");
     AppendMenuU(hMenuExtRam, MF_STRING, idOffset + ID_FILE_CART_EXTRAM32KB, "32 kB");
@@ -592,8 +650,8 @@ static HMENU menuCreateCartSpecial(int cartNo, Properties* pProperties, Shortcut
     AppendMenuU(hMenuNowind, MF_STRING, idOffset + ID_FILE_CART_NOWINDDOS2, "MSXDOS2");
     
     AppendMenuU(hMenuFlashRom, MF_STRING, idOffset + ID_FILE_CART_MEGAFLASHROMSCC, langRomTypeMegaFlashRomScc());
-    AppendMenuU(hMenuFlashRom, MF_STRING, idOffset + ID_FILE_CART_MEGAFLSHSCCPLUS, "Mega Flash Rom SCC+");
-    AppendMenuU(hMenuFlashRom, MF_STRING, idOffset + ID_FILE_CART_MEGAFLSHSCCPLUS_SD, "Mega Flash Rom SCC+ SD");
+    AppendMenuU(hMenuFlashRom, MF_STRING, idOffset + ID_FILE_CART_MEGAFLSHSCCPLUS, "MegaFlashROM SCC+");
+    AppendMenuU(hMenuFlashRom, MF_STRING, idOffset + ID_FILE_CART_MEGAFLSHSCCPLUS_SD, "MegaFlashROM SCC+ SD");
 
     AppendMenuU(hMenuFlashCart, MF_STRING, idOffset + ID_FILE_CART_ASCII16X, "ASCII16-X");
     AppendMenuU(hMenuFlashCart, MF_STRING, idOffset + ID_FILE_CART_YAMANOOTO, "Yamanooto");
@@ -620,27 +678,42 @@ static HMENU menuCreateCartSpecial(int cartNo, Properties* pProperties, Shortcut
         AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_GAMEREADER, langMenuCartGameReader());
         AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     }
-    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_JOYREXPSG, langMenuCartJoyrexPsg());
-    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_SCC, langMenuCartSCC());
-    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_SCCPLUS, langMenuCartSCCPlus());
-    AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuEseSCC, langMenuCartEseSCC());
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_JOYREXPSG, langMenuCartJoyrexPsg());
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_SCC, langMenuCartSCC());
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_SCCPLUS, langMenuCartSCCPlus());
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_FMPAC, langMenuCartFMPac());
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_MSXAUDIO, romTypeToString(ROM_MSXAUDIO));
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_MOONSOUND, romTypeToString(ROM_MOONSOUND));
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_SFG01, romTypeToString(ROM_YAMAHASFG01));
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_SFG05, romTypeToString(ROM_YAMAHASFG05));
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_MAKOTO, "Makoto");
+    AppendMenuU(hMenuSound, MF_STRING, idOffset + ID_FILE_CART_Y8960, langRomTypeY8960Cart());
+
+    AppendMenuU(hMenuVdp, MF_STRING, idOffset + ID_FILE_CART_GFX9000, "GFX9000");
+    AppendMenuU(hMenuVdp, MF_STRING, idOffset + ID_FILE_CART_VIDEO9000, "Video9000");
+    AppendMenuU(hMenuVdp, MF_STRING, idOffset + ID_FILE_CART_V9968CART, langRomTypeV9968Cart());
+
+    AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuSound, langMenuCartSound());
+    AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuVdp, langMenuCartVdp());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuIde, langMenuCartIde());
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuScsi, langMenuCartScsi());
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuNowind, "Nowind USB Disk Controller");
+    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_ROOKIEDRIVE, "Rookie Drive NX");
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
-    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_FMPAC, langMenuCartFMPac());
     AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_PAC, langMenuCartPac());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_SONYHBI55, langMenuCartHBI55());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_NMS1210, "Philips NMS1210 Serial Interface");
+    AppendMenuU(hMenu, MF_STRING, idOffset + ID_FILE_CART_SMXWIFI, romTypeToString(ROM_SMXWIFI));
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuExtRam, langMenuCartExternalRam());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuMegaRam, langMenuCartMegaRam());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuEseRam, langMenuCartEseRam());
+    AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuEseSCC, langMenuCartEseSCC());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hMenuFlashRom, langMenuCartMegaFlashRom());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
@@ -889,7 +962,7 @@ static HMENU menuCreateDisk(int diskNo, Properties* pProperties, Shortcuts* shor
 
 #ifndef NO_FILE_HISTORY
     if (appConfigGetInt("filehistory", 1) != 0) {
-        verifyFileHistory(*pProperties->filehistory.diskdrive[diskNo], NULL);
+        verifyFileHistory(*pProperties->filehistory.diskdrive[diskNo], pProperties->filehistory.diskdriveFormat[diskNo]);
     }
 #endif
     setMenuColor(hMenu);
@@ -974,22 +1047,30 @@ static HMENU menuCreateNowindSettings(Properties* pProperties)
     return hMenu;
 }
 
-static HMENU menuCreateIdeHd(int diskNo, Properties* pProperties, Shortcuts* shortcuts, int showCdrom)
+static HMENU menuCreateIdeHd(int diskNo, Properties* pProperties, Shortcuts* shortcuts, int showCdrom, int showPhysical)
 {
     int idOffset = diskNo * ID_HARDDISK_OFFSET;
     HMENU hMenu = CreatePopupMenu();
     char langBuffer[560];
+    UINT image = actionHarddiskCanChange(diskNo, 0) ? 0 : MF_GRAYED;
+    UINT dir = actionHarddiskCanChange(diskNo, 1) ? 0 : MF_GRAYED;
 
     setMenuColor(hMenu);
 
-    AppendMenuU(hMenu, MF_STRING, idOffset + ID_HARDDISK_INSERT, langMenuInsert());
+    /* While the MSX runs, most interfaces could not tell it that the medium changed. */
+    AppendMenuU(hMenu, MF_STRING | image, idOffset + ID_HARDDISK_INSERT, langMenuInsert());
+    AppendMenuU(hMenu, MF_STRING | dir, idOffset + ID_HARDDISK_INSERTDIR, langMenuDiskDirInsert());
     if (showCdrom) {
-        AppendMenuU(hMenu, MF_STRING, idOffset + ID_HARDDISK_INSERTCDROM, langMenuDiskDirInsertCdrom());
+        AppendMenuU(hMenu, MF_STRING | image, idOffset + ID_HARDDISK_INSERTCDROM, langMenuDiskDirInsertCdrom());
     }
-    AppendMenuU(hMenu, MF_STRING, idOffset + ID_HARDDISK_INSERTNEW, langMenuDiskInsertNew());
+    if (showPhysical) {
+        AppendMenuU(hMenu, MF_STRING | image, idOffset + ID_HARDDISK_INSERTPHYSICAL, langMenuDiskInsertPhysical());
+    }
+    AppendMenuU(hMenu, MF_STRING | image, idOffset + ID_HARDDISK_INSERTNEW, langMenuDiskInsertNew());
     AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
     sprintf(langBuffer, "%s%hs%hs", langMenuEject(), (*pProperties->media.disks[diskNo].fileName ? ": " : ""), getCleanFileName(pProperties->media.disks[diskNo].fileName));
-    AppendMenuU(hMenu, MF_STRING | (*pProperties->media.disks[diskNo].fileName ? 0 : MF_GRAYED), idOffset + ID_HARDDISK_REMOVE, langBuffer);
+    AppendMenuU(hMenu, MF_STRING | (*pProperties->media.disks[diskNo].fileName && actionHarddiskCanChange(diskNo, diskIsDir(diskNo)) ? 0 : MF_GRAYED),
+                idOffset + ID_HARDDISK_REMOVE, langBuffer);
 
     return hMenu;
 }
@@ -1010,37 +1091,37 @@ static HMENU menuCreateHarddisk(Properties* pProperties, Shortcuts* shortcuts)
         case HD_SUNRISEIDE:
             hasHd = 1;
             sprintf(langBuffer, "IDE%d  - Sunrise Primary", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 0), langBuffer);
             sprintf(langBuffer, "IDE%d  - Sunrise Secondary", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 1), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 1), pProperties, shortcuts, 0, 0), langBuffer);
             break;
         case HD_BEERIDE:
             hasHd = 1;
             sprintf(langBuffer, "IDE%d Beer", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 0), langBuffer);
             break;
         case HD_NOWIND:
             hasHd = 1;
             sprintf(langBuffer, "Disk 1");
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 0), langBuffer);
             sprintf(langBuffer, "Disk 2");
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 1), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 1), pProperties, shortcuts, 0, 0), langBuffer);
             sprintf(langBuffer, "Disk 3");
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 2), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 2), pProperties, shortcuts, 0, 0), langBuffer);
             sprintf(langBuffer, "Disk 4");
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 3), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 3), pProperties, shortcuts, 0, 0), langBuffer);
             AppendMenuU(hMenu, MF_SEPARATOR, 0, NULL);
             AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateNowindSettings(pProperties), langPropSettings());
             break;
         case HD_RSIDE:
             hasHd = 1;
             sprintf(langBuffer, "IDE%d RS IDE", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 0), langBuffer);
             break;
         case HD_GIDE:
             hasHd = 1;
             sprintf(langBuffer, "IDE%d GIDE", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 0), langBuffer);
             break;
         case HD_MEGASCSI:
         case HD_WAVESCSI:
@@ -1048,10 +1129,10 @@ static HMENU menuCreateHarddisk(Properties* pProperties, Shortcuts* shortcuts)
             for (j = 0; j < 8; j++) {
                 sprintf(langBuffer, "SCSI%d %s-SCSI #%d", i, (boardGetHdType(i) == HD_MEGASCSI) ? "MEGA" : "WAVE", j);
 #if 1  // CD_UPDATE: Don't grey out id #6
-                AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, j), pProperties, shortcuts, 1), langBuffer);
+                AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, j), pProperties, shortcuts, 1, 0), langBuffer);
 #else
                 if (j != 6) {
-                    AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, j), pProperties, shortcuts, 1), langBuffer);
+                    AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, j), pProperties, shortcuts, 1, 0), langBuffer);
                 } else {
                     AppendMenuU(hMenu, MF_STRING | MF_GRAYED, 0, langBuffer);
                 }
@@ -1063,15 +1144,20 @@ static HMENU menuCreateHarddisk(Properties* pProperties, Shortcuts* shortcuts)
             // CD_UPDATE: Add id #3 (should it be 8 as the mega scsi??
             for (j = 0; j < 8; j++) {
                 sprintf(langBuffer, "SCSI%d Gouda SCSI #%d", i, j);
-                AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, j), pProperties, shortcuts, 1), langBuffer);
+                AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, j), pProperties, shortcuts, 1, 0), langBuffer);
             }
             break;
         case HD_MFRSD:
             hasHd = 1;
             sprintf(langBuffer, "SD%d - MFR SCC+ SD slot 1", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 1), langBuffer);
             sprintf(langBuffer, "SD%d - MFR SCC+ SD slot 2", i);
-            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 1), pProperties, shortcuts, 0), langBuffer);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 1), pProperties, shortcuts, 0, 1), langBuffer);
+            break;
+        case HD_ROOKIEDRIVE:
+            hasHd = 1;
+            sprintf(langBuffer, "USB%d - Rookie Drive NX", i);
+            AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)menuCreateIdeHd(diskGetHdDriveId(i, 0), pProperties, shortcuts, 0, 1), langBuffer);
             break;
         }
     }
@@ -1304,6 +1390,31 @@ static HMENU menuCreateHelp(Properties* pProperties, Shortcuts* shortcuts)
     return hMenu;
 }
 
+/* Takes effect at once: turning it off disconnects any client. */
+static void setAgentControl(Properties* pProperties, int level)
+{
+    /* The same level again starts a socket a still closing one held off. */
+    if (level == ctrlGateLevel() && (level == CTRL_GATE_OFF || ctrlSocketIsListening())) {
+        return;
+    }
+    pProperties->emulation.agentControl = level;
+    ctrlGateSetLevel(level);
+    /* Before the socket starts, so no client finds a minimized window not drawing. */
+    updateMinimizedDrawing();
+
+    if (level == CTRL_GATE_OFF) {
+        ctrlClientBlockAll(1);
+        ctrlSocketStop(0);
+    }
+    else {
+        ctrlClientBlockAll(0);
+        ctrlSocketStart();
+        /* Rewrites the instance file with the new level. */
+        ctrlInstanceSetMachine(NULL);
+    }
+    activityPanelStatusChanged();
+}
+
 static HMENU menuCreateTools(Properties* pProperties, Shortcuts* shortcuts)
 {
     HMENU hMenu = CreatePopupMenu();
@@ -1322,9 +1433,38 @@ static HMENU menuCreateTools(Properties* pProperties, Shortcuts* shortcuts)
     }
     if (appConfigGetInt("menu.tools.mixer", 1) != 0) {
         AppendMenuU(hMenu, MF_STRING, ID_TOOLS_MIXER, langMenuToolsMixer());
+        AppendMenuU(hMenu, MF_STRING, ID_TOOLS_MIXER_DETAILED, langMenuToolsMixerDetailed());
+    }
+    if (appConfigGetInt("menu.tools.audioviewer", 1) != 0) {
+        AppendMenuU(hMenu, MF_STRING, ID_TOOLS_AUDIO_VIEWER, langMenuToolsAudioViewer());
+    }
+    if (appConfigGetInt("menu.tools.vdpviewer", 1) != 0) {
+        AppendMenuU(hMenu, MF_STRING, ID_TOOLS_VDP_VIEWER, langMenuToolsVdpViewer());
+    }
+    if (appConfigGetInt("menu.tools.controldeck", 1) != 0) {
+        AppendMenuU(hMenu, MF_STRING | (controlDeckIsOpen() ? MF_CHECKED : 0),
+                    ID_TOOLS_CONTROL_DECK, langMenuToolsControlDeck());
     }
     if (appConfigGetInt("menu.tools.loadmemory", 1) != 0) {
         AppendMenuU(hMenu, MF_STRING, ID_TOOLS_LOADMEMORY, langMenuToolsLoadMemory());
+    }
+
+    {
+        HMENU hAgent = CreatePopupMenu();
+        int   level = ctrlGateLevel();
+
+        setMenuColor(hAgent);
+        AppendMenuU(hAgent, MF_STRING | (level == CTRL_GATE_OFF ? MF_CHECKED : 0),
+                    ID_TOOLS_AGENT_OFF, langMenuAgentOff());
+        AppendMenuU(hAgent, MF_STRING | (level == CTRL_GATE_READONLY ? MF_CHECKED : 0),
+                    ID_TOOLS_AGENT_READONLY, langMenuAgentReadOnly());
+        AppendMenuU(hAgent, MF_STRING | (level == CTRL_GATE_FULL ? MF_CHECKED : 0),
+                    ID_TOOLS_AGENT_FULL, langMenuAgentFull());
+        AppendMenuU(hAgent, MF_SEPARATOR, 0, NULL);
+        AppendMenuU(hAgent, MF_STRING, ID_TOOLS_AGENT_ACTIVITY,
+                    langMenuToolsAgentActivity());
+
+        AppendMenuU(hMenu, MF_POPUP, (UINT_PTR)hAgent, langMenuToolsAgentControl());
     }
 
     count = toolGetCount();
@@ -1512,18 +1652,24 @@ static void menuDrawItem(HDC hdc, MenuInfo* mi, int focused)
     SelectObject(hdc, hBrush);
 }
 
+static void menuOpen(HWND hwnd, int i)
+{
+    MenuInfo* mi = menuInfo + i;
+
+    menuDown = i;
+    InvalidateRect(hwnd, NULL, TRUE);
+    mi->action(mi->x + menuX, mi->y + mi->h + menuY);
+}
+
 static void menuButtonDown(HWND hwnd, unsigned int x, unsigned int y)
 {
-    MenuInfo* mi = menuInfo;
     int i;
 
     for (i = 0; i < menuItemCount; i++) {
         MenuInfo* mi = menuInfo + i;
         int hit = ((x - mi->x) < mi->w) && ((y - mi->y) < mi->h);
         if (hit) {
-            menuDown = i;
-            InvalidateRect(hwnd, NULL, TRUE);
-            mi->action(mi->x + menuX, mi->y + mi->h + menuY);
+            menuOpen(hwnd, i);
             return;
         }
     }
@@ -1544,7 +1690,7 @@ static void menuMouseMove(HWND hwnd, unsigned int x, unsigned int y, int forceUp
         }
         if (focused && menuDown != -1 && menuDown != i) {
             menuDown = -1;
-            menuPending = 1;
+            menuPending = i;
             EndMenu();
         }
         mi->focused = focused;
@@ -1582,9 +1728,13 @@ static LRESULT CALLBACK menuProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lPa
                 menuMouseMove(hwnd, pt.x, pt.y, 0);
             }
             else {
+                /* WM_EXITMENULOOP skipped its cleanup for this menu, so it opens even
+                ** if the cursor has left the strip; else the emulator stays suspended. */
+                int i = menuPending;
+
                 KillTimer(hwnd, 2);
-                menuPending = 0;
-                menuButtonDown(menuHwnd, pt.x, pt.y);
+                menuPending = -1;
+                menuOpen(menuHwnd, i);
             }
         }
         return 0;
@@ -1660,12 +1810,18 @@ void addMenuItem(char* text, void (*action)(int, int), int append)
     menuItemCount++;
 }
 
+/* A popup opened from a button of the strip is open; other popups use the same menu loop. */
+int menuStripPopupIsOpen(void) {
+    return menuDown != -1;
+}
+
 int menuExitMenuLoop() {
     menuDown = -1;
-    if (menuPending) {
+    if (menuPending >= 0 && menuPending < menuItemCount) {
         SetTimer(menuHwnd, 2, 10, NULL);
         return 1;
     }
+    menuPending = -1;
     return 0;
 }
 
@@ -1715,7 +1871,7 @@ int archMenuStripHeight(void)
 
 int menuShow(int show) 
 {
-    ShowWindow(menuHwnd, (show || menuDown != -1 || menuPending) ? SW_NORMAL : SW_HIDE);
+    ShowWindow(menuHwnd, (show || menuDown != -1 || menuPending != -1) ? SW_NORMAL : SW_HIDE);
 
     return show;
 }
@@ -1906,6 +2062,39 @@ void archShowMenuReset(int x, int y) {
     showPopupMenu(hMenuReset, x, y);
 }
 
+void menuShowResetChoices(int x, int y)
+{
+    HWND mainWnd = getMainHwnd();
+    HMENU hMenu = CreatePopupMenu();
+    int command;
+
+    if (hMenu == NULL) {
+        return;
+    }
+    AppendMenuU(hMenu, MF_STRING, ID_RUN_RESET, langMenuRunHardReset());
+    AppendMenuU(hMenu, MF_STRING, ID_RUN_SOFTRESET, langMenuRunSoftReset());
+    AppendMenuU(hMenu, MF_STRING, ID_RUN_CLEANRESET, langMenuRunCleanReset());
+
+    /* A popup closes on a click elsewhere only while its owner is in front;
+    ** the WM_NULL after it is the documented fix for the next one. */
+    SetForegroundWindow(mainWnd);
+    enterDialogShow();
+    command = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, x, y, 0, mainWnd, NULL);
+    exitDialogShow();
+    PostMessage(mainWnd, WM_NULL, 0, 0);
+    DestroyMenu(hMenu);
+
+    if (command == ID_RUN_RESET) {
+        menuPostRunCommand(MENU_RUN_RESET_HARD);
+    }
+    else if (command == ID_RUN_SOFTRESET) {
+        menuPostRunCommand(MENU_RUN_RESET_SOFT);
+    }
+    else if (command == ID_RUN_CLEANRESET) {
+        menuPostRunCommand(MENU_RUN_RESET_CLEAN);
+    }
+}
+
 void archShowMenuHelp(int x, int y) {
     showPopupMenu(hMenuHelp, x, y);
 }
@@ -2014,19 +2203,28 @@ int menuCommand(Properties* pProperties, int command)
         case ID_FILE_CART_EXTRAM4MB:
             insertCartridge(pProperties, i, CARTNAME_EXTRAM4MB, NULL, ROM_EXTRAM4MB, 0);
             return 1;
-        case ID_FILE_CART_GAMEREADER:
-            /* MSXGr.dll no longer installs cleanly; redirect to the
-            ** WebUSB-based dumper instead. */
-            if (MessageBoxU(getMainHwnd(),
-                            langInfoGameReaderRedirect(),
-                            langInfoTitle(),
-                            MB_OKCANCEL | MB_ICONINFORMATION) == IDOK) {
-                const char* url = (pProperties->language == EMU_LANG_JAPANESE)
-                                  ? "https://kunichiko.github.io/MSX-GameReader-web/?lang=ja"
-                                  : "https://kunichiko.github.io/MSX-GameReader-web/?lang=en";
-                ShellExecuteA(getMainHwnd(), "open", url, NULL, NULL, SW_SHOWNORMAL);
+        case ID_FILE_CART_GAMEREADER: {
+            /* Once insertCartridge has run it is too late to refuse. */
+            int grState;
+            int grWanted = 1;
+            int grRunning = emulatorGetState() == EMU_RUNNING;
+            int j;
+
+            for (j = 0; j < PROP_MAX_CARTS; j++) {
+                if (j != i && pProperties->media.carts[j].fileName[0] &&
+                    pProperties->media.carts[j].type == ROM_GAMEREADER) grWanted++;
             }
+
+            if (grRunning) emulatorSuspend();
+            grState = gameReaderAvailability(grWanted);
+            if (grRunning) emulatorResume();
+            if (grState != GAMEREADER_AVAILABLE) {
+                archShowGameReaderUnavailableDialog(grState, i);
+                return 1;
+            }
+            insertCartridge(pProperties, i, CARTNAME_GAMEREADER, NULL, ROM_GAMEREADER, 0);
             return 1;
+        }
         case ID_FILE_CART_SUNRISEIDE:
             insertCartridge(pProperties, i, CARTNAME_SUNRISEIDE, NULL, ROM_SUNRISEIDE, 0);
             return 1;
@@ -2072,8 +2270,26 @@ int menuCommand(Properties* pProperties, int command)
         case ID_FILE_CART_SCCPLUS:
             insertCartridge(pProperties, i, CARTNAME_SCCPLUS, NULL, ROM_SCCPLUS, 0);
             return 1;
+        case ID_FILE_CART_Y8960:
+            insertCartridge(pProperties, i, CARTNAME_Y8960, NULL, ROM_Y8960, 0);
+            return 1;
         case ID_FILE_CART_JOYREXPSG:
             insertCartridge(pProperties, i, CARTNAME_JOYREXPSG, NULL, ROM_JOYREXPSG, 0);
+            return 1;
+        case ID_FILE_CART_MAKOTO:
+            insertCartridge(pProperties, i, CARTNAME_MAKOTO, NULL, ROM_MAKOTO, 0);
+            return 1;
+        case ID_FILE_CART_MOONSOUND:
+            insertCartridge(pProperties, i, CARTNAME_MOONSOUND, NULL, ROM_MOONSOUND, 0);
+            return 1;
+        case ID_FILE_CART_MSXAUDIO:
+            insertCartridge(pProperties, i, CARTNAME_MSXAUDIO, NULL, ROM_MSXAUDIO, 0);
+            return 1;
+        case ID_FILE_CART_SFG01:
+            insertCartridge(pProperties, i, CARTNAME_SFG01, NULL, ROM_YAMAHASFG01, 0);
+            return 1;
+        case ID_FILE_CART_SFG05:
+            insertCartridge(pProperties, i, CARTNAME_SFG05, NULL, ROM_YAMAHASFG05, 0);
             return 1;
         case ID_FILE_CART_FMPAC:
             insertCartridge(pProperties, i, CARTNAME_FMPAC, NULL, ROM_FMPAC, 0);
@@ -2123,6 +2339,21 @@ int menuCommand(Properties* pProperties, int command)
         case ID_FILE_CART_MEGAFLSHSCCPLUS_SD:
             insertCartridge(pProperties, i, CARTNAME_MEGAFLSHSCCPLUS_SD, NULL, ROM_MEGAFLSHSCCPLUS_SD, 0);
             return 1;
+        case ID_FILE_CART_ROOKIEDRIVE:
+            insertCartridge(pProperties, i, CARTNAME_ROOKIEDRIVE, NULL, ROM_ROOKIEDRIVE, 0);
+            return 1;
+        case ID_FILE_CART_SMXWIFI:
+            insertCartridge(pProperties, i, CARTNAME_SMXWIFI, NULL, ROM_SMXWIFI, 0);
+            return 1;
+        case ID_FILE_CART_GFX9000:
+            insertCartridge(pProperties, i, CARTNAME_GFX9000, NULL, ROM_GFX9000, 0);
+            return 1;
+        case ID_FILE_CART_VIDEO9000:
+            insertCartridge(pProperties, i, CARTNAME_VIDEO9000, NULL, ROM_VIDEO9000, 0);
+            return 1;
+        case ID_FILE_CART_V9968CART:
+            insertCartridge(pProperties, i, CARTNAME_V9968CART, NULL, ROM_V9968CART, 0);
+            return 1;
         case ID_FILE_CART_ASCII16X:
             insertCartridge(pProperties, i, CARTNAME_ASCII16X, NULL, ROM_ASCII16X, 0);
             return 1;
@@ -2163,7 +2394,7 @@ int menuCommand(Properties* pProperties, int command)
             actionCartRemove(i);          
             return 0;
         case ID_FILE_CART_AUTORESET:    
-            actionToggleCartAutoReset(i);   
+            actionToggleCartAutoReset();
             return 0;
         }
     }
@@ -2203,7 +2434,7 @@ int menuCommand(Properties* pProperties, int command)
         if (appConfigGetInt("filehistory", 1) != 0) {
             h = cmd - ID_FILE_DISK_HISTORY;
             if (h >= 0 && h < MAX_HISTORY) {
-                insertDiskette(pProperties, i, pProperties->filehistory.diskdrive[i][h], NULL, 0);
+                insertDisketteRecalled(pProperties, i, pProperties->filehistory.diskdrive[i][h]);
                 return 1;
             }
         }
@@ -2262,6 +2493,9 @@ int menuCommand(Properties* pProperties, int command)
         case ID_HARDDISK_INSERTNEW:
             actionHarddiskInsertNew(i); 
             return 0;
+        case ID_HARDDISK_INSERTPHYSICAL:
+            physicalDiskInsert(i);
+            return 0;
         case ID_HARDDISK_INSERTDIR:
             actionHarddiskInsertDir(i);
             return 0;
@@ -2305,12 +2539,15 @@ int menuCommand(Properties* pProperties, int command)
     
     i = command - ID_VIDEO_CONNECTORS;
     if (i >= 0 && i < 16) {
+        int suspended = emulatorSuspend();
+
         if (videoManagerGetActive() == i) {
             videoManagerSetActive(-1);
         }
         else {
             videoManagerSetActive(i);
         }
+        if (suspended) emulatorResume();
         return 1;
     }
 
@@ -2320,6 +2557,10 @@ int menuCommand(Properties* pProperties, int command)
         return 1;
     }
     
+    if (command == ID_ETH_ACCEPT_OTHERS) {
+        pProperties->ports.Eth.acceptOtherDevices = !pProperties->ports.Eth.acceptOtherDevices;
+        return 1;
+    }
     i = command - ID_ETH_INTERFACE;
     if (i >= 0 && i < 16) {
         ethIfSetActive(i);
@@ -2329,13 +2570,19 @@ int menuCommand(Properties* pProperties, int command)
 
     i = command - ID_CTRLPORT1_BASE;
     if (i >= 0 && i < 16) {
+        int suspended = emulatorSuspend();
+
         joystickPortSetType(0, i);
+        if (suspended) emulatorResume();
         return 1;
     }
 
     i = command - ID_CTRLPORT2_BASE;
     if (i >= 0 && i < 16) {
+        int suspended = emulatorSuspend();
+
         joystickPortSetType(1, i);
+        if (suspended) emulatorResume();
         return 1;
     }
 
@@ -2377,7 +2624,7 @@ int menuCommand(Properties* pProperties, int command)
     case ID_SIZE_X8:                        actionWindowSize8x();           return 0;
     case ID_SIZE_MINIMIZED:                 actionWindowSizeMinimized();    return 0;
     case ID_SIZE_FULLSCREEN:                actionWindowSizeFullscreen();   return 0;
-    case ID_RUN_RUN:                        actionEmuTogglePause();         return 0;
+    case ID_RUN_RUN:                        actionEmuRunPause();            return 0;
     case ID_RUN_STOP:                       actionEmuStop();                return 0;
     case ID_RUN_RESET:                      actionEmuResetHard();           return 0;
     case ID_RUN_SOFTRESET:                  actionEmuResetSoft();           return 0;
@@ -2398,9 +2645,36 @@ int menuCommand(Properties* pProperties, int command)
     case ID_TOOLS_SHORTCUTSEDITOR:          actionToolsShowShorcutEditor(); return 0;
     case ID_TOOLS_KEYBOARDEDITOR:           actionToolsShowKeyboardEditor();return 0;
     case ID_TOOLS_MIXER:                    actionToolsShowMixer();         return 0;
+    case ID_TOOLS_MIXER_DETAILED:           detailedMixerShow();            return 0;
+    case ID_TOOLS_AUDIO_VIEWER:             audioViewerShow();              return 0;
+    case ID_TOOLS_VDP_VIEWER:               vdpViewerShow();                return 0;
+    case ID_TOOLS_CONTROL_DECK:
+        if (controlDeckIsOpen()) controlDeckClose();
+        else                     controlDeckShow();
+        return 0;
     case ID_TOOLS_LOADMEMORY:               showLoadMemoryDlg(getMainHwnd()); return 0;
+    case ID_TOOLS_AGENT_OFF:
+        setAgentControl(pProperties, CTRL_GATE_OFF);
+        return 1;
+    case ID_TOOLS_AGENT_READONLY:
+        setAgentControl(pProperties, CTRL_GATE_READONLY);
+        return 1;
+    case ID_TOOLS_AGENT_FULL:
+        setAgentControl(pProperties, CTRL_GATE_FULL);
+        return 1;
+    case ID_TOOLS_AGENT_ACTIVITY:
+        activityPanelShow();
+        return 0;
     case ID_HELP_HELP:                      actionHelpShowHelp();           return 0;
     case ID_HELP_ABOUT:                     actionHelpShowAbout();          return 0;
     }
     return 0;
+}
+
+void menuPostRunCommand(MenuRunCommand command)
+{
+    static const int ids[] = { ID_RUN_RUN, ID_RUN_STOP, ID_RUN_RESET, ID_RUN_SOFTRESET, ID_RUN_CLEANRESET };
+    if ((unsigned)command < sizeof(ids) / sizeof(ids[0])) {
+        PostMessage(getMainHwnd(), WM_COMMAND, MAKEWPARAM(ids[command], 0), 0);
+    }
 }

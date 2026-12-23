@@ -162,6 +162,11 @@ static void writeToFlash(RomMapperMfrSccSd* rm, UInt32 flashAddr, UInt8 value)
     }
 }
 
+static UInt8 peekFlash(RomMapperMfrSccSd* rm, UInt32 flashAddr)
+{
+    return (flashAddr != 0xFFFFFFFFu) ? amdFlashPeek(rm->flash, flashAddr) : 0xFF;
+}
+
 
 /* ------------------- SCC enable detection (subslot 1) ------------------- */
 
@@ -255,7 +260,7 @@ static UInt8 peekMemSubSlot1(RomMapperMfrSccSd* rm, UInt16 addr)
     }
 
     flashAddr = getFlashAddrSubSlot1(rm, addr);
-    return (flashAddr != 0xFFFFFFFFu) ? amdFlashRead(rm->flash, flashAddr) : 0xFF;
+    return peekFlash(rm, flashAddr);
 }
 
 static void writeMemSubSlot1(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 value)
@@ -267,6 +272,7 @@ static void writeMemSubSlot1(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 value)
     if (!isConfigRegDisabled(rm) && addr == 0x7FFC) {
         UInt8 old = rm->configReg;
         rm->configReg = value;
+        amdFlashSetWpPin(rm->flash, value & 0x02);
         /* configReg bit 2 toggles the cart's internal subslot expander.
         ** Mirror this into the slotManager so BIOS slot scans see the
         ** correct expansion state on the next probe -- a launcher that
@@ -398,12 +404,19 @@ static UInt32 getFlashAddrSubSlot3(RomMapperMfrSccSd* rm, UInt16 addr)
            (addr & 0x1FFF) + BASE_SUBSLOT3;
 }
 
+/* Bank register 0 swaps the flash at 0x4000-0x5FFF for the card's SPI
+** port, with A12 driving chip select. */
+static int isSdWindow(RomMapperMfrSccSd* rm, UInt16 addr)
+{
+    return ((rm->bankRegsSubSlot3[0] & 0xC0) == 0x40) &&
+           addr >= 0x4000 && addr < 0x6000;
+}
+
 static UInt8 readMemSubSlot3(RomMapperMfrSccSd* rm, UInt16 addr)
 {
     UInt32 flashAddr;
 
-    if (((rm->bankRegsSubSlot3[0] & 0xC0) == 0x40) &&
-        addr >= 0x4000 && addr < 0x6000) {
+    if (isSdWindow(rm, addr)) {
         SdCard* card = rm->sdCard[rm->selectedCard];
         return (card == NULL) ? 0xFF
                               : sdCardTransferCs(card, 0xFF, (addr & 0x1000) != 0);
@@ -418,10 +431,23 @@ static UInt8 readMemSubSlot3(RomMapperMfrSccSd* rm, UInt16 addr)
     return 0xFF;
 }
 
+/* The SD window is a live SPI port: clocking it moves the card on, so
+** answer the way an empty slot does. */
+static UInt8 peekMemSubSlot3(RomMapperMfrSccSd* rm, UInt16 addr)
+{
+    if (isSdWindow(rm, addr)) {
+        return 0xFF;
+    }
+
+    if (addr >= 0x4000 && addr < 0xC000) {
+        return peekFlash(rm, getFlashAddrSubSlot3(rm, addr));
+    }
+    return 0xFF;
+}
+
 static void writeMemSubSlot3(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 value)
 {
-    if (((rm->bankRegsSubSlot3[0] & 0xC0) == 0x40) &&
-        addr >= 0x4000 && addr < 0x6000) {
+    if (isSdWindow(rm, addr)) {
         SdCard* card = rm->sdCard[rm->selectedCard];
         if (addr >= 0x5800) {
             rm->selectedCard = value & 1;
@@ -464,7 +490,7 @@ static void writeMemSubSlot3(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 value)
 ** so dispatch from each subslot's thunk: expander-disabled => subslot 1. */
 
 static UInt8 thunkRead0(RomMapperMfrSccSd* rm, UInt16 addr)  { return isSlotExpanderEnabled(rm) ? readMemSubSlot0(rm, addr) : readMemSubSlot1(rm, addr); }
-static UInt8 thunkPeek0(RomMapperMfrSccSd* rm, UInt16 addr)  { return isSlotExpanderEnabled(rm) ? amdFlashRead(rm->flash, addr & 0x3FFF) : peekMemSubSlot1(rm, addr); }
+static UInt8 thunkPeek0(RomMapperMfrSccSd* rm, UInt16 addr)  { return isSlotExpanderEnabled(rm) ? peekFlash(rm, addr & 0x3FFF) : peekMemSubSlot1(rm, addr); }
 static void  thunkWrite0(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 v) { if (isSlotExpanderEnabled(rm)) writeMemSubSlot0(rm, addr, v); else writeMemSubSlot1(rm, addr, v); }
 
 static UInt8 thunkRead1(RomMapperMfrSccSd* rm, UInt16 addr)  { return readMemSubSlot1(rm, addr); }
@@ -476,7 +502,7 @@ static UInt8 thunkPeek2(RomMapperMfrSccSd* rm, UInt16 addr)  { return !isSlotExp
 static void  thunkWrite2(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 v) { if (!isSlotExpanderEnabled(rm)) writeMemSubSlot1(rm, addr, v); else if (isMemoryMapperEnabled(rm)) writeMemSubSlot2(rm, addr, v); }
 
 static UInt8 thunkRead3(RomMapperMfrSccSd* rm, UInt16 addr)  { return isSlotExpanderEnabled(rm) ? readMemSubSlot3(rm, addr) : readMemSubSlot1(rm, addr); }
-static UInt8 thunkPeek3(RomMapperMfrSccSd* rm, UInt16 addr)  { return isSlotExpanderEnabled(rm) ? readMemSubSlot3(rm, addr) : peekMemSubSlot1(rm, addr); }
+static UInt8 thunkPeek3(RomMapperMfrSccSd* rm, UInt16 addr)  { return isSlotExpanderEnabled(rm) ? peekMemSubSlot3(rm, addr) : peekMemSubSlot1(rm, addr); }
 static void  thunkWrite3(RomMapperMfrSccSd* rm, UInt16 addr, UInt8 v) { if (isSlotExpanderEnabled(rm)) writeMemSubSlot3(rm, addr, v); else writeMemSubSlot1(rm, addr, v); }
 
 /* ------------------- SaveState ------------------- */
@@ -529,8 +555,10 @@ static void loadState(RomMapperMfrSccSd* rm)
     saveStateClose(state);
 
     sccLoadState(rm->scc);
+    sccSetMode(rm->scc, (rm->sccMode & 0x20) ? SCC_PLUS : SCC_COMPATIBLE);
     if (rm->ay8910) ay8910LoadStateWithTag(rm->ay8910, "mfrSccSdPsg");
     amdFlashLoadState(rm->flash);
+    amdFlashSetWpPin(rm->flash, rm->configReg & 0x02);
     if (rm->sdCard[0]) sdCardLoadState(rm->sdCard[0], "mfrSccSd0");
     if (rm->sdCard[1]) sdCardLoadState(rm->sdCard[1], "mfrSccSd1");
 
@@ -542,6 +570,9 @@ static void loadState(RomMapperMfrSccSd* rm)
 
 
 /* ------------------- Lifecycle ------------------- */
+
+/* The one cartridge that exists; a second would share the flash file and I/O ports. */
+static int instances;
 
 static void destroy(RomMapperMfrSccSd* rm)
 {
@@ -561,14 +592,15 @@ static void destroy(RomMapperMfrSccSd* rm)
     if (rm->sdCard[0]) sdCardDestroy(rm->sdCard[0]);
     if (rm->sdCard[1]) sdCardDestroy(rm->sdCard[1]);
 
-    ioPortUnregister(0x10);
-    ioPortUnregister(0x11);
-    ioPortUnregister(0x12);
+    ioPortUnregister(0x10, rm);
+    ioPortUnregister(0x11, rm);
+    ioPortUnregister(0x12, rm);
 
     ramMapperIoRemove(rm->memMapperIoHandle);
 
     free(rm->megaRam);
     free(rm);
+    instances--;
 }
 
 static void reset(RomMapperMfrSccSd* rm)
@@ -584,6 +616,7 @@ static void reset(RomMapperMfrSccSd* rm)
     rm->mapperReg    = 0;
     rm->offsetReg    = 0;
     rm->configReg    = 3;       /* matches openMSX: FLASH_WE + VPP_WD set */
+    amdFlashSetWpPin(rm->flash, rm->configReg & 0x02);
     rm->sccMode      = 0;
     rm->selectedCard = 0;
     rm->psgLatch     = 0;
@@ -639,13 +672,18 @@ static void getDebugInfo(RomMapperMfrSccSd* rm, DbgDevice* dbgDevice)
 
 /* ------------------- Construction ------------------- */
 
-int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int startPage)
+int romMapperMegaFlashRomSccPlusSDCreate(int hdId, int slot, int sslot, int startPage)
 {
     DeviceCallbacks  callbacks    = { destroy, reset, saveState, loadState };
     DebugCallbacks   dbgCallbacks = { getDebugInfo, NULL, NULL, NULL };
     RomMapperMfrSccSd* rm;
     int hdId0, hdId1;
     char sramPath[512];
+
+    if (instances > 0) {
+        return 0;
+    }
+    instances++;
 
     rm = calloc(1, sizeof(RomMapperMfrSccSd));
 
@@ -678,14 +716,14 @@ int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int st
     rm->startPage = 0;
 
     rm->scc = sccCreate(boardGetMixer());
-    sccSetMode(rm->scc, SCC_REAL);
-    rm->ay8910 = ay8910Create(boardGetMixer(), AY8910_MSX, PSGTYPE_AY8910, 0, NULL);
+    sccSetMode(rm->scc, SCC_COMPATIBLE);
+    rm->ay8910 = ay8910Create(boardGetMixer(), AY8910_NONE, PSGTYPE_AY8910, 0, NULL);
 
     rm->megaRam = calloc(1, MEGARAM_SIZE);
 
     /* Persistent 8 MB flash: backing file is SRAM/megaflashromsccplussd.sram
     ** (lowercase filename mirrors openMSX so the dump is shareable).  When
-    ** the .sram is missing, accept Machines/Shared Roms/mfrsd.rom as the
+    ** the .sram is missing, accept Shared Roms/mfrsd.rom as the
     ** factory seed iff its SHA-1 matches.  If neither is present the flash
     ** boots blank and the sram filename is withheld so the next session
     ** can retry the seed search instead of persisting our blank state. */
@@ -712,8 +750,7 @@ int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int st
             ** absent, so the SHA-1 covers the file's actual size (same as
             ** openMSX).  amdFlashCreate clamps to FLASH_SIZE and pads the
             ** rest with 0xFF. */
-            buf = romLoad("Machines" DIR_SEPARATOR "Shared Roms"
-                          DIR_SEPARATOR "mfrsd.rom", NULL, &seedFileSize);
+            buf = romLoadShared(ROM_MEGAFLSHSCCPLUS_SD, "mfrsd.rom", &seedFileSize);
             if (buf != NULL) {
                 if (seedFileSize > 0) {
                     char hex[41];
@@ -724,12 +761,15 @@ int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int st
                         buf = NULL;
                     }
                 }
+                if (seedData == NULL) {
+                    romRejectShared(ROM_MEGAFLSHSCCPLUS_SD, "mfrsd.rom");
+                }
                 free(buf);
             }
         }
 
         persistName = (sramExists || seedData != NULL) ? sramPath : NULL;
-        rm->flash = amdFlashCreate(AMD_TYPE_2, FLASH_SIZE, 0x10000, 0,
+        rm->flash = amdFlashCreate(AMD_TYPE_5, FLASH_SIZE, 0x10000, 0,
                                    seedData, seedSize, persistName, 0);
         /* The MFRSD flash is an M29W640 which implements the 0x56
         ** Quadruple Byte Program command. */
@@ -737,8 +777,8 @@ int romMapperMegaFlashRomSccPlusSDCreate(int cartNo, int slot, int sslot, int st
         free(seedData);
     }
 
-    hdId0 = diskGetHdDriveId(cartNo, 0);
-    hdId1 = diskGetHdDriveId(cartNo, 1);
+    hdId0 = diskGetHdDriveId(hdId, 0);
+    hdId1 = diskGetHdDriveId(hdId, 1);
     rm->sdDiskId[0] = hdId0;
     rm->sdDiskId[1] = hdId1;
     /* The HD disk-id slots are shared across cart types: if the user

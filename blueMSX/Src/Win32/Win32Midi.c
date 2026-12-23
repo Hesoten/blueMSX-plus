@@ -132,7 +132,7 @@ static void showMidiOpenError(const char* devName)
     char msg[512];
     _snprintf(msg, sizeof(msg) - 1, langErrorMidiOpenFailed(), devName);
     msg[sizeof(msg) - 1] = 0;
-    MessageBoxU(NULL, msg, langErrorTitle(), MB_ICONERROR | MB_OK);
+    MessageBoxU(NULL, msg, langErrorTitle(), MB_ICONERROR | MB_OK | MB_TOPMOST);
 }
 
 

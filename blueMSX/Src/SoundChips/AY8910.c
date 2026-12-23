@@ -30,8 +30,10 @@
 */
 #include "AY8910.h"
 #include "IoPort.h"
+#include "Board.h"
 #include "SaveState.h"
 #include "DebugDeviceManager.h"
+#include "SoundState.h"
 #include "Language.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -41,7 +43,6 @@
 #define BASE_PHASE_STEP 0x28959becUL  /* = (1 << 28) * 3579545 / 32 / 44100 */
 
 static Int16 voltTable[16];
-static Int16 voltEnvTable[32];
 
 static const UInt8 regMask[16] = {
     0xff, 0x0f, 0xff, 0x0f, 0xff, 0x0f, 0x1f, 0x3f, 
@@ -62,20 +63,23 @@ struct AY8910 {
     void*           ioPortArg;
     Ay8910Connector connector;
 
-    UInt8  address;
+    UInt8  address;             /* always 0-15                       */
+    UInt8  registerSelected;    /* the latched upper nibble was zero */
     UInt8  regs[16];
 
     UInt32 tonePhase[3];
     UInt32 toneStep[3];
 
-    UInt32 noisePhase;
-    UInt32 noiseStep;
-    UInt32 noiseRand;
-    Int16  noiseVolume;
+    SoundPsgNoise noise;
 
     UInt8  envShape;
     UInt32 envStep;
     UInt32 envPhase;
+
+    /* As the last update began, for the tool windows */
+    UInt32 envPhaseBefore;
+    UInt32 tonePhaseBefore[3];
+    SoundPsgNoise noiseBefore;
 
     UInt8  enable;
     UInt8  ampVolume[3];
@@ -86,8 +90,23 @@ struct AY8910 {
     Int32  stereo;
     Int32  pan[3];
 
+    /* Per instance: the step count depends on the chip type. */
+    Int16  voltEnvTable[32];
+
+    MixerVoices* voices;        /* lent by the mixer; NULL leaves A/B/C alone */
+    Int32  outputGain;          /* 4096 is unity */
+
     Int32  buffer[AUDIO_STEREO_BUFFER_SIZE];
 };
+
+static const char* const ay8910VoiceNames[3] = { "A", "B", "C" };
+
+static void ay8910KeepBefore(AY8910* ay8910)
+{
+    ay8910->envPhaseBefore = ay8910->envPhase;
+    ay8910->noiseBefore    = ay8910->noise;
+    memcpy(ay8910->tonePhaseBefore, ay8910->tonePhase, sizeof(ay8910->tonePhaseBefore));
+}
 
 static void ay8910LoadStateImpl(AY8910* ay8910, const char* chunkTag)
 {
@@ -95,11 +114,13 @@ static void ay8910LoadStateImpl(AY8910* ay8910, const char* chunkTag)
     char tag[32];
     int i;
 
-    ay8910->address          = (UInt8) saveStateGet(state, "address",         0);
-    ay8910->noisePhase       =         saveStateGet(state, "noisePhase",      0);
-    ay8910->noiseStep        =         saveStateGet(state, "noiseStep",       0);
-    ay8910->noiseRand        =         saveStateGet(state, "noiseRand",       0);
-    ay8910->noiseVolume      = (Int16) saveStateGet(state, "noiseVolume",     0);
+    ay8910->address          = (UInt8) saveStateGet(state, "address",         0) & 0x0f;
+    /* A state without the key was written with a register selected. */
+    ay8910->registerSelected = (UInt8) saveStateGet(state, "registerSelected", 1);
+    ay8910->noise.phase      =         saveStateGet(state, "noisePhase",      0);
+    ay8910->noise.step       =         saveStateGet(state, "noiseStep",       0);
+    ay8910->noise.shift      =         saveStateGet(state, "noiseRand",       0);
+    ay8910->noise.bit        =         saveStateGet(state, "noiseVolume",     0);
 
     ay8910->envShape         = (UInt8) saveStateGet(state, "envShape",        0);
     ay8910->envStep          =         saveStateGet(state, "envStep",         0);
@@ -128,6 +149,7 @@ static void ay8910LoadStateImpl(AY8910* ay8910, const char* chunkTag)
         sprintf(tag, "ampVol%d", i);
         ay8910->ampVolume[i] = (UInt8)saveStateGet(state, tag, 0);
     }
+    ay8910KeepBefore(ay8910);
     
     saveStateClose(state);
 }
@@ -138,11 +160,13 @@ static void ay8910SaveStateImpl(AY8910* ay8910, const char* chunkTag)
     char tag[32];
     int i;
 
+    /* Must stay 0-15: readers index regs[] with it directly. */
     saveStateSet(state, "address",         ay8910->address);
-    saveStateSet(state, "noisePhase",      ay8910->noisePhase);
-    saveStateSet(state, "noiseStep",       ay8910->noiseStep);
-    saveStateSet(state, "noiseRand",       ay8910->noiseRand);
-    saveStateSet(state, "noiseVolume",     ay8910->noiseVolume);
+    saveStateSet(state, "registerSelected", ay8910->registerSelected);
+    saveStateSet(state, "noisePhase",      ay8910->noise.phase);
+    saveStateSet(state, "noiseStep",       ay8910->noise.step);
+    saveStateSet(state, "noiseRand",       ay8910->noise.shift);
+    saveStateSet(state, "noiseVolume",     ay8910->noise.bit);
 
     saveStateSet(state, "envShape",        ay8910->envShape);
     saveStateSet(state, "envStep",         ay8910->envStep);
@@ -230,6 +254,9 @@ static void getDebugInfo(AY8910* ay8910, DbgDevice* dbgDevice)
         dbgIoPortsAddPort(ioPorts, 1, 0x8c, DBG_IO_WRITE, 0);
         dbgIoPortsAddPort(ioPorts, 2, 0x90, DBG_IO_READ, ay8910PeekData(ay8910, 0x90));
         break;
+
+    case AY8910_NONE:
+        break;
     }
 }
 
@@ -238,6 +265,36 @@ static int dbgWriteRegister(AY8910* ay8910, char* name, int regIndex, UInt32 val
     updateRegister(ay8910, (UInt8)regIndex, (UInt8)value);
 
     return 1;
+}
+
+static UInt32 ay8910ReadState(void* ref, SoundChipState* dst)
+{
+    AY8910* ay8910 = (AY8910*)ref;
+    SoundPsgState* psg = &dst->psg;
+    int i;
+
+    memcpy(psg->regs, ay8910->regs, sizeof(psg->regs));
+    psg->envShape  = ay8910->envShape;
+    psg->envPhase  = ay8910->envPhaseBefore;
+    psg->envStep   = ay8910->envStep;
+    memcpy(psg->amplitude, ay8910->voltEnvTable, sizeof(psg->amplitude));
+    dst->voiceFull = psg->amplitude[31] / 2.0f;
+    /* An output gain above unity raises the loudest a voice can reach. */
+    if (ay8910->outputGain > 4096) {
+        dst->voiceFull = dst->voiceFull * ay8910->outputGain / 4096.0f;
+    }
+    psg->stereo    = ay8910->stereo != 0;
+    psg->clock      = SOUND_MSX_TONE_CLOCK;
+    psg->noise      = ay8910->noiseBefore;
+    psg->noise.step = ay8910->noise.step;
+    for (i = 0; i < 3; i++) {
+        /* Sixteen steps a frame, as the chip is oversampled. */
+        psg->tonePhase[i] = ay8910->tonePhaseBefore[i];
+        psg->toneStep[i]  = (ay8910->enable >> i) & 1 ? 0 : 16 * ay8910->toneStep[i];
+        psg->gain[i] = 128;
+        psg->pan[i] = ay8910->pan[i] < 0 ? -100 : ay8910->pan[i] > 0 ? 100 : 0;
+    }
+    return SOUND_PART_PSG;
 }
 
 AY8910* ay8910Create(Mixer* mixer, Ay8910Connector connector, PsgType type, Int32 stereo, Int32* pan)
@@ -249,36 +306,41 @@ AY8910* ay8910Create(Mixer* mixer, Ay8910Connector connector, PsgType type, Int3
     DoubleT v = 0x26a9;
     for (i = 15; i >= 0; i--) {
         voltTable[i] = (Int16)v;
-        voltEnvTable[2 * i + 0] = (Int16)v;
-        voltEnvTable[2 * i + 1] = (Int16)v;
+        ay8910->voltEnvTable[2 * i + 0] = (Int16)v;
+        ay8910->voltEnvTable[2 * i + 1] = (Int16)v;
         v *= 0.70794578438413791080221494218943;
     }
 
     if ( type == PSGTYPE_YM2149) {
         DoubleT v = 0x26a9;
         for (i = 31; i >= 0; i--) {
-            voltEnvTable[i] = (Int16)v;
+            ay8910->voltEnvTable[i] = (Int16)v;
             v *= 0.84139514164519509115274189380029;
         }
     }
 
-    for (i = 0; i < 16; i++) {
-        voltTable[i] -= voltTable[0];
-    }
-    for (i = 0; i < 32; i++) {
-        voltEnvTable[i] -= voltEnvTable[0];
+    /* Level 0 is silence; on the 16-level chip it fills both of the
+    ** bottom envelope slots. */
+    voltTable[0] = 0;
+    ay8910->voltEnvTable[0] = 0;
+    if (type != PSGTYPE_YM2149) {
+        ay8910->voltEnvTable[1] = 0;
     }
 
     ay8910->mixer = mixer;
     ay8910->connector = connector;
-    ay8910->noiseRand = 1;
-    ay8910->noiseVolume = 1;
+    ay8910->outputGain = 4096;
+    ay8910->noise.shift = 1;
+    ay8910->noise.bit = 1;
     ay8910->stereo = stereo;
     ay8910->pan[0] = pan?pan[0]:0;
     ay8910->pan[1] = pan?pan[1]:0;
     ay8910->pan[2] = pan?pan[2]:0;
 
     ay8910->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_PSG, stereo, ay8910Sync, NULL, ay8910);
+    /* A voice sample reaches the mixer roughly 9 times larger. */
+    ay8910->voices = mixerAttachVoices(mixer, ay8910->handle, 3, ay8910VoiceNames, 9.0f);
+    mixerSetStateCallback(mixer, ay8910->handle, ay8910ReadState);
 
     ay8910Reset(ay8910);
     for (i = 0; i < 16; i++) {
@@ -304,6 +366,9 @@ AY8910* ay8910Create(Mixer* mixer, Ay8910Connector connector, PsgType type, Int3
         ioPortRegister(0x8c, NULL,           ay8910WriteData,    ay8910);
         ioPortRegister(0x90, ay8910ReadData, NULL,               ay8910);
         break;
+
+    case AY8910_NONE:
+        break;
     }
 
     ay8910->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, langDbgDevAy8910(), &dbgCallbacks, ay8910);
@@ -318,7 +383,7 @@ void ay8910Reset(AY8910* ay8910)
     
         for (i = 0; i < 16; i++) {
             ay8910WriteAddress(ay8910, 0xa0, i);
-            ay8910WriteData(ay8910, 0xa1, 0);
+            updateRegister(ay8910, (UInt8)i, 0);
         }
     }
 }
@@ -329,21 +394,24 @@ void ay8910Destroy(AY8910* ay8910)
 
     switch (ay8910->connector) {
     case AY8910_MSX:
-        ioPortUnregister(0xa0);
-        ioPortUnregister(0xa1);
-        ioPortUnregister(0xa2);
+        ioPortUnregister(0xa0, ay8910);
+        ioPortUnregister(0xa1, ay8910);
+        ioPortUnregister(0xa2, ay8910);
         break;
 
     case AY8910_MSX_SCCPLUS:
-        ioPortUnregister(0x10);
-        ioPortUnregister(0x11);
-        ioPortUnregister(0x12);
+        ioPortUnregister(0x10, ay8910);
+        ioPortUnregister(0x11, ay8910);
+        ioPortUnregister(0x12, ay8910);
         break;
 
     case AY8910_SVI:
-        ioPortUnregister(0x88);
-        ioPortUnregister(0x8c);
-        ioPortUnregister(0x90);
+        ioPortUnregister(0x88, ay8910);
+        ioPortUnregister(0x8c, ay8910);
+        ioPortUnregister(0x90, ay8910);
+        break;
+
+    case AY8910_NONE:
         break;
     }
 
@@ -361,13 +429,26 @@ void ay8910SetIoPort(AY8910* ay8910, AY8910ReadCb readCb, AY8910ReadCb pollCb, A
 
 void ay8910WriteAddress(AY8910* ay8910, UInt16 ioPort, UInt8 address)
 {
-    ay8910->address = address & 0xf;
+    /* The upper four bits are a chip select that has to read 0000. Only a
+    ** selecting write latches the register number; the rest leave it as it
+    ** was, with the chip held off the bus until the next valid address. */
+    if ((address & 0xf0) == 0) {
+        ay8910->address          = address & 0x0f;
+        ay8910->registerSelected = 1;
+    }
+    else {
+        ay8910->registerSelected = 0;
+    }
 }
 
 UInt8 ay8910PeekData(AY8910* ay8910, UInt16 ioPort)
 {
     UInt8  address = ay8910->address;
     UInt8  value = ay8910->regs[address];
+
+    if (!ay8910->registerSelected) {
+        return 0xff;    /* the data bus floats high */
+    }
 
     if (address >= 14) {
         int port = address - 14;
@@ -382,7 +463,9 @@ UInt8 ay8910ReadData(AY8910* ay8910, UInt16 ioPort)
 {
     UInt8  address = ay8910->address;
 
-//    if (address > 15) printf("TADA!!\n");
+    if (!ay8910->registerSelected) {
+        return 0xff;    /* the data bus floats high */
+    }
 
     if (address >= 14) {
         int port = address - 14;
@@ -393,6 +476,7 @@ UInt8 ay8910ReadData(AY8910* ay8910, UInt16 ioPort)
     return ay8910->regs[address];
 }
 
+/* regIndex must be 0-15: it indexes regMask[] and regs[] unchecked. */
 static void updateRegister(AY8910* ay8910, UInt8 regIndex, UInt8 data)
 {
     UInt32 period;
@@ -420,7 +504,7 @@ static void updateRegister(AY8910* ay8910, UInt8 regIndex, UInt8 data)
         
     case 6:
         period = data ? data : 1;
-        ay8910->noiseStep = period > 0 ? BASE_PHASE_STEP / period : 1 << 31;
+        ay8910->noise.step = period > 0 ? BASE_PHASE_STEP / period : 1 << 31;
         break;
         
     case 7:
@@ -435,15 +519,16 @@ static void updateRegister(AY8910* ay8910, UInt8 regIndex, UInt8 data)
 
     case 11:
     case 12:
-        period = 16 * (ay8910->regs[11] | ((UInt32)ay8910->regs[12] << 8));
-        ay8910->envStep = BASE_PHASE_STEP / (period ? period : 8);
+        period = ay8910->regs[11] | ((UInt32)ay8910->regs[12] << 8);
+        ay8910->envStep = BASE_PHASE_STEP / (16 * (period ? period : 1));
         break;
         
     case 13:
         if (data < 4) data = 0x09;
         if (data < 8) data = 0x0f;
         ay8910->envShape = data;
-        ay8910->envPhase = 0;
+        /* The envelope starts over, but the time already spent in the current step counts. */
+        ay8910->envPhase &= (1 << 23) - 1;
         break;
 
     case 14:
@@ -462,6 +547,9 @@ int   curFramecounter = 0;
 
 void ay8910WriteData(AY8910* ay8910, UInt16 ioPort, UInt8 data)
 {
+    if (!ay8910->registerSelected) {
+        return;
+    }
 #if 0
     if (ay8910->address < 2 || ay8910->address == 8) {
         if (framecounter > curFramecounter) {
@@ -472,25 +560,36 @@ void ay8910WriteData(AY8910* ay8910, UInt16 ioPort, UInt8 data)
         printf("    dw  $%.2x%.2x\n", ay8910->address, data);
     }
 #endif
+    if (ay8910WriteAudible(ay8910->regs, ay8910->address, data)) {
+        boardEndBoost();
+    }
     updateRegister(ay8910, ay8910->address, data);
 }
 
 static Int32* ay8910Sync(void* ref, UInt32 count)
 {
     AY8910* ay8910 = (AY8910*)ref;
+    MixerVoices* voices = ay8910->voices;
+    Int32   voicesActive = voices != NULL && voices->active;
+    Int32   voicesMetered = voices != NULL && voices->metering;
     Int32   channel;
     UInt32  index;
 
+    ay8910KeepBefore(ay8910);
+    for (channel = 0; voices != NULL && channel < 3; channel++) {
+        /* In stereo a channel goes out to the sides its pan names, else to both. */
+        Int32 pan = ay8910->stereo ? ay8910->pan[channel] : 0;
+        mixerVoiceSides(voices, channel, pan <= 0 ? 4096 : 0, pan >= 0 ? 4096 : 0);
+    }
     for (index = 0; index < count; index++) {
         Int32 sampleVolume[3] = { 0, 0, 0 };
         Int16 envVolume;
 
         /* Update noise generator */
-        ay8910->noisePhase += ay8910->noiseStep;
-        while (ay8910->noisePhase >> 28) {
-            ay8910->noisePhase  -= 0x10000000;
-            ay8910->noiseVolume ^= ((ay8910->noiseRand + 1) >> 1) & 1;
-            ay8910->noiseRand    = (ay8910->noiseRand ^ (0x28000 * (ay8910->noiseRand & 1))) >> 1;
+        ay8910->noise.phase += ay8910->noise.step;
+        while (ay8910->noise.phase >> 28) {
+            ay8910->noise.phase -= 0x10000000;
+            soundPsgNoiseNext(&ay8910->noise);
         }
 
         /* Update envelope phase */
@@ -500,15 +599,12 @@ static Int32* ay8910Sync(void* ref, UInt32 count)
         }
  
         /* Calculate envelope volume */
-        envVolume = (Int16)((ay8910->envPhase >> 23) & 0x1f);
-        if (((ay8910->envPhase >> 27) & (ay8910->envShape + 1) ^ (~ay8910->envShape >> 1)) & 2) {
-            envVolume ^= 0x1f;
-        }
+        envVolume = (Int16)soundPsgEnvelope(ay8910->envPhase, ay8910->envShape);
 
         /* Calculate and add channel samples to buffer */
         for (channel = 0; channel < 3; channel++) {
             UInt32 enable = ay8910->enable >> channel;
-            UInt32 noiseEnable = ((enable >> 3) | ay8910->noiseVolume) & 1;
+            UInt32 noiseEnable = ((enable >> 3) | ay8910->noise.bit) & 1;
             UInt32 phaseStep = (~enable & 1) * ay8910->toneStep[channel];
             UInt32 tonePhase = ay8910->tonePhase[channel];
             UInt32 tone = 0;
@@ -528,11 +624,28 @@ static Int32* ay8910Sync(void* ref, UInt32 count)
 
             /* Amplify sample using either envelope volume or channel volume */
             if (ay8910->ampVolume[channel] & 0x10) {
-                sampleVolume[channel] += (Int16)tone * voltEnvTable[envVolume] / 16;
+                sampleVolume[channel] += (Int16)tone * ay8910->voltEnvTable[envVolume] / 16;
             }
             else {
                 sampleVolume[channel] += (Int16)tone * voltTable[ay8910->ampVolume[channel]] / 16;
             }
+        }
+
+        if (ay8910->outputGain != 4096) {
+            for (channel = 0; channel < 3; channel++) {
+                sampleVolume[channel] = (Int32)(((Int64)sampleVolume[channel] * ay8910->outputGain) >> 12);
+            }
+        }
+        if (voicesActive) {
+            for (channel = 0; channel < 3; channel++) {
+                sampleVolume[channel] = (Int32)(((Int64)sampleVolume[channel] * voices->gain[channel]) >> 12);
+            }
+        }
+        if (voicesMetered) {
+            for (channel = 0; channel < 3; channel++) {
+                mixerMeterVoice(voices, channel, sampleVolume[channel]);
+            }
+            voices->samples++;
         }
 
         if (ay8910->stereo) {
@@ -579,4 +692,20 @@ static Int32* ay8910Sync(void* ref, UInt32 count)
     }
 
     return ay8910->buffer;
+}
+
+void ay8910SetDebugName(AY8910* ay8910, const char* name)
+{
+    DebugCallbacks dbgCallbacks = { getDebugInfo, NULL, dbgWriteRegister, NULL };
+
+    debugDeviceUnregister(ay8910->debugHandle);
+    ay8910->debugHandle = debugDeviceRegister(DBGTYPE_AUDIO, name, &dbgCallbacks, ay8910);
+}
+
+void ay8910SetOutputGain(AY8910* ay8910, Int32 gain)
+{
+    if (ay8910->outputGain != gain) {
+        mixerSync(ay8910->mixer);
+        ay8910->outputGain = gain;
+    }
 }

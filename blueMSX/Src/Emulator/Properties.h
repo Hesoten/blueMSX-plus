@@ -70,6 +70,11 @@
 #define CARTNAME_GOUDASCSI   "Gouda SCSI"
 #define CARTNAME_NMS1210     "NMS1210"
 #define CARTNAME_JOYREXPSG   "Joyrex PSG"
+#define CARTNAME_MAKOTO      "Makoto"
+#define CARTNAME_MOONSOUND   "MoonSound"
+#define CARTNAME_MSXAUDIO    "MSX-AUDIO"
+#define CARTNAME_SFG01       "SFG-01"
+#define CARTNAME_SFG05       "SFG-05"
 #define CARTNAME_MEGASCSI128 "128kB MEGA-SCSI"
 #define CARTNAME_MEGASCSI256 "256kB MEGA-SCSI"
 #define CARTNAME_MEGASCSI512 "512kB MEGA-SCSI"
@@ -83,6 +88,11 @@
 #define CARTNAME_MEGAFLSHSCC "MegaFlashRomScc"
 #define CARTNAME_MEGAFLSHSCCPLUS "MegaFlashRomSccPlus"
 #define CARTNAME_MEGAFLSHSCCPLUS_SD "MegaFlashRomSccPlusSD"
+#define CARTNAME_ROOKIEDRIVE "RookieDriveNX"
+#define CARTNAME_SMXWIFI     "SM-X WiFi"
+#define CARTNAME_GFX9000     "GFX9000"
+#define CARTNAME_VIDEO9000   "Video9000"
+#define CARTNAME_V9968CART   "V9968Cartridge"
 #define CARTNAME_ASCII16X "ASCII16X"
 #define CARTNAME_YAMANOOTO "Yamanooto"
 #define CARTNAME_FLASHROMSCC "FlashRomScc"
@@ -93,6 +103,7 @@
 #define CARTNAME_ESESCC128   "128kB Ese-SCC"
 #define CARTNAME_ESESCC256   "256kB Ese-SCC"
 #define CARTNAME_ESESCC512   "512kB Ese-SCC"
+#define CARTNAME_Y8960       "Y8960 Cartridge"
 
 typedef enum { 
     PROP_EMULATION = 0, 
@@ -188,6 +199,12 @@ enum {
     P_VIDEO_SIZEFULLSCREEN 
 };
 
+enum {
+    P_MENUBAR_ALWAYS = 0,
+    P_MENUBAR_HOVER,
+    P_MENUBAR_HIDDEN
+};
+
 enum { 
     P_VIDEO_FREQ_AUTO, 
     P_VIDEO_FREQ_50HZ, 
@@ -248,6 +265,9 @@ typedef struct {
     int  reverseMaxTime;
     int  vdpCmdSpeed;   /* VDP command engine wait scale, 0..100 (% of stock timing) */
     int  mouseSensitivity;  /* MSX-mouse sensitivity slider 1..10 (default 5) */
+    /* Control socket access: 0 off, 1 read only, 2 full (CTRL_GATE_* in ControlClient.h). */
+    int  agentControl;
+    int  activityFontSize;  /* activity panel font in points; Ctrl+plus/minus/0 changes it */
 } EmulationProperties;
 
 typedef struct {
@@ -461,6 +481,7 @@ typedef struct {
     char directory[PROP_MAXPATH];
     int  extensionFilter;
     int  type;
+    int  dirFormat;
 } FileProperties;
 
 typedef struct {
@@ -494,6 +515,7 @@ typedef struct {
     int  quickStartDrive;
     int  cdromMethod;
     int  cdromDrive;
+    int  physicalDriveWarning;
 } DiskdriveProperties;
 
 typedef struct {
@@ -510,6 +532,7 @@ typedef struct {
     char    cartridge[2][MAX_HISTORY][PROP_MAXPATH];
     RomType cartridgeType[2][MAX_HISTORY];
     char    diskdrive[2][MAX_HISTORY][PROP_MAXPATH];
+    int     diskdriveFormat[2][MAX_HISTORY];
     char    cassette[1][MAX_HISTORY][PROP_MAXPATH];
 #endif
     char    quicksave[PROP_MAXPATH];
@@ -534,6 +557,7 @@ typedef struct {
         int disabled;
         int ethIndex;
         char macAddress[64];
+        int acceptOtherDevices;     /* passive TCP connections and UDP accept other hosts, not only this PC */
     } Eth;
 } PortProperties;
 
@@ -547,6 +571,8 @@ typedef struct {
     int showStatePreview;
     int usePngScreenshots;
     char themeName[128];
+    /* Menu strip of the None theme in a window: P_MENUBAR_*. */
+    int  menuBarMode;
     struct {  
         long left; 
         long top; 
@@ -558,6 +584,9 @@ typedef struct {
 /* Capture properties: paths, formats, filename behavior, completion notification. */
 enum { CAP_AUDIO_WAV = 0, CAP_AUDIO_MP3 = 1, CAP_AUDIO_AAC = 2 };
 enum { CAP_VIDEO_H264 = 0, CAP_VIDEO_HEVC = 1 };
+/* A live recording at a speed other than normal: at the speed it was seen, or every
+** frame and its sound as if run at normal speed. */
+enum { CAP_SPEED_SHOWN = 0, CAP_SPEED_NORMAL = 1 };
 enum { CAP_IMG_PNG = 0, CAP_IMG_BMP = 1 };
 
 typedef struct {
@@ -569,6 +598,7 @@ typedef struct {
     int  audioFormat;
     int  audioBitrateKbps;
     int  videoCodec;
+    int  speedRecording;
     int  screenshotFormat;
 
     int  audioPromptFilename;
@@ -581,6 +611,102 @@ typedef struct {
     int  videoUsePostRender;
     int  videoResolution;
 } CaptureProperties;
+
+/* A tool window's place: the frame's top-left in screen px, the client in px at
+** dpi with the zoom in it (width 0 until kept), and the zoom in percent. */
+typedef struct ToolWindowPlacement {
+    int x;
+    int y;
+    int width;
+    int height;
+    int dpi;
+    int zoomPct;
+} ToolWindowPlacement;
+
+/* The VDP Viewer as the user left it. Sizes are px at 96 DPI; cards lists the keys
+** of the folding cards left open, comma separated. Each chip's group holds its
+** views' toggles, one field each. */
+typedef struct VdpViewerProperties {
+    ToolWindowPlacement window;
+    int  open;              /* when the program quit */
+    int  mapOpen;
+    int  paneOpen;
+    int  paneWidth;
+    int  pictureZoom;
+    int  pictureFit;
+    int  pagesOpen;
+    int  pagesHeight;
+    int  pagesSize;
+    char viewV99x8[16];
+    char viewV9990[16];
+    char cardsV99x8[128];
+    char cardsV9990[128];
+    struct {
+        int outBorders;
+        int sprShown;
+        int sprOnly;
+        int boxes;
+        int outGrid;
+        int patNumbers;
+        int patGrid;
+        int transparent0;
+        int layout;
+        int bitmapGrid;
+        int sprDropped;
+        int sprGrid;
+        int vramTint;
+        int vramGrid;
+        int g3dPage;
+        int g3dPerf;
+        int g3dPerfH;
+        int g3dPerfWhyW;
+        int g3dHeat;
+    } v99x8;
+    struct {
+        int sprShown;
+        int sprOnly;
+        int outGrid;
+        int ysClear;
+        int bitmapGrid;
+        int vramOrder;
+        int vramTint;
+        int vramGrid;
+        int patLayer;
+        int patNumbers;
+        int patGrid;
+        int transparent0;
+        int sprDropped;
+        int sprBoxes;
+        int sprGrid;
+        int curShown;
+        int curOnly;
+        int curBoxes;
+    } v9990;
+} VdpViewerProperties;
+
+/* The Control Deck: where it was, and whether it was open when the program quit. */
+typedef struct ControlDeckProperties {
+    ToolWindowPlacement window;
+    int  open;
+} ControlDeckProperties;
+
+/* The Detailed Mixer: where it was, what it shows and whether it was open when the program quit; its sound settings
+** are not kept. */
+typedef struct DetailedMixerProperties {
+    ToolWindowPlacement window;
+    int  open;
+    char view[8];           /* "strips" or "rows" */
+    char chips[512];        /* as the Audio Viewer's below */
+    char folded[512];
+} DetailedMixerProperties;
+
+typedef struct AudioViewerProperties {
+    ToolWindowPlacement window;
+    int  open;              /* when the program quit */
+    char chips[512];        /* ids in the order shown, "-" before hidden ones; chips not named are shown */
+    char folded[512];
+    int  outputOverlay;     /* left and right drawn over each other */
+} AudioViewerProperties;
 
 typedef struct Properties {
     EmulationProperties emulation;
@@ -601,6 +727,10 @@ typedef struct Properties {
     Settings            settings;
     CaptureProperties   capture;
     NoWindProperties    nowind;
+    VdpViewerProperties vdpViewer;
+    ControlDeckProperties controlDeck;
+    DetailedMixerProperties detailedMixer;
+    AudioViewerProperties audioViewer;
 } Properties;
 
 Properties* propCreate(int useDefault, 
@@ -622,6 +752,9 @@ void propertiesSetSettingsFile(const char* fileName);
 ** before propCreate, which quietly substitutes a name it cannot find. */
 const char* propGetSavedMachineName(void);
 
+/* The machines directory in the settings file, or "" when it names none. */
+const char* propGetSavedMachinesDir(void);
+
 /* 1 if a saved bluemsx.ini exists (call propertiesSetDirectory first). */
 int propSettingsFileExists(void);
 
@@ -637,5 +770,11 @@ void propertiesGetOpllFilterHz(int mode, const SoundChip* chip,
 /* True when `name` is a CARTNAME_* Special-Cart marker rather than a
 ** real ROM file path. */
 int propertiesIsSpecialCartName(const char* name);
+
+/* True when the display driver can draw the video filter monitorType. */
+int propVideoFilterSupported(int driver, int monitorType);
+
+/* Sets a filter the driver cannot draw to none; 1 when it changed. */
+int propVideoFitFilter(Properties* properties);
 
 #endif

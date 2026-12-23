@@ -10,6 +10,9 @@
 ** Author: Ricardo Bittencourt
 ** Copyright (C) 2003-2006 Daniel Vik, Ricardo Bittencourt
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -107,13 +110,13 @@ static void sg1000IoPortDestroy(void* dummy)
 	int i;
 
 	for (i=0x40; i<0x80; i++)
-		ioPortUnregister(i);
+		ioPortUnregister(i, NULL);
 
 	for (i=0xC0; i<0x100; i+=2)
-		ioPortUnregister(i);
+		ioPortUnregister(i, NULL);
 
-	ioPortUnregister(0xc1);
-	ioPortUnregister(0xdd);
+	ioPortUnregister(0xc1, NULL);
+	ioPortUnregister(0xdd, NULL);
 }
 
 static void sg1000IoPortCreate()
@@ -124,16 +127,21 @@ static void sg1000IoPortCreate()
 	for (i=0x40; i<0x80; i++)
 		ioPortRegister(i, NULL, sg1000Sn76489Write, NULL);
 
+	/* The SC-3000 and SF-7000 read the joysticks through a PPI that already
+	** holds some of these ports. */
 	for (i=0xC0; i<0x100; i+=2)
-		ioPortRegister(i, joyIoRead, NULL, NULL);
-    
-	ioPortRegister(0xc1, joyIoRead, NULL, NULL);
-	ioPortRegister(0xdd, joyIoRead, NULL, NULL);
+		if (ioPortGetRef(i) == NULL)
+			ioPortRegister(i, joyIoRead, NULL, NULL);
+
+	if (ioPortGetRef(0xc1) == NULL)
+		ioPortRegister(0xc1, joyIoRead, NULL, NULL);
+	if (ioPortGetRef(0xdd) == NULL)
+		ioPortRegister(0xdd, joyIoRead, NULL, NULL);
 }
 
 // -----------------------------------------------------
 
-static void reset()
+static void reset(void)
 {
     UInt32 systemTime = boardSystemTime();
 
@@ -152,7 +160,7 @@ static void reset()
     deviceManagerReset();
 }
 
-static void destroy() 
+static void destroy(void)
 {    
     boardRemoveExternalDevices();
     sn76489Destroy(sn76489);
@@ -162,7 +170,7 @@ static void destroy()
     r800Destroy(r800);
 }
 
-static int getRefreshRate()
+static int getRefreshRate(void)
 {
     return vdpGetRefreshRate();
 }
@@ -171,7 +179,7 @@ static UInt32 getTimeTrace(int offset) {
     return r800GetTimeTrace(r800, offset);
 }
 
-static void saveState()
+static void saveState(void)
 {    
     r800SaveState(r800);
     deviceManagerSaveState();
@@ -179,7 +187,7 @@ static void saveState()
     sn76489SaveState(sn76489);
 }
 
-static void loadState()
+static void loadState(void)
 {
     r800LoadState(r800);
     boardInit(&r800->systemTime);

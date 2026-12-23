@@ -42,8 +42,19 @@ typedef struct DAC DAC;
 typedef enum { DAC_MONO, DAC_STEREO } DacMode;
 typedef enum { DAC_CH_MONO = 0, DAC_CH_LEFT = 0, DAC_CH_RIGHT = 1 } DacChannel;
 
+/* What dacCreateWith may change; dacCreate is { MIXER_CHANNEL_PCM, 1, 1, NULL, 0 }. */
+typedef struct {
+    Int32 mixerType;        /* MIXER_CHANNEL_* */
+    int   analogFilter;     /* the ~7 kHz reconstruction low-pass */
+    int   timeStretch;      /* keep the pitch at speeds other than 100% */
+    Int32 (*gain)(void);    /* read at every sync; NULL: the fixed DAC scale */
+    Int32 gainOne;          /* what gain() returns for unity */
+} DacOptions;
+
 /* Constructor and destructor */
 DAC* dacCreate(Mixer* mixer, DacMode mode);
+/* Options are for DAC_MONO only: with DAC_STEREO they return NULL. */
+DAC* dacCreateWith(Mixer* mixer, DacMode mode, const DacOptions* options);
 void dacDestroy(DAC* dac);
 void dacReset(DAC* dac);
 
@@ -54,6 +65,17 @@ void dacWrite(DAC* dac, DacChannel channel, UInt8 value);
 ** boardSystemTime().  Use from a timer callback where dispatch may overshoot
 ** the scheduled cycle (avoids CPU-jitter noise on Turbo-R PCM BUFF=1). */
 void dacWriteAt(DAC* dac, DacChannel channel, UInt8 value, UInt32 time);
+
+/* dacWriteAt with the level before the gain: a dacWrite value v is level (v - 0x80) * 256. */
+void dacWriteLevelAt(DAC* dac, DacChannel channel, Int32 level, UInt32 time);
+
+/* A DAC that plays samples: a write that changes the level to one other than
+** 0 (dacWrite 80h) ends the disk or tape boost. Off by default, for DACs that
+** make clicks rather than sound. */
+void dacSetEndsBoost(DAC* dac, int endsBoost);
+
+/* dacWrite for a level read back from a saved state: it does not end a boost. */
+void dacRestore(DAC* dac, DacChannel channel, UInt8 value);
 
 #endif
 

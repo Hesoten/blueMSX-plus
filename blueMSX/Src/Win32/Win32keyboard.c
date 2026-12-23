@@ -35,6 +35,7 @@
 #include "IniFileParser.h"
 #include "JoystickPort.h"
 #include "Properties.h"
+#include "Board.h"
 #include <windows.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -414,7 +415,7 @@ static const struct BindingsDefault bindingsDefaults[] = {
     { 0, DIK_LSHIFT,      EC_LSHIFT   }, { 0, DIK_RSHIFT,      EC_RSHIFT   },
     { 0, DIK_LCONTROL,    EC_CTRL     }, { 0, DIK_LMENU,       EC_GRAPH    },
     { 0, DIK_RMENU,       EC_CODE     }, { 0, DIK_CAPITAL,     EC_CAPS     },
-    { 0, DIK_NUMPADENTER, EC_PAUSE    }, { 0, DIK_SYSRQ,       EC_PRINT    },
+    { 0, DIK_NUMPADENTER, EC_RETURN   }, { 0, DIK_SYSRQ,       EC_PRINT    },
 
     /* Joystick 1 (table 1) -- XInput player 1 */
     { 1, 0, EC_JOY1_BUTTON1, "XInput 1 : A"     },
@@ -626,6 +627,12 @@ void archKeyboardResetTableDefaults(int table)
     selectedDikKey = 0;
 }
 
+/* Only the SVI keyboard reads this key, so on any other machine nothing
+** answers to it.  It has no key in the editor, so it can never be cleared. */
+static int bindingsEcHasHardware(int ec) {
+    return ec != EC_PRINT || boardGetType() == BOARD_SVI;
+}
+
 int bindingsCountTargetsForDik(int dik) {
     int n, b, total = 0;
     if (dik <= 0 || dik >= KBD_TABLE_LEN) return 0;
@@ -634,6 +641,7 @@ int bindingsCountTargetsForDik(int dik) {
             int ec = bindingsEcsForDik[n][dik][b];
             if (ec == 0) continue;
             if (n != 0 && !inputPortEcActive(n, ec)) continue;
+            if (n == 0 && !bindingsEcHasHardware(ec)) continue;
             total++;
         }
     }
@@ -654,6 +662,7 @@ int bindingsDescribeTargetsForDik(int dik, int excludeTable, int excludeEc,
             if (ec == 0) continue;
             if (n == excludeTable && ec == excludeEc) continue;
             if (n != 0 && !inputPortEcActive(n, ec)) continue;
+            if (n == 0 && !bindingsEcHasHardware(ec)) continue;
             name = inputEventCodeToString(ec);
             if (name == NULL || name[0] == 0) continue;
             if (out[0]) strncat(out, ", ", outLen - strlen(out) - 1);
@@ -1053,7 +1062,6 @@ static BOOL CALLBACK enumKeyboards(LPCDIDEVICEINSTANCE devInst, LPVOID ref)
 static BOOL CALLBACK enumAxesCallback(const DIDEVICEOBJECTINSTANCE* pdidoi, void* pContext)
 {
     DIPROPRANGE diprg;
-    HRESULT rv;
 
     diprg.diph.dwSize       = sizeof(DIPROPRANGE);
     diprg.diph.dwHeaderSize = sizeof(DIPROPHEADER);
@@ -1062,11 +1070,10 @@ static BOOL CALLBACK enumAxesCallback(const DIDEVICEOBJECTINSTANCE* pdidoi, void
     diprg.lMin              = -100;
     diprg.lMax              = +100;
 
-    rv = IDirectInputDevice_SetProperty((LPDIRECTINPUTDEVICE)pContext, DIPROP_RANGE, &diprg.diph);
-
-    if (rv != DI_OK) {
-        return DIENUM_STOP;
-    }
+    /* The result goes unchecked: SetProperty answers DI_PROPNOEFFECT on
+    ** success, and one axis that refuses the range must not cost the axes
+    ** enumerated after it. */
+    IDirectInputDevice_SetProperty((LPDIRECTINPUTDEVICE)pContext, DIPROP_RANGE, &diprg.diph);
 
     return DIENUM_CONTINUE;
 }
@@ -1726,12 +1733,6 @@ static void keyboardHanldeKeypress(int code, int pressed)
         if (!isEditing && !bindingsHasAnyEcForDik(n, code)) continue;
 
         if (pressed && isEditing) {
-            /* DirectInput reports no release for Hankaku/Zenkaku: it reads
-            ** pressed from its first press onwards, so a binding to it
-            ** would hold its MSX key down for good. */
-            if (code == DIK_KANJI) {
-                continue;
-            }
             /* Press again to unbind.  Release first, or the EC becomes
             ** unreachable while held. */
             if (bindingsHasEdge(n, code, selectedKey)) {
@@ -1760,8 +1761,63 @@ static void keyboardHanldeKeypress(int code, int pressed)
     }
 }
 
+/* The eisu and hankaku keys, whose vk names the IME mode a press selects and
+** so varies; elsewhere these scancodes are CapsLock and backquote. */
+int keyboardIsImeLatchKey(int scan, int vk)
+{
+    if (scan != 0x29 && scan != 0x3A) return 0;
+    return vk == 0x19 || (vk >= 0xF0 && vk <= 0xF6);
+}
+
 static DWORD buttonState = 0;
 static int hasFocus = 0;
+
+/* Releases are unusable for these keys: one never sends any, the other pairs
+** a phantom with every press, so a press is a fixed pulse. */
+typedef struct {
+    BYTE scan;
+    BYTE dik;
+    volatile ULONGLONG downTick;
+} MsgKey;
+
+static MsgKey msgKeys[] = {
+    { 0x3A, DIK_CAPITAL, 0 },
+    { 0x29, DIK_KANJI,   0 },
+};
+#define MSG_KEY_COUNT (int)(sizeof(msgKeys) / sizeof(msgKeys[0]))
+
+void keyboardKeyDownMessage(WPARAM wParam, LPARAM lParam)
+{
+    int scan = (int)((lParam >> 16) & 0xFF);
+    int i;
+    if (lParam & (1 << 24)) {
+        return;
+    }
+    for (i = 0; i < MSG_KEY_COUNT; i++) {
+        MsgKey* k = &msgKeys[i];
+        if (k->scan != scan) continue;
+        /* On other layouts sc 0x29 is backquote, which is no IME key. */
+        if (k->scan == 0x29 && !keyboardIsImeLatchKey(scan, (int)(wParam & 0xFF))) {
+            return;
+        }
+        {
+            ULONGLONG t = GetTickCount64();
+            k->downTick = t ? t : 1;
+        }
+        return;
+    }
+}
+
+/* Long enough for the input poll to sample the press, short enough that one
+** tap cannot reach the MSX key repeat that re-toggles the lock. */
+#define KEY_TAP_MS 100
+
+static int keyboardMsgKeyPressed(MsgKey* k)
+{
+    ULONGLONG start = k->downTick;
+    if (start == 0) return 0;
+    return (GetTickCount64() - start) < KEY_TAP_MS;
+}
 
 void keyboardSetFocus(int handle, int focus) 
 {
@@ -1781,6 +1837,9 @@ static void keyboardResetKbd()
         for (i = 0; i < KBD_TABLE_LEN; i++) {
             if (keyStatus[n][i]) keyboardHanldeKeypress(i, 0);
         }
+    }
+    for (i = 0; i < MSG_KEY_COUNT; i++) {
+        msgKeys[i].downTick = 0;
     }
     inputEventReset();
     buttonState = 0;
@@ -1854,6 +1913,14 @@ int keyboardGetModifiers()
     return kbdModifiers;
 }
 
+int keyboardMessageModifiers(void)
+{
+    return (GetKeyState(VK_LSHIFT)   < 0 ? KBD_LSHIFT : 0) | (GetKeyState(VK_RSHIFT)   < 0 ? KBD_RSHIFT : 0) |
+           (GetKeyState(VK_LCONTROL) < 0 ? KBD_LCTRL  : 0) | (GetKeyState(VK_RCONTROL) < 0 ? KBD_RCTRL  : 0) |
+           (GetKeyState(VK_LMENU)    < 0 ? KBD_LALT   : 0) | (GetKeyState(VK_RMENU)    < 0 ? KBD_RALT   : 0) |
+           (GetKeyState(VK_LWIN)     < 0 ? KBD_LWIN   : 0) | (GetKeyState(VK_RWIN)     < 0 ? KBD_RWIN   : 0);
+}
+
 void keyboardUpdate() 
 { 
     if (!hasFocus) {
@@ -1872,12 +1939,24 @@ void keyboardUpdate()
         rv = IDirectInputDevice_GetDeviceState(kbdDevice, sizeof(buffer), (LPVOID)&buffer); 
         if (rv == DIERR_INPUTLOST || rv == DIERR_NOTACQUIRED) {
             rv = IDirectInputDevice_Acquire(kbdDevice);
-            if (rv == DI_OK) {
+            /* SUCCEEDED, not DI_OK: Acquire answers S_FALSE for a device it
+            ** already holds, and the state still has to be read. */
+            if (SUCCEEDED(rv)) {
                 rv = IDirectInputDevice_GetDeviceState(kbdDevice, sizeof(buffer), (LPVOID)&buffer); 
             }
         }
 
-        if (rv >= 0) { 
+        /* DI_OK alone says DirectInput filled the buffer; on every other
+        ** answer it still holds whatever the stack had. */
+        if (rv == DI_OK) {
+            {
+                int mk;
+                for (mk = 0; mk < MSG_KEY_COUNT; mk++) {
+                    buffer[msgKeys[mk].dik] =
+                        keyboardMsgKeyPressed(&msgKeys[mk]) ? (char)0x80 : 0;
+                }
+            }
+
             kbdModifiers = ((buffer[DIK_LSHIFT]   & 0x80) >> 7) | ((buffer[DIK_RSHIFT]   & 0x80) >> 6) | 
                            ((buffer[DIK_LCONTROL] & 0x80) >> 5) | ((buffer[DIK_RCONTROL] & 0x80) >> 4) | 
                            ((buffer[DIK_LALT]     & 0x80) >> 3) | ((buffer[DIK_RALT]     & 0x80) >> 2) | 
@@ -2056,6 +2135,31 @@ static char* keyboardFallbackConfigName(const char* requested)
     return NULL;
 }
 
+/* Older profiles bind numpad Enter to a pause key that no MSX reads. It
+** moves to RETURN only if RETURN was not left unassigned and has room. */
+static void bindingsMoveNumpadEnterToReturn(int returnDefault)
+{
+    int returnUnassigned = !returnDefault &&
+                           bindingsCountDiksForEc(0, EC_RETURN) == 0 &&
+                           !bindingsHasPending(0, EC_RETURN);
+    if (returnUnassigned ||
+        bindingsCountDiksForEc(0, EC_PAUSE) != 1 ||
+        !bindingsHasEdge(0, DIK_NUMPADENTER, EC_PAUSE) ||
+        bindingsHasPending(0, EC_PAUSE) ||
+        bindingsCountEcsForDik(0, DIK_NUMPADENTER) != 1) {
+        return;
+    }
+    if (bindingsCountDiksForEc(0, EC_RETURN) +
+        bindingsCountGhostsForEc(0, EC_RETURN) >= KBD_MAX_PER_EC) {
+        return;
+    }
+    bindingsRemoveEdge(0, DIK_NUMPADENTER, EC_PAUSE);
+    /* The built-in fill adds it to an empty RETURN after the RETURN key. */
+    if (!returnDefault) {
+        bindingsAddEdge(0, DIK_NUMPADENTER, EC_RETURN);
+    }
+}
+
 int keyboardLoadConfig(char* configName)
 {
 	IniFile *keyConfigFile;
@@ -2189,6 +2293,7 @@ int keyboardLoadConfig(char* configName)
             }
         }
     }
+    bindingsMoveNumpadEnterToReturn(wantsDefault[0][EC_RETURN]);
     /* Built-in fills come last so a default can see the whole file: an
     ** unversioned profile blanks a key whose DIK moved elsewhere, and
     ** restoring it would make one key drive two MSX targets. */
@@ -2229,8 +2334,8 @@ static int keyboardWriteConfig(char* configName, int reportFailure)
         sprintf(profString, "Keymapping-%d", n);
         for (i = 0; i < EC_KEYCOUNT; i++) {
             const char* keyCode = inputEventCodeToString(i);
-            /* IniFileParser's readLine has no bound and writes into a
-            ** 512-byte caller buffer, so "key =<value>" must fit. */
+            /* The loader reads the value into 512 bytes, so a longer one
+            ** would come back cut and be saved that way. */
             char dikNames[448];
             char key[32] = { 0 };
             /* The reader skips the same rows, so a value in a section its
@@ -2259,7 +2364,7 @@ static int keyboardWriteConfig(char* configName, int reportFailure)
         if (reportFailure) {
             char msg[KBD_CONFIGPATH_LEN + 64];
             sprintf(msg, "Failed to write keyboard profile:\n%s", fileName);
-            MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR);
+            MessageBoxU(NULL, msg, "blueMSX+", MB_OK | MB_ICONERROR | MB_TOPMOST);
         }
         return 0;
     }
@@ -2422,9 +2527,20 @@ void archKeyboardSetSelectedKey(int msxKeyCode) {
     }
 }
 
+/* Pads are read without focus, which a hidden instance must not do: it would
+** take the input of whoever is using the pad elsewhere. */
+static int joystickPolling = 1;
+
+void joystickSetPolling(int enable)
+{
+    joystickPolling = enable;
+}
+
 void archPollInput() {
     keyboardUpdate();
-    joystickUpdate();
+    if (joystickPolling) {
+        joystickUpdate();
+    }
 }
 
 int archKeyboardIsKeySelected(int msxKeyCode)

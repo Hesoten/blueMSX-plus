@@ -46,16 +46,21 @@
 #include "ArchInput.h"
 #include "ArchTimer.h"
 #include "VideoManager.h"
+#include "V9990.h"
+#include "romMapperV9968Cart.h"
 #include "InputEvent.h"
 #include "JoystickPort.h"
 #include "Language.h"
 
+
+#define IS_UTF8_CHAR_START(c) (((unsigned char)(c) & 0xc0) != 0x80)
 
 static void createAboutInfo(char* buffer, int length, unsigned int clk)
 {
     static char text[4096];
     static int  len = 0;
     static EmuLanguageType langType = EMU_LANG_UNKNOWN;
+    const char* from;
 
     if (langType != langGetLanguage()) {
         langType = langGetLanguage();
@@ -121,7 +126,10 @@ static void createAboutInfo(char* buffer, int length, unsigned int clk)
                 langAboutScrollThanksTo(),
                 langAboutScrollAndYou());
 
-        len = (int)strlen(text);
+        /* The scroller moves by characters; some characters take more than one byte. */
+        for (len = 0, from = text; *from != 0; from++) {
+            len += IS_UTF8_CHAR_START(*from);
+        }
     }
 
     {
@@ -129,12 +137,23 @@ static void createAboutInfo(char* buffer, int length, unsigned int clk)
         int pos = clk % (len + SHOW_VERSION_TIME - length);
         if (pos < SHOW_VERSION_TIME) {
             sprintf(buffer, "version %s  build %d", BLUE_MSX_VERSION, BUILD_NUMBER);
+            buffer[length] = 0;
         }
         else {
-            strncpy(buffer, text + pos - SHOW_VERSION_TIME, length);
+            int bytes = 0;
+            int chars;
+
+            from = text;
+            for (chars = pos - SHOW_VERSION_TIME; chars > 0 && *from != 0; chars--) {
+                do from++; while (!IS_UTF8_CHAR_START(*from));
+            }
+            for (chars = 0; chars < length && from[bytes] != 0; chars++) {
+                do bytes++; while (!IS_UTF8_CHAR_START(from[bytes]));
+            }
+            memcpy(buffer, from, bytes);
+            buffer[bytes] = 0;
         }
     }
-    buffer[length] = 0;
 }
 
 
@@ -263,100 +282,126 @@ int themeTriggerAudioCassette() {
     return propGetGlobalProperties()->sound.mixerChannel[MIXER_CHANNEL_CASSETTE].enable ? 1 : 0;
 }
 
+int themeTriggerAudioPartlyMuted(ThemeTrigger trigger) {
+    Mixer* mixer = mixerGetGlobalMixer();
+    int type;
+
+    if ((trigger & THEME_TRIGGER_NOT) || mixer == NULL) {
+        return 0;
+    }
+    switch (trigger & THEME_TRIGGER_MASK) {
+    case THEME_TRIGGER_IMG_KBD:      type = MIXER_CHANNEL_KEYBOARD;   break;
+    case THEME_TRIGGER_IMG_MOON:     type = MIXER_CHANNEL_MOONSOUND;  break;
+    case THEME_TRIGGER_IMG_SFG:      type = MIXER_CHANNEL_YAMAHA_SFG; break;
+    case THEME_TRIGGER_IMG_MSXA:     type = MIXER_CHANNEL_MSXAUDIO;   break;
+    case THEME_TRIGGER_IMG_MSXM:     type = MIXER_CHANNEL_MSXMUSIC;   break;
+    case THEME_TRIGGER_IMG_PSG:      type = MIXER_CHANNEL_PSG;        break;
+    case THEME_TRIGGER_IMG_SCC:      type = MIXER_CHANNEL_SCC;        break;
+    case THEME_TRIGGER_IMG_PCM:      type = MIXER_CHANNEL_PCM;        break;
+    case THEME_TRIGGER_IMG_IO:       type = MIXER_CHANNEL_IO;         break;
+    case THEME_TRIGGER_IMG_MIDI:     type = MIXER_CHANNEL_MIDI;       break;
+    case THEME_TRIGGER_IMG_CASSETTE: type = MIXER_CHANNEL_CASSETTE;   break;
+    default:
+        return 0;
+    }
+    return propGetGlobalProperties()->sound.mixerChannel[type].enable &&
+           ((mixerGetPartlyMutedTypes(mixer) >> type) & 1);
+}
+
 int themeTriggerVolKbdLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_KEYBOARD, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_KEYBOARD, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolKbdRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_KEYBOARD, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_KEYBOARD, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolMoonsoundLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MOONSOUND, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MOONSOUND, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolMoonsoundRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MOONSOUND, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MOONSOUND, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolYamahaSfgLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_YAMAHA_SFG, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_YAMAHA_SFG, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolYamahaSfgRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_YAMAHA_SFG, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_YAMAHA_SFG, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolMsxAudioLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXAUDIO, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXAUDIO, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolMsxAudioRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXAUDIO, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXAUDIO, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolMsxMusicLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXMUSIC, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXMUSIC, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolMsxMusicRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXMUSIC, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MSXMUSIC, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolPsgLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_PSG, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_PSG, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolPsgRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_PSG, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_PSG, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolSccLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_SCC, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_SCC, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolSccRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_SCC, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_SCC, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolPcmLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_PCM, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_PCM, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolPcmRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_PCM, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_PCM, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolIoLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_IO, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_IO, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolIoRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_IO, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_IO, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolMidiLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MIDI, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MIDI, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolMidiRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_MIDI, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_MIDI, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolCassetteLeft() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_CASSETTE, MIXER_CHANNEL_LEFT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_CASSETTE, MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolCassetteRight() {
-    return mixerGetChannelTypeVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_CASSETTE, MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetTypePercent(mixerGetGlobalMixer(), MIXER_CHANNEL_CASSETTE, MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerVolMasterLeft() {
-    return mixerGetMasterVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_LEFT);
+    return mixerMeterGetMasterPercent(mixerGetGlobalMixer(), MIXER_CHANNEL_LEFT);
 }
 
 int themeTriggerVolMasterRight() {
-    return mixerGetMasterVolume(mixerGetGlobalMixer(), MIXER_CHANNEL_RIGHT);
+    return mixerMeterGetMasterPercent(mixerGetGlobalMixer(), MIXER_CHANNEL_RIGHT);
 }
 
 int themeTriggerLevelMaster() {
@@ -502,7 +547,10 @@ char* themeTriggerSliderValueText(int trigger) {
     case THEME_TRIGGER_RENSHA:           sprintf(buffer, "%d", p->joy1.autofire); return buffer;
     case THEME_TRIGGER_VIDEO_COLORMODE:  return videoMonColorName(p->video.monitorColor);
     case THEME_TRIGGER_VIDEO_FILTER:     return videoMonTypeName(p->video.monitorType);
-    case THEME_TRIGGER_VIDEO_SCANLINES:  return themeTriggerVideoScanlinePctText();
+    case THEME_TRIGGER_VIDEO_SCANLINES:
+        /* Unlike the panel text, show the value while switched off too. */
+        sprintf(buffer, "%d%%", 100 - p->video.scanlinesPct);
+        return buffer;
     case THEME_TRIGGER_VIDEO_GAMMA:      return themeTriggerVideoGammaText();
     case THEME_TRIGGER_VIDEO_BRIGHTNESS: return themeTriggerVideoBrightnessText();
     case THEME_TRIGGER_VIDEO_CONTRAST:   return themeTriggerVideoContrastText();
@@ -510,9 +558,6 @@ char* themeTriggerSliderValueText(int trigger) {
 
     case THEME_TRIGGER_VIDEO_RFMODULATION:
         /* Half steps, matching the property page's ghosting width. */
-        if (!p->video.colorSaturationEnable) {
-            return "";
-        }
         sprintf(buffer, "%d.%d", p->video.colorSaturationWidth / 2,
                 5 * (p->video.colorSaturationWidth & 1));
         return buffer;
@@ -893,6 +938,44 @@ char* themeTriggerVideoMonName3Text() {
     return videoManagerGetName(2);
 }
 
+/* The V9990 mode while its picture is shown, followed by the VDP's
+** screen mode when superimposed; NULL while it is not shown. */
+static char* screenModeOfV9990(int shortText) {
+    static const char* txtMode[V9990_MODE_NONE] = {
+        "P1", "P2", "B0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "STANDBY"
+    };
+    static char texts[2][16];
+    char* text = texts[shortText];
+    int superimposed;
+    V9990Mode mode = v9990GetShownMode(&superimposed);
+    int screenMode = emulatorGetCurrentScreenMode();
+
+    if (mode < 0 || mode >= V9990_MODE_NONE) {
+        return NULL;
+    }
+    if (mode == V9990_MODE_STANDBY) {
+        return shortText ? "STBY" : "STANDBY";
+    }
+    if (!superimposed) {
+        sprintf(text, "%s %s", shortText ? "V9" : "V9990", txtMode[mode]);
+    }
+    else if (screenMode == 13) {
+        sprintf(text, "%s+T80", txtMode[mode]);
+    }
+    else {
+        sprintf(text, "%s+%s%d", txtMode[mode],
+                shortText && screenMode >= 10 ? "S" : "SC", screenMode);
+    }
+    return text;
+}
+
+/* The V9968 cartridge's screen mode while its picture is shown. */
+static int shownScreenMode(void) {
+    int mode = romMapperV9968CartGetShownScreenMode();
+
+    return mode >= 0 ? mode : emulatorGetCurrentScreenMode();
+}
+
 char* themeTriggerScreenMode() {
     static char* txtScreenMode[14] = {
         "SCREEN 0",  "SCREEN 1", "SCREEN 2",  "SCREEN 3",
@@ -900,10 +983,16 @@ char* themeTriggerScreenMode() {
         "SCREEN 8",  "SCREEN 9", "SCREEN 10", "SCREEN 11",
         "SCREEN 12", "TEXT80"
     };
+    char* v9990Text;
+
     if (emulatorGetState() == EMU_STOPPED) {
         return "";
     }
-    return txtScreenMode[emulatorGetCurrentScreenMode()];
+    v9990Text = screenModeOfV9990(0);
+    if (v9990Text != NULL) {
+        return v9990Text;
+    }
+    return txtScreenMode[shownScreenMode()];
 }
 
 char* themeTriggerScreenModeShort() {
@@ -913,10 +1002,16 @@ char* themeTriggerScreenModeShort() {
         "SCR 8",  "SCR 9", "SCR 10", "SCR 11",
         "SCR 12", "TXT 80"
     };
+    char* v9990Text;
+
     if (emulatorGetState() == EMU_STOPPED) {
         return "";
     }
-    return txtScreenModeShort[emulatorGetCurrentScreenMode()];
+    v9990Text = screenModeOfV9990(1);
+    if (v9990Text != NULL) {
+        return v9990Text;
+    }
+    return txtScreenModeShort[shownScreenMode()];
 }
 
 char* themeTriggerMemoryRam() {
@@ -932,7 +1027,8 @@ char* themeTriggerMemoryRam() {
 
 char* themeTriggerMemoryVram() {
     static char buffer[16];
-    sprintf(buffer, "%dkB", boardGetVramSize() / 1024);
+    UInt32 size = boardGetVramTotalSize() / 1024;
+    sprintf(buffer, size >= 1024 ? "%dMB" : "%dkB", size >= 1024 ? size / 1024 : size);
     return buffer;
 }
 

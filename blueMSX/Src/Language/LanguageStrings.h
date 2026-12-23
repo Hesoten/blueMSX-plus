@@ -31,6 +31,8 @@
 #ifndef LANGUAGE_STRINGS_H
 #define LANGUAGE_STRINGS_H
 
+#include "LanguageToolIds.h"
+
 typedef struct {
     //----------------------
     // Language lines
@@ -81,20 +83,55 @@ typedef struct {
     char* errorCreateDiskImage;
     char* errorCreateTapeImage;
     char* errorNoCasInZip;
-    char* errorDirAsDskOverflow;
+    char* errorUnknownFileType;
+    char* errorCartV9968WithV9990;
+    char* errorCartTwice;
+    char* errorCartTwiceEthernet;
+    char* errorCartTwiceSaveFile;
+    char* errorCartBuiltIn;               /* %s = chip name */
+    char* errorCartBuiltInRemoved;        /* %s = chip name */
+    char* errorDirDiskTooLarge;
+    char* errorDirDiskOnline;
+    char* errorDirDiskSubdirs;
+    char* errorDirDiskUnreadable;
+    char* dlgDirWriteSummary;
+    char* dlgDirWriteMass;
+    char* dlgDirWriteApply;
+    char* dlgDirWriteDiscard;
+    char* dlgDirWriteDiscardSure;
+    char* errorDirWriteInvalid;
+    char* errorDirWriteFailed;
+    char* errorDirWriteHost;
+    char* infoDirWriteState;
+    char* infoDirMemory;
     char* errorNoHelp;
     char* errorStartEmu;
     /* Machine-load failure details shown as the body of errorStartEmu. */
     char* errorStartEmuNoMachine;         /* no machine selected */
     char* errorStartEmuMachinesDirMissing;/* Machines/ absent */
+    char* errorStartEmuUseOwnMachinesDir;/* asks to use the one beside the program */
     char* errorStartEmuMachineNotFound;   /* %s = machine name */
     char* errorStartEmuConfigInvalid;     /* %s = machine name */
     char* errorMissingFiles;
+    char* errorSharedRomsFailed;
+    char* errorFileUnusable;              /* appended to a file name */
+    /* A flash save file left unused: the cause, then NotKept, a Fix line and the path. */
+    char* errorFlashInvalid;              /* %s = software name */
+    char* errorFlashSramSize;             /* %s = software name */
+    char* errorFlashUnreadable;           /* %s = software name */
+    char* errorFlashNotKept;
+    char* errorFlashFixFile;              /* after Invalid or SramSize */
+    char* errorFlashFixInUse;             /* after Unreadable */
+    char* errorFlashUnwritable;           /* %s = software name */
+    char* errorFlashFixWritable;          /* after Unwritable */
     char* errorPortableReadonly;
     char* errorMidiOpenFailed;            /* %s = device name */
     char* infoColorDepth;
     char* infoTitle;
-    char* infoGameReaderRedirect;
+    char* infoGameReaderNoDll;
+    char* infoGameReaderNoDevice;
+    char* dlgGameReaderGetDll;
+    char* dlgGameReaderWebDumper;
     char* errorKeyboardThemeMissing;
     char* errorMixerThemeMissing;
     char* errorRecorderTitle;
@@ -105,6 +142,9 @@ typedef struct {
     char* infoRecorderComplete;
     char* infoToastSaved;
     char* infoToastAlreadyRecording;
+    char* errorRecorderStopped;
+    char* infoRecorderNothingSaved;
+    char* errorRecorderStillSaving;
     char* dlgRecorderPickTitle;
     char* dlgRecorderPickSourceCap;
     char* dlgRecorderPickOutputMp4;
@@ -130,6 +170,9 @@ typedef struct {
     char* propCaptureAutoName;
     char* propCapturePromptName;
     char* propCaptureShowToast;
+    char* propCaptureSpeed;
+    char* propCaptureSpeedShown;
+    char* propCaptureSpeedNormal;
 
 
     //----------------------
@@ -175,8 +218,11 @@ typedef struct {
     char* menuCartEseSCC;
     char* menuCartMegaFlashRom;
     char* menuCartFlashCart;
+    char* menuCartSound;
+    char* menuCartVdp;
 
     char* menuDiskInsertNew;
+    char* menuDiskInsertPhysical;
     char* menuDiskInsertCdrom;
     char* menuDiskDirInsert;
     char* menuDiskAutoStart;
@@ -230,6 +276,7 @@ typedef struct {
     char* menuVideoInBitmap;
     
     char* menuEthInterface;
+    char* menuEthAcceptOthers;
 
     char* menuHelpHelp;
     char* menuHelpAbout;
@@ -263,7 +310,85 @@ typedef struct {
     char* menuToolsKeyboard;
     char* menuToolsCtrlEditor;
     char* menuToolsMixer;
+    char* menuToolsMixerDetailed;
+    char* menuToolsAudioViewer;
+    char* menuToolsVdpViewer;
+    char* menuToolsControlDeck;
     char* menuToolsLoadMemory;
+    char* menuToolsAgentControl;
+    char* menuToolsAgentActivity;
+    char* menuAgentOff;
+    char* menuAgentReadOnly;
+    char* menuAgentFull;
+    char* activityTitle;
+    char* activityListening;
+    char* activityNotListening;
+    char* activityStillClosing;
+    char* activityNoTool;
+    char* activityRevokedTag;
+    char* activityConnected;
+    char* activityColTime;
+    char* activityColClient;
+    char* activityColOperation;
+    char* activityColTarget;
+    char* activityColResult;
+    char* activityFailed;
+    char* activityFailedWhy;
+    char* activityWhyNoMachine;
+    char* activityWhyNotPaused;
+    char* activityWhyBusy;
+    char* activityWhyBadAddress;
+    char* activityWhyOutOfRange;
+    char* activityNotKeptSame;
+    char* activityNotKeptRom;
+    char* activityNotKeptChange;
+    char* activityWhyReadOnly;
+    char* activityWhyCutOff;
+    char* activityWasNow;
+    char* activityNow;
+    char* activityWas;
+    char* activityRefused;
+    char* activityTimedOut;
+    char* activityInstructions;
+    char* activityCandidates;
+    char* activityLeft;
+    char* activityDropped;
+    char* activityVerbRead;
+    char* activityVerbWrite;
+    char* activityVerbRun;
+    char* activityVerbPause;
+    char* activityVerbStep;
+    char* activityVerbReset;
+    char* activityVerbBreakSet;
+    char* activityVerbBreakClear;
+    char* activityVerbWatchSet;
+    char* activityVerbWatchClear;
+    char* activityVerbHuntStart;
+    char* activityVerbHuntRefine;
+    char* activityVerbHuntList;
+    char* activityVerbHuntEnd;
+    char* activityVerbConnect;
+    char* activityVerbDisconnect;
+    char* activityVerbRevoked;
+    char* activityVerbKeyTap;
+    char* activityVerbLoadSymbols;
+    char* activityVerbUndo;
+    char* activityVerbSnapshot;
+    char* activityVerbRegWrite;
+    char* activityVerbBankSwitch;
+    char* activityVerbScreenSave;
+    char* activityVerbType;
+    char* activityVerbResetSoft;
+    char* activityVerbKeyPress;
+    char* activityVerbKeyRelease;
+    char* activityVerbSnapshotRestore;
+    char* activityVerbStepOver;
+    char* activityVerbStepOut;
+    char* activityVerbRunUntilStop;
+    char* activityVerbBreakClearAll;
+    char* activityVerbScreenText;
+    char* activityVerbSnapshotDelete;
+    char* activityVerbMemorySave;
     char* menuToolsDebugger;
     char* menuToolsTrainer;
     char* menuToolsTraceLogger;
@@ -328,6 +453,17 @@ typedef struct {
     char* dlgTabType;
     char* dlgTabFilename;
     char* dlgZipReset;
+
+    char* dlgPhysDriveTitle;
+    char* dlgPhysDriveChoose;
+    char* dlgPhysDriveNone;
+    char* dlgPhysDriveWarning;
+    char* dlgPhysDriveNoWarning;
+    char* dlgPhysDriveContinue;
+    char* dlgPhysDriveInUse;
+    char* dlgPhysDriveFailed;
+    char* infoRewindNoMedium;
+    char* infoRewindNoNetwork;
 
     char* dlgAboutTitle;
 
@@ -493,6 +629,12 @@ typedef struct {
 
     char* propThemeGB;
     char* propTheme;
+    char* propThemeNone;
+    char* propMenuBar;
+    char* propMenuBarAlways;
+    char* propMenuBarHover;
+    char* propMenuBarHidden;
+    char* sysMenuShowMenuBar;
 
     char* propCdromGB;
     char* propCdromMethod;
@@ -714,6 +856,7 @@ typedef struct {
     char* shortcutCpuStateSave;
     char* shortcutCpuStateQload;
     char* shortcutCpuStateQsave;
+    char* shortcutCpuStateQsaveUndo;
     char* shortcutAudioCapture;
     char* shortcutScreenshotOrig;
     char* shortcutScreenshotSmall;
@@ -735,6 +878,7 @@ typedef struct {
     char* shortcutSizeFullscreen;
     char* shortcutSizeMinimized;
     char* shortcutToggleFullscren;
+    char* shortcutMenuBarToggle;
     char* shortcutVolumeIncrease;
     char* shortcutVolumeDecrease;
     char* shortcutVolumeMute;
@@ -750,6 +894,10 @@ typedef struct {
     char* propControlsMouseSens;
     char* shortcutEmuSpeedMax;
     char* shortcutEmuPlayReverse;
+    char* shortcutEmuFrameAdvance;
+    char* shortcutEmuAdvanceToChange;
+    char* shortcutEmuBackFrame;
+    char* shortcutEmuBackToChange;
     char* shortcutEmuSpeedToggle;
     char* shortcutEmuSpeedNormal;
     char* shortcutEmuSpeedInc;
@@ -854,6 +1002,8 @@ typedef struct {
     char* romTypeColecoCart;
     char* romTypeSg1000Cart;
     char* romTypeSc3000Cart;
+    char* romTypeV9968Cart;
+    char* romTypeY8960Cart;
 
     char* romTypeMsxPrinter;
     char* romTypeTurborPcm;
@@ -898,6 +1048,13 @@ typedef struct {
 
     char* dbgDevRtc;
     char* dbgDevTrPause;
+
+
+    //----------------------
+    // Tool windows
+    //----------------------
+
+    char* tool[TS_COUNT];
 
 
     //----------------------

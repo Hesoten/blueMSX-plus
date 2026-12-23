@@ -25,6 +25,7 @@ windowSizeSmall=00791001
 windowSizeNormal=007A1001
 windowSizeFullscreen=007B1001
 windowSizeFullscreenToggle=000D1001
+menuBarToggle=00750501
 resetSoft=007B0401
 resetHard=007B0001
 resetClean=007B1401

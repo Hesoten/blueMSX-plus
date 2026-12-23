@@ -4,6 +4,7 @@
   Theme scripting is based on the v2.4 specification and may not be supported in future release.
 																			 	
 	Copyright 2004-2005 Ray Zero (Concept & Design)
+	Modified 2026 by Hesoten for blueMSX+ fork.
 		
   A special thanks blueMSX members for their input and encouragement.
 -->
@@ -57,7 +58,7 @@
 
 	        <!-- Tool Bar -->
 	        <dualbutton x="49" y="32" src="buttons/RESET-BUTTON.bmp" action1="emu-resethard" action2="menu-reset" arg2x="80" arg2y="50"/>
-                <dualbutton x="189" y="37" src="buttons/MONITOR-BUTTON.bmp" action1="window-small" action2="menu-windowsize" arg2x="190" arg2y="50"/>
+                <dualbutton x="189" y="37" src="buttons/MONITOR-BUTTON.bmp" action1="window-normal" action2="menu-windowsize" arg2x="190" arg2y="50"/>
 	        <dualbutton x="216" y="37" src="buttons/CONFIG-BUTTON.bmp" action1="dlg-emulation" action2="menu-options" arg2x="215" arg2y="50"/>
 	        <button x="243" y="36" src="buttons/HELP-BUTTON.bmp" action="dlg-help"/>
         	
@@ -163,7 +164,7 @@
 
 	        <!-- Tool Bar -->
 	        <dualbutton x="49" y="32" src="buttons/RESET-BUTTON.bmp" action1="emu-resethard" action2="menu-reset" arg2x="80" arg2y="50"/>
-                <dualbutton x="189" y="37" src="buttons/MONITOR-BUTTON.bmp" action1="window-small" action2="menu-windowsize" arg2x="190" arg2y="50"/>
+                <dualbutton x="189" y="37" src="buttons/MONITOR-BUTTON.bmp" action1="window-normal" action2="menu-windowsize" arg2x="190" arg2y="50"/>
 	        <dualbutton x="216" y="37" src="buttons/CONFIG-BUTTON.bmp" action1="dlg-emulation" action2="menu-options" arg2x="215" arg2y="50"/>
 	        <button x="243" y="36" src="buttons/HELP-BUTTON.bmp" action="dlg-help"/>
         	
@@ -306,7 +307,7 @@
 
 	        <!-- Tool Bar -->
 	        <dualbutton x="49" y="32" src="buttons/RESET-BUTTON.bmp" action1="emu-resethard" action2="menu-reset" arg2x="80" arg2y="50"/>
-                <dualbutton x="189" y="37" src="buttons/MONITOR-BUTTON.bmp" action1="window-small" action2="menu-windowsize" arg2x="190" arg2y="50"/>
+                <dualbutton x="189" y="37" src="buttons/MONITOR-BUTTON.bmp" action1="window-normal" action2="menu-windowsize" arg2x="190" arg2y="50"/>
 	        <dualbutton x="216" y="37" src="buttons/CONFIG-BUTTON.bmp" action1="dlg-emulation" action2="menu-options" arg2x="215" arg2y="50"/>
 	        <button x="243" y="36" src="buttons/HELP-BUTTON.bmp" action="dlg-help"/>
         	

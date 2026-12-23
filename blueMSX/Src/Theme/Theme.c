@@ -32,6 +32,7 @@
 #include "Actions.h"
 #include "ArchNotifications.h"
 #include "ArchInput.h"
+#include "Language.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -285,6 +286,25 @@ static const char* actionTypeToStr(ThemeTrigger actionType)
     return str;
 }
 
+/* Triggers that show a language line switch to English when the font of
+** the text cannot draw the selected language; other texts stay unchanged. */
+static const char* actionTypeToDrawableStr(ThemeTrigger actionType, ActiveText* text, const char* str)
+{
+    switch (actionType & THEME_TRIGGER_MASK) {
+    case THEME_TRIGGER_TEXT_JOYPORT1:
+    case THEME_TRIGGER_TEXT_JOYPORT2:
+    case THEME_TRIGGER_TEXT_ROMMAPPER1:
+    case THEME_TRIGGER_TEXT_ROMMAPPER2:
+        if (str != NULL && !activeTextCanDraw(text, str)) {
+            langUseEnglishOnThisThread(1);
+            str = actionTypeToStr(actionType);
+            langUseEnglishOnThisThread(0);
+        }
+        break;
+    }
+    return str;
+}
+
 static void themePageAddLast(ThemePage* themePage, ItemType itemType, void* object, ThemeTrigger trigger, ThemeTrigger visible, ThemeTrigger pressed)
 {
     ThemeItem* item = malloc(sizeof(ThemeItem));
@@ -392,9 +412,11 @@ void themePageDestroy(ThemePage* themePage)
             break;
         }
 
+        free(item);
         item = next;
     }
 
+    free(themePage->clipPoint.list);
     free(themePage);
 }
 
@@ -482,6 +504,7 @@ void themePageMouseMove(ThemePage* themePage, void*  dc, int x, int y)
                 break;
             }
         }
+        activeItemDispatchPending();
         return;
     }
 
@@ -517,6 +540,54 @@ void themePageMouseMove(ThemePage* themePage, void*  dc, int x, int y)
     }
 }
 
+/* Releases the active item without firing its event, so that a caller which
+** goes on using the page can fire it after it is done. */
+static void themePageMouseButtonRelease(ThemePage* themePage, void*  dc, int x, int y)
+{
+    ThemeItem* item;
+
+    if (themePage == NULL) {
+        return;
+    }
+
+    themePage->btPressed = 0;
+
+    item = themePage->activeItem;
+    themePage->activeItem = NULL;
+
+    if (item == NULL) {
+        return;
+    }
+
+    switch (item->type) {
+    case ITEM_IMAGE:
+        break;
+    case ITEM_METER:
+        break;
+    case ITEM_GRABIMAGE:
+        activeGrabImageUp(item->object, x, y);
+        break;
+    case ITEM_SLIDER:
+        activeSliderUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    case ITEM_TEXT:
+        break;
+    case ITEM_BUTTON:
+        activeButtonUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    case ITEM_DUALBUTTON:
+        activeDualButtonUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    case ITEM_TOGGLEBUTTON:
+        activeToggleButtonUp(item->object, x, y);
+        themePageDraw(themePage, dc, item);
+        break;
+    }
+}
+
 void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
 {
     ThemeItem* item;
@@ -525,7 +596,7 @@ void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
         return;
     }
 
-    themePageMouseButtonUp(themePage, dc, x, y);
+    themePageMouseButtonRelease(themePage, dc, x, y);
 
     themePage->btPressed  = 1;
 
@@ -565,6 +636,7 @@ void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
     }
 
     if (themePage->activeItem) {
+        activeItemDispatchPending();
         return;
     }
 
@@ -578,48 +650,15 @@ void themePageMouseButtonDown(ThemePage* themePage, void*  dc, int x, int y)
             break;
         }
     }
+
+    activeItemDispatchPending();
 }
 
 void themePageMouseButtonUp(ThemePage* themePage, void*  dc, int x, int y)
 {
-    if (themePage == NULL) {
-        return;
-    }
+    themePageMouseButtonRelease(themePage, dc, x, y);
 
-    themePage->btPressed = 0;
-
-    if (!themePage->activeItem) {
-        return;
-    }
-
-    switch (themePage->activeItem->type) {
-    case ITEM_IMAGE:
-        break;
-    case ITEM_METER:
-        break;
-    case ITEM_GRABIMAGE:
-        activeGrabImageUp(themePage->activeItem->object, x, y);
-        break;
-    case ITEM_SLIDER:
-        activeSliderUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    case ITEM_TEXT:
-        break;
-    case ITEM_BUTTON:
-        activeButtonUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    case ITEM_DUALBUTTON:
-        activeDualButtonUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    case ITEM_TOGGLEBUTTON:
-        activeToggleButtonUp(themePage->activeItem->object, x, y);
-        themePageDraw(themePage, dc, themePage->activeItem);
-        break;
-    }
-    themePage->activeItem = NULL;
+    activeItemDispatchPending();
 }
 
 void themePageSetActive(ThemePage* themePage, void* dc, int active)
@@ -726,6 +765,21 @@ void themePageActivate(ThemePage* themePage, void* window)
     }
 }
 
+int themePageHasMeter(ThemePage* themePage)
+{
+    ThemeItem* item;
+
+    if (themePage == NULL) {
+        return 0;
+    }
+    for (item = themePage->itemList; item != NULL; item = item->next) {
+        if (item->type == ITEM_METER) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void themePageUpdate(ThemePage* themePage, void* dc)
 {
     ThemeItem* item;
@@ -764,11 +818,14 @@ void themePageUpdate(ThemePage* themePage, void* dc)
             break;
         case ITEM_TEXT:
             redraw |= activeTextShow(item->object, visible);
+            str = actionTypeToDrawableStr(item->trigger, item->object, str);
             if (str != NULL) redraw |= activeTextSetText(item->object, str);
             break;
         case ITEM_BUTTON:
             redraw |= activeButtonShow(item->object, visible);
             if (pressed != -1) redraw |= activeButtonForcePushed(item->object, pressed);
+            /* The Sound Mixer's mute lamps swap two buttons on enable-*. */
+            redraw |= activeButtonSetMark(item->object, visible == 1 && themeTriggerAudioPartlyMuted(item->visible));
             break;
         case ITEM_DUALBUTTON:
             redraw |= activeDualButtonShow(item->object, visible);
@@ -928,12 +985,14 @@ void themeCollectionDestroy(ThemeCollection* tc)
             tc->theme[i] = NULL;
         }
     }
+    free(tc);
 }
 
 void themeCollectionUnload(ThemeCollection* tc)
 {
     int i;
-    if (tc == NULL || !tc->loaded || tc->path[0] == 0) return;
+    /* Not gated on loaded: an earlier unload may have kept windows now closed. */
+    if (tc == NULL || tc->path[0] == 0) return;
 
     for (i = 1; i < THEME_ZOOM_COUNT; i++) {
         if (tc->zoom[i]) {
@@ -944,6 +1003,14 @@ void themeCollectionUnload(ThemeCollection* tc)
     if (tc->fullscreen) {
         themeDestroy(tc->fullscreen);
         tc->fullscreen = NULL;
+    }
+    /* An open window still uses its theme. Keep every window until none is
+       open, so they can still be opened by name and are not loaded twice. */
+    for (i = 0; i < THEME_MAX_WINDOWS; i++) {
+        if (tc->theme[i] != NULL && tc->theme[i]->reference != NULL) {
+            tc->loaded = 0;
+            return;
+        }
     }
     for (i = 0; i < THEME_MAX_WINDOWS; i++) {
         if (tc->theme[i] != NULL) {

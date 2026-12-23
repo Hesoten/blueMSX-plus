@@ -54,12 +54,15 @@ public:
     int  calcSample();
     void sync(EmuTime time);
     void resetStatus();
+    void readState(struct SoundAdpcmState& out) const;
     
     /* blueMSX addition: see OpenMsxY8950Latest.h for the savestate scheme. */
     void blueMsxSaveStateImpl(::SaveState* state);
     void blueMsxLoadStateImpl(::SaveState* state);
     void blueMsxCopyRamFrom(const uint8_t* src, unsigned len);
     void blueMsxCopyRamTo(uint8_t* dst, unsigned len) const;
+    /* Copies up to count bytes; returns how many there are. */
+    UInt32 blueMsxRead(UInt32 address, UInt8* dst, UInt32 count) const;
     unsigned blueMsxRamSize() const;
 
 private:
@@ -80,7 +83,7 @@ private:
     void restart(PlayData& pd) const;
 
     bool isPlaying() const;
-    void writeData(uint8_t data);
+    void writeData(uint8_t data, EmuTime time);
     uint8_t peekReg(uint8_t rg) const;
     uint8_t readData();
     uint8_t peekData() const;
@@ -109,6 +112,13 @@ private:
     uint8_t reg7;
     uint8_t reg15;
     bool romBank;
+    /* EOS after the last byte written to memory comes a little later. */
+    bool eosDelayed = false;
+    EmuTime eosTime = 0;
+
+    /* The bytes the CPU fed, as the emu side took them, by memPtr / 2. */
+    static constexpr unsigned FED_BYTES = 64;
+    uint8_t fedBytes[FED_BYTES];
 };
 
 } // namespace openmsx

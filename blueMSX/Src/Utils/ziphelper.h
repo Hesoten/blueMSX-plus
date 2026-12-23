@@ -41,6 +41,11 @@ typedef void(*ZIP_EXTRACT_CB)(int, int);
 
 void memZipFileSystemCreate(int maxFiles);
 void memZipFileSystemDestroy();
+void memZipFileDelete(const char* zipName);
+int  memZipFileExists(const char* zipName);
+/* Up to size bytes of a part from offset on, into buffer; returns how many there were. Unlike
+** a load, it does not change which zip the next save shares chunks with. */
+int  memZipFileRead(const char* zipName, const char* fileName, int offset, void* buffer, int size);
 
 void zipCacheReadOnlyZip(const char* zipName);
 void* zipLoadFile(const char* zipName, const char* fileName, int* size);

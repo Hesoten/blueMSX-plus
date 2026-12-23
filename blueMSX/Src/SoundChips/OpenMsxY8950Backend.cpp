@@ -30,6 +30,7 @@
 extern "C" {
 #include "Board.h"
 #include "../Utils/SaveState.h"
+#include "SoundState.h"
 }
 
 #define FREQUENCY  3579545
@@ -50,7 +51,7 @@ struct OpenMsxY8950InstState {
 };
 
 OpenMsxY8950Backend::OpenMsxY8950Backend()
-    : inst(NULL), mixerRate(SAMPLERATE), off(0), o1(0), o2(0), latchedAddr(0)
+    : inst(NULL), voices(NULL), mixerRate(SAMPLERATE), off(0), o1(0), o2(0), latchedAddr(0)
 {
     memset(buffer, 0, sizeof(buffer));
     memset(regCache, 0, sizeof(regCache));
@@ -81,6 +82,12 @@ void OpenMsxY8950Backend::setSampleRate(UInt32 rate)
     ** mixer rate here in updateBuffer. */
 }
 
+bool OpenMsxY8950Backend::setVoices(struct MixerVoices* v, bool active)
+{
+    voices = active ? v : NULL;
+    return true;
+}
+
 Int32* OpenMsxY8950Backend::updateBuffer(UInt32 count)
 {
     /* Pre-simulate the linear-resampler off-counter loop so we can ask
@@ -104,7 +111,10 @@ Int32* OpenMsxY8950Backend::updateBuffer(UInt32 count)
     }
 
     if ((int)inst->chipSamples.size() < chipNeed) inst->chipSamples.resize((size_t)chipNeed);
-    inst->chip.generateMono(inst->chipSamples.data(), (unsigned)chipNeed);
+    if (voices != NULL) {
+        voices->scale = 2.0f;       /* chip samples go out << 1 below */
+    }
+    inst->chip.generateMono(inst->chipSamples.data(), (unsigned)chipNeed, voices);
     int32_t* chipBuf = inst->chipSamples.data();
     int chipPos = 0;
 
@@ -141,6 +151,21 @@ void OpenMsxY8950Backend::writeIo(int port, UInt8 value)
 UInt8 OpenMsxY8950Backend::readIo(int port)
 {
     if ((port & 1) == 0) {
+        /* Bring the ADPCM up to date as upstream's status read does. The
+        ** mixer goes first: ending a sample stops its audio side. */
+        mixerSync(boardGetMixer());
+        inst->chip.readStatus((openmsx::EmuTime)boardSystemTime());
+    }
+    else if (latchedAddr == 0x0F) {
+        /* Reads the sample memory, which moves its pointer. */
+        return inst->chip.readReg(0x0F, (openmsx::EmuTime)boardSystemTime());
+    }
+    return peekIo(port);
+}
+
+UInt8 OpenMsxY8950Backend::peekIo(int port)
+{
+    if ((port & 1) == 0) {
         /* Build status from regCache mask so dispatcher-driven T1/T2
         ** fires are visible even when chip's own statusMask is 0. */
         UInt8 raw     = (UInt8)inst->chip.peekRawStatus();
@@ -151,14 +176,19 @@ UInt8 OpenMsxY8950Backend::readIo(int port)
     return regCache[latchedAddr];
 }
 
-UInt8 OpenMsxY8950Backend::peekIo(int port)
-{
-    return readIo(port);
-}
-
 UInt8 OpenMsxY8950Backend::readReg(int reg)
 {
     return regCache[reg & 0xff];
+}
+
+UInt32 OpenMsxY8950Backend::readSamples(UInt32 address, UInt8* dst, UInt32 count)
+{
+    return inst->chip.blueMsxAdpcmRead(address, dst, count);
+}
+
+float OpenMsxY8950Backend::readOperators(SoundFmState& fm, SoundAdpcmState& pcm) const
+{
+    return inst->chip.readState(fm, pcm);
 }
 
 void OpenMsxY8950Backend::saveState()
@@ -207,6 +237,11 @@ void OpenMsxY8950Backend::onTimerOverflow(int timer_idx)
     uint8_t bit = (timer_idx == 0) ? 0x40 : 0x20;
     inst->chip.setStatus(bit);
     if (!(regCache[0x04] & bit)) {
-        boardSetInt(0x10);
+        y8950BackendIrq(PROP_Y8950_BACKEND_OPENMSX, 1);
     }
+}
+
+bool OpenMsxY8950Backend::irqPending()
+{
+    return (inst->chip.peekRawStatus() & 0x80) != 0;
 }

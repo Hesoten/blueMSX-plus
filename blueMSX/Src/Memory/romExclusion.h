@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -31,7 +34,7 @@
 #include "MsxTypes.h"
 
 #ifdef EXCLUDE_SPECIAL_GAME_CARTS
-#define romMapperSonyHBI55Create() 0
+#define romMapperSonyHBI55Create(a, b) 0
 #define romMapperMatraINKCreate(a, b, c, d, e, f) 0
 #define romMapperNettouYakyuuCreate(a, b, c, d, e, f) 0
 #define romMapperFmDasCreate(a, b, c, d, e, f) 0
@@ -58,7 +61,10 @@
 #define romMapperNms8280VideoDaCreate() 0
 #endif
 #ifdef EXCLUDE_JOYREXPSG
-#define romMapperJoyrexPsgCreate() 0
+#define romMapperJoyrexPsgCreate(a, b) 0
+#endif
+#ifdef EXCLUDE_MAKOTO
+#define romMapperMakotoCreate(a, b) 0
 #endif
 #ifdef EXCLUDE_OPCODE_DEVICES
 #define romMapperOpcodePsgCreate() 0
@@ -92,7 +98,7 @@
 #define romMapperDumasCreate(a, b, c, d, e, f, g, h) 0
 #endif
 #ifdef EXCLUDE_MOONSOUND
-#define romMapperMoonsoundCreate(a, b, c, d) 0
+#define romMapperMoonsoundCreate(a, b, c, d, e, f) 0
 #endif
 #ifdef EXCLUDE_PANASONIC_DEVICES
 #define romMapperA1FMCreate(a, b, c, d, e, f, g) 0
@@ -138,7 +144,7 @@
 #define romMapperS1990Create() 0
 #endif
 #ifdef EXCLUDE_ROM_TURBOR
-#define romMapperTurboRTimerCreate(a) 0
+#define romMapperTurboRTimerCreate() 0
 #define romMapperTurboRIOCreate() 0
 #define romMapperTurboRPcmCreate() 0
 #define romMapperDramCreate(a, b, c, d, e, f) 0

@@ -34,6 +34,7 @@
 */
 
 #include "R800.h"
+#include "DebugTrace.h"
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -89,6 +90,15 @@ static void fd_cb(R800* r800);
 #define DLY_T9769VDP  29
 #define DLY_LDSPHL    30
 #define DLY_BITIX     31
+#define DLY_EXTACC    32
+#define DLY_EXTBUS    33
+#define DLY_EXTALIGN  34
+#define DLY_ROMWAIT   35
+#define DLY_MEMNEXT   36
+#define DLY_JP        37
+#define DLY_DIIM      38
+#define DLY_CALLPEN   39
+#define DLY_RETI      40
 
 #define delayMem(r800)      { r800->systemTime += r800->delay[DLY_MEM];      }
 #define delayMemOp(r800)    { r800->systemTime += r800->delay[DLY_MEMOP];    }
@@ -98,8 +108,8 @@ static void fd_cb(R800* r800);
 #define delayM1(r800)       { r800->systemTime += r800->delay[DLY_M1];       }
 #define delayXD(r800)       { r800->systemTime += r800->delay[DLY_XD];       }
 #define delayIm(r800)       { r800->systemTime += r800->delay[DLY_IM];       }
-#define delayIm2(r800)      { r800->systemTime += r800->delay[DLY_IM2];      }
-#define delayNmi(r800)      { r800->systemTime += r800->delay[DLY_NMI];      }
+#define delayIm2(r800)      { r800->systemTime += r800->delay[DLY_IM2]; r800->cachePage = 0xffff; }
+#define delayNmi(r800)      { r800->systemTime += r800->delay[DLY_NMI]; r800->cachePage = 0xffff; }
 #define delayParallel(r800) { r800->systemTime += r800->delay[DLY_PARALLEL]; }
 #define delayBlock(r800)    { r800->systemTime += r800->delay[DLY_BLOCK];    }
 #define delayAdd8(r800)     { r800->systemTime += r800->delay[DLY_ADD8];     }
@@ -122,6 +132,17 @@ static void fd_cb(R800* r800);
 #define delayLdSpHl(r800)   { r800->systemTime += r800->delay[DLY_LDSPHL];   }
 #define delayBitIx(r800)    { r800->systemTime += r800->delay[DLY_BITIX];    }
 
+/* On a turbo R, OTIR from RAM takes 13.8 R800 cycles per byte: the I/O
+ * cost alone, so an I/O block repeat adds nothing in R800 mode. */
+#define delayBlockIo(r800)  { if (r800->cpuMode != CPU_R800) delayBlock(r800); }
+
+/* An LDIR repeat costs no more than an LDI in R800 mode (7 cycles each). */
+#define delayBlockLd(r800)  { if (r800->cpuMode != CPU_R800) delayBlock(r800); }
+
+#define delayJp(r800)       { r800->systemTime += r800->delay[DLY_JP]; r800->cachePage = 0xffff; }
+#define delayDiIm(r800)     { r800->systemTime += r800->delay[DLY_DIIM];     }
+#define delayReti(r800)     { r800->systemTime += r800->delay[DLY_RETI];     }
+
 /*
 #define delayVdpIO(r800, port) do {                                          \
     if ((port & 0xfffc) == 0x98) {                                           \
@@ -137,13 +158,15 @@ static void fd_cb(R800* r800);
 } while (0)
 */
 
+/* The S1990 spaces R800 accesses to the VDP ports 98h-9Bh only; 9Ch-9Fh are
+** ordinary I/O on a turbo R. */
 #define delayVdpIO(r800, port) do {                                          \
     if ((port & 0xfc) == 0x98) {                                             \
         delayT9769(r800);                                                    \
     }                                                                        \
     if (r800->cpuMode == CPU_R800) {                                         \
         r800->systemTime = 6 * ((r800->systemTime + 5) / 6);                 \
-        if ((port & 0xf8) == 0x98) {                                         \
+        if ((port & 0xfc) == 0x98) {                                         \
             if (r800->systemTime - r800->vdpTime < r800->delay[DLY_S1990VDP])\
                 r800->systemTime = r800->vdpTime + r800->delay[DLY_S1990VDP];\
             r800->vdpTime = r800->systemTime;                                \
@@ -151,10 +174,35 @@ static void fd_cb(R800* r800);
     }                                                                        \
 } while (0)
 
+/* The S1990 starts an external access at least 6 R800 cycles after the
+ * previous one; DLY_EXTBUS is 0 in the Z80 table, so it never waits then. */
+#define delayExtBus(r800) do {                                               \
+    if (r800->systemTime - r800->extBusTime < r800->delay[DLY_EXTBUS])      \
+        r800->systemTime = r800->extBusTime + r800->delay[DLY_EXTBUS];      \
+} while (0)
+
+/* An R800 access to an external slot starts on an even cycle and takes
+ * 4 cycles, matching fetches and reads from a cartridge on an FS-A1GT. */
+static void delayExtAccess(R800* r800) {
+    UInt32 align = r800->delay[DLY_EXTALIGN];
+
+    delayExtBus(r800);
+    r800->systemTime += (align - r800->systemTime % align) % align;
+    r800->extBusTime = r800->systemTime;
+    r800->systemTime += r800->delay[DLY_EXTACC];
+    r800->cachePage = 0xffff;
+}
+
+/* Keyed on the table, not cpuMode: they differ until a mode switch lands. */
+#define isExtAccess(r800, address)                                           \
+    (r800->pageWait[(address) >> 13] == R800_WAIT_EXT &&                     \
+     r800->delay[DLY_EXTACC] != 0 && r800->delay[DLY_EXTALIGN] != 0)
+
 static UInt8 readPort(R800* r800, UInt16 port) {
     UInt8 value;
 
     r800->regs.SH.W = port + 1;
+    delayExtBus(r800);
     delayPreIo(r800);
 
     delayVdpIO(r800, port);
@@ -167,6 +215,7 @@ static UInt8 readPort(R800* r800, UInt16 port) {
 
 static void writePort(R800* r800, UInt16 port, UInt8 value) {
     r800->regs.SH.W = port + 1;
+    delayExtBus(r800);
     delayPreIo(r800);
 
     delayVdpIO(r800, port);
@@ -182,22 +231,77 @@ static void writePort(R800* r800, UInt16 port, UInt8 value) {
 }
 
 static UInt8 readMem(R800* r800, UInt16 address) {
-    delayMem(r800);
+    if (isExtAccess(r800, address)) {
+        delayExtAccess(r800);
+    }
+    else {
+        delayMem(r800);
+        if (r800->pageWait[address >> 13] == R800_WAIT_ROM) {
+            r800->systemTime += r800->delay[DLY_ROMWAIT];
+        }
+    }
     r800->cachePage = 0xffff;
     return r800->readMemory(r800->ref, address);
 }
 
 static UInt8 readOpcode(R800* r800, UInt16 address) {
+    if (isExtAccess(r800, address)) {
+        delayExtAccess(r800);
+        return r800->fetchMemory(r800->ref, address);
+    }
+    if (r800->pageWait[address >> 13] == R800_WAIT_ROM && r800->delay[DLY_ROMWAIT] != 0) {
+        /* Internal ROM has no page mode: each fetch is a page break plus a wait. */
+        r800->systemTime += r800->delay[DLY_MEMOP] + r800->delay[DLY_MEMPAGE] +
+                            r800->delay[DLY_ROMWAIT];
+        r800->cachePage = 0xffff;
+        return r800->fetchMemory(r800->ref, address);
+    }
     delayMemOp(r800);
     if ((address >> 8) ^ r800->cachePage) {
         r800->cachePage = address >> 8;
         delayMemPage(r800);
     }
-    return r800->readMemory(r800->ref, address);
+    return r800->fetchMemory(r800->ref, address);
 }
 
 static void writeMem(R800* r800, UInt16 address, UInt8 value) {
-    delayMem(r800);
+    if (isExtAccess(r800, address)) {
+        delayExtAccess(r800);
+    }
+    else {
+        delayMem(r800);
+    }
+    r800->cachePage = 0xffff;
+    r800->writeMemory(r800->ref, address, value);
+
+#ifdef ENABLE_WATCHPOINTS
+    if (r800->watchpointMemCb != NULL) {
+        r800->watchpointMemCb(r800->ref, address, value);
+    }
+#endif
+}
+
+/* The second byte of a word in the same 256-byte DRAM page as the first
+ * needs no new row address: 1 R800 cycle instead of 2 (r800test.txt). */
+#define isMemNext(r800, address, prev)                                       \
+    ((((address) ^ (prev)) & 0xff00) == 0 &&                                 \
+     r800->pageWait[(address) >> 13] == R800_WAIT_NONE)
+
+static UInt8 readMemNext(R800* r800, UInt16 address, UInt16 prev) {
+    if (!isMemNext(r800, address, prev)) {
+        return readMem(r800, address);
+    }
+    r800->systemTime += r800->delay[DLY_MEMNEXT];
+    r800->cachePage = 0xffff;
+    return r800->readMemory(r800->ref, address);
+}
+
+static void writeMemNext(R800* r800, UInt16 address, UInt16 prev, UInt8 value) {
+    if (!isMemNext(r800, address, prev)) {
+        writeMem(r800, address, value);
+        return;
+    }
+    r800->systemTime += r800->delay[DLY_MEMNEXT];
     r800->cachePage = 0xffff;
     r800->writeMemory(r800->ref, address, value);
 
@@ -390,9 +494,26 @@ static void RRC(R800* r800, UInt8* reg) {
     *reg = regVal;
 }
 
+/* The Z80 takes X and Y from xy; the R800 keeps S, V, C, X and Y, sets H
+** and computes only Z (openMSX). */
+static void bitFlags(R800* r800, UInt8 bit, UInt8 val, UInt8 xy) {
+    if (r800->cpuMode == CPU_R800) {
+        r800->regs.AF.B.l = (r800->regs.AF.B.l &
+            (S_FLAG | V_FLAG | C_FLAG | X_FLAG | Y_FLAG)) | H_FLAG |
+            ((val & (1 << bit)) ? 0 : Z_FLAG);
+    } else {
+        r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) |
+            (xy & (X_FLAG | Y_FLAG)) | ZSPHTable[val & (1 << bit)];
+    }
+}
+
 static void BIT(R800* r800, UInt8 bit, UInt8 reg) {
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) |
-        (reg & (X_FLAG | Y_FLAG)) | ZSPHTable[reg & (1 << bit)];
+    bitFlags(r800, bit, reg, reg);
+}
+
+/* BIT n,(HL) and BIT n,(IX+d): the Z80 takes X and Y from MEMPTR. */
+static void BITM(R800* r800, UInt8 bit, UInt8 val) {
+    bitFlags(r800, bit, val, r800->regs.SH.B.h);
 }
 
 static void RES(R800* r800, UInt8 bit, UInt8* reg) {
@@ -421,6 +542,7 @@ static void JP(R800* r800) {
 
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
+    delayJp(r800);
     r800->regs.PC.W = addr.W;
     r800->regs.SH.W = addr.W;
 }
@@ -442,10 +564,12 @@ static void CALL(R800* r800) {
 #ifdef ENABLE_CALLSTACK
     r800->callstack[r800->callstackSize++ & 0xff] = r800->regs.PC.W;
 #endif
-    writeMem(r800, --r800->regs.SP.W, r800->regs.PC.B.h);
-    writeMem(r800, --r800->regs.SP.W, r800->regs.PC.B.l);
+    r800->regs.SP.W -= 2;
+    writeMem(r800, r800->regs.SP.W + 1, r800->regs.PC.B.h);
+    writeMemNext(r800, r800->regs.SP.W, r800->regs.SP.W + 1, r800->regs.PC.B.l);
     r800->regs.PC.W = addr.W;
     r800->regs.SH.W = addr.W;
+    r800->callPenalty = 1;
 }
 
 static void SKIP_CALL(R800* r800) {
@@ -458,10 +582,12 @@ static void SKIP_CALL(R800* r800) {
 
 static void RET(R800* r800) { 
     RegisterPair addr;
-    addr.B.l = readMem(r800, r800->regs.SP.W++);
-    addr.B.h = readMem(r800, r800->regs.SP.W++);
+    addr.B.l = readMem(r800, r800->regs.SP.W);
+    addr.B.h = readMemNext(r800, r800->regs.SP.W + 1, r800->regs.SP.W);
+    r800->regs.SP.W += 2;
     r800->regs.PC.W = addr.W;
     r800->regs.SH.W = addr.W;
+    r800->retTaken = 1;
 #ifdef ENABLE_CALLSTACK
     if (r800->callstack[(r800->callstackSize - 1) & 0xff] == addr.W) {
         r800->callstackSize--;
@@ -472,14 +598,16 @@ static void RET(R800* r800) {
 static void PUSH(R800* r800, UInt16* reg) {
     RegisterPair* pair = (RegisterPair*)reg;
     delayPush(r800);
-    writeMem(r800, --r800->regs.SP.W, pair->B.h);
-    writeMem(r800, --r800->regs.SP.W, pair->B.l);
+    r800->regs.SP.W -= 2;
+    writeMem(r800, r800->regs.SP.W + 1, pair->B.h);
+    writeMemNext(r800, r800->regs.SP.W, r800->regs.SP.W + 1, pair->B.l);
 }
 
 static void POP(R800* r800, UInt16* reg) {
     RegisterPair* pair = (RegisterPair*)reg;
-    pair->B.l = readMem(r800, r800->regs.SP.W++);
-    pair->B.h = readMem(r800, r800->regs.SP.W++);
+    pair->B.l = readMem(r800, r800->regs.SP.W);
+    pair->B.h = readMemNext(r800, r800->regs.SP.W + 1, r800->regs.SP.W);
+    r800->regs.SP.W += 2;
 }
 
 static void RST(R800* r800, UInt16 vector) {
@@ -489,16 +617,18 @@ static void RST(R800* r800, UInt16 vector) {
     PUSH(r800, &r800->regs.PC.W);
     r800->regs.PC.W = vector;
     r800->regs.SH.W = vector;
+    r800->callPenalty = 1;
 }
 
 static void EX_SP(R800* r800, UInt16* reg) {
     RegisterPair* pair = (RegisterPair*)reg;
     RegisterPair addr;
+    UInt16 sp = r800->regs.SP.W;
 
-    addr.B.l = readMem(r800, r800->regs.SP.W++);
-    addr.B.h = readMem(r800, r800->regs.SP.W);
-    writeMem(r800, r800->regs.SP.W--, pair->B.h);
-    writeMem(r800, r800->regs.SP.W,   pair->B.l);
+    addr.B.l = readMem(r800, sp);
+    addr.B.h = readMemNext(r800, (UInt16)(sp + 1), sp);
+    writeMemNext(r800, (UInt16)(sp + 1), (UInt16)(sp + 1), pair->B.h);
+    writeMemNext(r800, sp, (UInt16)(sp + 1), pair->B.l);
     pair->W   = addr.W;
     r800->regs.SH.W = addr.W;
     delayExSpHl(r800);
@@ -565,10 +695,14 @@ static void ld_sp_iy(R800* r800) {
 }
 
 static void ld_xbc_a(R800* r800) {
+    r800->regs.SH.B.l = r800->regs.BC.B.l + 1;
+    r800->regs.SH.B.h = r800->regs.AF.B.h;
     writeMem(r800, r800->regs.BC.W, r800->regs.AF.B.h);
 }
 
 static void ld_xde_a(R800* r800) {
+    r800->regs.SH.B.l = r800->regs.DE.B.l + 1;
+    r800->regs.SH.B.h = r800->regs.AF.B.h;
     writeMem(r800, r800->regs.DE.W, r800->regs.AF.B.h);
 }
 
@@ -578,10 +712,12 @@ static void ld_xhl_a(R800* r800) {
 
 static void ld_a_xbc(R800* r800) {
     r800->regs.AF.B.h = readMem(r800, r800->regs.BC.W);
+    r800->regs.SH.W = r800->regs.BC.W + 1;
 }
 
 static void ld_a_xde(R800* r800) {
     r800->regs.AF.B.h = readMem(r800, r800->regs.DE.W);
+    r800->regs.SH.W = r800->regs.DE.W + 1;
 }
 
 static void ld_xhl_byte(R800* r800) {
@@ -899,30 +1035,30 @@ static void ld_b_b(R800* r800) {
     UInt16 page = 0xffff;
     UInt16 slot = 0xffff;
 
-    if (r800->readMemory(r800->ref, addr) != 24) {
+    if (r800->fetchMemory(r800->ref, addr) != 24) {
         return;
     }
     addr++;
 
-    size = r800->readMemory(r800->ref, addr++);
+    size = r800->fetchMemory(r800->ref, addr++);
     switch (size) {
     case 0:
         bpAddr = addr;
         break;
     case 2:
-        bpAddr = r800->readMemory(r800->ref, addr++);
-        bpAddr |= r800->readMemory(r800->ref, addr++) << 8;
+        bpAddr = r800->fetchMemory(r800->ref, addr++);
+        bpAddr |= r800->fetchMemory(r800->ref, addr++) << 8;
         break;
     case 3:
-        slot = r800->readMemory(r800->ref, addr++);
-        bpAddr = r800->readMemory(r800->ref, addr++);
-        bpAddr |= r800->readMemory(r800->ref, addr++) << 8;
+        slot = r800->fetchMemory(r800->ref, addr++);
+        bpAddr = r800->fetchMemory(r800->ref, addr++);
+        bpAddr |= r800->fetchMemory(r800->ref, addr++) << 8;
         break;
     case 4:
-        slot = r800->readMemory(r800->ref, addr++);
-        page = r800->readMemory(r800->ref, addr++);
-        bpAddr = r800->readMemory(r800->ref, addr++);
-        bpAddr |= r800->readMemory(r800->ref, addr++) << 8;
+        slot = r800->fetchMemory(r800->ref, addr++);
+        page = r800->fetchMemory(r800->ref, addr++);
+        bpAddr = r800->fetchMemory(r800->ref, addr++);
+        bpAddr |= r800->fetchMemory(r800->ref, addr++) << 8;
         break;
     default:
         return;
@@ -1014,12 +1150,12 @@ static void ld_c_c(R800* r800) {
     UInt16 addr = r800->regs.PC.W;
     UInt8  value;
 
-    if (r800->readMemory(r800->ref, addr) != 24) {
+    if (r800->fetchMemory(r800->ref, addr) != 24) {
         return;
     }
     addr++;
 
-    value = r800->readMemory(r800->ref, addr++);
+    value = r800->fetchMemory(r800->ref, addr++);
     
     r800->trapCb(r800->ref, value);
 #endif
@@ -1108,27 +1244,27 @@ static void ld_d_d(R800* r800) {
     UInt16 end;
     char* ptr = debugString;
 
-    if (r800->readMemory(r800->ref, addr) != 24) {
+    if (r800->fetchMemory(r800->ref, addr) != 24) {
         return;
     }
     addr++;
-    end = addr + 1 + (Int8)r800->readMemory(r800->ref, addr);
+    end = addr + 1 + (Int8)r800->fetchMemory(r800->ref, addr);
     addr++;
 
     if (end - addr > 127) {
         return;
     }
     else if (end - addr > 4 &&
-             r800->readMemory(r800->ref, addr + 0) == 100 && 
-             r800->readMemory(r800->ref, addr + 1) == 100 && 
-             r800->readMemory(r800->ref, addr + 2) == 0   &&
-             r800->readMemory(r800->ref, addr + 3) == 0) 
+             r800->fetchMemory(r800->ref, addr + 0) == 100 && 
+             r800->fetchMemory(r800->ref, addr + 1) == 100 && 
+             r800->fetchMemory(r800->ref, addr + 2) == 0   &&
+             r800->fetchMemory(r800->ref, addr + 3) == 0) 
     {
         addr += 4;
     }
     
     while (addr < end) {
-        *ptr++ = (char)r800->readMemory(r800->ref, addr++);
+        *ptr++ = (char)r800->fetchMemory(r800->ref, addr++);
     }
 
     if (ptr > debugString && ptr[-1] != 'n') {
@@ -1610,7 +1746,8 @@ static void ld_xbyte_a(R800* r800) {
     RegisterPair addr;
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
-    r800->regs.SH.W = r800->regs.AF.B.h << 8;
+    r800->regs.SH.B.l = addr.B.l + 1;
+    r800->regs.SH.B.h = r800->regs.AF.B.h;
     writeMem(r800, addr.W, r800->regs.AF.B.h);
 }
 
@@ -1644,7 +1781,7 @@ static void ld_xword_bc(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     writeMem(r800, addr.W++, r800->regs.BC.B.l);
-    writeMem(r800, addr.W,   r800->regs.BC.B.h);
+    writeMemNext(r800, addr.W, (UInt16)(addr.W - 1), r800->regs.BC.B.h);
     r800->regs.SH.W = addr.W;
 }
 
@@ -1653,7 +1790,7 @@ static void ld_xword_de(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     writeMem(r800, addr.W++, r800->regs.DE.B.l);
-    writeMem(r800, addr.W,   r800->regs.DE.B.h);
+    writeMemNext(r800, addr.W, (UInt16)(addr.W - 1), r800->regs.DE.B.h);
     r800->regs.SH.W = addr.W;
 }
 
@@ -1662,7 +1799,7 @@ static void ld_xword_hl(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     writeMem(r800, addr.W++, r800->regs.HL.B.l);
-    writeMem(r800, addr.W,   r800->regs.HL.B.h);
+    writeMemNext(r800, addr.W, (UInt16)(addr.W - 1), r800->regs.HL.B.h);
     r800->regs.SH.W = addr.W;
 }
 
@@ -1671,7 +1808,7 @@ static void ld_xword_ix(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     writeMem(r800, addr.W++, r800->regs.IX.B.l);
-    writeMem(r800, addr.W,   r800->regs.IX.B.h);
+    writeMemNext(r800, addr.W, (UInt16)(addr.W - 1), r800->regs.IX.B.h);
     r800->regs.SH.W = addr.W;
 }
 
@@ -1680,7 +1817,7 @@ static void ld_xword_iy(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     writeMem(r800, addr.W++, r800->regs.IY.B.l);
-    writeMem(r800, addr.W,   r800->regs.IY.B.h);
+    writeMemNext(r800, addr.W, (UInt16)(addr.W - 1), r800->regs.IY.B.h);
     r800->regs.SH.W = addr.W;
 }
 
@@ -1689,7 +1826,7 @@ static void ld_xword_sp(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     writeMem(r800, addr.W++, r800->regs.SP.B.l);
-    writeMem(r800, addr.W,   r800->regs.SP.B.h);
+    writeMemNext(r800, addr.W, (UInt16)(addr.W - 1), r800->regs.SP.B.h);
     r800->regs.SH.W = addr.W;
 }
 
@@ -1698,7 +1835,7 @@ static void ld_bc_xword(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     r800->regs.BC.B.l = readMem(r800, addr.W++);
-    r800->regs.BC.B.h = readMem(r800, addr.W);
+    r800->regs.BC.B.h = readMemNext(r800, addr.W, (UInt16)(addr.W - 1));
     r800->regs.SH.W = addr.W;
 }
 
@@ -1707,7 +1844,7 @@ static void ld_de_xword(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     r800->regs.DE.B.l = readMem(r800, addr.W++);
-    r800->regs.DE.B.h = readMem(r800, addr.W);
+    r800->regs.DE.B.h = readMemNext(r800, addr.W, (UInt16)(addr.W - 1));
     r800->regs.SH.W = addr.W;
 }
 
@@ -1716,7 +1853,7 @@ static void ld_hl_xword(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     r800->regs.HL.B.l = readMem(r800, addr.W++);
-    r800->regs.HL.B.h = readMem(r800, addr.W);
+    r800->regs.HL.B.h = readMemNext(r800, addr.W, (UInt16)(addr.W - 1));
     r800->regs.SH.W = addr.W;
 }
 
@@ -1725,7 +1862,7 @@ static void ld_ix_xword(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     r800->regs.IX.B.l = readMem(r800, addr.W++);
-    r800->regs.IX.B.h = readMem(r800, addr.W);
+    r800->regs.IX.B.h = readMemNext(r800, addr.W, (UInt16)(addr.W - 1));
     r800->regs.SH.W = addr.W;
 }
 
@@ -1734,7 +1871,7 @@ static void ld_iy_xword(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     r800->regs.IY.B.l = readMem(r800, addr.W++);
-    r800->regs.IY.B.h = readMem(r800, addr.W);
+    r800->regs.IY.B.h = readMemNext(r800, addr.W, (UInt16)(addr.W - 1));
     r800->regs.SH.W = addr.W;
 }
 
@@ -1743,7 +1880,7 @@ static void ld_sp_xword(R800* r800) {
     addr.B.l = readOpcode(r800, r800->regs.PC.W++);
     addr.B.h = readOpcode(r800, r800->regs.PC.W++);
     r800->regs.SP.B.l = readMem(r800, addr.W++);
-    r800->regs.SP.B.h = readMem(r800, addr.W);
+    r800->regs.SP.B.h = readMemNext(r800, addr.W, (UInt16)(addr.W - 1));
     r800->regs.SH.W = addr.W;
 }
 
@@ -2438,7 +2575,6 @@ static UInt8 SLA_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SLA(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2515,7 +2651,6 @@ static UInt8 SLL_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SLL(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2592,7 +2727,6 @@ static UInt8 SRA_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SRA(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2669,7 +2803,6 @@ static UInt8 SRL_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SRL(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2746,7 +2879,6 @@ static UInt8 RL_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RL(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2823,7 +2955,6 @@ static UInt8 RLC_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RLC(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2900,7 +3031,6 @@ static UInt8 RR_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RR(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -2977,7 +3107,6 @@ static UInt8 RRC_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RRC(r800, &val);
-    delayBit(r800);                 // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3045,17 +3174,13 @@ static void bit_0_l(R800* r800) {
 
 static void bit_0_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 0)];
+    BITM(r800, 0, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_0_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 0)];
+    BITM(r800, 0, readMem(r800, addr));
 }
 
 static void bit_1_a(R800* r800) {
@@ -3088,17 +3213,13 @@ static void bit_1_l(R800* r800) {
 
 static void bit_1_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 1)];
+    BITM(r800, 1, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_1_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 1)];
+    BITM(r800, 1, readMem(r800, addr));
 }
 
 static void bit_2_a(R800* r800) {
@@ -3131,17 +3252,13 @@ static void bit_2_l(R800* r800) {
 
 static void bit_2_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 2)];
+    BITM(r800, 2, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_2_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 2)];
+    BITM(r800, 2, readMem(r800, addr));
 }
 
 static void bit_3_a(R800* r800) {
@@ -3174,17 +3291,13 @@ static void bit_3_l(R800* r800) {
 
 static void bit_3_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 3)];
+    BITM(r800, 3, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_3_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 3)];
+    BITM(r800, 3, readMem(r800, addr));
 }
 
 static void bit_4_a(R800* r800) {
@@ -3217,17 +3330,13 @@ static void bit_4_l(R800* r800) {
 
 static void bit_4_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 4)];
+    BITM(r800, 4, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_4_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 4)];
+    BITM(r800, 4, readMem(r800, addr));
 }
 
 static void bit_5_a(R800* r800) {
@@ -3260,17 +3369,13 @@ static void bit_5_l(R800* r800) {
 
 static void bit_5_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 5)];
+    BITM(r800, 5, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_5_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 5)];
+    BITM(r800, 5, readMem(r800, addr));
 }
 
 static void bit_6_a(R800* r800) { 
@@ -3303,17 +3408,13 @@ static void bit_6_l(R800* r800) {
 
 static void bit_6_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 6)];
+    BITM(r800, 6, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_6_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 6)];
+    BITM(r800, 6, readMem(r800, addr));
 }
 
 static void bit_7_a(R800* r800) { 
@@ -3346,17 +3447,13 @@ static void bit_7_l(R800* r800) {
 
 static void bit_7_xhl(R800* r800) {
     delayBit(r800);
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) | 
-        ZSPHTable[readMem(r800, r800->regs.HL.W) & (1 << 7)];
+    BITM(r800, 7, readMem(r800, r800->regs.HL.W));
 }
 
 static void bit_7_xnn(R800* r800, UInt16 addr) { 
     delayBitIx(r800);           // white cat append
     r800->regs.SH.W   = addr;
-    r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
-        (r800->regs.SH.B.h & (X_FLAG | Y_FLAG)) |
-        ZSPHTable[readMem(r800, addr) & (1 << 7)];
+    BITM(r800, 7, readMem(r800, addr));
 }
 
 static void res_0_a(R800* r800) {
@@ -3398,7 +3495,6 @@ static UInt8 RES_0_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 0, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3475,7 +3571,6 @@ static UInt8 RES_1_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 1, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3552,7 +3647,6 @@ static UInt8 RES_2_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 2, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3629,7 +3723,6 @@ static UInt8 RES_3_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 3, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3706,7 +3799,6 @@ static UInt8 RES_4_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 4, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3783,7 +3875,6 @@ static UInt8 RES_5_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 5, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -3852,7 +3943,6 @@ static void res_6_l(R800* r800) {
 static void res_6_xhl(R800* r800) {
     UInt8 val = readMem(r800, r800->regs.HL.W);
     RES(r800, 6, &val); 
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, r800->regs.HL.W, val);
 }
@@ -3937,7 +4027,6 @@ static UInt8 RES_7_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     RES(r800, 7, &val);
-    delayBit(r800)              // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4016,7 +4105,6 @@ static UInt8 SET_0_XNN(R800* r800, UInt16 addr) {
     r800->regs.SH.W = addr;
 
     SET(r800, 0, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
 
     writeMem(r800, addr, val);
@@ -4094,7 +4182,6 @@ static UInt8 SET_1_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 1, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4171,7 +4258,6 @@ static UInt8 SET_2_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 2, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4248,7 +4334,6 @@ static UInt8 SET_3_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 3, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4325,7 +4410,6 @@ static UInt8 SET_4_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 4, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4402,7 +4486,6 @@ static UInt8 SET_5_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 5, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4479,7 +4562,6 @@ static UInt8 SET_6_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 6, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4556,7 +4638,6 @@ static UInt8 SET_7_XNN(R800* r800, UInt16 addr) {
     UInt8 val = readMem(r800, addr);
     r800->regs.SH.W = addr;
     SET(r800, 7, &val);
-    delayBit(r800);             // white cat append
     delayInc(r800);
     writeMem(r800, addr, val);
     return val;
@@ -4655,16 +4736,22 @@ static void jp(R800* r800) {
     JP(r800);
 }
 
-static void jp_hl(R800* r800) { 
-    r800->regs.PC.W = r800->regs.HL.W; 
+static void jp_hl(R800* r800) {
+    delayJp(r800);
+    r800->regs.PC.W = r800->regs.HL.W;
+    r800->registerJumps++;
 }
 
-static void jp_ix(R800* r800) { 
-    r800->regs.PC.W = r800->regs.IX.W; 
+static void jp_ix(R800* r800) {
+    delayJp(r800);
+    r800->regs.PC.W = r800->regs.IX.W;
+    r800->registerJumps++;
 }
 
-static void jp_iy(R800* r800) { 
-    r800->regs.PC.W = r800->regs.IY.W; 
+static void jp_iy(R800* r800) {
+    delayJp(r800);
+    r800->regs.PC.W = r800->regs.IY.W;
+    r800->registerJumps++;
 }
 
 static void jp_z(R800* r800) {
@@ -4878,11 +4965,13 @@ static void ret_po(R800* r800) {
 static void reti(R800* r800) {
     r800->regs.iff1 = r800->regs.iff2;
     RET(r800);
+    delayReti(r800);
 }
 
 static void retn(R800* r800) {
     r800->regs.iff1 = r800->regs.iff2;
     RET(r800); 
+    delayReti(r800);
 }
 
 static void ex_xsp_hl(R800* r800) { 
@@ -4960,12 +5049,86 @@ static void ccf(R800* r800) { //DIFF
         ((r800->regs.AF.B.l | r800->regs.AF.B.h) & (X_FLAG | Y_FLAG))) ^ C_FLAG;
 }
 
+static const DebugTraceField traceHaltFields[] = {
+    { "pc", DEBUG_TRACE_WORD_A, 0, 16, DEBUG_TRACE_HEX, 1 << 1, NULL, 0 },
+};
+
+static const DebugTraceField traceIrqFields[] = {
+    { "pc", DEBUG_TRACE_WORD_A, 0, 16, DEBUG_TRACE_HEX, 0,      NULL, 0 },
+    { "im", DEBUG_TRACE_WORD_B, 0, 8,  DEBUG_TRACE_DEC, 1 << 1, NULL, 0 },
+};
+
+static const DebugTraceKindDesc traceKinds[] = {
+    { CPU_TRACE_HALT, "halt", traceHaltFields, 1 },
+    { CPU_TRACE_IRQ,  "irq",  traceIrqFields,  2 },
+};
+
+static const DebugTraceClassDesc traceClass = { "cpu", traceKinds, 2 };
+
+const DebugTraceClassDesc* r800TraceClass(void)
+{
+    return &traceClass;
+}
+
+void r800SetTraceSource(R800* r800, UInt16 source)
+{
+    r800->traceSource = source;
+}
+
+/* Trace only: forgets what was open when the trace began a new epoch. */
+static void traceEpochCheck(R800* r800)
+{
+    UInt32 epoch = debugTraceEpoch();
+
+    if (r800->traceEpoch != epoch) {
+        r800->traceEpoch  = epoch;
+        r800->traceHalted = 0;
+        r800->traceInIrq  = 0;
+    }
+}
+
+/* fresh: a HALT just reached, not repeated; a span left open (the debugger moving PC
+** clears the halt unseen) ends there first. */
+static void traceHalt(R800* r800, int halted, int fresh)
+{
+    traceEpochCheck(r800);
+    if (fresh && r800->traceHalted) {
+        r800->traceHalted = 0;
+        debugTraceEmit(r800->traceSource, CPU_TRACE_HALT | DEBUG_TRACE_END, r800->systemTime, 0, r800->regs.PC.W, 0);
+    }
+    if (halted != r800->traceHalted) {
+        r800->traceHalted = (UInt8)halted;
+        debugTraceEmit(r800->traceSource, CPU_TRACE_HALT | (halted ? DEBUG_TRACE_BEGIN : DEBUG_TRACE_END),
+                       r800->systemTime, 0, r800->regs.PC.W, 0);
+    }
+}
+
+/* An interrupt taken, with a the address left; or its handler's first EI, at a. */
+static void traceIrq(R800* r800, int taken, UInt16 a)
+{
+    traceEpochCheck(r800);
+    if (r800->traceInIrq) {
+        r800->traceInIrq = 0;
+        debugTraceEmit(r800->traceSource, CPU_TRACE_IRQ | DEBUG_TRACE_END, r800->systemTime, 0, a, 0);
+    }
+    if (taken) {
+        r800->traceInIrq = 1;
+        debugTraceEmit(r800->traceSource, CPU_TRACE_IRQ | DEBUG_TRACE_BEGIN, r800->systemTime, 0, a, r800->regs.im);
+    }
+}
+
 static void halt(R800* r800) {
     if ((r800->intState == INT_LOW && r800->regs.iff1) || r800->nmiEdge) {
 		r800->regs.halt=0;
+        if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+            traceHalt(r800, 0, 0);
+        }
     }
 	else {
 		r800->regs.PC.W--;
+        if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+            traceHalt(r800, 1, !r800->regs.halt);
+        }
 		r800->regs.halt=1;
 	}
 }
@@ -5048,6 +5211,9 @@ static void out_byte_a(R800* r800) {
     port.B.l = readOpcode(r800, r800->regs.PC.W++);
     port.B.h = r800->regs.AF.B.h;
     writePort(r800, port.W, r800->regs.AF.B.h);
+    /* The low byte wraps without carrying into A. */
+    r800->regs.SH.B.l = port.B.l + 1;
+    r800->regs.SH.B.h = port.B.h;
 }
 
 static void in_a_byte(R800* r800) {
@@ -5091,6 +5257,7 @@ static void rrd(R800* r800) {
 }
 
 static void di(R800* r800) {
+    delayDiIm(r800);
     r800->regs.iff1 = 0;
     r800->regs.iff2 = 0;
 }
@@ -5103,17 +5270,23 @@ static void ei(R800* r800) {
         r800->regs.iff2 = 1;
         r800->regs.iff1 = 1;
 		r800->regs.ei_mode=1;
+    if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+        traceIrq(r800, 0, (UInt16)(r800->regs.PC.W - 1));
+    }
 }
 
 static void im_0(R800* r800)  {
+    delayDiIm(r800);
     r800->regs.im = 0;
 }
 
 static void im_1(R800* r800)  {
+    delayDiIm(r800);
     r800->regs.im = 1;
 }
 
 static void im_2(R800* r800)  {
+    delayDiIm(r800);
     r800->regs.im = 2;
 }
 
@@ -5201,6 +5374,7 @@ static void cpi(R800* r800) {
     UInt8 rv = r800->regs.AF.B.h - val;
     delayBlock(r800);
 
+    r800->regs.SH.W++;
     r800->regs.BC.W--;
     r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
         ((r800->regs.AF.B.h ^ val ^ rv) & H_FLAG) | 
@@ -5213,8 +5387,9 @@ static void cpi(R800* r800) {
 static void cpir(R800* r800) { 
     cpi(r800);
     if (r800->regs.BC.W && !(r800->regs.AF.B.l & Z_FLAG)) {
-        delayBlock(r800); 
+        delayBlock(r800);
         r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5224,6 +5399,7 @@ static void cpd(R800* r800) {
     UInt8 rv = r800->regs.AF.B.h - val;
     delayBlock(r800);
 
+    r800->regs.SH.W--;
     r800->regs.BC.W--;
     r800->regs.AF.B.l = (r800->regs.AF.B.l & C_FLAG) | 
         ((r800->regs.AF.B.h ^ val ^ rv) & H_FLAG) | 
@@ -5236,8 +5412,9 @@ static void cpd(R800* r800) {
 static void cpdr(R800* r800) { 
     cpd(r800);
     if (r800->regs.BC.W && !(r800->regs.AF.B.l & Z_FLAG)) {
-        delayBlock(r800); 
+        delayBlock(r800);
         r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5256,8 +5433,9 @@ static void ldi(R800* r800) {
 static void ldir(R800* r800) { 
     ldi(r800);
     if (r800->regs.BC.W != 0) {
-        delayBlock(r800); 
-        r800->regs.PC.W -= 2; 
+        delayBlockLd(r800);
+        r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5276,8 +5454,9 @@ static void ldd(R800* r800) {
 static void lddr(R800* r800) { 
     ldd(r800);
     if (r800->regs.BC.W != 0) {
-        delayBlock(r800); 
-        r800->regs.PC.W -= 2; 
+        delayBlockLd(r800);
+        r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5286,8 +5465,10 @@ static void ini(R800* r800) {
     UInt8  val;
     UInt16 tmp;
     delayInOut(r800);
-    r800->regs.BC.B.h--;
+    /* INI reads before decrementing B; OUTI decrements B before the
+    ** write (Z80 manual, MAME, real hardware). */
     val = readPort(r800, r800->regs.BC.W);
+    r800->regs.BC.B.h--;
     writeMem(r800, r800->regs.HL.W++, val);
     if (r800->cpuMode == CPU_R800) {
         /* R800: only Z and N update; Z80 mode keeps the undocumented
@@ -5307,8 +5488,9 @@ static void ini(R800* r800) {
 static void inir(R800* r800) { 
     ini(r800);
     if (r800->regs.BC.B.h != 0) {
-        delayBlock(r800); 
-        r800->regs.PC.W -= 2; 
+        delayBlockIo(r800);
+        r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5318,8 +5500,9 @@ static void ind(R800* r800) {
     UInt8 val;
     UInt16 tmp;
     delayInOut(r800);
-    r800->regs.BC.B.h--;
     val = readPort(r800, r800->regs.BC.W);
+    r800->regs.SH.W = r800->regs.BC.W - 1;
+    r800->regs.BC.B.h--;
     writeMem(r800, r800->regs.HL.W--, val);
     if (r800->cpuMode == CPU_R800) {
         r800->regs.AF.B.l = (r800->regs.AF.B.l & ~Z_FLAG) |
@@ -5336,8 +5519,9 @@ static void ind(R800* r800) {
 static void indr(R800* r800) { 
     ind(r800);
     if (r800->regs.BC.B.h != 0) {
-        delayBlock(r800); 
-        r800->regs.PC.W -= 2; 
+        delayBlockIo(r800);
+        r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5347,8 +5531,8 @@ static void outi(R800* r800) {
     UInt16 tmp;
     delayInOut(r800);
     val = readMem(r800, r800->regs.HL.W++);
-    writePort(r800, r800->regs.BC.W, val);
     r800->regs.BC.B.h--;
+    writePort(r800, r800->regs.BC.W, val);
     if (r800->cpuMode == CPU_R800) {
         r800->regs.AF.B.l = (r800->regs.AF.B.l & ~Z_FLAG) |
             (r800->regs.BC.B.h ? 0 : Z_FLAG) | N_FLAG;
@@ -5364,8 +5548,9 @@ static void outi(R800* r800) {
 static void otir(R800* r800) { 
     outi(r800);
     if (r800->regs.BC.B.h != 0) {
-        delayBlock(r800); 
-        r800->regs.PC.W -= 2; 
+        delayBlockIo(r800);
+        r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5375,8 +5560,9 @@ static void outd(R800* r800) {
     UInt16 tmp;
     delayInOut(r800);
     val = readMem(r800, r800->regs.HL.W--);
-    writePort(r800, r800->regs.BC.W, val);
     r800->regs.BC.B.h--;
+    writePort(r800, r800->regs.BC.W, val);
+    r800->regs.SH.W = r800->regs.BC.W - 1;
     if (r800->cpuMode == CPU_R800) {
         r800->regs.AF.B.l = (r800->regs.AF.B.l & ~Z_FLAG) |
             (r800->regs.BC.B.h ? 0 : Z_FLAG) | N_FLAG;
@@ -5392,8 +5578,9 @@ static void outd(R800* r800) {
 static void otdr(R800* r800) { 
     outd(r800);
     if (r800->regs.BC.B.h != 0) {
-        delayBlock(r800); 
-        r800->regs.PC.W -= 2; 
+        delayBlockIo(r800);
+        r800->regs.PC.W -= 2;
+        r800->regs.SH.W = r800->regs.PC.W + 1;
         r800->instCnt--;
     }
 }
@@ -5651,9 +5838,29 @@ static void fd(R800* r800) {
 }
 
 static void executeInstruction(R800* r800, UInt8 opcode) {
+    int callPenalty = r800->callPenalty;
+
+    r800->callPenalty = 0;
+    r800->retTaken = 0;
     M1(r800);
     r800->instCnt++;
     opcodeMain[opcode](r800);
+
+    /* After a CALL or RST the R800 loses a cycle, except on a one-byte POP
+     * or a taken RET (openMSX doc r800-call.txt); RETI/RETN pay it. */
+    if (callPenalty && !(r800->retTaken && opcode != 0xed) && (opcode & 0xcf) != 0xc1) {
+        r800->systemTime += r800->delay[DLY_CALLPEN];
+    }
+}
+
+/* An interrupt runs RST 38h (IM1) or a bus opcode (IM0) without the CALL
+ * penalty of a real RST, and leaves a pending one in place. */
+static void executeIrqInstruction(R800* r800, UInt8 opcode) {
+    UInt8 callPenalty = r800->callPenalty;
+
+    r800->callPenalty = 0;
+    executeInstruction(r800, opcode);
+    r800->callPenalty = callPenalty;
 }
 
 static UInt8 readMemoryDummy(void* ref, UInt16 address) {
@@ -5737,8 +5944,6 @@ static void r800InitTables() {
 }
 
 static void r800SwitchCpu(R800* r800) {
-    int freqAdjust;
-
     switch (r800->oldCpuMode) {
     case CPU_Z80:
         r800->regBanks[0] = r800->regs;
@@ -5759,15 +5964,15 @@ static void r800SwitchCpu(R800* r800) {
         break;
     }
 
-    switch (r800->cpuMode) {
-    default:
-    case CPU_Z80:
-        freqAdjust = R800_MASTER_FREQUENCY / (r800->frequencyZ80 - 1);
-        break;
-    case CPU_R800:
-        freqAdjust = R800_MASTER_FREQUENCY / (r800->frequencyR800 - 1);
-        break;
-    }
+    r800UpdateDelays(r800);
+}
+
+int r800TicksPerCycle(const R800* r800, CpuMode mode) {
+    return R800_MASTER_FREQUENCY / ((mode == CPU_R800 ? r800->frequencyR800 : r800->frequencyZ80) - 1);
+}
+
+void r800UpdateDelays(R800* r800) {
+    int freqAdjust = r800TicksPerCycle(r800, r800->cpuMode);
 
     switch (r800->cpuMode) {
     default:
@@ -5779,7 +5984,8 @@ static void r800SwitchCpu(R800* r800) {
         r800->delay[DLY_POSTIO]    = freqAdjust * 3;
         r800->delay[DLY_M1]        = freqAdjust * ((r800->cpuFlags & CPU_ENABLE_M1) ? 2 : 0);
         r800->delay[DLY_XD]        = freqAdjust * 1;
-        r800->delay[DLY_IM]        = freqAdjust * 2; // should be 4, but currently will break vdp timing
+        /* IM 0/1 acceptance with the RST it runs takes 13 T, any M1 wait included. */
+        r800->delay[DLY_IM]        = freqAdjust * ((r800->cpuFlags & CPU_ENABLE_M1) ? 4 : 6);
         r800->delay[DLY_IM2]       = freqAdjust * 19;
         r800->delay[DLY_NMI]       = freqAdjust * 11;
         r800->delay[DLY_PARALLEL]  = freqAdjust * 2;
@@ -5803,20 +6009,34 @@ static void r800SwitchCpu(R800* r800) {
         r800->delay[DLY_S1990VDP]  = freqAdjust * 0;
         r800->delay[DLY_T9769VDP]  = freqAdjust * ((r800->cpuFlags & CPU_VDP_IO_DELAY) ? 1 : 0);
         r800->delay[DLY_LDSPHL]    = freqAdjust * 2;
-        r800->delay[DLY_BITIX]     = freqAdjust * 2;
+        r800->delay[DLY_BITIX]     = freqAdjust * 1;
+        r800->delay[DLY_EXTACC]    = freqAdjust * 0;
+        r800->delay[DLY_EXTBUS]    = freqAdjust * 0;
+        r800->delay[DLY_EXTALIGN]  = freqAdjust * 0;
+        r800->delay[DLY_ROMWAIT]   = freqAdjust * 0;
+        r800->delay[DLY_MEMNEXT]   = freqAdjust * 3;
+        r800->delay[DLY_JP]        = freqAdjust * 0;
+        r800->delay[DLY_DIIM]      = freqAdjust * 0;
+        r800->delay[DLY_CALLPEN]   = freqAdjust * 0;
+        r800->delay[DLY_RETI]      = freqAdjust * 0;
         break;
 
     case CPU_R800:
         r800->delay[DLY_MEM]       = freqAdjust * 2;
         r800->delay[DLY_MEMOP]     = freqAdjust * 1;
         r800->delay[DLY_MEMPAGE]   = freqAdjust * 1;
-        r800->delay[DLY_PREIO]     = freqAdjust * 0;
-        r800->delay[DLY_POSTIO]    = freqAdjust * 3;
+        /* OUT (n),A and IN A,(n) take 11.5 cycles from RAM on an FS-A1GT,
+         * on every port that has no VDP spacing. */
+        r800->delay[DLY_PREIO]     = freqAdjust * 1;
+        r800->delay[DLY_POSTIO]    = freqAdjust * 6;
         r800->delay[DLY_M1]        = freqAdjust * 0;
         r800->delay[DLY_XD]        = freqAdjust * 0;
-        r800->delay[DLY_IM]        = freqAdjust * 0;
-        r800->delay[DLY_IM2]       = freqAdjust * 3;
-        r800->delay[DLY_NMI]       = freqAdjust * 0;
+        /* IM 0/1 acceptance takes 2 cycles, then runs the RST without its opcode fetch. */
+        r800->delay[DLY_IM]        = freqAdjust * 2;
+        /* IM2 and NMI acceptance write the stack without going through
+         * writeMem(), so these hold their whole cost: 16 and 4 cycles. */
+        r800->delay[DLY_IM2]       = freqAdjust * 16;
+        r800->delay[DLY_NMI]       = freqAdjust * 4;
         r800->delay[DLY_PARALLEL]  = freqAdjust * 0;
         r800->delay[DLY_BLOCK]     = freqAdjust * 1;
         r800->delay[DLY_ADD8]      = freqAdjust * 1;
@@ -5835,12 +6055,33 @@ static void r800SwitchCpu(R800* r800) {
         r800->delay[DLY_PUSH]      = freqAdjust * 1;
         r800->delay[DLY_RET]       = freqAdjust * 0;
         r800->delay[DLY_RLD]       = freqAdjust * 1;
-        r800->delay[DLY_S1990VDP]  = freqAdjust * 57;
+        /* Fewest R800 cycles the S1990 leaves between two VDP port accesses. */
+        r800->delay[DLY_S1990VDP]  = freqAdjust * 62;
         r800->delay[DLY_T9769VDP]  = freqAdjust * ((r800->cpuFlags & CPU_VDP_IO_DELAY) ? 1 : 0);
         r800->delay[DLY_LDSPHL]    = freqAdjust * 0;
         r800->delay[DLY_BITIX]     = freqAdjust * 0;
+        /* Waits the S1990 adds on an FS-A1GT: see delayExtAccess(). Internal
+         * ROM in ROM mode adds 1 cycle to every read, fetches included. */
+        r800->delay[DLY_EXTACC]    = freqAdjust * 4;
+        r800->delay[DLY_EXTBUS]    = freqAdjust * 6;
+        r800->delay[DLY_EXTALIGN]  = freqAdjust * 2;
+        r800->delay[DLY_ROMWAIT]   = freqAdjust * 1;
+        /* Cycle counts from openMSX's R800 model and r800test.txt: see
+         * readMemNext(), delayJp() and executeInstruction(). */
+        r800->delay[DLY_MEMNEXT]   = freqAdjust * 1;
+        r800->delay[DLY_JP]        = freqAdjust * 1;
+        r800->delay[DLY_DIIM]      = freqAdjust * 1;
+        r800->delay[DLY_CALLPEN]   = freqAdjust * 1;
+        /* RETI/RETN take a cycle more than the ED fetch plus RET (openMSX docs). */
+        r800->delay[DLY_RETI]      = freqAdjust * 1;
         break;
     }
+}
+
+void r800SetPageWaits(R800* r800, const UInt8* pageWait) {
+    static const UInt8 noWaits[8] = { 0 };
+
+    r800->pageWait = pageWait != NULL ? pageWait : noWaits;
 }
 
 R800* r800Create(UInt32 cpuFlags, 
@@ -5857,6 +6098,7 @@ R800* r800Create(UInt32 cpuFlags,
     r800->cpuFlags    = cpuFlags;
 
     r800->readMemory  = readMemory  ? readMemory  : readMemoryDummy;
+    r800->fetchMemory = r800->readMemory;
     r800->writeMemory = writeMemory ? writeMemory : writeMemoryDummy;
     r800->readIoPort  = readIoPort  ? readIoPort  : readIoPortDummy;
     r800->writeIoPort = writeIoPort ? writeIoPort : writeIoPortDummy;
@@ -5875,6 +6117,7 @@ R800* r800Create(UInt32 cpuFlags,
     r800->terminate       = 0;
 #ifdef ENABLE_BREAKPOINTS
     r800->breakpointCount = 0;
+    r800->profileOn       = 0;
 #endif
     r800->systemTime      = 0;
     r800->lastRefreshTime = 0;
@@ -5882,7 +6125,14 @@ R800* r800Create(UInt32 cpuFlags,
     r800->oldCpuMode      = CPU_UNKNOWN;
 
     r800->instCnt         = 0;
+    r800->traceSource     = DEBUG_TRACE_NO_SOURCE;
+#if TIME_TRACE_SIZE > 0
+    r800->pcTraceFirst    = r800->timeTraceIndex + 1;
+    /* Unlike the start PC 0, so the first instruction is recorded. */
+    r800->lastPC          = 0xffff;
+#endif
 
+    r800SetPageWaits(r800, NULL);
     r800Reset(r800, 0);
 
     return r800;
@@ -5894,6 +6144,45 @@ void r800Destroy(R800* r800) {
 
 UInt32 r800GetSystemTime(R800* r800) {
     return r800->systemTime;
+}
+
+#if TIME_TRACE_SIZE > 0
+/* Entry k of the time and PC traces is the same instruction. */
+static void traceNewPc(R800* r800)
+{
+    r800->lastPC = r800->regs.PC.W;
+    r800->timeTraceBuffer[++r800->timeTraceIndex % TIME_TRACE_SIZE] = r800->systemTime;
+    r800->pcTraceBuffer[r800->timeTraceIndex & (PC_TRACE_SIZE - 1)] = r800->lastPC;
+}
+
+/* Caps the ages of the first entry and of each page's change, so they never wrap. */
+static void traceAgePages(R800* r800)
+{
+    int page;
+
+    if (r800->timeTraceIndex + 1 - r800->pcTraceFirst > 0x40000000) {
+        r800->pcTraceFirst = r800->timeTraceIndex + 1 - 0x40000000;
+    }
+    for (page = 0; page < 8; page++) {
+        if (r800->timeTraceIndex - r800->pageChangedAt[page] > 0x40000000) {
+            r800->pageChangedAt[page] = r800->timeTraceIndex - 0x40000000;
+        }
+    }
+}
+#endif
+
+void r800TraceSetPc(R800* r800)
+{
+#if TIME_TRACE_SIZE > 0
+    if (!r800->pcTraceFresh) {
+        traceNewPc(r800);
+    }
+    else {
+        r800->lastPC = r800->regs.PC.W;
+        r800->pcTraceBuffer[r800->timeTraceIndex & (PC_TRACE_SIZE - 1)] = r800->lastPC;
+    }
+    r800->pcTraceFresh = 1;
+#endif
 }
 
 void r800Reset(R800 *r800, UInt32 cpuTime) {
@@ -5957,6 +6246,7 @@ void r800Reset(R800 *r800, UInt32 cpuTime) {
     r800->intState       = INT_HIGH;
     r800->nmiState       = INT_HIGH;
     r800->nmiEdge        = 0;
+    r800->resumePoint    = R800_RESUME_NONE;
 
 #ifdef ENABLE_CALLSTACK
     r800->callstackSize = 0;
@@ -5987,6 +6277,14 @@ void r800SetNmi(R800* r800) {
 
 void r800ClearNmi(R800* r800) {
     r800->nmiState = INT_HIGH;
+}
+
+int r800IntIsLow(R800* r800) {
+    return r800->intState == INT_LOW;
+}
+
+int r800NmiIsLow(R800* r800) {
+    return r800->nmiState == INT_LOW;
 }
 
 CpuMode r800GetMode(R800* r800) {
@@ -6045,6 +6343,16 @@ void r800ClearBreakpoint(R800* r800, UInt16 address)
 #endif
 }
 
+void r800SetProfiler(R800* r800, R800ProfileCb cb)
+{
+#ifdef ENABLE_BREAKPOINTS
+    if (cb != NULL) {
+        r800->profileCb = cb;
+    }
+    r800->profileOn = cb != NULL;
+#endif
+}
+
 SystemTime r800GetTimeTrace(R800* r800, int offset) {
 #if TIME_TRACE_SIZE > 0
     return r800->timeTraceBuffer[(TIME_TRACE_SIZE + r800->timeTraceIndex - offset) % TIME_TRACE_SIZE];
@@ -6054,19 +6362,66 @@ SystemTime r800GetTimeTrace(R800* r800, int offset) {
 }
 
 void r800Execute(R800* r800) {
+#if TIME_TRACE_SIZE > 0
+    /* Whether the newest entry has not started to run; stored only where the CPU parks. */
+    int fresh;
+#endif
+
     while (!r800->terminate) {
         UInt16 address;
         int iff1 = 0;
 
 #if TIME_TRACE_SIZE > 0
-        if (r800->regs.PC.W != r800->lastPC) {
-            r800->lastPC = r800->regs.PC.W;
-            r800->timeTraceBuffer[++r800->timeTraceIndex % TIME_TRACE_SIZE] = r800->systemTime;
+        fresh = r800->regs.PC.W != r800->lastPC;
+        if (fresh) {
+            traceNewPc(r800);
         }
 #endif
+        /* A restored snapshot taken before the breakpoint test below resumes here. */
+boundary:
         if ((Int32)(r800->timeout - r800->systemTime) <= 0) {
+#if TIME_TRACE_SIZE > 0
+            traceAgePages(r800);
+            r800->pcTraceFresh  = (UInt8)fresh;
+            r800->pcTraceParked = 1;
+#endif
+#ifdef ENABLE_BREAKPOINTS
+            if (r800->profileOn) {
+                r800->profileCb(r800, R800_PROFILE_TIMER_PARK);
+            }
+#endif
             if (r800->timerCb != NULL) {
                 r800->timerCb(r800->ref);
+            }
+#ifdef ENABLE_BREAKPOINTS
+            if (r800->profileOn) {
+                r800->profileCb(r800, R800_PROFILE_TIMER_RESUME);
+            }
+#endif
+#if TIME_TRACE_SIZE > 0
+            r800->pcTraceParked = 0;
+            /* A reset, PC write or state load while parked here may have moved PC. */
+            if (r800->regs.PC.W != r800->lastPC) {
+                r800TraceSetPc(r800);
+            }
+            fresh = r800->pcTraceFresh;
+#endif
+            if (r800->resumePoint != R800_RESUME_NONE) {
+                int tested = r800->resumePoint == R800_RESUME_AFTER_BREAK_TEST;
+
+                r800->resumePoint = R800_RESUME_NONE;
+                if (r800->terminate) {
+                    break;
+                }
+                if (!tested) {
+                    goto boundary;
+                }
+#ifdef ENABLE_BREAKPOINTS
+                if (r800->profileOn) {
+                    r800->profileCb(r800, R800_PROFILE_BREAK_RESUME);
+                }
+#endif
+                goto execute;
             }
         }
 
@@ -6075,17 +6430,43 @@ void r800Execute(R800* r800) {
         }
 
         if (r800->cpuMode == CPU_R800) {
-            if (r800->systemTime - r800->lastRefreshTime > 222 * 3) {
-                r800->lastRefreshTime = r800->systemTime;
-                r800->systemTime += 20 * 3;
+            /* Refresh on a fixed 210-cycle grid, 25 cycles each: NOPs from
+             * RAM run at 1.16 cycles on an FS-A1GT. */
+            UInt32 elapsed = r800->systemTime - r800->lastRefreshTime;
+            if (elapsed >= 210 * 3) {
+                r800->lastRefreshTime = r800->systemTime - elapsed % (210 * 3);
+                r800->systemTime += 25 * 3;
+                r800->cachePage = 0xffff;
             }
         }
 
 #ifdef ENABLE_BREAKPOINTS
-        if (r800->breakpointCount > 0) {
-            if (r800->breakpoints[r800->regs.PC.W]) {
+        if ((r800->breakpointCount | r800->profileOn) != 0) {
+            /* After the refresh above, which is counted in the previous instruction. */
+            int stops = r800->profileOn && r800->profileCb(r800, R800_PROFILE_STEP);
+
+            if (stops || r800->breakpoints[r800->regs.PC.W]) {
                 if (r800->breakpointCb != NULL) {
+#if TIME_TRACE_SIZE > 0
+                    r800->pcTraceFresh  = (UInt8)fresh;
+                    r800->pcTraceParked = 1;
+#endif
                     r800->breakpointCb(r800->ref, r800->regs.PC.W);
+#if TIME_TRACE_SIZE > 0
+                    r800->pcTraceParked = 0;
+                    if (r800->regs.PC.W != r800->lastPC) {
+                        r800TraceSetPc(r800);
+                    }
+                    fresh = r800->pcTraceFresh;
+#endif
+                    if (r800->resumePoint == R800_RESUME_BEFORE_BREAK_TEST && !r800->terminate) {
+                        r800->resumePoint = R800_RESUME_NONE;
+                        goto boundary;
+                    }
+                    r800->resumePoint = R800_RESUME_NONE;
+                    if (r800->profileOn) {
+                        r800->profileCb(r800, R800_PROFILE_BREAK_RESUME);
+                    }
                     if (r800->terminate) {
                         break;
                     }
@@ -6094,6 +6475,7 @@ void r800Execute(R800* r800) {
         }
 #endif
 
+execute:
         executeInstruction(r800, readOpcode(r800, r800->regs.PC.W++));
 
         if (r800->regs.halt) {
@@ -6112,6 +6494,11 @@ void r800Execute(R800* r800) {
         /* If it is NMI... */
 
         if (r800->nmiEdge) {
+#ifdef ENABLE_BREAKPOINTS
+            if (r800->profileOn) {
+                r800->profileCb(r800, R800_PROFILE_NMI);
+            }
+#endif
             r800->nmiEdge = 0;
 #ifdef ENABLE_CALLSTACK
             r800->callstack[r800->callstackSize++ & 0xff] = r800->regs.PC.W;
@@ -6126,6 +6513,15 @@ void r800Execute(R800* r800) {
             continue;
         }
 
+        if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+            traceIrq(r800, 1, r800->regs.PC.W);
+        }
+#ifdef ENABLE_BREAKPOINTS
+        /* Before IM1's RST clears retTaken and IM2's push moves SP. */
+        if (r800->profileOn) {
+            r800->profileCb(r800, R800_PROFILE_INT);
+        }
+#endif
         r800->regs.iff1 = 0;
         r800->regs.iff2 = 0;
 
@@ -6135,12 +6531,12 @@ void r800Execute(R800* r800) {
             delayIm(r800);
             address = r800->dataBus;
             r800->dataBus = r800->defaultDatabus;
-            executeInstruction(r800, (UInt8)(address & 0xff));
+            executeIrqInstruction(r800, (UInt8)(address & 0xff));
             break;
 
         case 1:
             delayIm(r800);
-            executeInstruction(r800, 0xff);
+            executeIrqInstruction(r800, 0xff);
             break;
 
         case 2:
@@ -6151,8 +6547,9 @@ void r800Execute(R800* r800) {
 #endif
 	        r800->writeMemory(r800->ref, --r800->regs.SP.W, r800->regs.PC.B.h);
 	        r800->writeMemory(r800->ref, --r800->regs.SP.W, r800->regs.PC.B.l);
-            r800->regs.PC.B.l = r800->readMemory(r800->ref, address++);
-            r800->regs.PC.B.h = r800->readMemory(r800->ref, address);
+            r800->regs.PC.B.l = r800->fetchMemory(r800->ref, address++);
+            r800->regs.PC.B.h = r800->fetchMemory(r800->ref, address);
+            r800->regs.SH.W = r800->regs.PC.W;
             M1_nodelay(r800);
             delayIm2(r800);
             break;
@@ -6200,6 +6597,9 @@ void r800ExecuteUntil(R800* r800, UInt32 endTime) {
         if (r800->regs.halt) { 
             r800->regs.PC.W++;
             r800->regs.halt = 0; 
+            if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+                traceHalt(r800, 0, 0);
+            }
         }
 
         /* If it is NMI... */
@@ -6219,19 +6619,22 @@ void r800ExecuteUntil(R800* r800, UInt32 endTime) {
             continue;
         }
 
+        if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+            traceIrq(r800, 1, r800->regs.PC.W);
+        }
         r800->regs.iff1 = 0;
         r800->regs.iff2 = 0;
 
         switch (r800->regs.im) {
         case 0:
             delayIm(r800);
-            executeInstruction(r800, r800->dataBus);
+            executeIrqInstruction(r800, r800->dataBus);
             r800->dataBus = r800->defaultDatabus;
             break;
 
         case 1:
             delayIm(r800);
-            executeInstruction(r800, 0xff);
+            executeIrqInstruction(r800, 0xff);
             break;
 
         case 2:
@@ -6243,8 +6646,9 @@ void r800ExecuteUntil(R800* r800, UInt32 endTime) {
 	        r800->writeMemory(r800->ref, --r800->regs.SP.W, r800->regs.PC.B.h);
 	        r800->writeMemory(r800->ref, --r800->regs.SP.W, r800->regs.PC.B.l);
 
-            r800->regs.PC.B.l = r800->readMemory(r800->ref, address++);
-            r800->regs.PC.B.h = r800->readMemory(r800->ref, address);
+            r800->regs.PC.B.l = r800->fetchMemory(r800->ref, address++);
+            r800->regs.PC.B.h = r800->fetchMemory(r800->ref, address);
+            r800->regs.SH.W = r800->regs.PC.W;
             M1_nodelay(r800);
             delayIm2(r800);
             break;
@@ -6287,6 +6691,9 @@ void r800ExecuteInstruction(R800* r800) {
     if (r800->regs.halt) { 
         r800->regs.PC.W++;
         r800->regs.halt = 0; 
+        if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+            traceHalt(r800, 0, 0);
+        }
     }
 
     /* If it is NMI... */
@@ -6306,19 +6713,22 @@ void r800ExecuteInstruction(R800* r800) {
         return;
     }
 
+    if (DEBUG_TRACE_ON(DEBUG_TRACE_BIT(DEBUG_TRACE_CPU))) {
+        traceIrq(r800, 1, r800->regs.PC.W);
+    }
     r800->regs.iff1 = 0;
     r800->regs.iff2 = 0;
 
     switch (r800->regs.im) {
     case 0:
         delayIm(r800);
-        executeInstruction(r800, r800->dataBus);
+        executeIrqInstruction(r800, r800->dataBus);
         r800->dataBus = r800->defaultDatabus;
         break;
 
     case 1:
         delayIm(r800);
-        executeInstruction(r800, 0xff);
+        executeIrqInstruction(r800, 0xff);
         break;
 
     case 2:
@@ -6330,8 +6740,9 @@ void r800ExecuteInstruction(R800* r800) {
 	    r800->writeMemory(r800->ref, --r800->regs.SP.W, r800->regs.PC.B.h);
 	    r800->writeMemory(r800->ref, --r800->regs.SP.W, r800->regs.PC.B.l);
 
-        r800->regs.PC.B.l = r800->readMemory(r800->ref, address++);
-        r800->regs.PC.B.h = r800->readMemory(r800->ref, address);
+        r800->regs.PC.B.l = r800->fetchMemory(r800->ref, address++);
+        r800->regs.PC.B.h = r800->fetchMemory(r800->ref, address);
+        r800->regs.SH.W = r800->regs.PC.W;
         M1_nodelay(r800);
         delayIm2(r800);
         break;

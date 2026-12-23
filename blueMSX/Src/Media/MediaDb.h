@@ -210,7 +210,38 @@ enum  {
     ROM_NEO16       = 177,           /* NEO-16 mapper */
     ROM_YAMANOOTO   = 178,           /* Yamanooto */
     ROM_FLASHROMSCC = 179,           /* Flash-ROM SCC (Developer Edition) */
-    ROM_MAXROMID    = 179
+    ROM_ROOKIEDRIVE = 180,           /* Rookie Drive NX */
+    ROM_GFX9000     = 181,           /* GFX9000 (V9990) */
+    ROM_VIDEO9000   = 182,           /* Video9000 (V9990 with superimpose) */
+    ROM_V9968CART   = 183,           /* V9968 cartridge with geo3d */
+    ROM_MSXMUSIC_WX = 184,           /* MSX-MUSIC with the FS-A1WX control register */
+    ROM_ASCII16SRAM8 = 185,          /* ASCII16 with 8kB SRAM */
+    /* Makoto keeps the number that builds released outside this repository
+    ** gave it, since their machine configurations, cartridge history and
+    ** save states already store 188. */
+    ROM_MAKOTO      = 188,           /* Makoto YM2608 (OPNA) cartridge */
+    ROM_SMXWIFI     = 189,           /* SM-X WiFi (ESP32 UNAPI) cartridge */
+    ROM_NAMCO       = 190,           /* Namco 16kB ROM with A13 on A15 */
+    ROM_WONDERKID   = 191,           /* Wonder Kid */
+    ROM_KOREAN128   = 192,           /* Korean 128-in-1 */
+    ROM_ASCII8R     = 193,           /* ASCII8 with the registers reversed */
+    ROM_0x0000      = 194,           /* Plain ROM at 0x0000, not mirrored */
+    ROM_GENERIC16KB = 195,           /* Generic 16kB: a write switches its own page */
+    ROM_MSXWRITE    = 196,           /* ASCII16 with extra registers at 6FFF/7FFF */
+    ROM_MATRACOMP   = 197,           /* Matra Compilation */
+    ROM_ALALAMIAH30 = 198,           /* Al Alamiah 30-in-1 */
+    ROM_RETROHARD31 = 199,           /* RetroHard MultiCart 31-in-1 */
+    ROM_ZEMINA25    = 200,           /* Zemina 25-in-1 */
+    ROM_SUPERSWANGI = 201,           /* Super Swangi */
+    ROM_RBSCFLASH   = 202,           /* RBSC 2MB flash with Konami SCC banks */
+    ROM_REPRO1      = 203,           /* Repro Cartridge V1 (8MB flash, SCC, PSG) */
+    ROM_REPRO2      = 204,           /* Repro Cartridge V2 (8MB flash, SCC, PSG) */
+    ROM_KONAMIUC    = 205,           /* Konami Ultimate Collection (8MB flash, SCC, DAC) */
+    /* The Y8960 cartridge keeps the number that builds released outside
+    ** this repository gave it, since their cartridge history and save
+    ** states already store 207. */
+    ROM_Y8960       = 207,           /* Y8960 cartridge */
+    ROM_MAXROMID    = 207
 };
 
 typedef struct MediaType MediaType;

@@ -84,18 +84,52 @@ void langInitPolish(LanguageStrings* ls)
     ls->errorCreateDiskImage    = "Nie można utworzyć pliku obrazu dysku.";
     ls->errorCreateTapeImage    = "Nie można utworzyć pliku obrazu taśmy.";
     ls->errorNoCasInZip         = "Nie znaleziono pliku .cas w archiwum zip.";
-    ls->errorDirAsDskOverflow   = "%d plik(ów) (%d KB łącznie) nie zmieściło się w obrazie dysku 720 KB i zostały pominięte.";
-    ls->errorNoHelp             = "Nie znaleziono pliku pomocy blueMSX+.";
+    ls->errorUnknownFileType    = "Nie można otworzyć pliku: nieznany typ pliku.";
+    ls->errorCartV9968WithV9990 = "Kartridża V9968 nie można włożyć razem z GFX9000 ani Video9000, ponieważ oba przejmują obraz. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartTwice          = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tych samych portów I/O. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartTwiceEthernet  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego interfejsu Ethernet. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartTwiceSaveFile  = "Kartridża %s nie można włożyć do obu gniazd jednocześnie, ponieważ oba używałyby tego samego pliku zapisu. Najpierw wyjmij drugi kartridż.";
+    ls->errorCartBuiltIn        = "Ta maszyna ma wbudowany %s; nie można go włożyć jako kartridża.";
+    ls->errorCartBuiltInRemoved = "Ta maszyna ma wbudowany %s; kartridż został wyjęty.";
+    ls->errorDirDiskTooLarge    = "Liczba plików, które nie zmieściły się na dysku i zostały pominięte: %d.";
+    ls->errorDirDiskOnline      = "Liczba pominiętych plików dostępnych tylko online: %d. Udostępnij je na tym urządzeniu, aby je uwzględnić.";
+    ls->errorDirDiskSubdirs     = "Liczba folderów pominiętych, ponieważ wybrany format ich nie obsługuje: %d.";
+    ls->errorDirDiskUnreadable  = "Nie udało się włożyć folderu, ponieważ nie można go odczytać:\n%s";
+    ls->dlgDirWriteSummary      = "MSX zmienił zawartość tego folderu:\n%s\n\nNowe pliki: %d\nZmienione pliki: %d\nUsunięte pliki (przeniesione do .blueMSX-trash): %d\nPominięte: %d\n\nZapisać zmiany w folderze?";
+    ls->dlgDirWriteMass         = "Usunięto większość plików. MSX mógł sformatować wolumin.";
+    ls->dlgDirWriteApply        = "Zapisz";
+    ls->dlgDirWriteDiscard      = "Odrzuć";
+    ls->dlgDirWriteDiscardSure  = "Czy na pewno odrzucić zmiany wprowadzone przez MSX? Nie będzie można ich przywrócić.";
+    ls->errorDirWriteInvalid    = "Zmian wprowadzonych przez MSX w tym folderze nie można zapisać, ponieważ system plików na dysku (FAT i foldery) jest zapisany częściowo lub uszkodzony:\n%s\n\nJeśli MSX mógł jeszcze zapisywać na dysk, wybierz Nie, poczekaj, aż skończy (znak zachęty MSX-DOS lub Ok w BASIC-u), i spróbuj ponownie. Jeśli MSX sformatował dysk lub zmienił jego podział na partycje, zmian nie można zapisać.\n\nOdrzucić zmiany?";
+    ls->errorDirWriteFailed     = "Liczba elementów, których nie udało się zapisać: %d. Wymienia je plik log.txt w tym folderze:\n%s";
+    ls->errorDirWriteHost       = "Zmian wprowadzonych przez MSX nie udało się zapisać w tym folderze:\n%s\n\nFolder może być tylko do odczytu albo dysk jest pełny.\n\nOdrzucić zmiany?";
+    ls->infoDirWriteState       = "MSX działa z zapisanego stanu. Zmiany w tym folderze nie będą zapisywane, dopóki MSX nie zostanie wyłączony i włączony ponownie.";
+    ls->infoDirMemory           = "Pamięć potrzebna na zmiany w folderze przekracza już %d MB.";
+    ls->errorNoHelp             = "Nie można otworzyć instrukcji obsługi blueMSX+.";
     ls->errorStartEmu           = "Nie udało się uruchomić emulatora MSX.";
     ls->errorStartEmuNoMachine           = "Nie ustawiono maszyny MSX do emulacji. Wybierz jedną w Opcje -> Emulacja -> Typ MSX.";
     ls->errorStartEmuMachinesDirMissing  = "Nie znaleziono folderu Machines.";
+    ls->errorStartEmuUseOwnMachinesDir   = "Czy chcesz od teraz używać następującego folderu Machines?";
     ls->errorStartEmuMachineNotFound     = "Nie znaleziono wybranej konfiguracji maszyny '%s'.";
     ls->errorStartEmuConfigInvalid       = "Nie udało się odczytać pliku config.ini konfiguracji maszyny '%s'. Plik może być uszkodzony lub pochodzić z niekompatybilnej wersji.";
     ls->errorMissingFiles       = "Nie można wczytać następujących plików:";
+    ls->errorSharedRomsFailed   = "Nie można wczytać z Shared Roms:";
+    ls->errorFileUnusable       = " (niezgodna zawartość)";
+    ls->errorFlashInvalid       = "Zapis dla %s jest uszkodzony i nie udało się go wczytać.";
+    ls->errorFlashSramSize      = "Zapis dla %s ma nieprawidłowy rozmiar i nie udało się go wczytać.";
+    ls->errorFlashUnreadable    = "Nie udało się otworzyć zapisu dla %s. Być może używa go inny program.";
+    ls->errorFlashNotKept       = "Uruchomienie jest nadal możliwe, ale zapisy nie zostaną zachowane.";
+    ls->errorFlashFixFile       = "Aby to naprawić, usuń lub przenieś poniższy plik, a następnie uruchom ponownie.";
+    ls->errorFlashFixInUse      = "Aby to naprawić, zamknij program używający poniższego pliku, a następnie uruchom ponownie.";
+    ls->errorFlashUnwritable    = "Nie udało się zapisać danych dla %s.";
+    ls->errorFlashFixWritable   = "Aby to naprawić, upewnij się, że do poniższego pliku można zapisywać, a następnie uruchom ponownie.";
     ls->errorPortableReadonly   = "Urządzenie przenośne - tylko do odczytu";        
     ls->errorMidiOpenFailed     = "Nie udało się otworzyć urządzenia MIDI '%s'. Może używać go inna aplikacja.";
     ls->infoTitle               = "Informacje blueMSX+";
-    ls->infoGameReaderRedirect  = "blueMSX+ nie obsługuje bezpośrednio MSX Game Reader (oryginalny sterownik ASCII z ery XP nie działa już w nowoczesnym Windowsie).\n\nOtworzyć MSX Game Reader - Web Dumper (autorstwa Kunihiko Ohnaka) w przeglądarce?";
+    ls->infoGameReaderNoDll     = "Do użycia MSX Game Reader wymagany jest MSXGr.dll.\nOryginalna biblioteka ASCII nie działa w obecnym Windowsie, więc zainstaluj MSXGr-WinUSB (autor Sebbeug) lub użyj MSX Game Reader - Web Dumper (autor Kunihiko Ohnaka).";
+    ls->infoGameReaderNoDevice  = "Nie znaleziono MSX Game Reader dla gniazda kartridża %d. Sprawdź poprawność podłączenia.";
+    ls->dlgGameReaderGetDll     = "Otwórz stronę pobierania MSXGr-WinUSB";
+    ls->dlgGameReaderWebDumper  = "Otwórz Web Dumper";
     ls->infoColorDepth          = "blueMSX+ najlepiej działa przy głębi kolorów 16 lub 32 bit.";
     ls->errorKeyboardThemeMissing = "Nie można znaleźć motywu edytora klawiatury.";
     ls->errorMixerThemeMissing    = "Nie można znaleźć motywu miksera.";
@@ -107,6 +141,9 @@ void langInitPolish(LanguageStrings* ls)
     ls->infoRecorderComplete    = "Plik wideo zapisany:\n  %s";
     ls->infoToastSaved          = "Zapisano: %s";
     ls->infoToastAlreadyRecording   = "Już nagrywa";
+    ls->errorRecorderStopped        = "Nagrywanie wideo przerwane z powodu błędu";
+    ls->infoRecorderNothingSaved    = "Nic nie zostało nagrane, więc nie zapisano pliku.";
+    ls->errorRecorderStillSaving    = "Nagranie wideo jest wciąż zapisywane, więc nie można renderować powtórki do wideo.";
     ls->infoToastMouseConnected    = "Mysz PC podłączona do MSX";
     ls->infoToastMouseDisconnected = "Mysz PC odłączona od MSX";
     ls->propControlsMouseSens      = "Czułość:";
@@ -134,6 +171,9 @@ void langInitPolish(LanguageStrings* ls)
     ls->propCaptureAutoName         = "Automatyczna nazwa pliku";
     ls->propCapturePromptName       = "Pytaj o nazwę pliku";
     ls->propCaptureShowToast        = "Pokaż powiadomienie po zakończeniu";
+    ls->propCaptureSpeed            = "Przy innej prędkości emulacji:";
+    ls->propCaptureSpeedShown       = "Nagraj z widoczną prędkością";
+    ls->propCaptureSpeedNormal      = "Nagraj w normalnym tempie";
 
 
     //----------------------
@@ -177,10 +217,13 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuCartExternalRam     = "Zewnętrzny RAM";
     ls->menuCartEseRam          = "Ese-RAM";             // New in 2.7
     ls->menuCartEseSCC          = "Ese-SCC";             // New in 2.7
-    ls->menuCartMegaFlashRom    = "Mega Flash ROM";      // New in 2.7
+    ls->menuCartMegaFlashRom    = "MegaFlashROM";      // New in 2.7
     ls->menuCartFlashCart       = "Kartridże Flash";
+    ls->menuCartSound           = "Kartridże dźwiękowe";
+    ls->menuCartVdp             = "Kartridże VDP";
 
     ls->menuDiskInsertNew       = "Włóż nowy obraz dysku";              
+    ls->menuDiskInsertPhysical  = "Włóż dysk fizyczny";
     ls->menuDiskInsertCdrom     = "Insert CD-Rom";       // New in 2.7
     ls->menuDiskDirInsert       = "Podepnij folder";
     ls->menuDiskAutoStart       = "Resetuj po zmianie dyskietki";
@@ -234,8 +277,9 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuVideoInBitmap       = "Plik bitmapy";                        
     
     ls->menuEthInterface        = "Ethernet Interface"; // New in 2.6
+    ls->menuEthAcceptOthers     = "Akceptuj połączenia z innych urządzeń";
 
-    ls->menuHelpHelp            = "Tematy pomocy";
+    ls->menuHelpHelp            = "Instrukcja online";
     ls->menuHelpAbout           = "O blueMSX+...";
 
     ls->menuFileCart            = "Kartridż";
@@ -267,7 +311,85 @@ void langInitPolish(LanguageStrings* ls)
     ls->menuToolsCtrlEditor     = "Controllers / Keyboard Editor"; // New in 2.6
     ls->menuToolsKeyboard       = "Edytor klawiatury";
     ls->menuToolsMixer          = "Mikser";
+    ls->menuToolsMixerDetailed  = "Mikser szczegółowy";
+    ls->menuToolsAudioViewer    = "Podgląd dźwięku";
+    ls->menuToolsVdpViewer      = "Podgląd VDP";
+    ls->menuToolsControlDeck    = "Sterowanie emulacją";
     ls->menuToolsLoadMemory     = "Wczytaj do pamięci";
+    ls->menuToolsAgentControl   = "Sterowanie przez agenta";
+    ls->menuToolsAgentActivity  = "Aktywność agenta...";
+    ls->menuAgentOff            = "Wyłączone";
+    ls->menuAgentReadOnly       = "Tylko odczyt";
+    ls->menuAgentFull           = "Pełny dostęp";
+    ls->activityTitle        = "blueMSX+ aktywność agenta";
+    ls->activityListening    = "Nasłuch na 127.0.0.1:%d     dostęp: %s";
+    ls->activityNotListening = "Brak nasłuchu. Narzędzia, Sterowanie przez agenta, Tylko odczyt lub Pełny dostęp.";
+    ls->activityStillClosing = "Jeszcze brak nasłuchu: żądanie sprzed wyłączenia Sterowania przez agenta wciąż się kończy. Za chwilę wybierz ponownie Tylko odczyt lub Pełny dostęp.";
+    ls->activityNoTool       = "Żadne narzędzie nie jest podłączone.";
+    ls->activityRevokedTag   = "odcięty";
+    ls->activityConnected    = "Podłączony: %s";
+    ls->activityColTime      = "Czas";
+    ls->activityColClient    = "Klient";
+    ls->activityColOperation = "Operacja";
+    ls->activityColTarget    = "Cel";
+    ls->activityColResult    = "Wynik";
+    ls->activityFailed       = "błąd";
+    ls->activityFailedWhy    = "błąd (%s)";
+    ls->activityWhyNoMachine = "emulator zatrzymany";
+    ls->activityWhyNotPaused = "brak pauzy";
+    ls->activityWhyBusy      = "emulator zajęty";
+    ls->activityWhyBadAddress = "błędny adres";
+    ls->activityWhyOutOfRange = "poza zakresem";
+    ls->activityNotKeptSame  = "nie utrzymano (nadal %s)";
+    ls->activityNotKeptRom   = "nie utrzymano: ROM (nadal %s)";
+    ls->activityNotKeptChange = "nie utrzymano (%s)";
+    ls->activityWhyReadOnly  = "dostęp: Tylko odczyt";
+    ls->activityWhyCutOff    = "połączenie odcięte";
+    ls->activityWasNow       = "było %s, jest %s";
+    ls->activityNow          = "jest %s";
+    ls->activityWas          = "było %s";
+    ls->activityRefused      = "odrzucono (%s)";
+    ls->activityTimedOut     = "upłynął czas oczekiwania";
+    ls->activityInstructions = "instrukcje: %u";
+    ls->activityCandidates   = "kandydaci: %u";
+    ls->activityLeft         = "pozostało: %u";
+    ls->activityDropped      = "Usunięto starsze wiersze: %u";
+    ls->activityVerbRead       = "odczyt";
+    ls->activityVerbWrite      = "zapis";
+    ls->activityVerbRun        = "wznowienie";
+    ls->activityVerbPause      = "pauza";
+    ls->activityVerbStep       = "krok";
+    ls->activityVerbReset      = "twardy reset";
+    ls->activityVerbBreakSet   = "ustaw pułapkę";
+    ls->activityVerbBreakClear = "usuń pułapkę";
+    ls->activityVerbWatchSet   = "ustaw obserwację";
+    ls->activityVerbWatchClear = "usuń obserwację";
+    ls->activityVerbHuntStart  = "rozpocznij szukanie";
+    ls->activityVerbHuntRefine = "zawęź szukanie";
+    ls->activityVerbHuntList   = "lista trafień";
+    ls->activityVerbHuntEnd    = "zakończ szukanie";
+    ls->activityVerbConnect    = "podłączono";
+    ls->activityVerbDisconnect = "odłączono";
+    ls->activityVerbRevoked    = "odcięto";
+    ls->activityVerbKeyTap     = "stuknij klawisz";
+    ls->activityVerbLoadSymbols = "wczytaj symbole";
+    ls->activityVerbUndo       = "cofnij zapis";
+    ls->activityVerbSnapshot   = "zrób migawkę";
+    ls->activityVerbRegWrite   = "ustaw rejestr";
+    ls->activityVerbBankSwitch = "przełącz bank";
+    ls->activityVerbScreenSave = "zapisz zrzut ekranu";
+    ls->activityVerbType       = "wpisz tekst";
+    ls->activityVerbResetSoft  = "miękki reset";
+    ls->activityVerbKeyPress   = "wciśnij klawisz";
+    ls->activityVerbKeyRelease = "puść klawisz";
+    ls->activityVerbSnapshotRestore = "przywróć migawkę";
+    ls->activityVerbStepOver   = "krok nad";
+    ls->activityVerbStepOut    = "krok wyjścia";
+    ls->activityVerbRunUntilStop = "uruchom do zatrzymania";
+    ls->activityVerbBreakClearAll = "usuń wszystkie pułapki";
+    ls->activityVerbScreenText = "odczytaj tekst ekranu";
+    ls->activityVerbSnapshotDelete = "usuń migawkę";
+    ls->activityVerbMemorySave = "zapisz pamięć";
     ls->menuToolsDebugger       = "Debugger";               
     ls->menuToolsTrainer        = "Trainer";                
     ls->menuToolsTraceLogger    = "Trace Logger";           
@@ -333,6 +455,19 @@ void langInitPolish(LanguageStrings* ls)
     ls->dlgTabFilename           = "Nazwa pliku";
     ls->dlgZipReset             = "Resetuj po zmianie";
 
+    ls->dlgPhysDriveTitle       = "blueMSX+ - Dysk fizyczny";
+    ls->dlgPhysDriveChoose      = "Wybierz dysk wymienny, który chcesz włożyć:";
+    ls->dlgPhysDriveNone        = "Nie znaleziono dysku wymiennego.";
+    ls->dlgPhysDriveWarning     = "Bezpośredni dostęp do dysku fizycznego wymaga uprawnień administratora.\n\n"
+                                  "Dopóki dysk jest włożony do blueMSX+, system Windows nie ma do niego dostępu. Operacje po stronie MSX, a także błąd emulatora lub awaria podczas zapisu mogą uszkodzić lub usunąć system plików i dane na dysku. Najpierw wykonaj kopię zapasową ważnych danych.\n\n"
+                                  "Nie odłączaj dysku przed jego wysunięciem.";
+    ls->dlgPhysDriveNoWarning   = "Nie pokazuj więcej tego ostrzeżenia";
+    ls->dlgPhysDriveContinue    = "Kontynuuj";
+    ls->dlgPhysDriveInUse       = "Dysk jest używany przez system Windows lub inny program. Zamknij pliki i okna, które z niego korzystają, i spróbuj ponownie.";
+    ls->dlgPhysDriveFailed      = "Nie można otworzyć dysku.";
+    ls->infoRewindNoMedium      = "Przewijanie wstecz nie jest dostępne, gdy włożony jest dysk fizyczny lub gdy zmiany wprowadzone przez MSX w folderze nie zostały jeszcze w nim zapisane.";
+    ls->infoRewindNoNetwork     = "Przewijanie wstecz nie jest dostępne podczas korzystania z sieci ani tuż po nim.";
+
     ls->dlgAboutTitle           = "blueMSX+ - O programie";
 
     ls->dlgLangLangText         = "Wybierz język dla blueMSX+";
@@ -349,8 +484,7 @@ void langInitPolish(LanguageStrings* ls)
                                   "======\r\n\r\n"
                                   "This software is provided 'as-is', without any express or implied "
                                   "warranty. In no event will the author(s) be held liable for any damages "
-                                  "arising from the use of this software.\r\n\r\n"
-                                  "Visit www.bluemsx.com for more details.";
+                                  "arising from the use of this software.";
 
     ls->dlgSavePreview          = "Pokaż podgląd";
     ls->dlgSaveDate             = "Czas zapisu:";
@@ -462,7 +596,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->enumOpllFilterCustom    = "Niestandard.";
     ls->propSndMsxMusic         = " MSX-MUSIC";
     ls->propSndMsxAudio         = " MSX-AUDIO";
-    ls->propSndMoonsound         = " Moonsound";
+    ls->propSndMoonsound         = " MoonSound";
     ls->propSndMt32ToGm         = " Mapuj instrumenty MT-32 na General MIDI";
 
     ls->propPortsLptGB          = "Port równoległy ";
@@ -499,6 +633,12 @@ void langInitPolish(LanguageStrings* ls)
 
     ls->propThemeGB             = "Temat ";
     ls->propTheme               = "Temat:";
+    ls->propThemeNone           = "Brak (tylko okno)";
+    ls->propMenuBar             = "Pasek menu:";
+    ls->propMenuBarAlways       = "Zawsze widoczny";
+    ls->propMenuBarHover        = "Widoczny, gdy wskaźnik jest u góry";
+    ls->propMenuBarHidden       = "Ukryty";
+    ls->sysMenuShowMenuBar      = "Pokaż pasek menu";
 
     ls->propCdromGB             = "CD-ROM ";         // New in 2.7
     ls->propCdromMethod         = "Access Method:";  // New in 2.7
@@ -742,6 +882,7 @@ void langInitPolish(LanguageStrings* ls)
     ls->shortcutY8950BackendCycle  = "Przełącz backend MSX-AUDIO";
     ls->shortcutSizeMinimized   = "Minimalizuj okno";
     ls->shortcutToggleFullscren = "Przełączaj pełny ekran";
+    ls->shortcutMenuBarToggle   = "Pokaż/ukryj pasek menu";
     ls->shortcutVolumeIncrease  = "Podgłośnij dźwięk";
     ls->shortcutVolumeDecrease  = "Ścisz dźwięk";
     ls->shortcutVolumeMute      = "Wyłącz dźwięk";
@@ -752,6 +893,10 @@ void langInitPolish(LanguageStrings* ls)
     ls->shortcutToggleMouseLock = "Podłącz/odłącz mysz PC do MSX";
     ls->shortcutEmuSpeedMax     = "Maksymalna prędkość emulacji";
     ls->shortcutEmuPlayReverse  = "Przewiń emulację wstecz";               // New in 2.8.3
+    ls->shortcutEmuFrameAdvance = "Jedna klatka do przodu";
+    ls->shortcutEmuAdvanceToChange = "Do przodu do następnej zmiany ekranu";
+    ls->shortcutEmuBackFrame    = "Jedna klatka wstecz";
+    ls->shortcutEmuBackToChange = "Wstecz do poprzedniej zmiany ekranu";
     ls->shortcutEmuSpeedToggle  = "Przełącz maksymalną prędkość emulacji";
     ls->shortcutEmuSpeedNormal  = "Normalna prędkość emulacji";
     ls->shortcutEmuSpeedInc     = "Zwiększ prędkość emulacji";

@@ -135,6 +135,14 @@ void verifyFileHistory(char* history, RomType* historyType) {
             strcmp(fname, CARTNAME_SCC)         &&
             strcmp(fname, CARTNAME_SCCPLUS)     &&
             strcmp(fname, CARTNAME_JOYREXPSG)   &&
+            strcmp(fname, CARTNAME_GFX9000)     &&
+            strcmp(fname, CARTNAME_VIDEO9000)   &&
+            strcmp(fname, CARTNAME_V9968CART)   &&
+            strcmp(fname, CARTNAME_MAKOTO)      &&
+            strcmp(fname, CARTNAME_MOONSOUND)   &&
+            strcmp(fname, CARTNAME_MSXAUDIO)    &&
+            strcmp(fname, CARTNAME_SFG01)       &&
+            strcmp(fname, CARTNAME_SFG05)       &&
             strcmp(fname, CARTNAME_FMPAC)       &&
             strcmp(fname, CARTNAME_PAC)         &&
             strcmp(fname, CARTNAME_GAMEREADER)  &&
@@ -170,6 +178,8 @@ void verifyFileHistory(char* history, RomType* historyType) {
             strcmp(fname, CARTNAME_MEGAFLSHSCC) &&
             strcmp(fname, CARTNAME_MEGAFLSHSCCPLUS) &&
             strcmp(fname, CARTNAME_MEGAFLSHSCCPLUS_SD) &&
+            strcmp(fname, CARTNAME_ROOKIEDRIVE) &&
+            strcmp(fname, CARTNAME_SMXWIFI)     &&
             strcmp(fname, CARTNAME_ASCII16X) &&
             strcmp(fname, CARTNAME_YAMANOOTO) &&
             strcmp(fname, CARTNAME_FLASHROMSCC) &&
@@ -179,7 +189,8 @@ void verifyFileHistory(char* history, RomType* historyType) {
             strcmp(fname, CARTNAME_WAVESCSI1MB) &&
             strcmp(fname, CARTNAME_ESESCC128)   &&
             strcmp(fname, CARTNAME_ESESCC256)   &&
-            strcmp(fname, CARTNAME_ESESCC512))
+            strcmp(fname, CARTNAME_ESESCC512)   &&
+            strcmp(fname, CARTNAME_Y8960))
         {
             struct stat s;
             int rv = archFileExists(fname);
@@ -323,6 +334,16 @@ void updateExtendedRomName(int drive, char* filename, char* zipFile) {
     }
 }
 
+#ifndef WII
+/* The disk database lists only floppy-sized images, so a file over 2 MB,
+** or one whose size cannot be read, is named after the file unread. */
+static int diskImageFitsDatabase(const char* filename) {
+    Int64 size = diskImageFileSize(filename);
+
+    return size >= 0 && size <= 2 * 1024 * 1024;
+}
+#endif
+
 void updateExtendedDiskName(int drive, char* filename, char* zipFile) {
     int size;
     char* buf;
@@ -332,15 +353,18 @@ void updateExtendedDiskName(int drive, char* filename, char* zipFile) {
 
 #ifndef WII
     if (drive < MAX_FDC_COUNT) {
-        buf = romLoad(filename, zipFile[0] ? zipFile : NULL, &size);
+        buf = NULL;
+        if (zipFile[0] || diskImageFitsDatabase(filename)) {
+            buf = romLoad(filename, zipFile[0] ? zipFile : NULL, &size);
+        }
         if (buf != NULL) {
             strcpy(extendedDiskName[drive], mediaDbGetPrettyString(mediaDbLookupDisk(buf, size)));
             free(buf);
-            if (extendedDiskName[drive][0] == 0) {
-                /* zip entries are typically ACP; theme display expects UTF-8. */
-                AnyToUtf8(stripPathExt(zipFile[0] ? zipFile : filename),
-                            extendedDiskName[drive], (int)sizeof(extendedDiskName[drive]));
-            }
+        }
+        if (extendedDiskName[drive][0] == 0) {
+            /* zip entries are typically ACP; theme display expects UTF-8. */
+            AnyToUtf8(stripPathExt(zipFile[0] ? zipFile : filename),
+                        extendedDiskName[drive], (int)sizeof(extendedDiskName[drive]));
         }
     } else {
 #else
@@ -412,6 +436,10 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
                 strcmp(properties->media.carts[i].fileName, CARTNAME_SCC)          &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_SCCPLUS)      &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_JOYREXPSG)    &&
+                strcmp(properties->media.carts[i].fileName, CARTNAME_GFX9000)      &&
+                strcmp(properties->media.carts[i].fileName, CARTNAME_VIDEO9000)    &&
+                strcmp(properties->media.carts[i].fileName, CARTNAME_V9968CART)    &&
+                strcmp(properties->media.carts[i].fileName, CARTNAME_MAKOTO)       &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_FMPAC)        &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_PAC)          &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_GAMEREADER)   &&
@@ -457,6 +485,7 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
                 strcmp(properties->media.carts[i].fileName, CARTNAME_ESESCC128)    &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_ESESCC256)    &&
                 strcmp(properties->media.carts[i].fileName, CARTNAME_ESESCC512)    &&
+                strcmp(properties->media.carts[i].fileName, CARTNAME_Y8960)        &&
                 properties->media.carts[i].type != ROM_FMPAC               &&
                 properties->media.carts[i].type != ROM_PAC                 &&
                 properties->media.carts[i].type != ROM_GAMEREADER          &&
@@ -464,6 +493,11 @@ int createSaveFileBaseName(char* fileBase,Properties* properties, int useExtende
                 properties->media.carts[i].type != ROM_BEERIDE             &&
                 properties->media.carts[i].type != ROM_GIDE                &&
                 properties->media.carts[i].type != ROM_GOUDASCSI           &&
+                properties->media.carts[i].type != ROM_ROOKIEDRIVE         &&
+                properties->media.carts[i].type != ROM_SMXWIFI             &&
+                properties->media.carts[i].type != ROM_GFX9000             &&
+                properties->media.carts[i].type != ROM_VIDEO9000           &&
+                properties->media.carts[i].type != ROM_V9968CART           &&
                 properties->media.carts[i].type != ROM_MSXAUDIO            &&
                 properties->media.carts[i].type != ROM_MOONSOUND           &&
                 properties->media.carts[i].type != ROM_SNATCHER            &&
