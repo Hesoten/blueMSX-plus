@@ -200,15 +200,15 @@ void boardReportMissingFile(const char* file, const char* inZip) {
     char entry[512];
     /* Convert the host ACP path to UTF-8 (older .cap/.sta stored paths
     ** in whatever ACP the saving host used). */
-    char fileUtf8[260];
-    char inZipUtf8[260];
+    char fileUtf8[252];     /* both names and " (in )" fit in entry */
+    char inZipUtf8[252];
     if (missingFileCount >= MISSING_FILES_MAX) return;
-    AnyToUtf8(file ? file : "",   fileUtf8,  sizeof(fileUtf8));
-    AnyToUtf8(inZip ? inZip : "", inZipUtf8, sizeof(inZipUtf8));
-    if (inZipUtf8[0]) {
+    if (inZip && inZip[0]) {
+        AnyToUtf8(file ? file : "", fileUtf8, sizeof(fileUtf8));
+        AnyToUtf8(inZip, inZipUtf8, sizeof(inZipUtf8));
         sprintf_s(entry, sizeof(entry), "%s (in %s)", inZipUtf8, fileUtf8);
     } else {
-        sprintf_s(entry, sizeof(entry), "%s", fileUtf8);
+        AnyToUtf8(file ? file : "", entry, sizeof(entry));
     }
     /* Dedupe: multi-slot machines can reference the same ROM more than
     ** once, and machineInitialize hits each slot separately. */
