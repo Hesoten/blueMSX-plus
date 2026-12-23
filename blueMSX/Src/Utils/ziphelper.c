@@ -991,8 +991,8 @@ int zipResolveUtf8EntryName(const char* zipName, const char* utf8Name,
     ** in Emulator/Properties.h).  Local constant so this file does not
     ** depend on the Emulator headers. */
     enum { ZIPENTRY_MAX = 512 };
-    /* UTF-8 of CP932 expands at most ~1.5x bytes (2-byte CP932 -> 3-byte
-    ** UTF-8), so 4x is a safe upper bound on conversion growth. */
+    /* One byte of a stored name becomes at most 3 bytes of UTF-8
+    ** (half-width katakana, for example), so 4x always holds the name. */
     enum { ZIPENTRY_UTF8_MAX = ZIPENTRY_MAX * 4 };
 
     unzFile zip;
@@ -1029,11 +1029,6 @@ int zipResolveUtf8EntryName(const char* zipName, const char* utf8Name,
             tempName[info.size_filename] = 0;
 
             AnyToUtf8(tempName, entryUtf8, sizeof(entryUtf8));
-            /* If AnyToUtf8 truncated to fill the buffer, the comparison
-            ** below would be against a partial string -- skip. */
-            if (entryUtf8[sizeof(entryUtf8) - 1] != 0) {
-                continue;
-            }
             if (strcmp(entryUtf8, utf8Name) != 0) {
                 continue;
             }
