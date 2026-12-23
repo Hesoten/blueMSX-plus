@@ -68,7 +68,7 @@ static int readFile(IniFile *iniFile)
         {
             int err = unzGoToFirstFile(zip);
             int fileFound = 0;
-            char szCurrentFileName[256 + 1];
+            char szCurrentFileName[256 + 1] = "";
             
             while (err == UNZ_OK)
             {

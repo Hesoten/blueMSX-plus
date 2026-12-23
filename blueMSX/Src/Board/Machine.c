@@ -699,7 +699,7 @@ int machineIsValid(const char* machineName, int checkRoms)
                             int location = unzLocateFile(zippedMachine,
                                                          machine->slotInfo[i].inZipName, 0);
 #endif
-                            if (location == UNZ_END_OF_LIST_OF_FILE)
+                            if (location != UNZ_OK)
                                 success = 0;
                         }
                         else
