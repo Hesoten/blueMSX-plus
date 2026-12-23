@@ -6,6 +6,10 @@
 # The entire blueMSX/ReleaseFiles/ tree is included so the zip is
 # self-contained: end users no longer need to install upstream blueMSX
 # first and overlay this fork on top.
+#
+# README.md, README.ja.md and blueMSX/changes.txt go to the zip root, the GPL
+# text in LICENSE goes there as LICENSE.txt, and the licenses folder goes to
+# licenses/ together with blueMSX/license.txt.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Debug', 'Release', 'Final')][string]$Config,
@@ -46,6 +50,11 @@ try {
     $relRoot = Join-Path $repo 'blueMSX/ReleaseFiles'
     if (-not (Test-Path $relRoot)) { throw "ReleaseFiles not found: $relRoot" }
     Copy-Item -Path (Join-Path $relRoot '*') -Destination $stage -Recurse -Force
+
+    foreach ($f in @('README.md', 'README.ja.md', 'blueMSX/changes.txt')) { Copy-Item (Join-Path $repo $f) $stage }
+    Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $stage 'LICENSE.txt')
+    Copy-Item -Path (Join-Path $repo 'licenses') -Destination $stage -Recurse
+    Copy-Item (Join-Path $repo 'blueMSX/license.txt') (Join-Path $stage 'licenses')
 
     Copy-Item $exe $stage
     if ($IncludePdb) {

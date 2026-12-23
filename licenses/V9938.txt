@@ -1,0 +1,8 @@
+This command engine may be used in any MSX emulator. It does not matter 
+under which conditions that the emulator gets distributed. Be it open-
+source or closed-source. Be it commercially or free-of-charge.
+
+This command engine may not be used in any other kind of softwares.
+Using this command engine is at own risk. The author is not responsible 
+nor liable for any damages that may occur intentionally or unintentionally 
+from it's usage.
