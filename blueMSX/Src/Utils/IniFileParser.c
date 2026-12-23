@@ -361,7 +361,7 @@ int iniFileGetString(IniFile *iniFile,
         } 
     } while (strncmp(buff, entry, len)); 
 
-    ep = strrchr(buff, '=');
+    ep = strchr(buff, '=');
     if (ep == NULL) {
         strncpy(buffer, def, bufferLen);
         buffer[bufferLen - 1] = '\0';
