@@ -6034,8 +6034,8 @@ void r800UpdateDelays(R800* r800) {
         /* IM 0/1 acceptance takes 2 cycles, then runs the RST without its opcode fetch. */
         r800->delay[DLY_IM]        = freqAdjust * 2;
         /* IM2 and NMI acceptance write the stack without going through
-         * writeMem(), so these hold their whole cost: 16 and 4 cycles. */
-        r800->delay[DLY_IM2]       = freqAdjust * 16;
+         * writeMem(), so these hold their whole cost: 17 and 4 cycles. */
+        r800->delay[DLY_IM2]       = freqAdjust * 17;
         r800->delay[DLY_NMI]       = freqAdjust * 4;
         r800->delay[DLY_PARALLEL]  = freqAdjust * 0;
         r800->delay[DLY_BLOCK]     = freqAdjust * 1;
