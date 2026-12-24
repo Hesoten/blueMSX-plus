@@ -30,6 +30,7 @@
 */
 #include "sramLoader.h"
 #include "Board.h"
+#include "AmdFlash.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -43,11 +44,42 @@
 /* 259 characters is the longest path Windows opens; ".flash" and the ".tmp"
 ** written beside it take ten. */
 #define SAVE_PATH_MAX 249
+#define UNREADABLE_MAX 16
 
 /* The last name made, without its extension, and the name the same ROM had when
 ** names were split before their conversion to UTF-8. Empty when they are equal. */
 static char newBase[512];
 static char oldBase[2048];
+
+/* Saves whose file could not be read. Writing them would replace the contents
+** the user still has with those of an empty memory. */
+static char unreadable[UNREADABLE_MAX][512];
+
+static int findUnreadable(const char* filename)
+{
+    int i;
+    for (i = 0; i < UNREADABLE_MAX; i++) {
+        if (strcmp(unreadable[i], filename) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void setUnreadable(const char* filename, int isUnreadable)
+{
+    int i = findUnreadable(filename);
+
+    if (isUnreadable && i < 0) {
+        i = findUnreadable("");
+        if (i >= 0) {
+            Utf8CopyBounded(filename, unreadable[i], sizeof(unreadable[i]));
+        }
+    }
+    else if (!isUnreadable && i >= 0) {
+        unreadable[i][0] = 0;
+    }
+}
 
 /* What lies between the last separator before the last dot and that dot. */
 static void copyStem(const char* name, char* stem, int size)
@@ -153,27 +185,44 @@ const char* sramCreateFilename(const char* romFilename) {
     return sramCreateFilenameWithSuffix(romFilename, "", NULL);
 }
 void sramLoad(const char* filename, UInt8* sram, int length, void* header, int headerLength) {
+    const char* readName = sramReadFilename(filename);
+    int size;
+    int status = sramFileStatus(readName, &size);
+    int failed;
     FILE* file;
 
-    file = fopen(sramReadFilename(filename), "rb");
+    setUnreadable(filename, 0);
+
+    file = fopen(readName, "rb");
     if (file != NULL) {
         if (headerLength > 0) {
             char* readHeader[256];
 
             fread(readHeader, 1, headerLength, file);
-            if (memcmp(readHeader, header, headerLength)) {
+            if (memcmp(readHeader, header, headerLength) && !ferror(file)) {
                 fclose(file);
                 return;
             }
         }
         fread(sram, 1, length, file);
+        failed = ferror(file);
         fclose(file);
+    }
+    else {
+        failed = status != SRAM_FILE_MISSING;
+    }
+    if (failed) {
+        setUnreadable(filename, 1);
+        amdFlashReportProblem(AMDFLASH_PROBLEM_UNREADABLE, readName, filename);
     }
 }
 
 void sramSave(const char* filename, UInt8* sram, int length, void* header, int headerLength) {
     FILE* file;
 
+    if (findUnreadable(filename) >= 0) {
+        return;
+    }
     file = fopen(filename, "wb");
     if (file != NULL) {
         if (headerLength > 0) {
@@ -186,8 +235,12 @@ void sramSave(const char* filename, UInt8* sram, int length, void* header, int h
 
 void sramSaveOver(const char* filename, const UInt8* data, int length)
 {
-    FILE* file = fopen(filename, "r+b");
+    FILE* file;
 
+    if (findUnreadable(filename) >= 0) {
+        return;
+    }
+    file = fopen(filename, "r+b");
     if (file == NULL) {
         sramSave(filename, (UInt8*)data, length, NULL, 0);
         return;
