@@ -1173,9 +1173,7 @@ static int checkZipEntry(char* cmdLine, const char* name, const char* entry,
     if (!isFileExtension((char*)fileName, ".zip")) {
         return argError(option, "only applies to a zip file:", fileName);
     }
-    /* A * followed by a three character extension stands for the name of the
-    ** zip itself, so a shorter entry would index before the start of it. */
-    if ((entry[0] == '*' && strlen(entry) < 4) || !zipFileExists(fileName, entry)) {
+    if (!zipFileExists(fileName, entry)) {
         return argError(option, "no such entry in the zip:", entry);
     }
 

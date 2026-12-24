@@ -1392,14 +1392,14 @@ static BOOL_DLG_RET CALLBACK dskProc(HWND hDlg, UINT iMsg, WPARAM wParam, LPARAM
 
             {
                 /* fileNameInZip is the zip entry in the zip's stored encoding
-                ** (typically ACP / CP932). Pass it through AnyToUtf8 so the
-                ** Unicode SetWindowTextW path renders the entry name correctly. */
-                char displayName[512];
-                const char* src = stripPath(*pProperties->media.disks[0].fileNameInZip ?
-                                            pProperties->media.disks[0].fileNameInZip :
-                                            pProperties->media.disks[0].fileName);
+                ** (typically ACP / CP932). It is converted before the split:
+                ** the second byte of a CP932 character can be a backslash. */
+                char displayName[PROP_MAXPATH * 4];
+                const char* src = *pProperties->media.disks[0].fileNameInZip ?
+                                  pProperties->media.disks[0].fileNameInZip :
+                                  pProperties->media.disks[0].fileName;
                 AnyToUtf8(src, displayName, sizeof(displayName));
-                SetWindowTextU(GetDlgItem(hDlg, IDC_DISKIMAGE), displayName);
+                SetWindowTextU(GetDlgItem(hDlg, IDC_DISKIMAGE), stripPath(displayName));
             }
             if (!show) {
                 enterDialogShow();
@@ -2202,7 +2202,7 @@ static void flashProblemPost(int problem, const char* fileName, const char* soft
     }
 }
 
-/* Once per file and problem: loading a state or resetting creates the cartridge again. */
+/* Once per file, name and problem: loading a state or resetting creates the cartridge again. */
 static void flashProblemShow(int problem, char* fileName)
 {
     static char* shown[32];
@@ -2211,16 +2211,18 @@ static void flashProblemShow(int problem, char* fileName)
     const char* softwareName = fileName + strlen(fileName) + 1;
     const char* text;
     const char* fix;
+    const char* name;
     const char* base;
-    char game[256];
-    char cause[768];
-    char body[2048];
+    char game[768];
+    char cause[1024];
+    char body[4096];
     char* dot;
     int kept = 0;
     int i;
 
     for (i = 0; i < shownCount; i++) {
-        if (shownProblem[i] == problem && _stricmp(shown[i], fileName) == 0) {
+        if (shownProblem[i] == problem && _stricmp(shown[i], fileName) == 0 &&
+            strcmp(shown[i] + strlen(shown[i]) + 1, softwareName) == 0) {
             free(fileName);
             return;
         }
@@ -2238,14 +2240,14 @@ static void flashProblemShow(int problem, char* fileName)
     fix  = problem == AMDFLASH_PROBLEM_UNREADABLE ? langErrorFlashFixInUse() :
            problem == AMDFLASH_PROBLEM_UNWRITABLE ? langErrorFlashFixWritable() : langErrorFlashFixFile();
     /* The name given, else the save file's, which is named after the ROM. */
-    base = softwareName[0] ? softwareName : fileName;
-    for (i = 0; !softwareName[0] && fileName[i]; i++) {
-        if (fileName[i] == '\\' || fileName[i] == '/') {
-            base = fileName + i + 1;
+    name = softwareName[0] ? softwareName : fileName;
+    base = name;
+    for (i = 0; name[i]; i++) {
+        if (name[i] == '\\' || name[i] == '/') {
+            base = name + i + 1;
         }
     }
-    strncpy(game, base, sizeof(game) - 1);
-    game[sizeof(game) - 1] = 0;
+    Utf8CopyBounded(base, game, sizeof(game));
     dot = strrchr(game, '.');
     if (dot != NULL) {
         *dot = 0;

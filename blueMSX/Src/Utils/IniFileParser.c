@@ -68,7 +68,7 @@ static int readFile(IniFile *iniFile)
         {
             int err = unzGoToFirstFile(zip);
             int fileFound = 0;
-            char szCurrentFileName[256 + 1];
+            char szCurrentFileName[256 + 1] = "";
             
             while (err == UNZ_OK)
             {
@@ -361,7 +361,7 @@ int iniFileGetString(IniFile *iniFile,
         } 
     } while (strncmp(buff, entry, len)); 
 
-    ep = strrchr(buff, '=');
+    ep = strchr(buff, '=');
     if (ep == NULL) {
         strncpy(buffer, def, bufferLen);
         buffer[bufferLen - 1] = '\0';

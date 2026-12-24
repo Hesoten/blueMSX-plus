@@ -41,6 +41,7 @@
 #include "Properties.h"
 #include "SaveState.h"
 #include "ziphelper.h"
+#include "Utf8Conv.h"
 
 
 // PacketFileSystem.h Need to be included after all other includes
@@ -268,6 +269,10 @@ int tapeInsert(char *name, const char *fileInZipFile)
 {
     FILE* file;
     Properties* pProperties = propGetGlobalProperties();
+    char zipUtf8[1536];
+    char entryUtf8[1536];
+    char leaf[sizeof(zipUtf8) + sizeof(entryUtf8)];
+    int n;
     
     if (ramImageBuffer != NULL) {
         file = fopen(tapePosName, "w");
@@ -303,19 +308,29 @@ int tapeInsert(char *name, const char *fileInZipFile)
     }
 
     // Create filename for tape position file
-    sprintf(tapePosName, "%s" DIR_SEPARATOR "%s", tapeBaseDir, stripPath(name));
     if (fileInZipFile == NULL) {
         strcpy(tapeName, name);
     }
-    else {
-        strcat(tapePosName, stripPath((char*)fileInZipFile));
-    }
+    /* Converted before it is split: the second byte of a Shift_JIS character
+    ** can be a backslash. */
+    AnyToUtf8(name, zipUtf8, sizeof(zipUtf8));
+    AnyToUtf8(fileInZipFile, entryUtf8, sizeof(entryUtf8));
+    snprintf(leaf, sizeof(leaf), "%s%s", stripPath(zipUtf8), stripPath(entryUtf8));
+    snprintf(tapePosName, sizeof(tapePosName), "%s" DIR_SEPARATOR, tapeBaseDir);
+    n = (int)strlen(tapePosName);
+    Utf8CopyBounded(leaf, tapePosName + n, (int)sizeof(tapePosName) - n - 4);
     strcat(tapePosName, ".pos");
 
     ramImagePos = 0;
 
     // Load and verify tape position
     file = fopen(tapePosName, "rb");
+    if (file == NULL) {
+        /* The name an older version gave the file; it is only read. */
+        snprintf(leaf, sizeof(leaf), "%s" DIR_SEPARATOR "%s%s.pos", tapeBaseDir,
+                 stripPath(name), fileInZipFile ? stripPath((char*)fileInZipFile) : "");
+        file = fopen(leaf, "rb");
+    }
     if (file != NULL) {
         char buffer[32] = { 0 };
         fread(buffer, 1, 31, file);

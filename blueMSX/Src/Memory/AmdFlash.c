@@ -761,7 +761,7 @@ void amdFlashReportProblem(int problem, const char* fileName, const char* softwa
 static void reportProblem(AmdFlash* rm, int problem, const char* fileName)
 {
     rm->persistMode = PM_NONE;
-    amdFlashReportProblem(problem, fileName, NULL);
+    amdFlashReportProblem(problem, fileName, rm->sramFilename);
 }
 
 static UInt32 getLe32(const UInt8* p)
@@ -856,15 +856,18 @@ static void flashFileSave(AmdFlash* rm)
     free(buf);
 }
 
-/* A .flash file wins; without one, a .sram of exactly the flash size is an
-** image from before .flash files and keeps being used whole. Anything that
-** cannot be used is reported and left untouched, and nothing is saved. */
+/* A .flash file wins, then a .sram of exactly the flash size, which is used
+** whole. One that cannot be used is reported and nothing is saved, but one under
+** the old name that does not fit is another ROM's and is ignored. */
 static void loadWritten(AmdFlash* rm)
 {
     size_t n = strlen(rm->sramFilename);
+    const char* file;
+    UInt8* buf;
     int fileSize;
-    int sramSize;
+    int length;
     int status;
+    int applied;
 
     strcpy(rm->flashFilename, rm->sramFilename);
     if (n >= 5 && strcmp(rm->flashFilename + n - 5, ".sram") == 0) {
@@ -872,62 +875,56 @@ static void loadWritten(AmdFlash* rm)
     }
     strcpy(rm->flashFilename + n, ".flash");
 
-    status = sramFileStatus(rm->flashFilename, &fileSize);
-    if (status == SRAM_FILE_ERROR) {
-        reportProblem(rm, AMDFLASH_PROBLEM_UNREADABLE, rm->flashFilename);
-        return;
-    }
-    if (status == SRAM_FILE_MISSING) {
-        status = sramFileStatus(rm->sramFilename, &sramSize);
-        if (status == SRAM_FILE_ERROR) {
-            reportProblem(rm, AMDFLASH_PROBLEM_UNREADABLE, rm->sramFilename);
-            return;
-        }
-        if (status == SRAM_FILE_PRESENT) {
-            int length;
-            UInt8* buf;
-
-            if (sramSize != rm->flashSize) {
-                reportProblem(rm, AMDFLASH_PROBLEM_SRAM_SIZE, rm->sramFilename);
-                return;
-            }
-            /* Not sramLoad: it cannot report a failed read, and the whole
-            ** image would then be saved over with the ROM at exit. */
-            buf = sramLoadFile(rm->sramFilename, &length);
-            if (buf == NULL) {
-                reportProblem(rm, AMDFLASH_PROBLEM_UNREADABLE, rm->sramFilename);
-                return;
-            }
-            if (length != rm->flashSize) {
-                free(buf);
-                reportProblem(rm, AMDFLASH_PROBLEM_SRAM_SIZE, rm->sramFilename);
-                return;
-            }
-            memcpy(rm->romData, buf, length);
-            free(buf);
-            rm->persistMode = PM_FULL;
-            return;
-        }
-    }
-
     rm->writtenMask = (UInt8*)calloc(rm->flashSize / 8, 1);
     if (rm->writtenMask == NULL) {
         rm->persistMode = PM_NONE;
         return;
     }
     rm->persistMode = PM_OVERLAY;
-    if (status == SRAM_FILE_PRESENT) {
-        int length;
-        UInt8* buf = sramLoadFile(rm->flashFilename, &length);
 
+    file = sramReadFilename(rm->flashFilename);
+    status = sramFileStatus(file, &fileSize);
+    if (status != SRAM_FILE_MISSING) {
+        buf = status == SRAM_FILE_PRESENT ? sramLoadFile(file, &length) : NULL;
         if (buf == NULL) {
-            reportProblem(rm, AMDFLASH_PROBLEM_UNREADABLE, rm->flashFilename);
+            reportProblem(rm, AMDFLASH_PROBLEM_UNREADABLE, file);
+            return;
         }
-        else if (!flashFileApply(rm, buf, length)) {
-            reportProblem(rm, AMDFLASH_PROBLEM_FLASH_INVALID, rm->flashFilename);
-        }
+        applied = flashFileApply(rm, buf, length);
         free(buf);
+        if (applied) {
+            return;
+        }
+        if (file == rm->flashFilename) {
+            reportProblem(rm, AMDFLASH_PROBLEM_FLASH_INVALID, file);
+            return;
+        }
     }
+
+    file = sramReadFilename(rm->sramFilename);
+    status = sramFileStatus(file, &fileSize);
+    if (status == SRAM_FILE_MISSING) {
+        return;
+    }
+    if (status == SRAM_FILE_PRESENT && fileSize != rm->flashSize) {
+        if (file == rm->sramFilename) {
+            reportProblem(rm, AMDFLASH_PROBLEM_SRAM_SIZE, file);
+        }
+        return;
+    }
+    /* Not sramLoad: the whole image is saved at exit, so a failed read must
+    ** leave nothing to save. */
+    buf = status == SRAM_FILE_PRESENT ? sramLoadFile(file, &length) : NULL;
+    if (buf == NULL || length != rm->flashSize) {
+        free(buf);
+        reportProblem(rm, AMDFLASH_PROBLEM_UNREADABLE, file);
+        return;
+    }
+    memcpy(rm->romData, buf, length);
+    free(buf);
+    free(rm->writtenMask);
+    rm->writtenMask = NULL;
+    rm->persistMode = PM_FULL;
 }
 
 AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 writeProtectMask, void* romData, int size, const char* sramFilename, int persistMode)

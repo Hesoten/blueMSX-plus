@@ -569,7 +569,7 @@ void themeClassicTitlebarUpdate(HWND wnd)
 {
 	char title[1024]={0};
 	char title_old[1024]={0};
-	char baseName[128];
+	char baseName[256];
 	Properties* pProperties = propGetGlobalProperties();
 	
 	/* GetWindowTextU returns 0 for an empty window title; that's fine -- we
@@ -579,7 +579,7 @@ void themeClassicTitlebarUpdate(HWND wnd)
 	if (!strlen(pProperties->emulation.machineName)) return;
 	
 	sprintf(title,"  blueMSX+ - %s",pProperties->emulation.machineName);
-	if (createSaveFileBaseName(baseName, pProperties, 0)) {
+	if (createSaveFileBaseName(baseName, sizeof(baseName), pProperties, 0)) {
 		strcat(title," - ");
 		strcat(title,baseName);
 	}

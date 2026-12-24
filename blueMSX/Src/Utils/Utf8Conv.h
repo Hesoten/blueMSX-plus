@@ -32,15 +32,29 @@
 **
 ******************************************************************************
 */
-/* Header-only; pulls only <windows.h>.  Non-Windows targets see an
-** empty file. */
+/* Header-only.  Non-Windows targets see only the two functions that copy
+** UTF-8, since their paths need no conversion. */
 #ifndef UTILS_UTF8_CONV_H
 #define UTILS_UTF8_CONV_H
+
+#include <string.h>
+
+/* Copy UTF-8, cut between two characters when dst is too small. */
+static __inline void Utf8CopyBounded(const char* src, char* dst, int dstCap)
+{
+    int n = (int)strlen(src);
+    if (dstCap <= 0) return;
+    if (n >= dstCap) {
+        n = dstCap - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
 
 #ifdef _WIN32
 
 #include <windows.h>
-#include <string.h>
 
 /* UTF-8 -> wchar_t. dstCap counts wchar_t units. */
 static __inline int Utf8ToWide(const char* src, wchar_t* dst, int dstCap)
@@ -91,21 +105,24 @@ static __inline void AnyToUtf8(const char* src, char* dst, int dstCap)
     n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, src, -1, wbuf,
                             (int)(sizeof(wbuf) / sizeof(wbuf[0])));
     if (n > 0) {
-        int srcLen = (int)strlen(src);
-        if (dstCap > srcLen) {
-            memcpy(dst, src, srcLen + 1);
-        } else if (dstCap > 0) {
-            memcpy(dst, src, dstCap - 1);
-            dst[dstCap - 1] = 0;
-        }
+        Utf8CopyBounded(src, dst, dstCap);
         return;
     }
     if (MultiByteToWideChar(CP_ACP, 0, src, -1, wbuf,
                             (int)(sizeof(wbuf) / sizeof(wbuf[0]))) > 0) {
-        WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, dst, dstCap, NULL, NULL);
+        char utf8[3 * sizeof(wbuf) / sizeof(wbuf[0])];   /* 3 bytes at most for each wchar_t */
+        WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, utf8, sizeof(utf8), NULL, NULL);
+        Utf8CopyBounded(utf8, dst, dstCap);
     } else if (dstCap > 0) {
         dst[0] = 0;
     }
+}
+
+#else
+
+static __inline void AnyToUtf8(const char* src, char* dst, int dstCap)
+{
+    Utf8CopyBounded(src ? src : "", dst, dstCap);
 }
 
 #endif /* _WIN32 */
