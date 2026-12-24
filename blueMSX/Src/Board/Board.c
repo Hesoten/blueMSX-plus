@@ -66,15 +66,6 @@
 #include "ArchThread.h"
 #include "ArchFile.h"
 
-#ifndef _WIN32
-/* Non-Windows: paths are already UTF-8, so just copy. */
-static void AnyToUtf8(const char* src, char* dst, int dstCap) {
-    if (dstCap <= 0) return;
-    if (!src) { dst[0] = 0; return; }
-    strncpy(dst, src, dstCap - 1);
-    dst[dstCap - 1] = 0;
-}
-#endif
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>

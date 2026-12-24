@@ -130,12 +130,14 @@ static void tellResetLeftovers(const UInt8* keptFolder)
                           type == ROM_REPRO1 || type == ROM_REPRO2 ||
                           type == ROM_KONAMIUC ? 0x800000
                         : type == ROM_MATRAINK ? 0x80000 : 0;
+        const char* made;
         const char* saved;
 
         if (rom[0] == 0 || propertiesIsSpecialCartName(rom)) {
             continue;
         }
-        saved = sramCreateFilenameWithSuffix(rom, "", ".flash");
+        made = sramCreateFilenameWithSuffix(rom, "", ".flash");
+        saved = sramReadFilename(made);
         if (overlaySize != 0 && sramFileStatus(saved, &size) == SRAM_FILE_PRESENT) {
             ctrlTextAdd(&notes, "flash: the sectors the MSX has flashed, kept in %s, are loaded "
                         "over the ROM, so those sectors are not from the ROM file. ", saved);
@@ -145,7 +147,8 @@ static void tellResetLeftovers(const UInt8* keptFolder)
                  type == ROM_RBSCFLASH)
         {
             /* A whole image: the .flash kind takes only one of exactly the flash size. */
-            saved = sramCreateFilenameWithSuffix(rom, "", ".sram");
+            made = sramCreateFilenameWithSuffix(rom, "", ".sram");
+            saved = sramReadFilename(made);
             if (sramFileStatus(saved, &size) != SRAM_FILE_PRESENT || size == 0 ||
                 (overlaySize != 0 && size != overlaySize))
             {
@@ -156,6 +159,12 @@ static void tellResetLeftovers(const UInt8* keptFolder)
                         "rebuilt ROM file is not used. ", saved);
         }
         else {
+            continue;
+        }
+        if (saved != made) {
+            ctrlTextAdd(&notes, "An older version made that file, and other ROMs can share it, so "
+                        "do not delete it. A file that does not fit this cartridge is not "
+                        "used. This ROM is saved to %s from now on.\n", made);
             continue;
         }
         ctrlTextAdd(&notes, "The file is written again whenever the machine is switched off: to "

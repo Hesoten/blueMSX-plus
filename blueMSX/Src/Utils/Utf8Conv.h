@@ -32,15 +32,29 @@
 **
 ******************************************************************************
 */
-/* Header-only; pulls only <windows.h>.  Non-Windows targets see an
-** empty file. */
+/* Header-only.  Non-Windows targets see only the two functions that copy
+** UTF-8, since their paths need no conversion. */
 #ifndef UTILS_UTF8_CONV_H
 #define UTILS_UTF8_CONV_H
+
+#include <string.h>
+
+/* Copy UTF-8, cut between two characters when dst is too small. */
+static __inline void Utf8CopyBounded(const char* src, char* dst, int dstCap)
+{
+    int n = (int)strlen(src);
+    if (dstCap <= 0) return;
+    if (n >= dstCap) {
+        n = dstCap - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
 
 #ifdef _WIN32
 
 #include <windows.h>
-#include <string.h>
 
 /* UTF-8 -> wchar_t. dstCap counts wchar_t units. */
 static __inline int Utf8ToWide(const char* src, wchar_t* dst, int dstCap)
@@ -80,19 +94,6 @@ static __inline int PathToWide(const char* path, wchar_t* dst, int dstCap)
     return n;
 }
 
-/* Copy UTF-8, cut between two characters when dst is too small. */
-static __inline void Utf8CopyBounded(const char* src, char* dst, int dstCap)
-{
-    int n = (int)strlen(src);
-    if (dstCap <= 0) return;
-    if (n >= dstCap) {
-        n = dstCap - 1;
-        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
-    }
-    memcpy(dst, src, n);
-    dst[n] = 0;
-}
-
 /* Pass-through convert. Valid UTF-8 stays unchanged; otherwise bytes are
 ** decoded as ACP (legacy zip entries, ACP-encoded INI values, etc.) and
 ** re-encoded as UTF-8 so display APIs / SetWindowTextU produce correct text. */
@@ -115,6 +116,13 @@ static __inline void AnyToUtf8(const char* src, char* dst, int dstCap)
     } else if (dstCap > 0) {
         dst[0] = 0;
     }
+}
+
+#else
+
+static __inline void AnyToUtf8(const char* src, char* dst, int dstCap)
+{
+    Utf8CopyBounded(src ? src : "", dst, dstCap);
 }
 
 #endif /* _WIN32 */

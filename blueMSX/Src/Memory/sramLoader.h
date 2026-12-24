@@ -35,6 +35,11 @@
 
 const char* sramCreateFilename(const char* romFilename);
 const char* sramCreateFilenameWithSuffix(const char* romFilename, char* suffix, char* ext);
+/* The file to load for the name made last: the name itself, or the one an older
+** version gave this ROM while only that exists. Other ROMs can share the old file,
+** so never write to it. Valid until the next call. */
+const char* sramReadFilename(const char* filename);
+/* Reads sramReadFilename(filename), so call it before another name is made. */
 void sramLoad(const char* filename, UInt8* sram, int length, void* header, int headerLength);
 void sramSave(const char* filename, UInt8* sram, int length, void* header, int headerLength);
 /* Writes data over the start of a file, leaving the rest as it was; a missing file is created. */

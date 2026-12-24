@@ -47,18 +47,6 @@
 #include <string.h>
 #include "Utf8Conv.h"
 
-#ifndef _WIN32
-/* Non-Windows: paths are already UTF-8 (or whatever the host filesystem uses),
-** so no conversion is needed. */
-static void AnyToUtf8(const char* src, char* dst, int dstCap)
-{
-    if (dstCap <= 0) return;
-    if (!src) { dst[0] = 0; return; }
-    strncpy(dst, src, dstCap - 1);
-    dst[dstCap - 1] = 0;
-}
-#endif
-
 static char extendedName[PROP_MAX_CARTS][256];
 static char extendedDiskName[PROP_MAX_DISKS][256];
 static char extendedCasName[PROP_MAX_TAPES][256];

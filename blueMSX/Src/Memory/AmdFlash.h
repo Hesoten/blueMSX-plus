@@ -63,7 +63,8 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 #define AMDFLASH_PROBLEM_UNREADABLE     3
 #define AMDFLASH_PROBLEM_UNWRITABLE     4
 
-/* softwareName: what the dialog names, or NULL for the save file's own name. */
+/* softwareName: what the dialog names, or a save file named after it; NULL for
+** fileName, which can be an old file without the ROM's name. */
 void amdFlashSetProblemHandler(void (*handler)(int problem, const char* fileName, const char* softwareName));
 /* For a mapper that finds a problem with a save file before creating the flash. */
 void amdFlashReportProblem(int problem, const char* fileName, const char* softwareName);
