@@ -89,6 +89,7 @@ static void copyError(char* err, int errLen, const char* text)
 static int screenTables(TextScreen* screen, char* err, int errLen)
 {
     UInt8* registers = screen->registers;
+    UInt32 mask;
     UInt32 span;
 
     if (screen->columns == 0) {
@@ -110,15 +111,17 @@ static int screenTables(TextScreen* screen, char* err, int errLen)
     }
 
     /* TEXT2 holds bits 0-1 of R#2 at 1 and aligns to 4 kB; the VDP ignores the
-    ** address bits past its video memory, as VDP.c does with vramMask. */
+    ** address bits past the video memory it reaches. */
+    mask = vdpDebugGetVramMask();
     screen->base = (UInt32)(registers[2] & (screen->mode == 13 ? 0xfc : 0xff)) << 10;
     screen->patterns = (UInt32)(registers[4] & 0x7f) << 11;
     screen->colours = ((UInt32)registers[10] << 14) | ((UInt32)registers[3] << 6);
     if ((screen->vramSize & (screen->vramSize - 1)) == 0) {
-        screen->base &= screen->vramSize - 1;
-        screen->patterns &= screen->vramSize - 1;
-        screen->colours &= screen->vramSize - 1;
+        mask &= screen->vramSize - 1;
     }
+    screen->base &= mask;
+    screen->patterns &= mask;
+    screen->colours &= mask;
     /* A V9968 draws the background from the bank in R#29 bits 3-0. */
     if (vdpDebugGetVramBanks() > 1) {
         UInt32 bank = (UInt32)(registers[29] & 0x0f) << 18;

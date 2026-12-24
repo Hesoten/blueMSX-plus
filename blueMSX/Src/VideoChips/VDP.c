@@ -173,6 +173,11 @@ static int vramAddr;
 #define vdpIsV9968Native(vdp)        (vdpIsV9968(vdp) && !((vdp)->vdpRegs[21] & 0x01))
 // R#8 bit3 VR clear: R#14 loads zero and the CPU address counts within 16kB.
 #define vdpIsCpuAddr14Bit(vdp)       (vdpIsV9968(vdp) && !((vdp)->vdpRegs[8] & 0x08))
+// R#8 bit3 VR clear with 128kB: the chip drives its VRAM as 16kB DRAMs and reaches 32kB.
+#define vdpIsVr0(vdp)                (((vdp)->vdpVersion == VDP_V9938 || (vdp)->vdpVersion == VDP_V9958) && \
+                                      (vdp)->vramPages >= 8 && !((vdp)->vdpRegs[8] & 0x08))
+// The sprite table bases keep every address bit: SCREEN 7-12 halve the address before vramMask.
+#define vdpSpriteBaseMask(vdp)       (((vdp)->vramPages << 14) - 1)
 // R#28 bits 3-0: the bank the CPU port reaches, as an offset into vram.
 #define vdpCpuBank(vdp)              (vdpIsV9968(vdp) ? (((vdp)->vdpRegs[28] & 0x0f) << VRAM_BANK_SHIFT) : 0)
 // R#29 bits 3-0 and 7-4: the background and the sprite banks.
@@ -212,7 +217,7 @@ static int vramAddr;
 ** scan that arrives out of order, so every plane is looked at. */
 #define vdpIsSpriteShuffle(vdp)     (vdpIsV9968(vdp) && ((vdp)->vdpRegs[25] & 0x80))
 #define vdpHScroll(vdp)       ((((int)((vdp)->vdpRegs[26]&0x3F)<<3)-(int)((vdp)->vdpRegs[27]&0x07))&~(~(int)vdpHScroll512(vdp)<<8))
-#define vdpHScroll512(vdp)    ((vdp)->vdpRegs[25]&((vdp)->vdpRegs[2]>>5)&0x1)
+#define vdpHScroll512(vdp)    ((vdp)->vdpRegs[25]&((vdp)->vdpRegs[2]>>5)&((vdp)->vramMask>>15)&0x1)
 
 
 static const UInt8 registerValueMaskMSX1[8] = {
@@ -398,6 +403,9 @@ static void RefreshLine12(VDP*, int, int, int);
 static void sync(VDP*, UInt32);
 static void updateCmdEndInt(VDP*);
 
+/* Room for a line's 128 pairs and all that a late scroll change can add. */
+#define VR0_LINE_SIZE  0x210
+
 /* What a line renderer keeps between the calls that draw one line in parts.
 ** Each renderer uses the fields it needs, under the names it gives them. */
 typedef struct {
@@ -440,6 +448,11 @@ typedef struct {
     VdpLineState line8;
     VdpLineState line10;
     VdpLineState line12;
+
+    /* The SCREEN 7-12 line being drawn as VR = 0 fetches it, even bytes and
+    ** then odd ones, and where that line starts in VRAM. */
+    UInt8  vr0Bytes[2][VR0_LINE_SIZE];
+    int    vr0Line;
 
     /* The active area of the line last started, for redrawing part of it. */
     Pixel* linePtrStart;
@@ -604,6 +617,7 @@ struct VDP {
     int    vramAccMask;
     int vramOffsets[2];
     int vramMasks[4];
+    int    vramIsVr0;       /* vram is in the order VR = 0 counts it */
     UInt8* vram;
     int    vramBanks;
     /* Banks that may hold a nonzero byte; the debugger marks its own word. */
@@ -707,6 +721,35 @@ static int vdpBitmapLine(VDP* vdp, int y)
                 & ((-1 << (shift + 8)) | (row << shift));
 }
 
+/* With VR = 0 a pair is one byte from each 16kB half while address bit 14 is
+** clear. While it is set, the first byte of every four fills all four pairs. */
+static void vdpFetchVr0Line(VDP* vdp)
+{
+    const UInt8* line = vdp->vramDisp + vdp->render.vr0Line;
+    int isHigh = vdp->render.vr0Line & 0x4000;
+    int i;
+
+    for (i = 0; i < VR0_LINE_SIZE; i++) {
+        int at = i & (isHigh ? 0x7c : 0x7f);
+
+        vdp->render.vr0Bytes[0][i] = line[at];
+        vdp->render.vr0Bytes[1][i] = line[isHigh ? at : at | 0x4000];
+    }
+}
+
+/* The byte pairs of a SCREEN 7-12 line, for the offsets vdpBitmapBytes gives. */
+static UInt8* vdpPairLine(VDP* vdp, int y)
+{
+    int line = vdpBitmapLine(vdp, y);
+
+    if (!vdp->vramIsVr0) {
+        return vdp->vramDisp + line;
+    }
+    vdp->render.vr0Line = line;
+    vdpFetchVr0Line(vdp);
+    return vdp->render.vr0Bytes[0];
+}
+
 /* A sprite is fetched by the display, and the display is not narrowed to the
 ** first 128kB the way the CPU port is while the compatibility bit is set. The
 ** background renderers already read the whole of VRAM. */
@@ -723,10 +766,11 @@ static UInt8* vdpSpriteVram(VDP* vdp, int addr)
 static int vdpBitmapBytes(VDP* vdp, int* ofs)
 {
     int pairStep = vdpIsBitmapLinear(vdp) ? 2 : 1;
+    int odd      = vdp->vramIsVr0 ? VR0_LINE_SIZE : vdp->vram128;
     int n;
 
     for (n = 0; n < 9; n++) {
-        ofs[n] = pairStep == 2 ? n : ((n >> 1) | ((n & 1) ? vdp->vram128 : 0));
+        ofs[n] = pairStep == 2 ? n : ((n >> 1) + ((n & 1) ? odd : 0));
     }
     return pairStep;
 }
@@ -756,12 +800,39 @@ static void vdpUpdateCmdBanks(VDP* vdp)
     vdpCmdSetBanks(vdp->cmdEngine, vdpCmdSrcBank(vdp), vdpCmdDstBank(vdp));
 }
 
+/* Puts vram in the order the chip counts it with VR as it is now. The bytes VR = 0
+** cannot reach are kept past its 32kB, so the way back restores every byte. */
+static void vdpReorderVram(VDP* vdp)
+{
+    static UInt8 copy[0x20000];
+    int i;
+
+    vdp->vramIsVr0 = !vdp->vramIsVr0;
+    memcpy(copy, vdp->vram, sizeof(copy));
+    for (i = 0; i < (int)sizeof(copy); i++) {
+        int at = (((i & 0x7f) << 1) | ((i & 0x7fc0) << 2) | 1) ^ ((i >> 8) & 0x80) ^ (i >> 16);
+
+        if (vdp->vramIsVr0) {
+            vdp->vram[i] = copy[at];
+        }
+        else {
+            vdp->vram[at] = copy[i];
+        }
+    }
+}
+
 /* R#21 bit0 clear is what opens the second 128kB to the CPU port and the
 ** command engine. */
 static void vdpUpdateVramMode(VDP* vdp)
 {
     int wide = vdp->vram256 && vdpIsV9968Native(vdp);
+    int vr0  = vdpIsVr0(vdp);
 
+    if (vr0 != vdp->vramIsVr0) {
+        vdpReorderVram(vdp);
+    }
+    vdp->vramMask    = vr0 ? 0x7fff : (vdp->vramPages << 14) - 1;
+    vdp->vram128     = vdp->vramPages >= 8 && !vr0 ? 0x10000 : 0;
     vdp->vramA17     = wide ? 0x20000 : 0;
     vdp->vramAccMask = wide ? vdp->vramMask
                             : vdp->vramMasks[((vdp->vdpRegs[8] & 0x08) >> 2) | ((vdp->vdpRegs[0x2d] >> 6) & 1)];
@@ -775,6 +846,7 @@ static void vdpUpdateVramMode(VDP* vdp)
     vdp->vramDisp = vdp->vram + vdpDispBank(vdp);
     vdp->vramSpr  = vdp->vram + vdpSprBank(vdp);
     vdpCmdSetVram256(vdp->cmdEngine, wide);
+    vdpCmdSetVr0(vdp->cmdEngine, vr0);
     vdpUpdateCmdBanks(vdp);
     vdpCmdSetExtCommands(vdp->cmdEngine, vdpIsV9968Native(vdp));
     vdpCmdSetInterleave(vdp->cmdEngine, vdpIsInterleaved(vdp));
@@ -1459,8 +1531,8 @@ static void updateTableBases(VDP* vdp)
     vdp->chrGenBase = (((int)vdp->vdpRegs[4] << 11) | ~(-1 << 11)) & vdp->vramMask;
     vdp->colTabBase = (((int)vdp->vdpRegs[10] << 14) | ((int)vdp->vdpRegs[3] << 6) | ~(-1 << 6)) & vdp->vramMask;
 
-    vdp->sprTabBase = (((int)vdp->vdpRegs[11] << 15) | ((int)vdp->vdpRegs[5] << 7) | ~(-1 << 7)) & vdp->vramMask;
-    vdp->sprGenBase = (((int)vdp->vdpRegs[6] << 11) | ~(-1 << 11)) & vdp->vramMask;
+    vdp->sprTabBase = (((int)vdp->vdpRegs[11] << 15) | ((int)vdp->vdpRegs[5] << 7) | ~(-1 << 7)) & vdpSpriteBaseMask(vdp);
+    vdp->sprGenBase = (((int)vdp->vdpRegs[6] << 11) | ~(-1 << 11)) & vdpSpriteBaseMask(vdp);
 }
 
 static void clearTableBaseA17(VDP* vdp)
@@ -1527,8 +1599,8 @@ static void onScrModeChange(VDP* vdp, UInt32 time)
     vdp->leftBorder += vdp->HAdjust;
 }
 
-/* R#26/R#27 written part way through a scan line. The renderers read the
-** scroll once, when the line starts, so lay the line out again with the new
+/* R#26/R#27 or VR written part way through a scan line. The renderers read
+** them once, when the line starts, so lay the line out again with the new
 ** value and put back the pixels that were already on screen. */
 static void rescrollLine(VDP* vdp)
 {
@@ -1576,6 +1648,7 @@ static void rescrollLine(VDP* vdp)
 static void vdpUpdateRegisters(VDP* vdp, UInt8 reg, UInt8 value)
 { 
     UInt8 change;
+    int isVr0;
 
     reg   &= vdp->registerMask;
     value &= vdp->registerValueMask[reg];
@@ -1673,11 +1746,11 @@ static void vdpUpdateRegisters(VDP* vdp, UInt8 reg, UInt8 value)
         break;
 
     case 5: 
-        vdp->sprTabBase = ((vdp->vdpRegs[11] << 15) | (value << 7) | ~(-1 << 7)) & ((vdp->vramPages << 14) - 1);
+        vdp->sprTabBase = ((vdp->vdpRegs[11] << 15) | (value << 7) | ~(-1 << 7)) & vdpSpriteBaseMask(vdp);
         break;
 
     case 6: 
-    	vdp->sprGenBase = ((value << 11) | ~(-1 << 11)) & ((vdp->vramPages << 14) - 1);
+    	vdp->sprGenBase = ((value << 11) | ~(-1 << 11)) & vdpSpriteBaseMask(vdp);
         break;
 
     case 7: 
@@ -1687,10 +1760,17 @@ static void vdpUpdateRegisters(VDP* vdp, UInt8 reg, UInt8 value)
         break;
 
     case 8:
+        isVr0 = vdp->vramIsVr0;
         vdpUpdateVramMode(vdp);
+        if (change & 0x08) {
+            updateTableBases(vdp);
+        }
         vdpSetTimingMode(vdp->cmdEngine, ((vdp->vdpRegs[1] >> 6) & vdp->cmdDrawArea) | (value & 2));
         if (change & 0xb0) {
             updateOutputMode(vdp);
+        }
+        if (isVr0 != vdp->vramIsVr0) {
+            rescrollLine(vdp);
         }
         break;
 
@@ -1712,7 +1792,7 @@ static void vdpUpdateRegisters(VDP* vdp, UInt8 reg, UInt8 value)
 //        if (change & 0x03) {
 //            vdp->vdpStatus[0] &= ~0x40;
 //        }
-        vdp->sprTabBase = ((value << 15) | (vdp->vdpRegs[5] << 7) | ~(-1 << 7)) & ((vdp->vramPages << 14) - 1);
+        vdp->sprTabBase = ((value << 15) | (vdp->vdpRegs[5] << 7) | ~(-1 << 7)) & vdpSpriteBaseMask(vdp);
         break;
 
     case 13:
@@ -2154,6 +2234,9 @@ static void write(VDP* vdp, UInt16 ioPort, UInt8 value)
 
     if (vdp->vramEnable) {
         int index = MAP_VRAMINDEX(vdp, (vdp->vdpRegs[14] << 14) | vdp->vramAddress);
+        if (vdp->vramIsVr0) {
+            index &= vdp->vramAccMask;
+        }
         if (!(index & ~vdp->vramAccMask)) {
             index += vdpCpuBank(vdp);
             vdp->vram[index] = value;
@@ -2269,8 +2352,8 @@ static void digitize(VDP* vdp)
 {
     UInt8 colorMask = vdp->vdpRegs[7];
     int yDelta = 14 + vdp->VAdjust;
-    int ofs[9];
-    int pairStep = vdpBitmapBytes(vdp, ofs);
+    int pairStep = vdpIsBitmapLinear(vdp) ? 2 : 1;
+    int odd = pairStep == 2 ? 1 : vdp->vram128;
     int shift = pairStep == 2 ? 8 : 7;
     int x, y;
 
@@ -2301,7 +2384,7 @@ static void digitize(VDP* vdp)
             for (x = 0; x < 128; x++) {
                 charTable[x * pairStep] =          ((videoDaGet(vdp->screenMode, 4 * x + 0, y + yDelta, vdp->palette, 16) & colorMask) << 4) |
                                                    ((videoDaGet(vdp->screenMode, 4 * x + 1, y + yDelta, vdp->palette, 16) & colorMask) << 0);
-                charTable[x * pairStep + ofs[1]] = ((videoDaGet(vdp->screenMode, 4 * x + 2, y + yDelta, vdp->palette, 16) & colorMask) << 4) |
+                charTable[x * pairStep + odd]    = ((videoDaGet(vdp->screenMode, 4 * x + 2, y + yDelta, vdp->palette, 16) & colorMask) << 4) |
                                                    ((videoDaGet(vdp->screenMode, 4 * x + 3, y + yDelta, vdp->palette, 16) & colorMask) << 0);
             }
             break;
@@ -2311,7 +2394,7 @@ static void digitize(VDP* vdp)
         case 12:
             for (x = 0; x < 128; x++) {
                 charTable[x * pairStep]          = videoDaGet(vdp->screenMode, 4 * x + 0, y + yDelta, NULL, 0) & colorMask;
-                charTable[x * pairStep + ofs[1]] = videoDaGet(vdp->screenMode, 4 * x + 2, y + yDelta, NULL, 0) & colorMask;
+                charTable[x * pairStep + odd]    = videoDaGet(vdp->screenMode, 4 * x + 2, y + yDelta, NULL, 0) & colorMask;
             }
         }
     }
@@ -2534,6 +2617,11 @@ UInt8* vdpDebugGetVram(UInt32* size)
     return theVdp->vram;
 }
 
+UInt32 vdpDebugGetVramMask(void)
+{
+    return theVdp != NULL ? (UInt32)theVdp->vramMask : 0;
+}
+
 int vdpDebugGetVramBanks(void)
 {
     return theVdp != NULL && vdpIsV9968(theVdp) ? theVdp->vramBanks : 1;
@@ -2723,6 +2811,14 @@ static void spritesOverlaySetLine(VDP* vdp, int line)
 
 static void refreshLine(VDP* vdp, int line, int x, int x2)
 {
+    if (vdp->vramIsVr0) {
+        VdpRender* r = &vdp->render;
+
+        /* A line begun with VR = 1 may still scroll over two pages, which
+        ** would step outside vr0Bytes. */
+        r->line7.hScroll512 = r->line8.hScroll512 = r->line10.hScroll512 = r->line12.hScroll512 = 0;
+        vdpFetchVr0Line(vdp);
+    }
     vdp->RefreshLine(vdp, line, x, x2);
 
     if (vdp->sprMode3) {
@@ -3265,7 +3361,12 @@ static void loadState(VDP* vdp)
     vdpCmdLoadState(vdp->cmdEngine);
 
     vdp->vramPtr = vdp->vram + vdp->vramOffsets[(vdp->vdpRegs[0x2d] >> 6) & 1];
+    /* The state holds vram in the order its own R#8 gives. */
+    vdp->vramIsVr0 = vdpIsVr0(vdp);
     vdpUpdateVramMode(vdp);
+    if (vdp->vramIsVr0) {
+        updateTableBases(vdp);
+    }
     /* The engine holds its own copies of R#12 and of the R#20 speed bit, and a
     ** command using either can be part way through. */
     vdpCmdSetTextBackColor(vdp->cmdEngine, vdp->vdpRegs[12]);
@@ -3284,8 +3385,8 @@ static void loadState(VDP* vdp)
         vdp->chrTabBase = ((((int)vdp->vdpRegs[2] << 10) & ~((int)(vdp->vdpRegs[25] & 1) << 15)) | ~(-1 << 10)) & vdp->vramMask;
         vdp->chrGenBase = (((int)vdp->vdpRegs[4] << 11) | ~(-1 << 11)) & vdp->vramMask;
         vdp->colTabBase = (((int)vdp->vdpRegs[10] << 14) | ((int)vdp->vdpRegs[3] << 6) | ~(-1 << 6)) & vdp->vramMask;
-        vdp->sprTabBase = (((int)vdp->vdpRegs[11] << 15) | ((int)vdp->vdpRegs[5] << 7) | ~(-1 << 7)) & vdp->vramMask;
-        vdp->sprGenBase = (((int)vdp->vdpRegs[6] << 11) | ~(-1 << 11)) & vdp->vramMask;
+        vdp->sprTabBase = (((int)vdp->vdpRegs[11] << 15) | ((int)vdp->vdpRegs[5] << 7) | ~(-1 << 7)) & vdpSpriteBaseMask(vdp);
+        vdp->sprGenBase = (((int)vdp->vdpRegs[6] << 11) | ~(-1 << 11)) & vdpSpriteBaseMask(vdp);
         vdpUpdateVramMode(vdp);
         vdpCmdSetHighSpeed(vdp->cmdEngine, vdpIsV9968(vdp) && (vdp->vdpRegs[20] & 0x01));
 
@@ -3786,7 +3887,9 @@ static int captureBanks(int index, VdpDebugState* out, int bank, int aux, int an
     out->version     = vdp->vdpVersion;
     out->vramSize    = vdp->vramSize;
     out->vramMask    = vdp->vramMask;
+    out->sprBaseMask = vdpSpriteBaseMask(vdp);
     out->vram128     = vdp->vram128;
+    out->vramIsVr0   = vdp->vramIsVr0;
     out->screenMode  = vdp->screenMode;
     out->isPal       = vdpIsVideoPal(vdp) != 0;
     out->screenOn    = vdp->screenOn;
@@ -4096,7 +4199,7 @@ static void sprTabRead(VDP* vdp, int sprMode, int a, UInt8* dst, int len)
     int i;
 
     if (sprMode == 1) {
-        memcpy(dst, vdp->vramSpr + a, len);
+        memcpy(dst, vdp->vramSpr + (a & vdp->vramMask), len);
     }
     else if (vdpIsV9968(vdp)) {
         for (i = 0; i < len; i++) {

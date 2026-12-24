@@ -87,7 +87,9 @@ typedef struct {
     int    version;         /* VdpVersion */
     int    vramSize;        /* bytes the machine has */
     int    vramMask;        /* what the renderer masks table addresses with */
-    int    vram128;         /* where the renderer reads odd bytes in SCREEN 7-12 */
+    int    sprBaseMask;     /* the same for the sprite tables, before SCREEN 7-12 halve the address */
+    int    vram128;         /* where the renderer reads odd bytes in SCREEN 7-12, unless vramIsVr0 */
+    int    vramIsVr0;       /* R#8 VR = 0 on a V9938/V9958: SCREEN 7-12 pairs come from two 16kB halves */
     int    screenMode;      /* 0-8, 10 (YAE), 12 (YJK), 13 (TEXT2) */
     int    isPal;
     int    screenOn;

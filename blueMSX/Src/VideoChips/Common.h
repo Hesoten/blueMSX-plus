@@ -1947,7 +1947,7 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         chrTabO    = vdp->chrTabBase;
         pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+        charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
 
         if (hScroll512) {
@@ -2009,7 +2009,7 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
 
             pairStep = vdpBitmapBytes(vdp, ofs);
 
-            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
             if (hScroll512) {
                 if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
@@ -2289,7 +2289,7 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
         chrTabO    = vdp->chrTabBase;
         pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+        charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
 
         if (hScroll512) {
@@ -2347,7 +2347,7 @@ static void RefreshLine7(VDP* vdp, int Y, int X, int X2)
 
             pairStep = vdpBitmapBytes(vdp, ofs);
 
-            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
             if (hScroll512) {
                 if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
@@ -2560,7 +2560,7 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
         chrTabO    = vdp->chrTabBase;
         pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+        charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
         if (hScroll512) {
             if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
@@ -2609,7 +2609,7 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
 
             pairStep = vdpBitmapBytes(vdp, ofs);
 
-            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
             if (hScroll512) {
                 if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
@@ -2739,7 +2739,7 @@ static void RefreshLine10(VDP* vdp, int Y, int X, int X2)
         chrTabO    = vdp->chrTabBase;
         pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+        charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
         if (hScroll512) {
             if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
@@ -2790,7 +2790,7 @@ rightBorder = X2 == 33;
 
             pairStep = vdpBitmapBytes(vdp, ofs);
 
-            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
             if (!vdpIsV9968(vdp)) {
                 charTable += ofs[4];
             }
@@ -2948,7 +2948,7 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
         chrTabO    = vdp->chrTabBase;
         pairStep   = vdpBitmapBytes(vdp, ofs);
 
-        charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+        charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
 
         if (hScroll512) {
             if (scroll & 0x100) charTable += jump[page ^= 1] * pairStep;
@@ -2999,7 +2999,7 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
 
             pairStep = vdpBitmapBytes(vdp, ofs);
 
-            charTable = vdp->vramDisp + vdpBitmapLine(vdp, Y) + scroll / 2 * pairStep;
+            charTable = vdpPairLine(vdp, Y) + scroll / 2 * pairStep;
             if (!vdpIsV9968(vdp)) {
                 charTable += ofs[4];
             }

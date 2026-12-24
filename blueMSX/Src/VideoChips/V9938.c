@@ -72,11 +72,11 @@ static int tmp;
 ** bitmap modes (SM=0..3). */
 #define VDP_VRMP_NB_R(s, X, Y) ((s)->vramRead + (((Y & (s)->yMask) << 8) + (X & 255) & (s)->maskRead))
 
-#define VDP_VRMP5W(s, X, Y) (tmp = VDP_ILVA(s, VDP_LINE5(s, X, Y)), (tmp & ~(s)->maskRead) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
-#define VDP_VRMP6W(s, X, Y) (tmp = ((Y & (s)->yMask) << 7) + (((X & 511) >> 2)), (tmp & ~(s)->maskRead) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
-#define VDP_VRMP7W(s, X, Y) (tmp = VDP_ILVA(s, VDP_LINE7(s, X, Y)), (tmp & ~(s)->maskRead) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
-#define VDP_VRMP8W(s, X, Y) (tmp = VDP_ILVA(s, VDP_LINE8(s, X, Y)), (tmp & ~(s)->maskRead) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
-#define VDP_VRMP_NB_W(s, X, Y) (tmp = ((Y & (s)->yMask) << 8) + (X & 255), (tmp & ~(s)->maskRead) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
+#define VDP_VRMP5W(s, X, Y) (tmp = VDP_ILVA(s, VDP_LINE5(s, X, Y)), (tmp & (s)->maskDrop) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
+#define VDP_VRMP6W(s, X, Y) (tmp = ((Y & (s)->yMask) << 7) + (((X & 511) >> 2)), (tmp & (s)->maskDrop) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
+#define VDP_VRMP7W(s, X, Y) (tmp = VDP_ILVA(s, VDP_LINE7(s, X, Y)), (tmp & (s)->maskDrop) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
+#define VDP_VRMP8W(s, X, Y) (tmp = VDP_ILVA(s, VDP_LINE8(s, X, Y)), (tmp & (s)->maskDrop) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
+#define VDP_VRMP_NB_W(s, X, Y) (tmp = ((Y & (s)->yMask) << 8) + (X & 255), (tmp & (s)->maskDrop) ? scratch : ((s)->vramWrite + (tmp & (s)->maskWrite)))
 
 #define CM_ABRT  0x0
 #define CM_LFMM 0x1
@@ -174,6 +174,7 @@ struct VdpCmdState {
     UInt8* vramWrite;
     int    maskRead;
     int    maskWrite;
+    int    maskDrop;        /* address bits that make a write go nowhere */
     /* R#30's source and destination banks, as offsets into the VRAM. */
     int    srcBank;
     int    dstBank;
@@ -233,6 +234,7 @@ struct VdpCmdState {
     int    interleave;
     int    vram256;
     int    expWindow;
+    int    vr0;
     /* Separate from extCommands, which R#21 turns off while the part stays a V9968. */
     int    isV9968;
     int    vramOffset[2];
@@ -1651,6 +1653,12 @@ static void vdpCmdSelectVram(VdpCmdState* vdpCmd)
     vdpCmd->vramWrite = vdpCmd->vramBase + vdpCmd->dstBank + vdpCmd->vramOffset[(vdpCmd->ARG >> 5) & 1];
     vdpCmd->maskRead  = vdpCmd->vramMask[(vdpCmd->ARG >> 4) & 1];
     vdpCmd->maskWrite = vdpCmd->vramMask[(vdpCmd->ARG >> 5) & 1];
+    vdpCmd->maskDrop  = ~vdpCmd->maskRead;
+    if (vdpCmd->vr0) {
+        vdpCmd->maskRead  &= 0x7fff;
+        vdpCmd->maskWrite &= 0x7fff;
+        vdpCmd->maskDrop   = 0;
+    }
 }
 
 VdpCmdState* vdpCmdCreate(int vramSize, UInt8* vramPtr, UInt32 systemTime)
@@ -2293,6 +2301,13 @@ void vdpCmdSetVram256(VdpCmdState* vdpCmd, int enable)
         vdpCmd->vram256 = enable;
         vdpCmdApplyVram256(vdpCmd);
     }
+}
+
+/* With VR = 0 every address wraps within 32kB, for writes too. */
+void vdpCmdSetVr0(VdpCmdState* vdpCmd, int enable)
+{
+    vdpCmd->vr0 = enable;
+    vdpCmdSelectVram(vdpCmd);
 }
 
 /* R#45 bit7 FG4 runs every command as SCREEN 5 whatever is on screen, which is

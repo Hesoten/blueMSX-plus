@@ -186,6 +186,7 @@ static VdpBand bandOf(const VdpDebugState* s, const Replay& rp, const UInt8* r, 
     b.page = -1;
     b.evenSide = false;
     b.flat = false;
+    b.twoPages = (s->vramMask & 0x8000) != 0;
     b.field = rp.field & 1;
     if (vdpIsBitmapMode(mode)) {
         b.page = vdpBitmapPage(s, r, mode);
@@ -373,7 +374,7 @@ static int flatPair(const VdpBand& b, bool sp2, int seg[12], int n)
 int vdpBandHScroll(const VdpBand& b, bool* sp2)
 {
     const UInt8* r = b.regs;
-    *sp2 = vdpIsBitmapMode(b.mode) && (r[25] & 1) && (r[2] & 0x20);
+    *sp2 = b.twoPages && vdpIsBitmapMode(b.mode) && (r[25] & 1) && (r[2] & 0x20);
     return (((r[26] & 0x3f) << 3) - (r[27] & 7)) & (*sp2 ? 511 : 255);
 }
 

@@ -65,6 +65,8 @@ int vdpDebugCommandRunning(void);
 UInt8* vdpDebugGetVram(UInt32* size);
 /* 16 on a V9968, whose VRAM holds bank b at b << 18 (size is one bank), whatever V58 is; else 1. */
 int vdpDebugGetVramBanks(void);
+/* The address bits the background takes its tables from. */
+UInt32 vdpDebugGetVramMask(void);
 /* Before a debugger writes size bytes at a vram: address: keeps the banks reached in save states. */
 void vdpDebugNoteVramWrite(UInt32 address, UInt32 size);
 

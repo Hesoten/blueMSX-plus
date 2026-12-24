@@ -165,11 +165,12 @@ bool vdpInterleavedIn(const VdpDebugState* s, int mode)
     return pairedMode(mode) && !bitmapLinear(s, s->regs);
 }
 
-/* A 256K V9968 takes one more R#2 bit, so the second 128K holds pages too. */
+/* A 256K V9968 takes one more R#2 bit, so the second 128K holds pages too; VR = 0
+** leaves one page. */
 int vdpBitmapPage(const VdpDebugState* s, const UInt8* r, int mode)
 {
     int bits = mode <= 6 ? 3 : 1;
-    return (r[2] >> 5) & (s->vramA17 ? bits * 2 + 1 : bits);
+    return (r[2] >> 5) & (s->vramA17 ? bits * 2 + 1 : bits) & (s->vramMask >> (mode <= 6 ? 15 : 16));
 }
 
 bool vdpIsFlatInterlace(const VdpDebugState* s, const UInt8* r)
@@ -329,6 +330,7 @@ int vdpBitmapPageCount(const VdpDebugState* s, int mode)
 {
     /* Only a 256K V9968 shows pages past 128K. */
     int size = s->vramSize < 0x20000 || s->vramA17 ? s->vramSize : 0x20000;
+    size = size > s->vramMask + 1 ? s->vramMask + 1 : size;
     int n = size / (mode == 5 || mode == 6 ? 0x8000 : 0x10000);
     return n < 1 ? 1 : n;
 }
@@ -384,6 +386,11 @@ static int lineByte(const VdpDebugState* s, const UInt8* r, int mode, int base, 
 {
     if (mode <= 6 || bitmapLinear(s, r)) {
         return base + n;
+    }
+    if (s->vramIsVr0) {
+        /* Address bit 14 picks one byte from each 16K half, or one for every four pairs. */
+        int p = base + (n >> 1);
+        return (p & 0x4000) ? p & ~3 : p | ((n & 1) << 14);
     }
     return base + (n >> 1) + ((n & 1) ? s->vram128 : 0);
 }

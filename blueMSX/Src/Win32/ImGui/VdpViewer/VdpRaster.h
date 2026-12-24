@@ -53,6 +53,7 @@ struct VdpBand {
     int  textSplit;     /* TEXT1/2: display lines down to the last mode change above, in 8s */
     bool flat;          /* bitmap modes: a V9968's R#20 FIL, rows woven with the other field's */
     int  field;         /* the frame's S#2 bit 1 */
+    bool twoPages;      /* there is a second page for SP2 to join; not with VR = 0 */
 };
 
 struct VdpRasterView {
