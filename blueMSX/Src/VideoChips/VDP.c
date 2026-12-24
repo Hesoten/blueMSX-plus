@@ -171,6 +171,8 @@ static int vramAddr;
 #define vdpIsV9968(vdp)              ((vdp)->vdpVersion == VDP_V9968)
 // R#21 bit0 V58: set means behave as a V9958, clear means as a V9968.
 #define vdpIsV9968Native(vdp)        (vdpIsV9968(vdp) && !((vdp)->vdpRegs[21] & 0x01))
+// R#8 bit3 VR clear: R#14 loads zero and the CPU address counts within 16kB.
+#define vdpIsCpuAddr14Bit(vdp)       (vdpIsV9968(vdp) && !((vdp)->vdpRegs[8] & 0x08))
 // R#28 bits 3-0: the bank the CPU port reaches, as an offset into vram.
 #define vdpCpuBank(vdp)              (vdpIsV9968(vdp) ? (((vdp)->vdpRegs[28] & 0x0f) << VRAM_BANK_SHIFT) : 0)
 // R#29 bits 3-0 and 7-4: the background and the sprite banks.
@@ -1745,7 +1747,10 @@ static void vdpUpdateRegisters(VDP* vdp, UInt8 reg, UInt8 value)
         break;
 
     case 14:
-        if (!vdpIsV9968Native(vdp)) {
+        if (vdpIsCpuAddr14Bit(vdp)) {
+            vdp->vdpRegs[14] = 0;
+        }
+        else if (!vdpIsV9968Native(vdp)) {
             vdp->vdpRegs[14] &= 0x07;
         }
         value = vdp->vdpRegs[14] & (vdp->vramPages - 1);
@@ -1873,6 +1878,14 @@ static UInt8 peek(VDP* vdp, UInt16 ioPort)
 	return vdp->vdpData;
 }
 
+static void vdpNextCpuAddress(VDP* vdp)
+{
+    vdp->vramAddress = (vdp->vramAddress + 1) & 0x3fff;
+    if (vdp->vramAddress == 0 && vdp->screenMode > 3 && !vdpIsCpuAddr14Bit(vdp)) {
+        vdp->vdpRegs[14] = (vdp->vdpRegs[14] + 1) & ((vdp->vramPages - 1) & (vdpIsV9968Native(vdp) ? 0x0f : 0x07));
+    }
+}
+
 static UInt8 readNoTimingCheck(VDP* vdp, UInt16 ioPort) 
 {
     UInt8 value;
@@ -1884,10 +1897,7 @@ static UInt8 readNoTimingCheck(VDP* vdp, UInt16 ioPort)
 
 	value = vdp->vdpData;
     vdp->vdpData = vdp->vramEnable ? *MAP_VRAM(vdp, (vdp->vdpRegs[14] << 14) | vdp->vramAddress) : 0xff;
-	vdp->vramAddress = (vdp->vramAddress + 1) & 0x3fff;
-    if (vdp->vramAddress == 0 && vdp->screenMode > 3) {
-        vdp->vdpRegs[14] = (vdp->vdpRegs[14] + 1) & ((vdp->vramPages - 1) & (vdpIsV9968Native(vdp) ? 0x0f : 0x07));
-    }
+    vdpNextCpuAddress(vdp);
 	vdp->vdpKey = 0;
 
     return value;
@@ -2158,10 +2168,7 @@ static void write(VDP* vdp, UInt16 ioPort, UInt8 value)
     }
 	vdp->vdpData = value;
 	vdp->vdpKey = 0;
-    vdp->vramAddress = (vdp->vramAddress + 1) & 0x3fff;
-    if (vdp->vramAddress == 0 && vdp->screenMode > 3) {
-        vdp->vdpRegs[14] = (vdp->vdpRegs[14] + 1) & ((vdp->vramPages - 1) & (vdpIsV9968Native(vdp) ? 0x0f : 0x07));
-    }
+    vdpNextCpuAddress(vdp);
     if (!vdp->videoEnabled && boardGetVideoAutodetect() && videoManagerGetCount() > 1) {
         videoManagerActivate(vdp->videoHandle);
     }
@@ -5063,6 +5070,9 @@ static VDP* create(VdpConnector connector, VdpVersion version, VdpSyncMode sync,
         vdp->vramOffsets[1] = 0;
         vdp->vramMasks[2]   = vramSize > 0x20000 ? 0x1ffff : vramSize - 1;
         vdp->vramMasks[3]   = vdp->vramMasks[2];
+        /* VR does not narrow the VRAM the CPU port reaches. */
+        vdp->vramMasks[0]   = vdp->vramMasks[2];
+        vdp->vramMasks[1]   = vdp->vramMasks[2];
     }
     vdp->vramPtr        = vdp->vram + vdp->vramOffsets[0];
     vdp->vramAccMask    = vdp->vramMasks[2];
