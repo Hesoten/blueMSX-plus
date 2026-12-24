@@ -6057,7 +6057,9 @@ void r800UpdateDelays(R800* r800) {
         r800->delay[DLY_RLD]       = freqAdjust * 1;
         /* Fewest R800 cycles the S1990 leaves between two VDP port accesses. */
         r800->delay[DLY_S1990VDP]  = freqAdjust * 62;
-        r800->delay[DLY_T9769VDP]  = freqAdjust * ((r800->cpuFlags & CPU_VDP_IO_DELAY) ? 1 : 0);
+        /* Apart from that spacing, R800 I/O to the VDP ports takes as long
+         * as to any other port. */
+        r800->delay[DLY_T9769VDP]  = freqAdjust * 0;
         r800->delay[DLY_LDSPHL]    = freqAdjust * 0;
         r800->delay[DLY_BITIX]     = freqAdjust * 0;
         /* Waits the S1990 adds on an FS-A1GT: see delayExtAccess(). Internal
