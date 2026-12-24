@@ -6432,12 +6432,24 @@ boundary:
         }
 
         if (r800->cpuMode == CPU_R800) {
-            /* Refresh on a fixed 210-cycle grid, 25 cycles each: NOPs from
-             * RAM run at 1.16 cycles on an FS-A1GT. */
+            /* Refresh on a fixed 210-cycle grid. */
             UInt32 elapsed = r800->systemTime - r800->lastRefreshTime;
             if (elapsed >= 210 * 3) {
-                r800->lastRefreshTime = r800->systemTime - elapsed % (210 * 3);
-                r800->systemTime += 25 * 3;
+                UInt32 late = elapsed % (210 * 3);
+                r800->lastRefreshTime = r800->systemTime - late;
+                if (isExtAccess(r800, r800->regs.PC.W)) {
+                    /* Code in an external slot stalls 28 cycles, which do not
+                     * count toward the bus spacing in delayExtBus(). */
+                    r800->systemTime += 28 * 3;
+                    r800->extBusTime += 28 * 3;
+                }
+                else {
+                    /* With the page break it stalls 25 or 27 cycles, by the
+                     * phase it is taken at; that phase shifts a third of a
+                     * cycle every 256 refreshes. */
+                    UInt32 drift = (r800->lastRefreshTime / (210 * 3 * 256)) % 6;
+                    r800->systemTime += (((late + drift) % 6) >= 3 ? 26 : 24) * 3;
+                }
                 r800->cachePage = 0xffff;
             }
         }
