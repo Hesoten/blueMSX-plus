@@ -1743,6 +1743,7 @@
     <ClInclude Include="..\..\Src\Emulator\Actions.h" />
     <ClInclude Include="..\..\Src\Emulator\AppConfig.h" />
     <ClInclude Include="..\..\Src\Emulator\CommandLine.h" />
+    <ClInclude Include="..\..\Src\Bios\Patch.h" />
     <ClInclude Include="..\..\Src\Emulator\Emulator.h" />
     <ClInclude Include="..\..\Src\Emulator\FileHistory.h" />
     <ClInclude Include="..\..\Src\Emulator\LaunchFile.h" />

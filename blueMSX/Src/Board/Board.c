@@ -61,6 +61,7 @@
 #include "RewindInput.h"
 #include "R800.h"
 #include "R800Debug.h"
+#include "Patch.h"
 #include "FileHistory.h"
 #include "Utf8Conv.h"
 #include "ArchTimer.h"
@@ -76,8 +77,6 @@
 ** Japanese characters) reach _wfopen instead of being mangled by the runtime
 ** ACP. Must come after <stdio.h>. */
 #include "PacketFileSystem.h"
-
-extern void PatchReset(BoardType boardType);
 
 static int skipSync;
 static int replaySlice;
