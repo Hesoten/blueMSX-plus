@@ -40,31 +40,29 @@
 /*****************************************************************************
 ** The turboR PCM
 **
-** It works as the turboR's own PCM does (romMapperTurboRPcm.c), which is what
-** the cartridge is expected to come to:
+** As the cartridge's RTL (tr_pcm.v) has it, which is made to work as the
+** turboR's own PCM does:
 **  - bit 0 of A5h set is the double buffer, which passes a sample on at the
-**    next tick of the clock; clear, a sample goes out at once
+**    next tick of the clock; clear, a sample goes out at once. The second
+**    stage takes the sample on every tick in either setting, so right after
+**    bit 0 is set, what is out is the sample of the last tick
 **  - the clock ticks every 1368 board clocks and runs on from the reset. A
 **    write to A4h sets the count of its ticks to 0 and leaves its phase, but
 **    not while bit 3 picks the input: the turboR's BIOS counts from the write
 **    when it plays (PCMPLY), and on through its writes when it records
 **    (PCMREC)
-**  - the comparator, bit 7 of a read of A5h, sets the sample that is out
-**    against the input. There is none, so that is silence, 127, whatever
-**    bits 2 to 4 say
+**  - the comparator, bit 7 of a read of A5h, is 0 while the sample that is out
+**    is above its reference. That is the input while bit 3 is set, and what is
+**    out itself while it is clear, which gives 1. Bit 4 set holds the
+**    reference as it was. Bit 2, for a filter the RTL does not have, changes
+**    nothing
 **  - bit 1 of A5h clear mutes the whole card, as it mutes all of a turboR, and
 **    it is clear after a reset. A turboR's BIOS sets it on its way up; in any
 **    other MSX the software that uses the card has to
-** The RTL of v0.9.21 (tr_pcm.v) differs in all four: bit 0 is the other way
-** around, the clock ticks every 1364 and no write touches its count, the
-** comparator mostly takes the PCM's own output, which the hardware side means
-** to fix, and the mute, though set from the reset there too, is the PCM's
-** alone.
 **
 ** Reads are answered in the memory mapped window alone, the ports being the
-** machine's. Bit 3 (SEL) picks the input instead of the samples. The cartridge
-** leaves it unconnected and means it to be silent; its RTL puts out 127, a
-** direct level, which is not emulated.
+** machine's. Bit 3 (SEL) also puts out the input instead of the samples. The
+** cartridge leaves the input unconnected, so it is silence, 127.
 */
 /* Mixed in the card's units at its master gain, without the DAC's low-pass.
 ** It keeps its pitch at other speeds, as the turboR's own PCM does. */
@@ -77,8 +75,9 @@ struct Y8960Pcm {
     UInt32    tickTime;     /* the last tick at or before the last sync */
     UInt8     counter;      /* the ticks from the reset or the last write to A4h, modulo 4 */
     UInt8     sample;       /* A4h, the first stage of the double buffer */
-    UInt8     buffered;     /* the second stage, which is what is out */
+    UInt8     buffered;     /* the second stage */
     UInt8     control;      /* A5h */
+    UInt8     held;         /* the comparator's reference while bit 4 of A5h holds it */
     UInt8     cardMuted;    /* bit 1 of A5h clear, but for a state from before the mute */
 };
 
@@ -98,12 +97,25 @@ static void pcmSync(Y8960Pcm* pcm, UInt32 time)
     }
 }
 
+static UInt8 pcmOut(const Y8960Pcm* pcm)
+{
+    return (pcm->control & 0x01) ? pcm->buffered : pcm->sample;
+}
+
+static UInt8 pcmReference(const Y8960Pcm* pcm)
+{
+    if (pcm->control & 0x10) {
+        return pcm->held;
+    }
+    return (pcm->control & 0x08) ? 127 : pcmOut(pcm);
+}
+
 static Int32 pcmOutput(const Y8960Pcm* pcm)
 {
     if (!(pcm->control & 0x02) || (pcm->control & 0x08)) {
         return 0;
     }
-    return (127 - (Int32)pcm->buffered) * PCM_FACTOR;
+    return (127 - (Int32)pcmOut(pcm)) * PCM_FACTOR;
 }
 
 Y8960Pcm* y8960PcmCreate(Mixer* mixer)
@@ -130,6 +142,7 @@ void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
+    pcm->held     = 127;
     pcm->cardMuted = 1;
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
@@ -138,6 +151,7 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
 {
     pcmSync(pcm, time);
     if (port) {
+        pcm->held      = pcmReference(pcm);
         pcm->control   = value & 0x1f;
         pcm->cardMuted = !(value & 0x02);
     }
@@ -147,15 +161,12 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
             pcm->counter = 0;
         }
     }
-    if (!(pcm->control & 0x01)) {
-        pcm->buffered = pcm->sample;
-    }
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
 int y8960PcmPendingTick(Y8960Pcm* pcm, UInt32* time)
 {
-    if (pcm->buffered == pcm->sample) {
+    if (!(pcm->control & 0x01) || pcm->buffered == pcm->sample) {
         return 0;
     }
     *time = pcm->tickTime + Y8960_PCM_PERIOD;
@@ -181,7 +192,7 @@ UInt8 y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time)
     if (!port) {
         return now.counter;
     }
-    return (UInt8)((now.buffered > 127 ? 0x00 : 0x80) | now.control);
+    return (UInt8)((pcmOut(&now) > pcmReference(&now) ? 0x00 : 0x80) | now.control);
 }
 
 UInt8 y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time)
@@ -195,7 +206,7 @@ UInt8 y8960PcmPeek(Y8960Pcm* pcm, int reg)
 {
     switch (reg) {
     case 0:  return pcm->sample;
-    case 1:  return pcm->buffered;
+    case 1:  return pcmOut(pcm);
     default: return pcm->control;
     }
 }
@@ -210,6 +221,7 @@ void y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time)
     saveStateSet(state, "control",  pcm->control);
     saveStateSet(state, "phase",    time - pcm->tickTime);
     saveStateSet(state, "counter",  pcm->counter);
+    saveStateSet(state, "held",     pcm->held);
     saveStateSet(state, "cardMuted", pcm->cardMuted);
 
     saveStateClose(state);
@@ -229,6 +241,7 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
     phase         = saveStateGet(state, "phase", 0) % Y8960_PCM_PERIOD;
     pcm->tickTime = time - phase;
     pcm->counter  = (UInt8)saveStateGet(state, "counter", 0) & 3;
+    pcm->held     = (UInt8)saveStateGet(state, "held", 127);
     pcm->cardMuted = saveStateGet(state, "cardMuted", 0) ? 1 : 0;
 
     saveStateClose(state);

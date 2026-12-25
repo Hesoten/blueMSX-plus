@@ -52,7 +52,7 @@ int       y8960PcmMutesCard(const Y8960Pcm* pcm);
 ** then. */
 int       y8960PcmPendingTick(Y8960Pcm* pcm, UInt32* time);
 void      y8960PcmTick(Y8960Pcm* pcm, UInt32 time);
-/* 0 the sample written, 1 the second stage of the double buffer, 2 the control. */
+/* 0 the sample written, 1 the one that is out, 2 the control. */
 UInt8     y8960PcmPeek(Y8960Pcm* pcm, int reg);
 void      y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time);
 void      y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time);
