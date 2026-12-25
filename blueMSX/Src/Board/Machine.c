@@ -1615,7 +1615,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_NETTOUYAKYUU:
-            success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, subslot, startPage, machine->slotInfo[i].name);
             break;
 
         case ROM_MATRAINK:
@@ -1754,13 +1754,10 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
 
         case ROM_KONAMKBDMAS:
             {
-                char voiceName[512];
                 int voiceSize = 0;
-                UInt8* voiceData;
+                UInt8* voiceData = romLoadVoice(ROM_KONAMKBDMAS, machine->slotInfo[i].name,
+                                                machine->slotInfo[i].inZipName, &voiceSize);
 
-                romPathBeside(machine->slotInfo[i].name, 1, "_voice.rom", voiceName, sizeof(voiceName));
-                    
-                voiceData = romLoad(voiceName, NULL, &voiceSize);
                 success &= romMapperKonamiKeyboardMasterCreate(romName, buf, size, 
                                                                slot, subslot, startPage,
                                                                voiceData, voiceSize);
@@ -2045,7 +2042,7 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
             break;
 
         case ROM_PLAYBALL:
-            success &= romMapperPlayBallCreate(romName, buf, size, slot, subslot, startPage);
+            success &= romMapperPlayBallCreate(romName, buf, size, slot, subslot, startPage, machine->slotInfo[i].name);
             break;
 
         case ROM_DOOLY:

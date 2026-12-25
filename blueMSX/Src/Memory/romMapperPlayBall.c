@@ -30,6 +30,7 @@
 */
 #include "romMapperPlayBall.h"
 #include "Board.h"
+#include "CartridgeSamples.h"
 #include "MediaDb.h"
 #include "SlotManager.h"
 #include "DeviceManager.h"
@@ -39,8 +40,11 @@
 #include <string.h>
 #include <stdio.h>
 
+#define SAMPLE_COUNT 15
+
 typedef struct {
     SamplePlayer* samplePlayer;
+    CartridgeSample samples[SAMPLE_COUNT];
     int deviceHandle;
     UInt8* romData;
     int slot;
@@ -49,54 +53,10 @@ typedef struct {
     int size;
 } RomMapperPlayBall;
 
-#ifdef NO_EMBEDDED_SAMPLES
-
-static void destroy(RomMapperPlayBall* rm)
-{
-    slotUnregister(rm->slot, rm->sslot, rm->startPage);
-    deviceManagerUnregister(rm->deviceHandle);
-    free(rm->romData);
-    free(rm);
-}
-
-int romMapperPlayBallCreate(const char* filename, UInt8* romData, 
-                          int size, int slot, int sslot, int startPage) 
-{
-    DeviceCallbacks callbacks = { destroy, NULL, NULL, NULL };
-    RomMapperPlayBall* rm;
-
-    rm = malloc(sizeof(RomMapperPlayBall));
-
-    if (size > 0x8000) {
-        size = 0x8000;
-    }
-
-    rm->deviceHandle = deviceManagerRegister(ROM_PLAYBALL, &callbacks, rm);
-    slotRegister(slot, sslot, startPage, 4, NULL, NULL, NULL, destroy, rm);
-
-    rm->romData = malloc(0x8000);
-    memset(rm->romData + size, 0xff, 0x8000 - size);
-    memcpy(rm->romData, romData, size);
-    rm->size = size;
-    rm->slot  = slot;
-    rm->sslot = sslot;
-    rm->startPage  = startPage;
-
-    slotMapPage(rm->slot, rm->sslot, rm->startPage,     rm->romData + 0x0000, 1, 0);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 1, rm->romData + 0x2000, 1, 0);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 2, rm->romData + 0x4000, 1, 0);
-    slotMapPage(rm->slot, rm->sslot, rm->startPage + 3, rm->romData + 0x6000, 0, 0);
-
-    return 1;
-}
-
-#else
-
-#include "PlayballSamples.h"
-
 static void destroy(RomMapperPlayBall* rm)
 {
     samplePlayerDestroy(rm->samplePlayer);
+    cartridgeSamplesFree(rm->samples, SAMPLE_COUNT);
     slotUnregister(rm->slot, rm->sslot, rm->startPage);
     deviceManagerUnregister(rm->deviceHandle);
     free(rm->romData);
@@ -116,25 +76,8 @@ static void write(RomMapperPlayBall* rm, UInt16 address, UInt8 value)
 {
     if (address == 0x7fff) {
         samplePlayerDoSync(rm->samplePlayer);
-        if (samplePlayerIsIdleOnBoard(rm->samplePlayer)) {
-            switch (value) {
-            case 0:  samplePlayerWrite(rm->samplePlayer, playball_0,  sizeof(playball_0)  / sizeof(playball_0[0]),  NULL, 0); break;
-            case 1:  samplePlayerWrite(rm->samplePlayer, playball_1,  sizeof(playball_1)  / sizeof(playball_1[0]),  NULL, 0); break;
-            case 2:  samplePlayerWrite(rm->samplePlayer, playball_2,  sizeof(playball_2)  / sizeof(playball_2[0]),  NULL, 0); break;
-            case 3:  samplePlayerWrite(rm->samplePlayer, playball_3,  sizeof(playball_3)  / sizeof(playball_3[0]),  NULL, 0); break;
-            case 4:  samplePlayerWrite(rm->samplePlayer, playball_4,  sizeof(playball_4)  / sizeof(playball_4[0]),  NULL, 0); break;
-            case 5:  samplePlayerWrite(rm->samplePlayer, playball_0,  sizeof(playball_0)  / sizeof(playball_0[0]),  NULL, 0); break;
-            case 6:  samplePlayerWrite(rm->samplePlayer, playball_6,  sizeof(playball_6)  / sizeof(playball_6[0]),  NULL, 0); break;
-            case 7:  samplePlayerWrite(rm->samplePlayer, playball_7,  sizeof(playball_7)  / sizeof(playball_7[0]),  NULL, 0); break;
-            case 8:  samplePlayerWrite(rm->samplePlayer, playball_8,  sizeof(playball_8)  / sizeof(playball_8[0]),  NULL, 0); break;
-            case 9:  samplePlayerWrite(rm->samplePlayer, playball_9,  sizeof(playball_9)  / sizeof(playball_9[0]),  NULL, 0); break;
-            case 10: samplePlayerWrite(rm->samplePlayer, playball_10, sizeof(playball_10) / sizeof(playball_10[0]), NULL, 0); break;
-            case 11: samplePlayerWrite(rm->samplePlayer, playball_11, sizeof(playball_11) / sizeof(playball_11[0]), NULL, 0); break;
-            case 12: samplePlayerWrite(rm->samplePlayer, playball_12, sizeof(playball_12) / sizeof(playball_12[0]), NULL, 0); break;
-            case 13: samplePlayerWrite(rm->samplePlayer, playball_13, sizeof(playball_13) / sizeof(playball_13[0]), NULL, 0); break;
-            case 14: samplePlayerWrite(rm->samplePlayer, playball_14, sizeof(playball_14) / sizeof(playball_14[0]), NULL, 0); break;
-            default: break;
-            }
+        if (value < SAMPLE_COUNT && samplePlayerIsIdleOnBoard(rm->samplePlayer)) {
+            samplePlayerWrite(rm->samplePlayer, rm->samples[value].data, rm->samples[value].size, NULL, 0);
         }
     }
 }
@@ -150,14 +93,15 @@ static void loadState(RomMapperPlayBall* rm)
 }
 
 int romMapperPlayBallCreate(const char* filename, UInt8* romData, 
-                          int size, int slot, int sslot, int startPage) 
+                          int size, int slot, int sslot, int startPage, const char* image)
 {
     DeviceCallbacks callbacks = { destroy, NULL, saveState, loadState };
     RomMapperPlayBall* rm;
 
     rm = malloc(sizeof(RomMapperPlayBall));
 
-    rm->samplePlayer = samplePlayerCreate(boardGetMixer(), MIXER_CHANNEL_PCM, 8, 11025);
+    rm->samplePlayer = samplePlayerCreate(boardGetMixer(), MIXER_CHANNEL_PCM, 16, AUDIO_SAMPLERATE);
+    cartridgeSamplesLoad(rm->samples, SAMPLE_COUNT, ROM_PLAYBALL, image, "playball");
 
     if (size > 0x8000) {
         size = 0x8000;
@@ -181,5 +125,3 @@ int romMapperPlayBallCreate(const char* filename, UInt8* romData,
 
     return 1;
 }
-
-#endif

@@ -40,6 +40,10 @@ UInt8* romLoad(const char *fileName, const char *fileInZipFile, int* size);
 ** image's without its extension followed by tail, or only tail when keepName is 0. */
 void romPathBeside(const char* image, int keepName, const char* tail, char* path, int size);
 
+/* Reads the voice ROM of a cartridge: <entry name>_voice.rom in the zip the ROM came from,
+** else <image name>_voice.rom beside image. A missing file is reported for device. */
+UInt8* romLoadVoice(RomType device, const char* image, const char* entry, int* size);
+
 /* Reads fileName from Shared Roms in the machines directory, else from the old
 ** folder by the exe. A missing file is reported for device unless it is ROM_UNKNOWN. */
 UInt8* romLoadShared(RomType device, const char* fileName, int* size);

@@ -32,6 +32,7 @@
 #include "RomTypeList.h"
 #include "IsFileExtension.h"
 #include "ziphelper.h"
+#include "CartridgeSamples.h"
 #include "RomLoader.h"
 #include "FileHistory.h"
 #include "Emulator.h"
@@ -101,6 +102,26 @@ static char* fileListMerge(char* a, int countA, char* b, int countB,
     free(b);
     free(c);
     return list;
+}
+
+/* Takes the samples of a cartridge out of a list of tapes. */
+static void fileListDropSamples(char* list, int* count)
+{
+    char* to = list;
+    int left;
+
+    for (left = *count; left > 0; left--) {
+        int len = (int)strlen(list) + 1;
+
+        if (cartridgeSampleIsFile(list)) {
+            (*count)--;
+        }
+        else {
+            memmove(to, list, len);
+            to += len;
+        }
+        list += len;
+    }
 }
 
 int insertCartridge(Properties* properties, int drive, const char* fname, const char* inZipFile, RomType romType, int forceAutostart) {
@@ -584,10 +605,7 @@ static int insertDisketteOrCartridge(Properties* properties, int drive, const ch
     char* listCas = zipGetFileList(fname, ".cas", &countCas);
     char* listTsx = zipGetFileList(fname, ".tsx", &countTsx);
     char* listWav = zipGetFileList(fname, ".wav", &countWav);
-    /* One cassette list, so a zip holding only a .tsx still opens the chooser
-    ** instead of falling through as "nothing recognised". */
-    char* fileListCas = fileListMerge(listCas, countCas, listTsx, countTsx,
-                                      listWav, countWav, &countCas);
+    char* fileListCas;
     int countRom = countRox + countRi + countMx1 + countMx2 + countSms + countCol + countSg + countSc;
     int countDsk = countDsx + countDi1 + countDi2 + count360 + count720 + countSf7;
     char* fileList;
@@ -613,6 +631,14 @@ static int insertDisketteOrCartridge(Properties* properties, int drive, const ch
     int autostart;
     int romType;
     int i;
+
+    if (countRom > 0) {
+        fileListDropSamples(listWav, &countWav);
+    }
+    /* One cassette list, so a zip holding only a .tsx still opens the chooser
+    ** instead of falling through as "nothing recognised". */
+    fileListCas = fileListMerge(listCas, countCas, listTsx, countTsx,
+                                listWav, countWav, &countCas);
 
     // First merge different dsk formats into one list
     for (i = 0; i < countDsx; i++) {

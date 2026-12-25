@@ -1,6 +1,6 @@
 /*****************************************************************************
 **
-** WAV tape recording parsing.
+** WAV parsing, for tape recordings and cartridge samples.
 ** Copyright (C) 2026 Hesoten
 ** See https://github.com/Hesoten/blueMSX-plus for change history.
 **
@@ -138,7 +138,7 @@ static int wavOpen(Wav* w, const UInt8* data, int size, char* err, int errSize)
         return 0;
     }
     if (w->rate < 4000) {
-        fail(err, errSize, "WAV sample rate is too low for a tape");
+        fail(err, errSize, "WAV sample rate is too low");
         return 0;
     }
     return 1;
@@ -308,4 +308,34 @@ TapeSignalBuilder* wavToWave(const UInt8* data, int size, char* err, int errSize
         return NULL;
     }
     return b;
+}
+
+/* The board timer cannot wait for the end of a sample of about 100 s or longer. */
+#define MAX_SAMPLE_SEC 60
+
+Int16* wavToSamples(const UInt8* data, int size, UInt32 rate, UInt32* count)
+{
+    Wav    w;
+    UInt64 frames;
+    Int16* samples;
+    UInt32 i;
+
+    *count = 0;
+    if (!wavIsWavImage(data, size) || !wavOpen(&w, data, size, NULL, 0)) {
+        return NULL;
+    }
+
+    frames = (UInt64)w.count * rate / w.rate;
+    if (frames == 0 || frames > (UInt64)rate * MAX_SAMPLE_SEC) {
+        return NULL;
+    }
+    samples = malloc((size_t)frames * sizeof(Int16));
+    if (samples == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < frames; i++) {
+        samples[i] = (Int16)frameAt(&w, (UInt32)((UInt64)i * w.rate / rate));
+    }
+    *count = (UInt32)frames;
+    return samples;
 }

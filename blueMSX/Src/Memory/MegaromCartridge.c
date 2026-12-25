@@ -653,7 +653,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_NETTOUYAKYUU:
-            success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, sslot, 2, cart);
             break;
 
         case ROM_MATRAINK:
@@ -815,13 +815,9 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         case ROM_KONAMKBDMAS:
             {
                 // Try to load voice rom before creating the rom mapper
-                char voiceName[512];
                 int voiceSize = 0;
-                UInt8* voiceData;
+                UInt8* voiceData = romLoadVoice(ROM_KONAMKBDMAS, cart, cartZip, &voiceSize);
 
-                romPathBeside(cart, 1, "_voice.rom", voiceName, sizeof(voiceName));
-                    
-                voiceData = romLoad(voiceName, NULL, &voiceSize);
                 success &= romMapperKonamiKeyboardMasterCreate(romName, buf, size, slot, sslot, 2, voiceData, voiceSize);
                 if (voiceData != NULL) {
                     free(voiceData);
@@ -1099,7 +1095,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_PLAYBALL:
-            success &= romMapperPlayBallCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperPlayBallCreate(romName, buf, size, slot, sslot, 2, cart);
             break;
 
         case ROM_DOOLY:

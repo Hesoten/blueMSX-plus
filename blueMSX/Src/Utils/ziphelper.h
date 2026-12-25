@@ -49,8 +49,12 @@ int  memZipFileRead(const char* zipName, const char* fileName, int offset, void*
 
 void zipCacheReadOnlyZip(const char* zipName);
 void* zipLoadFile(const char* zipName, const char* fileName, int* size);
+/* Loads the first entry named leaf in any folder of the zip, in upper or lower case. */
+void* zipLoadFileByLeaf(const char* zipName, const char* leaf, int* size);
 int zipSaveFile(const char* zipName, const char* fileName, int append, void* buffer, int size);
 int zipFileExists(const char* zipName, const char* fileName);
+/* The last part of a path, which may have slashes of either kind. */
+const char* zipEntryLeaf(const char* entry);
 char* zipGetFileList(const char* zipName, const char* ext, int* count);
 /* Walk a zip TOC and return the raw entry bytes whose UTF-8 form equals
 ** utf8Name. Used by propLoad to migrate UTF-8 fileNameInZip ini entries

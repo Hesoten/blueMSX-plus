@@ -89,23 +89,37 @@ UInt8* romLoad(const char *fileName, const char *fileInZipFile, int* size)
 
 void romPathBeside(const char* image, int keepName, const char* tail, char* path, int size)
 {
-    const char* name = image;
-    const char* end;
-    const char* p;
+    const char* end = zipEntryLeaf(image);
 
-    for (p = image; *p != 0; p++) {
-        if (*p == '/' || *p == '\\') {
-            name = p + 1;
-        }
-    }
-    end = name;
     if (keepName) {
-        end = strrchr(name, '.');
-        if (end == NULL) {
-            end = p;
-        }
+        const char* dot = strrchr(end, '.');
+
+        end = dot != NULL ? dot : end + strlen(end);
     }
     snprintf(path, size, "%.*s%s", (int)(end - image), image, tail);
+}
+
+UInt8* romLoadVoice(RomType device, const char* image, const char* entry, int* size)
+{
+    char path[512];
+    UInt8* buf = NULL;
+
+    if (entry != NULL && *entry != 0) {
+        romPathBeside(entry, 1, "_voice.rom", path, sizeof(path));
+        /* The one in the folder of the entry goes first, as another folder may have the same name. */
+        buf = zipLoadFile(image, path, size);
+        if (buf == NULL) {
+            buf = zipLoadFileByLeaf(image, zipEntryLeaf(path), size);
+        }
+    }
+    if (buf == NULL) {
+        romPathBeside(image, 1, "_voice.rom", path, sizeof(path));
+        buf = romLoad(path, NULL, size);
+    }
+    if (buf == NULL) {
+        boardReportDeviceFile(device, path, DEVICE_FILE_MISSING);
+    }
+    return buf;
 }
 
 /* Fills path with the place fileName is read from, or with the first place

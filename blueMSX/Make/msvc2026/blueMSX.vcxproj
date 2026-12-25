@@ -1024,6 +1024,7 @@
     <ClCompile Include="..\..\Src\Memory\romMapperPanasonic.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPhilipsFdc.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPlain.c" />
+    <ClCompile Include="..\..\Src\Memory\CartridgeSamples.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPlayBall.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperPortMulticart.c" />
     <ClCompile Include="..\..\Src\Memory\romMapperRookieDrive.c" />
@@ -1345,7 +1346,6 @@
     <ClInclude Include="..\..\Src\Memory\romMapperOpcodeSlotManager.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSg1000RamExpander.h" />
     <ClInclude Include="..\..\Src\Memory\romMapperSvi328RsIDE.h" />
-    <ClInclude Include="..\..\Src\SoundChips\VLM5030VoiceData.h" />
     <ClInclude Include="..\..\Src\Utils\ZipFromMem.h" />
     <ClInclude Include="..\..\Src\Win32\Win32D3D12.h" />
     <ClInclude Include="..\..\Src\Win32\Win32Printer.h" />
@@ -1476,7 +1476,7 @@
     <ClInclude Include="..\..\Src\Memory\IoPort.h" />
     <ClInclude Include="..\..\Src\Memory\MegaromCartridge.h" />
     <ClInclude Include="..\..\Src\Memory\MegaSCSIsub.h" />
-    <ClInclude Include="..\..\Src\Memory\PlayballSamples.h" />
+    <ClInclude Include="..\..\Src\Memory\CartridgeSamples.h" />
     <ClInclude Include="..\..\Src\Memory\ram1kBMirrored.h" />
     <ClInclude Include="..\..\Src\Memory\ramMapper.h" />
     <ClInclude Include="..\..\Src\Memory\ramMapperIo.h" />
