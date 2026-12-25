@@ -36,6 +36,10 @@
 
 UInt8* romLoad(const char *fileName, const char *fileInZipFile, int* size);
 
+/* Makes the path of a file in the folder of a ROM image or its zip. The name is the
+** image's without its extension followed by tail, or only tail when keepName is 0. */
+void romPathBeside(const char* image, int keepName, const char* tail, char* path, int size);
+
 /* Reads fileName from Shared Roms in the machines directory, else from the old
 ** folder by the exe. A missing file is reported for device unless it is ROM_UNKNOWN. */
 UInt8* romLoadShared(RomType device, const char* fileName, int* size);

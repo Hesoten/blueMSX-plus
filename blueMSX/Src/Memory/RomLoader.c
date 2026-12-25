@@ -87,6 +87,27 @@ UInt8* romLoad(const char *fileName, const char *fileInZipFile, int* size)
     return buf;
 }
 
+void romPathBeside(const char* image, int keepName, const char* tail, char* path, int size)
+{
+    const char* name = image;
+    const char* end;
+    const char* p;
+
+    for (p = image; *p != 0; p++) {
+        if (*p == '/' || *p == '\\') {
+            name = p + 1;
+        }
+    }
+    end = name;
+    if (keepName) {
+        end = strrchr(name, '.');
+        if (end == NULL) {
+            end = p;
+        }
+    }
+    snprintf(path, size, "%.*s%s", (int)(end - image), image, tail);
+}
+
 /* Fills path with the place fileName is read from, or with the first place
 ** looked at when neither has it. */
 static int sharedRomFind(const char* fileName, char* path)

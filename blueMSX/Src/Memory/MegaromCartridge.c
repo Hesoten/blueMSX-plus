@@ -752,12 +752,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 char eepromName[512];
                 int eepromSize = 0;
                 UInt8* eepromData;
-                int i;
 
-                strcpy(eepromName, cart);
-                for (i = (int)strlen(eepromName); i > 0 && eepromName[i] != '.'; i--);
-                eepromName[i] = 0;
-                strcat(eepromName, "_eeprom.rom");
+                romPathBeside(cart, 1, "_eeprom.rom", eepromName, sizeof(eepromName));
                     
                 eepromData = romLoad(eepromName, NULL, &eepromSize);
                 success &= romMapperDumasCreate(romName, buf, size, slot, sslot, 2, eepromData, eepromSize);
@@ -822,12 +818,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 char voiceName[512];
                 int voiceSize = 0;
                 UInt8* voiceData;
-                int i;
 
-                strcpy(voiceName, cart);
-                for (i = (int)strlen(voiceName); i > 0 && voiceName[i] != '.'; i--);
-                voiceName[i] = 0;
-                strcat(voiceName, "_voice.rom");
+                romPathBeside(cart, 1, "_voice.rom", voiceName, sizeof(voiceName));
                     
                 voiceData = romLoad(voiceName, NULL, &voiceSize);
                 success &= romMapperKonamiKeyboardMasterCreate(romName, buf, size, slot, sslot, 2, voiceData, voiceSize);
@@ -1124,12 +1116,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 char charName[512];
                 int charSize = 0;
                 UInt8* charData;
-                int i;
 
-                strcpy(charName, cart);
-                for (i = (int)strlen(charName); i > 0 && charName[i] != '.'; i--);
-                charName[i] = 0;
-                strcat(charName, "_char.rom");
+                romPathBeside(cart, 1, "_char.rom", charName, sizeof(charName));
                     
                 charData = romLoad(charName, NULL, &charSize);
                 if (charData == NULL) {
