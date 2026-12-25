@@ -290,14 +290,39 @@ void     win32CommonApplyDarkTitle(HWND hwnd) { win32ApplyDarkTitle(hwnd); }
 static void win32ApplyDarkToDialog(HWND hwnd);
 void win32CommonApplyDark(HWND hDlg) { win32ApplyDarkToDialog(hDlg); }
 
+static UINT getDpiForWindow(HWND hwnd);
+static void adjustWindowRectForDpi(RECT* rc, DWORD style, UINT dpi);
+
+int win32CommonHiddenBorder(DWORD style, UINT dpi)
+{
+    RECT frame = { 0, 0, 0, 0 };
+    int  shown = ((int)dpi + 48) / 96;      /* the line drawn around the client */
+
+    adjustWindowRectForDpi(&frame, style, dpi);
+    return max(-frame.left - shown, 0);
+}
+
+void win32CommonWidenByBorder(RECT* work, int border)
+{
+    work->left   -= border;
+    work->right  += border;
+    work->bottom += border;
+}
+
+static int hiddenBorderOf(HWND hwnd)
+{
+    return win32CommonHiddenBorder((DWORD)GetWindowLongPtr(hwnd, GWL_STYLE), getDpiForWindow(hwnd));
+}
+
 /* Move a w x h window at (*x, *y) inside the monitor's work area. Right and
 ** bottom go first so a window larger than the area keeps its title bar on
 ** screen. */
-static void keepOnWorkArea(HMONITOR mon, int* x, int* y, int w, int h)
+static void keepOnWorkArea(HWND hwnd, HMONITOR mon, int* x, int* y, int w, int h)
 {
     MONITORINFO mi;
     mi.cbSize = sizeof(mi);
     if (!GetMonitorInfoW(mon, &mi)) return;
+    win32CommonWidenByBorder(&mi.rcWork, hiddenBorderOf(hwnd));
     if (*x + w > mi.rcWork.right)  *x = mi.rcWork.right  - w;
     if (*y + h > mi.rcWork.bottom) *y = mi.rcWork.bottom - h;
     if (*x < mi.rcWork.left)       *x = mi.rcWork.left;
@@ -325,7 +350,7 @@ void win32CommonCenterOnOwner(HWND hDlg)
     /* Clamp into the work area of the monitor containing the owner so the
     ** dialog can't slip off-screen when the main window is partially off
     ** an edge. */
-    keepOnWorkArea(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST),
+    keepOnWorkArea(hDlg, MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST),
                    &x, &y, dlgW, dlgH);
     SetWindowPos(hDlg, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
 }
@@ -1201,7 +1226,7 @@ void updateDialogPos(HWND hwnd, int dialogID, int noMove, int noSize)
     if (mon == NULL) {
         mon = MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
     }
-    keepOnWorkArea(mon, &x, &y, w, h);
+    keepOnWorkArea(hwnd, mon, &x, &y, w, h);
 
     SetWindowPos(hwnd, NULL, x, y, w, h, SWP_NOZORDER | (noSize ? SWP_NOSIZE : 0));
 }
@@ -6100,13 +6125,13 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
     }
 
     {
-        /* The window is kept reachable on the monitor its corner falls on, not
-        ** on the primary one. */
+        /* The window is kept reachable on the monitor its visible corner falls
+        ** on, not on the primary one. */
         POINT corner;
         HMONITOR mon;
         MONITORINFO mi;
 
-        corner.x = pProperties->video.windowX;
+        corner.x = pProperties->video.windowX + hiddenBorderOf(st.hwnd);
         corner.y = pProperties->video.windowY;
         mon = MonitorFromPoint(corner, MONITOR_DEFAULTTONEAREST);
         mi.cbSize = sizeof(mi);
@@ -6117,8 +6142,9 @@ WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, PSTR szLine, int iShow)
             if (pProperties->video.windowY > mi.rcWork.bottom - 300) {
                 pProperties->video.windowY = mi.rcWork.bottom - 300;
             }
-            if (pProperties->video.windowX < mi.rcWork.left) {
-                pProperties->video.windowX = mi.rcWork.left;
+            /* At the left edge the invisible border is outside, a negative place that the ini gives back as 0. */
+            if (pProperties->video.windowX <= mi.rcWork.left) {
+                pProperties->video.windowX = mi.rcWork.left - hiddenBorderOf(st.hwnd);
             }
             if (pProperties->video.windowY < mi.rcWork.top) {
                 pProperties->video.windowY = mi.rcWork.top;

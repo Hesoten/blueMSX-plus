@@ -571,6 +571,8 @@ static void resizeClientBy(ImGuiToolWindow* win, float ratio)
     if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
         return;
     }
+    win32CommonWidenByBorder(&mi.rcWork, win32CommonHiddenBorder((DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE),
+                                                                 (UINT)(win->dpiScale * 96 + 0.5f)));
     if (client.right != win->zoomSetW || client.bottom != win->zoomSetH) {
         win->zoomWantW = (float)client.right;
         win->zoomWantH = (float)client.bottom;
@@ -1883,6 +1885,7 @@ extern "C" ImGuiToolWindow* imguiToolOpen(const ImGuiToolDesc* desc)
         y = mainRect.top  + (int)((40 + 32 * openCount) * scale);
         if (GetMonitorInfo(MonitorFromWindow(mainWnd, MONITOR_DEFAULTTONEAREST), &mi)) {
             int dw = r.right - r.left, dh = r.bottom - r.top;
+            win32CommonWidenByBorder(&mi.rcWork, win32CommonHiddenBorder(style, (UINT)(scale * 96)));
             fitInWorkArea(mi.rcWork, x, y, dw, dh);
             r.left = r.top = 0;
             r.right = dw;
@@ -1912,6 +1915,8 @@ extern "C" ImGuiToolWindow* imguiToolOpen(const ImGuiToolDesc* desc)
             AdjustWindowRectEx(&k, style, FALSE, exStyle);
         }
         int kw = k.right - k.left, kh = k.bottom - k.top;
+        int border = win32CommonHiddenBorder(style, (UINT)(ms * 96));
+        if (kx == 0) kx = -border;      /* at the left edge the place is negative, which the ini gives back as 0 */
         RECT title = { kx, ky, kx + kw, ky + (LONG)(32 * ms) };
         x = kx;
         y = ky;
@@ -1919,6 +1924,7 @@ extern "C" ImGuiToolWindow* imguiToolOpen(const ImGuiToolDesc* desc)
         ** a fitted window always does, as nobody can size it back into view. */
         if (((desc->flags & IMGUI_TOOL_FIT_CONTENT) || MonitorFromRect(&title, MONITOR_DEFAULTTONULL) == NULL) &&
             GetMonitorInfo(mon, &mi)) {
+            win32CommonWidenByBorder(&mi.rcWork, border);
             fitInWorkArea(mi.rcWork, x, y, kw, kh);
         }
         r.left = r.top = 0;
