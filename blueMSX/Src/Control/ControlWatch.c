@@ -162,43 +162,49 @@ int ctrlWatchDescribeList(CtrlText* text)
 }
 
 /* For a stop at a VRAM watch set over this socket, the VRAM layout the first one covering
-** the address hit was set in; else -1. */
-static int watchModeAtStop(const CtrlStop* stop)
+** the byte hit was set in; else -1. *address is the byte's address, the watched one if any. */
+static int watchModeAtStop(const CtrlStop* stop, UInt32* address)
 {
-    UInt32 address;
+    int at;
     int i;
+    int n;
 
-    if (stop->reason != CTRL_STOP_WATCH || stop->watchType != DBGTYPE_VIDEO ||
-        stop->watchKind != DBG_WATCH_PROGRAM)
-    {
+    *address = (UInt32)debugDeviceVramAddress(stop->watchMode, (int)stop->watchAddress);
+    if (stop->watchKind != DBG_WATCH_PROGRAM) {
         return -1;
     }
-    address = (UInt32)debugDeviceVramAddress(stop->watchMode, (int)stop->watchAddress);
     for (i = 0; i < CTRL_WATCH_LIST_MAX; i++) {
         const KeptWatch* watch = &setWatches[i];
-        if (watch->inUse && watch->devType == DBGTYPE_VIDEO && address >= (UInt32)watch->where &&
-            address < (UInt32)(watch->where + watch->size))
-        {
-            return watch->vramMode;
+        if (!watch->inUse || watch->devType != DBGTYPE_VIDEO) {
+            continue;
+        }
+        for (n = 0; (at = debugDeviceVramAlias(stop->watchMode, (int)stop->watchAddress, n)) >= 0; n++) {
+            if (at >= watch->where && at < watch->where + watch->size) {
+                *address = (UInt32)at;
+                return watch->vramMode;
+            }
         }
     }
     return -1;
 }
 
 /* A VRAM hit at the program's address in the VRAM layout of the write, with the chips' byte
-** in an interleaving layout, and a word when the agent's watch was set in the other layout. */
-static void describeVramWatchStop(CtrlText* text, const CtrlStop* stop, int setMode)
+** where it is another number, and a word when the agent's watch was set in another layout. */
+static void describeVramWatchStop(CtrlText* text, const CtrlStop* stop)
 {
-    UInt32 address = (UInt32)debugDeviceVramAddress(stop->watchMode, (int)stop->watchAddress);
+    UInt32 address;
+    int    setMode = watchModeAtStop(stop, &address);
     char   hit[32];
     char   set[32];
 
     ctrlTextAdd(text, "watch:   a write to vram:0x%04X; PC is past the instruction "
                 "that wrote it, or anywhere if a VDP command did\n", (unsigned)address);
     ctrlVramModeShortName(hit, sizeof(hit), stop->watchMode);
-    if (vdpVramInterleaved(stop->watchMode)) {
-        ctrlTextAdd(text, "         %s interleaves video memory: that is byte 0x%05X in the "
-                    "debugger window's VRAM view\n", hit, (unsigned)stop->watchAddress);
+    if (vdpVramInterleaved(stop->watchMode) || address != stop->watchAddress) {
+        ctrlTextAdd(text, "         %s %s: that is byte 0x%05X in the debugger window's VRAM view\n",
+                    hit, vdpVramInterleaved(stop->watchMode) ? "interleaves video memory" :
+                                                               "wraps video memory at 32 kB",
+                    (unsigned)stop->watchAddress);
     }
     if (stop->watchKind != DBG_WATCH_PROGRAM) {
         return;
@@ -238,7 +244,7 @@ void ctrlWatchDescribeStop(CtrlText* text, JsonOut* out, const CtrlStop* stop)
         describeReadWatchStop(text, stop);
     }
     else if (stop->watchType == DBGTYPE_VIDEO) {
-        describeVramWatchStop(text, stop, watchModeAtStop(stop));
+        describeVramWatchStop(text, stop);
     }
     else if (stop->watchType == DBGTYPE_PORT) {
         ctrlTextAdd(text, "watch:   an OUT to I/O port 0x%02X; PC is already past the "

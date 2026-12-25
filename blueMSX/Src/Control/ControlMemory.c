@@ -52,6 +52,8 @@ const char* ctrlMemErrorText(int result)
     case CTRL_MEM_NOVRAM:     return "there is no video memory behind that address in this screen mode";
     case CTRL_MEM_NOUNDO:     return "there is no write to undo";
     case CTRL_MEM_STALE:      return "those writes were made to a machine that has since been reset, replaced or put back to an earlier moment, so undoing them would overwrite what is in that segment now";
+    case CTRL_MEM_REORDERED:  return "R#8 VR has changed since that write, which puts video memory in "
+                                     "another order, so the old bytes were dropped, not put back";
     default:                  return "unknown";
     }
 }
@@ -270,7 +272,7 @@ static int transfer(CtrlView* view, const CtrlAddr* addr, UInt8* bytes, UInt32 s
     if (place.storage == NULL) {
         busCopy(place.at, bytes, size, isWrite);
     }
-    else if (addr->space == CTRL_SPACE_VRAM && vdpVramInterleaved(vramMode)) {
+    else if (addr->space == CTRL_SPACE_VRAM) {
         vramCopy(place.storage, place.at, bytes, size, isWrite, vramMode);
     }
     else {
@@ -462,6 +464,17 @@ int ctrlMemUndo(CtrlView* view, CtrlAddr* undone, UInt32* size, int* vramMode)
     *undone   = entry->addr;
     *size     = entry->size;
     *vramMode = entry->vramMode;
+
+    if (view == NULL || view->held != DBG_ACCESS_VIEW) {
+        return CTRL_MEM_NOVIEW;
+    }
+    if (entry->addr.space == CTRL_SPACE_VRAM &&
+        vdpVramIsVr0(entry->vramMode) != vdpVramIsVr0(vdpDebugGetVramLayout()))
+    {
+        /* Dropped, or a program that never sets VR back would block every entry beneath it. */
+        journalDepth--;
+        return CTRL_MEM_REORDERED;
+    }
 
     peek = (int)(entry->size < CTRL_ACT_PEEK ? entry->size : CTRL_ACT_PEEK);
     if (transfer(view, &entry->addr, before, (UInt32)peek, 0, entry->vramMode) != CTRL_MEM_OK) {

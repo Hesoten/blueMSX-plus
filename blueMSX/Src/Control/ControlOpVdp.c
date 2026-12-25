@@ -130,6 +130,7 @@ static void vdpRegisters(CtrlText* text, const VdpDebugState* s)
     }
     ctrlTextAdd(text, "vram:    %d kB, %s\n", s->vramSize / 1024 * s->vramBanks,
                 s->bitmapLinear ? "SCREEN 7-12 in address order (SP3)" :
+                s->vramIsVr0    ? "32 kB of it in use, in another order (R#8 VR = 0)" :
                 !s->interleaved ? "in address order" :
                 s->vramA17      ? "interleaved, each 128 kB half on its own" :
                                   "interleaved, two 64 kB banks");

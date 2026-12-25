@@ -2665,6 +2665,9 @@ static int vramLayoutOf(VDP* vdp)
     if (vdpIsInterleaved(vdp) && vdpIsV9968(vdp) && vdp->vram256) {
         layout |= VDP_LAYOUT_A17;
     }
+    if (vdp->vramIsVr0) {
+        layout |= VDP_LAYOUT_VR0;
+    }
     return layout;
 }
 
@@ -2679,9 +2682,15 @@ int vdpVramInterleaved(int layout)
            !(layout & VDP_LAYOUT_LINEAR);
 }
 
+int vdpVramIsVr0(int layout)
+{
+    return layout >= 0 && (layout & VDP_LAYOUT_VR0) != 0;
+}
+
 int vdpVramSameLayout(int layout, int other)
 {
     return vdpVramInterleaved(layout) == vdpVramInterleaved(other) &&
+           vdpVramIsVr0(layout) == vdpVramIsVr0(other) &&
            (layout >= 0 && (layout & VDP_LAYOUT_A17)) == (other >= 0 && (other & VDP_LAYOUT_A17));
 }
 

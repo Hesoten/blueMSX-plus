@@ -38,6 +38,7 @@
 #define CTRL_MEM_NOVRAM      9  /* no video memory there in this screen mode */
 #define CTRL_MEM_NOUNDO     10  /* nothing left in the journal             */
 #define CTRL_MEM_STALE      11  /* written to a machine that is gone       */
+#define CTRL_MEM_REORDERED  12  /* R#8 VR has reordered video memory since */
 
 /* Checks from the layout alone whether a read (or a write) of size bytes at addr would be
 ** refused, so a request can be refused before it needs the machine paused. byPaging is set
@@ -57,9 +58,9 @@ void ctrlMemNoteRead(const CtrlAddr* addr, UInt32 size);
 ** bus unclamped. Journals the old bytes when it can (see ctrlMemUndo). */
 int ctrlMemWrite(CtrlView* view, const CtrlAddr* addr, const UInt8* src, UInt32 size);
 
-/* Takes back the most recent journalled write, restoring its bytes only, and reports it in
-** *undone and *size, with the VRAM layout its vram: address was written in. Only writes into
-** writable RAM storage are journalled. CTRL_MEM_STALE when the machine has changed since. */
+/* Takes back the last journalled write (only writable RAM storage is), its bytes only, giving it in
+** *undone and *size, with the VRAM layout its vram: address was written in. CTRL_MEM_STALE when
+** the machine has changed since, CTRL_MEM_REORDERED when R#8 VR has; that drops the write. */
 int ctrlMemUndo(CtrlView* view, CtrlAddr* undone, UInt32* size, int* vramMode);
 
 /* How many writes could still be taken back. */

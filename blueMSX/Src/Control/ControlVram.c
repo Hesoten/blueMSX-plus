@@ -52,7 +52,8 @@ void ctrlVramModeShortName(char* out, int len, int layout)
     const char* name = ctrlVramModeName(VDP_LAYOUT_MODE(layout));
 
     snprintf(out, (size_t)len, "%.*s%s", (int)strcspn(name, ","), name,
-             layout >= 0 && (layout & VDP_LAYOUT_LINEAR) ? " (SP3, linear)" : "");
+             layout >= 0 && (layout & VDP_LAYOUT_LINEAR) ? " (SP3, linear)" :
+             vdpVramIsVr0(layout) ? " (VR=0)" : "");
 }
 
 UInt32 ctrlVramSpan(int banks, UInt32 chipSize)

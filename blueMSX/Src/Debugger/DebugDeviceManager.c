@@ -158,6 +158,9 @@ int debugDeviceVramIndex(int layout, int address)
     int a17 = layout >= 0 && (layout & VDP_LAYOUT_A17) ? 0x20000 : 0;
     int low = address & 0x3ffff;
 
+    if (vdpVramIsVr0(layout) && address >= 0 && address < 0x20000) {
+        return (vdpVramInterleaved(layout) ? VDP_VRAM_INDEX(address) : address) & 0x7fff;
+    }
     if (address < 0 || !vdpVramInterleaved(layout) || low >= 0x20000 + a17) {
         return address;
     }
@@ -173,6 +176,18 @@ int debugDeviceVramAddress(int layout, int index)
         return index;
     }
     return (index & ~0x3ffff) | VDP_VRAM_ADDRESS_A17(a17, low);
+}
+
+int debugDeviceVramAlias(int layout, int index, int n)
+{
+    if (n == 0) {
+        return debugDeviceVramAddress(layout, index);
+    }
+    if (n > 3 || !vdpVramIsVr0(layout) || index < 0 || index >= 0x8000) {
+        return -1;
+    }
+    return vdpVramInterleaved(layout) ? (index << 1) | (n & 1) | ((n & 2) << 15)
+                                      : index | (n << 15);
 }
 
 void debugDeviceInspectBegin(void)
@@ -688,22 +703,30 @@ int debugDeviceHasMemoryWatchpointOn(DbgDeviceType devType, int address, int byP
 /* The VRAM layout an access is being made in, read only when a watchpoint needs it. */
 #define MODE_OF_ACCESS (-2)
 
-/* Whether the watchpoint covers the byte accessed at index in layout. One set by program
-** address compares the program's address of that byte, which *program keeps once found (-1 before). */
-static int nodeCovers(const Watchpoint* watchpoint, int index, int layout, int* program)
+static int isWatched(const Watchpoint* watchpoint, int at)
 {
-    int at = index;
-
-    if (watchpoint->byProgram) {
-        if (*program < 0) {
-            if (layout == MODE_OF_ACCESS) {
-                layout = vdpDebugGetVramLayout();
-            }
-            *program = debugDeviceVramAddress(layout, index);
-        }
-        at = *program;
-    }
     return at >= watchpoint->address && at < watchpoint->address + watchpoint->size;
+}
+
+/* Whether the watchpoint covers the byte accessed at index in *layout, which is read here when
+** it is MODE_OF_ACCESS. One set by program address compares every such address of that byte. */
+static int nodeCovers(const Watchpoint* watchpoint, int index, int* layout)
+{
+    int at;
+    int n;
+
+    if (!watchpoint->byProgram) {
+        return isWatched(watchpoint, index);
+    }
+    if (*layout == MODE_OF_ACCESS) {
+        *layout = vdpDebugGetVramLayout();
+    }
+    for (n = 0; (at = debugDeviceVramAlias(*layout, index, n)) >= 0; n++) {
+        if (isWatched(watchpoint, at)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* The watched bytes, first byte highest, read through callback by index. */
@@ -773,10 +796,10 @@ static int conditionMet(const Watchpoint* watchpoint, int address, UInt8 value, 
 ** Without logFull, logging ones are ignored. */
 static int matchWatchpoint(DbgDeviceType devType, int access, int address, UInt8 value, void* ref, WatchpointReadMemCallback callback, UInt32* logFull) {
     Watchpoint* watchpoint = watchpoints[devType];
-    int program = -1;
+    int layout = MODE_OF_ACCESS;
     int found = DBG_WATCH_NONE;
     while (watchpoint != NULL) {
-        if (watchpoint->access == access && nodeCovers(watchpoint, address, MODE_OF_ACCESS, &program)) {
+        if (watchpoint->access == access && nodeCovers(watchpoint, address, &layout)) {
             UInt32 logId = watchpoint->logId;
             int    stops = 0;
 
@@ -810,11 +833,10 @@ int checkWatchpoint(DbgDeviceType devType, int address, UInt8 value, void* ref, 
 int watchpointCovers(DbgDeviceType devType, int address, int layout, int kind)
 {
     Watchpoint* watchpoint = watchpoints[devType];
-    int program = -1;
     int found = DBG_WATCH_NONE;
     while (watchpoint != NULL) {
         if (watchpoint->access == DBG_WATCH_ON_WRITE && watchpoint->logId == 0 &&
-            nodeCovers(watchpoint, address, layout, &program)) {
+            nodeCovers(watchpoint, address, &layout)) {
             found = watchpoint->byProgram ? DBG_WATCH_PROGRAM : DBG_WATCH_PHYSICAL;
             if (found == kind) {
                 return found;
