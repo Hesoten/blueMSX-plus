@@ -6451,6 +6451,8 @@ boundary:
                     r800->systemTime += (((late + drift) % 6) >= 3 ? 26 : 24) * 3;
                 }
                 r800->cachePage = 0xffff;
+                /* Each refresh also counts in the low 7 bits of R. */
+                r800->regs.R = (r800->regs.R & 0x80) | ((r800->regs.R + 1) & 0x7f);
             }
         }
 
