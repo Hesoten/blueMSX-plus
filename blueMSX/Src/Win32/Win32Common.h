@@ -113,6 +113,12 @@ void win32CommonApplyDark(HWND hDlg);
 ** monitor (DS_CENTER).  Call from WM_INITDIALOG. */
 void win32CommonCenterOnOwner(HWND hDlg);
 
+/* The width of the invisible border a window of this style has at its left, right and bottom. */
+int win32CommonHiddenBorder(DWORD style, UINT dpi);
+
+/* Widens a work area by such a border, so that what shows of a window can touch the edges. */
+void win32CommonWidenByBorder(RECT* work, int border);
+
 /* Paint a subtle clear-chip glyph (hollow circle + diagonal x) inside
 ** `r`.  Radius = min(w,h) * radNumer / radDenom.  If fillBg, bgCol
 ** fills the rect first; otherwise the caller must pre-paint it. */
