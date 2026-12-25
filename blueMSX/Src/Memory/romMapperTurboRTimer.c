@@ -109,9 +109,9 @@ static UInt8 read(RomMapperTurboRTimer* rm, UInt16 ioPort)
 
 static void write(RomMapperTurboRTimer* rm, UInt16 ioPort, UInt8 value)
 {
-    theTimer->counter = 0;
-    rm->refTime = boardSystemTime();
-    rm->refFrag = 0;
+    /* A write clears the count; the prescaler behind it keeps running. */
+    romMapperTurboRTimerSync();
+    rm->counter = 0;
 }
 
 int romMapperTurboRTimerCreate(void)
