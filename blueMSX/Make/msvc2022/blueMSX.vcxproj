@@ -1227,6 +1227,7 @@
     <ClCompile Include="..\..\Src\Emulator\AppConfig.c" />
     <ClCompile Include="..\..\Src\Emulator\CommandLine.c" />
     <ClCompile Include="..\..\Src\Emulator\Emulator.c" />
+    <ClCompile Include="..\..\Src\Emulator\EmulatorSpeed.c" />
     <ClCompile Include="..\..\Src\Emulator\FileHistory.c" />
     <ClCompile Include="..\..\Src\Emulator\LaunchFile.c" />
     <ClCompile Include="..\..\Src\Emulator\Properties.c" />

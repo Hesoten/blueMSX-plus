@@ -59,7 +59,6 @@
 #include "VDP.h"
 #include "VdpDebug.h"
 #include "RaceTest.h"
-#include <math.h>
 #include <string.h>
 
 static int WaitForSync(int maxSpeed, int stopCause);
@@ -1344,22 +1343,6 @@ void emulatorStop() {
 }
 
 
-
-/* emulation.speed is a log scale: 0 = 10%, 50 = 3.579MHz (100%), 100 =
-   1000%.  Shared so the property page and theme tooltips cannot drift
-   from the clock the board is actually given. */
-int emulatorLogFrequencyToHz(int logFrequency) {
-    if (logFrequency < 0)   logFrequency = 0;
-    if (logFrequency > 100) logFrequency = 100;
-    return (int)(3579545 * pow(2.0, (logFrequency - 50) / 15.0515));
-}
-
-/* Percent of the stock clock, clamped to the 10 to 1000 the property accepts. */
-int emulatorPercentToLogFrequency(int percent) {
-    if (percent < 10)   percent = 10;
-    if (percent > 1000) percent = 1000;
-    return (int)(50.0 + 15.0515 * log((double)percent / 100.0) / log(2.0) + 0.5);
-}
 
 void emulatorSetFrequency(int logFrequency, int* frequency) {
     /* Max speed counts from 100%: a slower speed set while it lasts waits for its end. */
