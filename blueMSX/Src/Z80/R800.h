@@ -554,6 +554,8 @@ void r800ExecuteUntil(R800* r800, UInt32 endTime);
 void r800ExecuteInstruction(R800* r800);
 
 void r800StopExecution(R800* r800);
+/* Lets r800Execute run on after a stop. */
+void r800ClearStop(R800* r800);
 void r800SetTimeoutAt(R800* r800, SystemTime time);
 
 void r800SetBreakpoint(R800* r800, UInt16 address);

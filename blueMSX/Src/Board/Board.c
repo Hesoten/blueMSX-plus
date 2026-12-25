@@ -59,6 +59,7 @@
 #include "JoystickPort.h"
 #include "KeyMatrixInput.h"
 #include "RewindInput.h"
+#include "R800.h"
 #include "R800Debug.h"
 #include "FileHistory.h"
 #include "Utf8Conv.h"
@@ -1899,14 +1900,14 @@ void boardEnableSnapshots(int enable)
     enableSnapshots = enable;
 }
 
-int boardRun(Machine* machine, 
-             BoardDeviceInfo* deviceInfo,
-             Mixer* mixer,
-             char* stateFile,
-             int frequency,
-             int reversePeriod,
-             int reverseBufferCnt,
-             int (*syncCallback)(int, int))
+int boardRunBegin(Machine* machine,
+                  BoardDeviceInfo* deviceInfo,
+                  Mixer* mixer,
+                  char* stateFile,
+                  int frequency,
+                  int reversePeriod,
+                  int reverseBufferCnt,
+                  int (*syncCallback)(int, int))
 {
     int loadState = 0;
     int success = 0;
@@ -2143,9 +2144,26 @@ int boardRun(Machine* machine,
         if (!skipSync) {
             syncToRealClock(0, 0);
         }
+    }
 
-        boardInfo.run(boardInfo.cpuRef);
+    return success;
+}
 
+void boardRunSlice(void)
+{
+    /* The stop that ended the last slice left the sync timer out of the list. */
+    boardTimerAdd(syncTimer, boardSystemTime() + 1);
+    r800ClearStop(boardInfo.cpuRef);
+    boardInfo.run(boardInfo.cpuRef);
+}
+
+void boardRunEnd(int success)
+{
+    /* When files are missing, boardRunBegin returns before anything is built. */
+    if (!boardRunning) {
+        return;
+    }
+    if (success) {
         keyMatrixInputBoardStop();
 
         if (periodicTimer != NULL) {
@@ -2186,6 +2204,24 @@ int boardRun(Machine* machine,
 
     debugTraceBreak(DEBUG_TRACE_STOP);
     boardRunning = 0;
+}
+
+int boardRun(Machine* machine, 
+             BoardDeviceInfo* deviceInfo,
+             Mixer* mixer,
+             char* stateFile,
+             int frequency,
+             int reversePeriod,
+             int reverseBufferCnt,
+             int (*syncCallback)(int, int))
+{
+    int success = boardRunBegin(machine, deviceInfo, mixer, stateFile, frequency,
+                                reversePeriod, reverseBufferCnt, syncCallback);
+
+    if (success) {
+        boardInfo.run(boardInfo.cpuRef);
+    }
+    boardRunEnd(success);
 
     return success;
 }

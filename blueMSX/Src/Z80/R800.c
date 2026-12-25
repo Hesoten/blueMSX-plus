@@ -6320,6 +6320,10 @@ void r800StopExecution(R800* r800) {
     r800->terminate = 1;
 }
 
+void r800ClearStop(R800* r800) {
+    r800->terminate = 0;
+}
+
 void r800SetTimeoutAt(R800* r800, SystemTime time)
 {
     r800->timeout = time;
