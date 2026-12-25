@@ -88,7 +88,8 @@ constexpr float KEYS_STAY = 3;          /* narrow keyboards moved up for a note 
 constexpr float KEY_DETUNE_CENTS = 10;  /* from here on a tick shows the offset */
 
 /* ---- FM ---- */
-constexpr float FM_DIAGRAM_WIDTH = 100, FM_DIAGRAM_HEIGHT = 32, FM_ENVELOPE_HEIGHT = 26, FM_WAVE_MIN = 40;
+constexpr float FM_DIAGRAM_HEIGHT = 32, FM_ENVELOPE_HEIGHT = 26, FM_WAVE_MIN = 40, FM_WAVE_GAP = 6;
+constexpr float FM_DIAGRAM_WIDTH = 100, FM_DIAGRAM_MIN = 68, FM_DIAGRAM_SHARE = 0.6f;  /* beside a wave: part of a tile, within the two */
 constexpr float FM_BOX_WIDTH = 36, FM_BOX_NARROW = 21, FM_BOX_HEIGHT = 16, FM_METER_WIDTH = 4;
 constexpr float FM_LINK = 10, FM_LINK_MIN = 5;      /* between two boxes, less only where four stand in a row without the room */
 constexpr float FM_BOX_LETTERED = 26;   /* a box this wide has its name beside the wave */

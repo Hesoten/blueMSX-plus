@@ -548,10 +548,11 @@ static float tileHeight(TileKind kind)
     return frame + look::FM_DIAGRAM_HEIGHT + 2 + look::FM_ENVELOPE_HEIGHT;
 }
 
-/* As many as leave each tile room for its diagram. */
+/* As many as leave each tile room for its diagram, and for a wave beside it, with 2 px for rounding. */
 static int columnsOf(const FmKind& f, float scale, float w)
 {
-    const float least = look::FM_DIAGRAM_WIDTH + 2 * look::TILE_PAD;
+    const float beside = look::FM_DIAGRAM_MIN + look::FM_WAVE_GAP + look::FM_WAVE_MIN + 2;
+    const float least  = (f.tile == TILE_TWO ? beside : look::FM_DIAGRAM_WIDTH) + 2 * look::TILE_PAD;
     if (!narrow(scale, w)) return f.columns;
     if (f.tile == TILE_SMALL) return 3;
     return w >= (2 * least + look::TILE_GAP) * scale ? 2 : 1;
@@ -648,10 +649,12 @@ static void drawChannel(PanelContext& k, const Box& tile, const FmKind& f, int i
         drawPatch(k, tile, c, tile.a.x + k.px(64));
     }
     if (f.tile == TILE_TWO) {
-        diagram.b   = ImVec2(room.a.x + k.snap(k.px(look::FM_DIAGRAM_WIDTH)), room.a.y + k.snap(k.px(look::FM_DIAGRAM_HEIGHT)));
+        float share = (room.w() - k.px(look::FM_WAVE_GAP)) * look::FM_DIAGRAM_SHARE;
+        share       = fmaxf(k.px(look::FM_DIAGRAM_MIN), fminf(k.px(look::FM_DIAGRAM_WIDTH), share));
+        diagram.b   = ImVec2(room.a.x + k.snap(share), room.a.y + k.snap(k.px(look::FM_DIAGRAM_HEIGHT)));
         envelopes.a = ImVec2(room.a.x, diagram.b.y + k.px(2));
         envelopes.b = ImVec2(diagram.b.x, envelopes.a.y + k.snap(k.px(look::FM_ENVELOPE_HEIGHT)));
-        well        = { ImVec2(diagram.b.x + k.px(6), room.a.y), ImVec2(room.b.x, envelopes.b.y) };
+        well        = { ImVec2(diagram.b.x + k.px(look::FM_WAVE_GAP), room.a.y), ImVec2(room.b.x, envelopes.b.y) };
     }
     else {
         bool four = f.tile == TILE_FOUR;
