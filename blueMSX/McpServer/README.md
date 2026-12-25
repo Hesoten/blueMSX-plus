@@ -435,7 +435,10 @@ given as `ram:...` also says which slot was used.
 
 `bmsx_mem_read`, `bmsx_mem_write` and `bmsx_undo` take the same `vram:` address:
 an undo puts the bytes back where they were written, even after a screen mode
-change (the V9968's SP3 included), and says so. On a 64 kB VDP in SCREEN 7 or 8
+change (the V9968's SP3 included), and says so. While VR (R#8 bit 3) is 0 on a
+V9938 or V9958 with 128 kB or more, the VDP puts video memory in another order
+and uses 32 kB of it, so several `vram:` addresses below 0x20000 are the same
+byte; the tools follow this too. On a 64 kB VDP in SCREEN 7 or 8
 an odd `vram:` address has no video memory behind it and is refused
 (`out_of_range`). Expansion video memory (vram:0x20000-0x2FFFF, the V9938 MXC
 expansion) is numbered as the chips are, in every screen mode. On a V9968, each
@@ -520,6 +523,9 @@ a state load, a rewind or a step back clears the undo journal.
 
 These cannot be undone:
 
+- A write to video memory, on a V9938 or V9958 with 128 kB or more, while VR in
+  R#8 is not as it was at the write. Trying it drops that write from the
+  journal.
 - A write to ROM, flash, SRAM or a mapper register. Its effect depends on the
   device in that slot (often it switches a bank, whose old value cannot be
   read), so read back to see the result. A write to a bank register of a
@@ -678,7 +684,9 @@ on). A reset, a snapshot restore, a state load, a rewind or a step back ends
 the hunt.
 
 Video memory is searched in the layout the VDP had when the hunt started; if
-the screen mode changes the layout during the hunt, the list says so. On a
+the screen mode changes the layout during the hunt, the list says so. While VR
+in R#8 is not as it was at the start, a V9938 or V9958 with 128 kB or more has
+video memory in another order, and a refine is refused with `layout_differs`. On a
 64 kB VDP in SCREEN 7 or 8 video memory is left out of the hunt.
 
 ## Watches (watchpoints): catching what changed or read a byte
@@ -719,11 +727,13 @@ CPU's reads of it.
 
 A video memory watch watches the address as the VDP lays memory out at each
 write. If the program changes between a linear layout (SCREEN 0-6, or any screen
-mode under the V9968's SP3) and the interleaved one of SCREEN 7/8/10-12, the
+mode under the V9968's SP3) and the interleaved one of SCREEN 7/8/10-12, or
+changes VR in R#8 on a V9938 or V9958 with 128 kB or more, the
 same `vram:` address is another byte; a stop then says the watch was set in the
 other layout. In SCREEN 7, 8 and 10-12 (not in the V9968's SP3) a stop also
 gives the chips' byte number, as the debugger window shows it. Plugin and
-debugger-window watches keep using the chips' own byte numbers. A VDP command
+debugger-window watches keep using the chips' own byte numbers, so after VR in
+R#8 changes they watch another byte. A VDP command
 that started before a screen mode change keeps using the layout it started in,
 and its writes are reported in the layout the VDP has now. On a VDP with 64 kB,
 a watch on an odd address in SCREEN 7 or 8 is refused: there is no video memory
@@ -1175,8 +1185,8 @@ The arguments and their limits:
 - A Z80 address is read through the paging of each moment. If a window in the
   range showed other memory at the take, the call is refused with
   `layout_differs`, which names both; compare the segment instead. A `vram:`
-  range is refused in the same way when the present screen mode orders video
-  memory differently.
+  range is refused in the same way when the present screen mode or VR in R#8
+  orders video memory differently.
 - A snapshot does not contain ROMs, so a range in one is refused with
   `not_in_snapshot`.
 - If one range is refused, the whole call is, and the message names the range.

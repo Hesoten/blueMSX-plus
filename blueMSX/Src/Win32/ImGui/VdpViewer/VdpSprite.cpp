@@ -39,14 +39,14 @@ static int rdl(const VdpDebugState* s, int mode, int logical)
         int k = logical - recorded->base;
         if (logical >= recFrom[i] && logical < recTo[i] && k >= 0 && k < (int)sizeof(recorded->bytes)) return recorded->bytes[k];
     }
-    int p = vdpPhysicalAddress(s, mode, logical);
-    return p >= 0 && p < VDP_DEBUG_VRAM_SIZE ? s->vram[p] : 0xff;
+    int p = vdpPhysicalAddress(s, mode, logical) & s->vramMask;
+    return p < VDP_DEBUG_VRAM_SIZE ? s->vram[p] : 0xff;
 }
 
 /* R#11/R#5 with the low bits set, as the VDP ANDs fetch addresses with it. */
 static int sprTabBase(const VdpDebugState* s, const UInt8* r)
 {
-    return (((int)r[11] << 15) | ((int)r[5] << 7) | 0x7f) & s->vramMask;
+    return (((int)r[11] << 15) | ((int)r[5] << 7) | 0x7f) & s->sprBaseMask;
 }
 
 /* The attributes: in sprite mode 2 at A9 and up of the base, kept inside its 1 KB block. */
@@ -58,7 +58,7 @@ static int sprAttrBase(int sprMode, int tab)
 static int patternAddr(const VdpDebugState* s, const UInt8* r, int mode, int pattern)
 {
     /* Sprite mode 2 keeps A11-A16 only, as the renderer does with 192K. */
-    int base = ((int)r[6] << 11) & s->vramMask & ~0x7ff;
+    int base = ((int)r[6] << 11) & s->sprBaseMask & ~0x7ff;
     if (vdpSpriteMode(mode) == 2) base &= 0x1f800;
     return base + (pattern & 0xff) * 8;
 }

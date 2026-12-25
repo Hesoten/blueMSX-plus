@@ -319,6 +319,14 @@ int ctrlOpHuntRefine(CtrlCall* call)
     if ((refused = ctrlRefuseUnlessViewed(call)) != 0) {
         return refused;
     }
+    if (ctrlHuntIsValid(call->session->hunt) &&
+        vdpVramIsVr0(ctrlHuntVramMode(call->session->hunt)) != vdpVramIsVr0(vdpDebugGetVramLayout()))
+    {
+        return ctrlReplyError(call, "layout_differs",
+                              "R#8 VR has changed since the hunt started, which puts video memory "
+                              "in another order. Refine once the program has set VR back, or "
+                              "start a new hunt");
+    }
     if (!ctrlHuntRefine(call->session->hunt, &call->view, compare, value, value2, &remaining)) {
         if (!ctrlClientAllowed(ctrlClientCurrent())) {
             return ctrlReplyError(call, "revoked", ctrlMemErrorText(CTRL_MEM_DENIED));

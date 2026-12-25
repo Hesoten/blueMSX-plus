@@ -110,10 +110,13 @@ void debugDeviceInspectBegin(void);
 void debugDeviceInspectEnd(void);
 
 /* A VRAM address as the program uses it in that layout (vdpDebugGetVramLayout), to the index of
-** its byte in the chips, and back. Only an interleaving layout numbers them otherwise: below
+** its byte in the chips, and back. An interleaving layout numbers them otherwise: below
 ** 0x20000, or below 0x40000 with VDP_LAYOUT_A17, alike in each 256 kB V9968 bank. */
 int debugDeviceVramIndex(int layout, int address);
 int debugDeviceVramAddress(int layout, int index);
+/* The n'th address of that byte, from 0 (the one above) up, or -1 past the last. With
+** VDP_LAYOUT_VR0 the addresses below 0x20000 wrap at 32 kB, so each byte there has four. */
+int debugDeviceVramAlias(int layout, int index, int n);
 
 int debugDeviceWriteMemory(DbgMemoryBlock* memoryBlock, void* data, int startAddr, int size);
 int debugDeviceWriteRegister(DbgRegisterBank* regBank, int regIndex, UInt32 value);

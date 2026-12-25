@@ -227,7 +227,7 @@ static void sampleVram(const CtrlHunt* hunt, const HuntSpace* space, UInt8* into
 
     /* The VDP writes lazily; sync so the copied VRAM is current. */
     vdpForceSync();
-    if (!vdpVramInterleaved(hunt->vramMode)) {
+    if (!vdpVramInterleaved(hunt->vramMode) && !vdpVramIsVr0(hunt->vramMode)) {
         memcpy(into, space->live, space->size);
         return;
     }

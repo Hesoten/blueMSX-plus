@@ -143,9 +143,9 @@ static const char* readWindows(const CtrlMemSource* source, const CtrlAddr* addr
     return NULL;
 }
 
-/* Reads video memory in blocks of 64 kB of addresses. In a block the layout either keeps the
-** addresses in order (step 1), or puts the even and the odd ones in two separate areas, which
-** are then read one after the other (step 2). */
+/* Reads video memory in blocks of 32 kB of addresses. In a block the layout either keeps the
+** addresses in order (step 1), or puts the even and the odd ones each in a run of their own,
+** which are then read one after the other (step 2). */
 static const char* readVram(const CtrlMemSource* source, UInt32 address, UInt32 count,
                             UInt8* dst, CtrlText* why)
 {
@@ -163,8 +163,8 @@ static const char* readVram(const CtrlMemSource* source, UInt32 address, UInt32 
         }
     }
     while (done < count) {
-        UInt32 block = (address + done) & ~(UInt32)0xffff;
-        UInt32 end   = block + 0x10000 - address < count ? block + 0x10000 - address : count;
+        UInt32 block = (address + done) & ~(UInt32)0x7fff;
+        UInt32 end   = block + 0x8000 - address < count ? block + 0x8000 - address : count;
         UInt32 step  = debugDeviceVramIndex(layout, (int)block + 1) ==
                        debugDeviceVramIndex(layout, (int)block) + 1 ? 1 : 2;
         UInt32 start;
@@ -259,7 +259,7 @@ int ctrlMemSourceSameMapping(const CtrlMemSource* live, const CtrlMemSource* sav
         }
         ctrlVramModeShortName(savedMode, sizeof(savedMode), saved->vramLayout);
         ctrlVramModeShortName(liveMode, sizeof(liveMode), live->vramLayout);
-        ctrlTextAdd(why, "the screen mode was %s when the snapshot was taken and is %s now, and the "
+        ctrlTextAdd(why, "the VDP was in %s when the snapshot was taken and is in %s now, and the "
                     "two store vram: addresses in different places", savedMode, liveMode);
         return 0;
     }

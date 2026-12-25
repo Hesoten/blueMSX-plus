@@ -98,15 +98,15 @@ static int answerFollowsPaging(const CtrlAddr* addr)
            !ctrlAddrPastEnd(&info);
 }
 
-/* In a VRAM layout that interleaves video memory, the line that says which byte of the chips
-** a vram: address inside video memory is, as the debugger window shows them. */
+/* In a VRAM layout that interleaves or wraps video memory, the line that says which byte of the
+** chips a vram: address inside video memory is, as the debugger window shows them. */
 static void describeVramByte(CtrlText* text, UInt32 address, int mode)
 {
     char   screen[32];
     UInt32 size = 0;
     UInt32 index = (UInt32)debugDeviceVramIndex(mode, (int)address);
 
-    if (!vdpVramInterleaved(mode)) {
+    if (!vdpVramInterleaved(mode) && index == address) {
         return;
     }
     vdpDebugGetVram(&size);

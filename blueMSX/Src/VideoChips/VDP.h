@@ -65,6 +65,8 @@ int vdpDebugCommandRunning(void);
 UInt8* vdpDebugGetVram(UInt32* size);
 /* 16 on a V9968, whose VRAM holds bank b at b << 18 (size is one bank), whatever V58 is; else 1. */
 int vdpDebugGetVramBanks(void);
+/* The address bits the background takes its tables from. */
+UInt32 vdpDebugGetVramMask(void);
 /* Before a debugger writes size bytes at a vram: address: keeps the banks reached in save states. */
 void vdpDebugNoteVramWrite(UInt32 address, UInt32 size);
 
@@ -83,15 +85,18 @@ int vdpDebugGetScreenMode(void);
 #define VDP_VRAM_ADDRESS_A17(a17, i) ((a17) ? (((i) & 0x20000) | VDP_VRAM_ADDRESS((i) & 0x1ffff)) : VDP_VRAM_ADDRESS(i))
 
 /* A VRAM layout: the screen mode, LINEAR for SCREEN 7-12 in V9968 SP3 order, and A17
-** when the interleave also covers 0x20000-0x3FFFF. -1 without a VDP; equals the mode on
-** every VDP but the V9968. */
+** when the interleave also covers 0x20000-0x3FFFF. VR0 on a V9938/V9958 whose R#8 VR = 0
+** puts VRAM in another order and wraps it at 32 kB. -1 without a VDP. */
 #define VDP_LAYOUT_LINEAR  0x100
 #define VDP_LAYOUT_A17     0x200
+#define VDP_LAYOUT_VR0     0x400
 #define VDP_LAYOUT_MODE(l) ((l) < 0 ? (l) : (l) & 0xff)
 int vdpDebugGetVramLayout(void);
 
 /* 1 when that layout interleaves the two 64 kB banks of VRAM. */
 int vdpVramInterleaved(int layout);
+/* 1 when VRAM is in the order of R#8 VR = 0 in that layout. */
+int vdpVramIsVr0(int layout);
 /* 1 when the two layouts put VRAM bytes at the same addresses. */
 int vdpVramSameLayout(int layout, int other);
 
