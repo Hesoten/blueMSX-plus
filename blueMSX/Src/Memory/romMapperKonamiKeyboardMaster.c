@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -26,7 +29,6 @@
 ******************************************************************************
 */
 #include "romMapperKonamiKeyboardMaster.h"
-#include "VLM5030VoiceData.h"
 #include "MediaDb.h"
 #include "SlotManager.h"
 #include "DeviceManager.h"
@@ -143,15 +145,14 @@ int romMapperKonamiKeyboardMasterCreate(const char* filename, UInt8* romData,
     rm->romData = malloc(size);
     memcpy(rm->romData, romData, size);
 
-    rm->voiceData = calloc(1, 0x4000);
+    /* 3 is the end of speech command, so a phrase that is not there ends at once. */
+    rm->voiceData = malloc(0x4000);
+    memset(rm->voiceData, 3, 0x4000);
     if (voiceRom != NULL) {
         if (voiceSize > 0x4000) {
             voiceSize = 0x4000;
         }
         memcpy(rm->voiceData, voiceRom, voiceSize);
-    }
-    else {
-        memcpy(rm->voiceData, voiceData, 0x4000);
     }
 
     rm->vlm5030 = vlm5030Create(boardGetMixer(), rm->voiceData, 0x4000);

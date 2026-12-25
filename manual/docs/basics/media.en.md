@@ -23,6 +23,18 @@ The ROM type (mapper) is detected automatically from the included database and t
 
 For details of the special cartridges, see [Peripherals Overview](../peripherals/overview.md).
 
+### Games that need voice files { #game-voice-files }
+
+The following games need voice files to play their voices. Place the files in the same folder or the same zip file as the ROM image.
+
+| Game | Voice files |
+| --- | --- |
+| Playball (Sony) | `playball_0.wav` to `playball_14.wav` |
+| Moero!! Nettou Yakyuu '88 (Jaleco) | `nettou_yakyuu_0.wav` to `nettou_yakyuu_15.wav` |
+| Keyboard Master (Konami) | `<ROM image name>_voice.rom` |
+
+The WAV files must be uncompressed 8-bit or 16-bit PCM.
+
 ## Disks { #disks }
 
 Use [File] → [Disk Drive A] (or [Disk Drive B]).

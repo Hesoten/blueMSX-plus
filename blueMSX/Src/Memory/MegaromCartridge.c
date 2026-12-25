@@ -653,7 +653,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_NETTOUYAKYUU:
-            success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperNettouYakyuuCreate(romName, buf, size, slot, sslot, 2, cart);
             break;
 
         case ROM_MATRAINK:
@@ -752,12 +752,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 char eepromName[512];
                 int eepromSize = 0;
                 UInt8* eepromData;
-                int i;
 
-                strcpy(eepromName, cart);
-                for (i = (int)strlen(eepromName); i > 0 && eepromName[i] != '.'; i--);
-                eepromName[i] = 0;
-                strcat(eepromName, "_eeprom.rom");
+                romPathBeside(cart, 1, "_eeprom.rom", eepromName, sizeof(eepromName));
                     
                 eepromData = romLoad(eepromName, NULL, &eepromSize);
                 success &= romMapperDumasCreate(romName, buf, size, slot, sslot, 2, eepromData, eepromSize);
@@ -819,17 +815,9 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
         case ROM_KONAMKBDMAS:
             {
                 // Try to load voice rom before creating the rom mapper
-                char voiceName[512];
                 int voiceSize = 0;
-                UInt8* voiceData;
-                int i;
+                UInt8* voiceData = romLoadVoice(ROM_KONAMKBDMAS, cart, cartZip, &voiceSize);
 
-                strcpy(voiceName, cart);
-                for (i = (int)strlen(voiceName); i > 0 && voiceName[i] != '.'; i--);
-                voiceName[i] = 0;
-                strcat(voiceName, "_voice.rom");
-                    
-                voiceData = romLoad(voiceName, NULL, &voiceSize);
                 success &= romMapperKonamiKeyboardMasterCreate(romName, buf, size, slot, sslot, 2, voiceData, voiceSize);
                 if (voiceData != NULL) {
                     free(voiceData);
@@ -1107,7 +1095,7 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
             break;
 
         case ROM_PLAYBALL:
-            success &= romMapperPlayBallCreate(romName, buf, size, slot, sslot, 2);
+            success &= romMapperPlayBallCreate(romName, buf, size, slot, sslot, 2, cart);
             break;
 
         case ROM_DOOLY:
@@ -1124,12 +1112,8 @@ int cartridgeInsert(int cartNo, RomType romType, const char* cart, const char* c
                 char charName[512];
                 int charSize = 0;
                 UInt8* charData;
-                int i;
 
-                strcpy(charName, cart);
-                for (i = (int)strlen(charName); i > 0 && charName[i] != '.'; i--);
-                charName[i] = 0;
-                strcat(charName, "_char.rom");
+                romPathBeside(cart, 1, "_char.rom", charName, sizeof(charName));
                     
                 charData = romLoad(charName, NULL, &charSize);
                 if (charData == NULL) {

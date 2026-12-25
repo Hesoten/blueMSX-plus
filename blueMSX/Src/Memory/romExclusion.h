@@ -36,7 +36,7 @@
 #ifdef EXCLUDE_SPECIAL_GAME_CARTS
 #define romMapperSonyHBI55Create(a, b) 0
 #define romMapperMatraINKCreate(a, b, c, d, e, f) 0
-#define romMapperNettouYakyuuCreate(a, b, c, d, e, f) 0
+#define romMapperNettouYakyuuCreate(a, b, c, d, e, f, g) 0
 #define romMapperFmDasCreate(a, b, c, d, e, f) 0
 #define romMapperKonamiSynthCreate(a, b, c, d, e, f) 0
 #define romMapperMajutsushiCreate(a, b, c, d, e, f) 0

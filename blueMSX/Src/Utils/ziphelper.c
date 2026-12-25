@@ -750,6 +750,58 @@ void* _zipLoadFile(const char* zipName, const char* fileName, int* size, zlib_fi
 }
 
 
+const char* zipEntryLeaf(const char* entry)
+{
+    const char* leaf = entry;
+
+    for (; *entry != 0; entry++) {
+        if (*entry == '/' || *entry == '\\') {
+            leaf = entry + 1;
+        }
+    }
+    return leaf;
+}
+
+void* zipLoadFileByLeaf(const char* zipName, const char* leaf, int* size)
+{
+    char name[512];
+    unz_file_info info;
+    unzFile zip;
+    void* buf = NULL;
+    int found;
+
+    *size = 0;
+    zip = unzOpen(zipName);
+    if (zip == NULL) {
+        return NULL;
+    }
+    for (found = unzGoToFirstFile(zip); found == UNZ_OK; found = unzGoToNextFile(zip)) {
+        if (unzGetCurrentFileInfo(zip, &info, name, sizeof(name) - 1, NULL, 0, NULL, 0) != UNZ_OK) {
+            break;
+        }
+        name[sizeof(name) - 1] = 0;
+        if (unzStringFileNameCompare(zipEntryLeaf(name), leaf, 2) != 0) {
+            continue;
+        }
+        if (info.uncompressed_size > 0 && info.uncompressed_size <= 0x7fffffff && unzOpenCurrentFile(zip) == UNZ_OK) {
+            buf = malloc(info.uncompressed_size);
+            if (buf != NULL && unzReadCurrentFile(zip, buf, info.uncompressed_size) != (int)info.uncompressed_size) {
+                free(buf);
+                buf = NULL;
+            }
+            /* The checksum of the entry is checked here. */
+            if (unzCloseCurrentFile(zip) != UNZ_OK) {
+                free(buf);
+                buf = NULL;
+            }
+            *size = buf != NULL ? (int)info.uncompressed_size : 0;
+        }
+        break;
+    }
+    unzClose(zip);
+    return buf;
+}
+
 /******************************************************************************
 *** Description
 ***     Read cache to speed-up reading multiple files from one zip.
@@ -912,10 +964,47 @@ int zipFileExists(const char* zipName, const char* fileName)
     return found;
 }
 
+/* Whether name is <x>_voice.rom of up to 16 kB in a zip that also has the ROM <x>: the voices
+** of that cartridge, not a cartridge. Moves the current entry. */
+static int zipEntryIsVoiceRom(unzFile zip, const char* name)
+{
+    static const char tail[] = "_voice.rom";
+    static const char* const exts[] = { ".rom", ".ri", ".mx1", ".mx2" };
+    const char* leaf = zipEntryLeaf(name);
+    int stem = (int)strlen(leaf) - (int)strlen(tail);
+    unz_file_info info;
+    int status;
+
+    if (stem <= 0 || unzStringFileNameCompare(leaf + stem, tail, 2) != 0) {
+        return 0;
+    }
+    if (unzLocateFile(zip, name, 1) != UNZ_OK ||
+        unzGetCurrentFileInfo(zip, &info, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK || info.uncompressed_size > 0x4000) {
+        return 0;
+    }
+    for (status = unzGoToFirstFile(zip); status == UNZ_OK; status = unzGoToNextFile(zip)) {
+        char entry[256];
+        char rom[256];
+        int e;
+
+        if (unzGetCurrentFileInfo(zip, &info, entry, sizeof(entry), NULL, 0, NULL, 0) != UNZ_OK ||
+            info.size_filename >= sizeof(entry)) {
+            continue;
+        }
+        for (e = 0; e < (int)(sizeof(exts) / sizeof(exts[0])); e++) {
+            snprintf(rom, sizeof(rom), "%.*s%s", stem, leaf, exts[e]);
+            if (unzStringFileNameCompare(zipEntryLeaf(entry), rom, 2) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /******************************************************************************
 *** Description
 ***     Creates a list of file names inside a zip that matches a given
-***     extension.
+***     extension. The voice ROM of another ROM in the zip is left out.
 ***
 *** Arguments
 ***     zipName     - Name of zip file
@@ -974,6 +1063,32 @@ char* zipGetFileList(const char* zipName, const char* ext, int* count) {
         }
 
         status = unzGoToNextFile(zip);
+    }
+
+    if (strcmp(extension, ".rom") == 0) {
+        char* from = fileArray;
+        char* to = fileArray;
+        int left;
+
+        for (left = *count; left > 0; left--) {
+            int len = (int)strlen(from) + 1;
+
+            if (zipEntryIsVoiceRom(zip, from)) {
+                *count = *count - 1;
+            }
+            else {
+                memmove(to, from, len);
+                to += len;
+            }
+            from += len;
+        }
+        if (*count == 0) {
+            free(fileArray);
+            fileArray = NULL;
+        }
+        else {
+            *to = 0;
+        }
     }
 
     unzClose(zip);

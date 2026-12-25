@@ -1,6 +1,6 @@
 /*****************************************************************************
 **
-** WAV tape recording parsing.
+** WAV parsing, for tape recordings and cartridge samples.
 ** Copyright (C) 2026 Hesoten
 ** See https://github.com/Hesoten/blueMSX-plus for change history.
 **
@@ -32,5 +32,9 @@ int wavIsWavImage(const UInt8* data, int size);
 /* Slices a WAV recording into polarity edges. Returns NULL on failure and
 ** writes a one line reason into err. */
 TapeSignalBuilder* wavToWave(const UInt8* data, int size, char* err, int errSize);
+
+/* Converts a WAV to 16 bit mono samples at the given rate, which the caller frees.
+** Returns NULL when it is empty, longer than 60 s or not 8 or 16 bit PCM in one or two channels. */
+Int16* wavToSamples(const UInt8* data, int size, UInt32 rate, UInt32* count);
 
 #endif
