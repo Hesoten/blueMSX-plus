@@ -3,6 +3,9 @@
 
    Copyright (C) 1998-2005 Gilles Vollant
 
+   Modified 2026 by Hesoten for blueMSX+ fork.
+   See https://github.com/Hesoten/blueMSX-plus for change history.
+
    Read unzip.h for more info
 */
 
@@ -1112,7 +1115,16 @@ extern int ZEXPORT unzOpenCurrentFile3 (file, method, level, raw, password)
 
     if ((s->cur_file_info.compression_method!=0) &&
         (s->cur_file_info.compression_method!=Z_DEFLATED))
+    {
         err=UNZ_BADZIPFILE;
+        /* Reading would run inflate on a stream that was never initialised. */
+        if (!raw)
+        {
+            TRYFREE(pfile_in_zip_read_info->read_buffer);
+            TRYFREE(pfile_in_zip_read_info);
+            return err;
+        }
+    }
 
     pfile_in_zip_read_info->crc32_wait=s->cur_file_info.crc;
     pfile_in_zip_read_info->crc32=0;
