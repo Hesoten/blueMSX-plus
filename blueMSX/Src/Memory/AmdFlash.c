@@ -76,7 +76,7 @@ struct AmdFlash
     int    persistMode;         /* PM_* below */
     int    keepTail;            /* the whole-image file is larger: save over its start only */
     UInt8* writtenMask;         /* one bit per byte the MSX erased or programmed */
-    int    wroteThisSession;
+    int    unsaved;             /* written since the last save */
     int    wpPinLow;            /* WP# low: the M29W640GB's two boot sectors are locked */
 };
 
@@ -96,13 +96,13 @@ static void markWritten(AmdFlash* rm, UInt32 offset, UInt32 length)
 {
     UInt32 i;
 
+    rm->unsaved = 1;
     if (rm->writtenMask == NULL) {
         return;
     }
     for (i = offset; i < offset + length; i++) {
         rm->writtenMask[i >> 3] |= (UInt8)(1 << (i & 7));
     }
-    rm->wroteThisSession = 1;
 }
 
 /* On x8/x16 chips wired in x8 mode the internal command decoder inspects
@@ -820,16 +820,17 @@ static int flashFileApply(AmdFlash* rm, const UInt8* buf, int length)
     return 1;
 }
 
-static void flashFileSave(AmdFlash* rm)
+static int flashFileSave(AmdFlash* rm)
 {
     UInt32 blocks = rm->flashSize / FLASHFILE_BLOCK;
     UInt32 count = 0;
     UInt32 b;
     UInt8* buf = (UInt8*)malloc(FLASHFILE_HEADER + blocks * FLASHFILE_RECORD);
     UInt8* rec;
+    int saved;
 
     if (buf == NULL) {
-        return;
+        return 0;
     }
     rec = buf + FLASHFILE_HEADER;
     for (b = 0; b < blocks; b++) {
@@ -852,8 +853,9 @@ static void flashFileSave(AmdFlash* rm)
     putLe32(buf + 12, rm->flashSize);
     putLe32(buf + 16, FLASHFILE_BLOCK);
     putLe32(buf + 20, count);
-    sramSaveReplace(rm->flashFilename, buf, (int)(rec - buf));
+    saved = sramSaveReplace(rm->flashFilename, buf, (int)(rec - buf));
     free(buf);
+    return saved != 0;
 }
 
 /* A .flash file wins, then a .sram of exactly the flash size, which is used
@@ -991,19 +993,33 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
     return rm;
 }
 
+int amdFlashSave(AmdFlash* rm)
+{
+    if (!rm->unsaved || !rm->sramFilename[0] || rm->persistMode == PM_NONE) {
+        return 0;
+    }
+    if (rm->persistMode == PM_OVERLAY) {
+        if (!flashFileSave(rm)) {
+            return 0;
+        }
+    }
+    else if (rm->keepTail) {
+        sramSaveOver(rm->sramFilename, rm->romData, rm->flashSize);
+    }
+    else {
+        sramSave(rm->sramFilename, rm->romData, rm->flashSize, NULL, 0);
+    }
+    rm->unsaved = 0;
+    return 1;
+}
+
 void amdFlashDestroy(AmdFlash* rm)
 {
-    if (rm->sramFilename[0] && rm->persistMode == PM_FULL) {
-        if (rm->keepTail) {
-            sramSaveOver(rm->sramFilename, rm->romData, rm->flashSize);
-        }
-        else {
-            sramSave(rm->sramFilename, rm->romData, rm->flashSize, NULL, 0);
-        }
+    /* A whole image is saved even when nothing was written. */
+    if (rm->persistMode == PM_FULL) {
+        rm->unsaved = 1;
     }
-    if (rm->persistMode == PM_OVERLAY && rm->wroteThisSession) {
-        flashFileSave(rm);
-    }
+    amdFlashSave(rm);
     free(rm->writtenMask);
     free(rm->romData);
     free(rm);

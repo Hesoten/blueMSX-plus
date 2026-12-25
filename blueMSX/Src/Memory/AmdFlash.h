@@ -68,6 +68,9 @@ AmdFlash* amdFlashCreate(AmdType type, int flashSize, int sectorSize, UInt32 wri
 void amdFlashSetProblemHandler(void (*handler)(int problem, const char* fileName, const char* softwareName));
 /* For a mapper that finds a problem with a save file before creating the flash. */
 void amdFlashReportProblem(int problem, const char* fileName, const char* softwareName);
+/* Saves what was written since the last save, as amdFlashDestroy does.
+** Returns 0 when nothing was saved. */
+int amdFlashSave(AmdFlash* rm);
 void amdFlashDestroy(AmdFlash* rm);
 
 /* Enable the M29W640-family fast program commands (Quadruple Byte Program
