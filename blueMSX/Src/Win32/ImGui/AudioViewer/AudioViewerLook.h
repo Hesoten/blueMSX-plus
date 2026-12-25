@@ -61,6 +61,7 @@ constexpr float ENVELOPE_WAVE_HZ = 20;  /* an envelope repeating this fast is dr
 
 /* ---- SCC ---- */
 constexpr float SCC_GREY = 0.44f;       /* strength of the wave in the registers */
+constexpr float SCC_LINK = 0.75f;       /* strength of the bracket under channels 4 and 5 */
 constexpr float SCC_COOL = 0.5f;        /* a rewritten step glows this long */
 constexpr int   SCC_GLOW_CHANGE = 12;   /* the least change of a value, of 256, that glows */
 constexpr float SCC_GLOW_TIRE = 0.5f;   /* a step rewritten again within about this time glows less */

@@ -634,7 +634,7 @@ void drawSccPanel(PanelContext& k, ImVec2 at, float w, const SoundSccState& s, f
             float inset = (tile.b.x - four.a.x) * 0.22f, y = tile.b.y + k.px(1);
             ImVec2 link[4] = { ImVec2(four.a.x + inset, y), ImVec2(four.a.x + inset, y + k.px(4)),
                                ImVec2(tile.b.x - inset, y + k.px(4)), ImVec2(tile.b.x - inset, y) };
-            k.dl->AddPolyline(link, 4, k.c.dim, k.px(1.5f));
+            k.dl->AddPolyline(link, 4, ui::WithAlpha(k.c.dim, (int)(255 * look::SCC_LINK)), k.px(1));
         }
     }
     countKeys(k, views, 5);
