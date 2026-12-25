@@ -6034,8 +6034,8 @@ void r800UpdateDelays(R800* r800) {
         /* IM 0/1 acceptance takes 2 cycles, then runs the RST without its opcode fetch. */
         r800->delay[DLY_IM]        = freqAdjust * 2;
         /* IM2 and NMI acceptance write the stack without going through
-         * writeMem(), so these hold their whole cost: 16 and 4 cycles. */
-        r800->delay[DLY_IM2]       = freqAdjust * 16;
+         * writeMem(), so these hold their whole cost: 17 and 4 cycles. */
+        r800->delay[DLY_IM2]       = freqAdjust * 17;
         r800->delay[DLY_NMI]       = freqAdjust * 4;
         r800->delay[DLY_PARALLEL]  = freqAdjust * 0;
         r800->delay[DLY_BLOCK]     = freqAdjust * 1;
@@ -6057,7 +6057,9 @@ void r800UpdateDelays(R800* r800) {
         r800->delay[DLY_RLD]       = freqAdjust * 1;
         /* Fewest R800 cycles the S1990 leaves between two VDP port accesses. */
         r800->delay[DLY_S1990VDP]  = freqAdjust * 62;
-        r800->delay[DLY_T9769VDP]  = freqAdjust * ((r800->cpuFlags & CPU_VDP_IO_DELAY) ? 1 : 0);
+        /* Apart from that spacing, R800 I/O to the VDP ports takes as long
+         * as to any other port. */
+        r800->delay[DLY_T9769VDP]  = freqAdjust * 0;
         r800->delay[DLY_LDSPHL]    = freqAdjust * 0;
         r800->delay[DLY_BITIX]     = freqAdjust * 0;
         /* Waits the S1990 adds on an FS-A1GT: see delayExtAccess(). Internal
@@ -6430,13 +6432,27 @@ boundary:
         }
 
         if (r800->cpuMode == CPU_R800) {
-            /* Refresh on a fixed 210-cycle grid, 25 cycles each: NOPs from
-             * RAM run at 1.16 cycles on an FS-A1GT. */
+            /* Refresh on a fixed 210-cycle grid. */
             UInt32 elapsed = r800->systemTime - r800->lastRefreshTime;
             if (elapsed >= 210 * 3) {
-                r800->lastRefreshTime = r800->systemTime - elapsed % (210 * 3);
-                r800->systemTime += 25 * 3;
+                UInt32 late = elapsed % (210 * 3);
+                r800->lastRefreshTime = r800->systemTime - late;
+                if (isExtAccess(r800, r800->regs.PC.W)) {
+                    /* Code in an external slot stalls 28 cycles, which do not
+                     * count toward the bus spacing in delayExtBus(). */
+                    r800->systemTime += 28 * 3;
+                    r800->extBusTime += 28 * 3;
+                }
+                else {
+                    /* With the page break it stalls 25 or 27 cycles, by the
+                     * phase it is taken at; that phase shifts a third of a
+                     * cycle every 256 refreshes. */
+                    UInt32 drift = (r800->lastRefreshTime / (210 * 3 * 256)) % 6;
+                    r800->systemTime += (((late + drift) % 6) >= 3 ? 26 : 24) * 3;
+                }
                 r800->cachePage = 0xffff;
+                /* Each refresh also counts in the low 7 bits of R. */
+                r800->regs.R = (r800->regs.R & 0x80) | ((r800->regs.R + 1) & 0x7f);
             }
         }
 
