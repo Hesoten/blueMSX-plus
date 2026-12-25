@@ -1,0 +1,53 @@
+name: web
+
+# Builds the web version for pull requests and for pushes to develop and main,
+# and keeps the site as an artifact. The zip of a push is uploaded unchanged to
+# the public site on Cloudflare Pages by hand. Zips named "ci" are for testing.
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main, ci-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      # A pull request is checked out detached; the page shows the branch from git.
+      - name: Put the checkout on the pull request branch
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: git checkout -B "$BRANCH"
+
+      # The version that the web build is tested with (Make/web/README.md).
+      - name: Install Emscripten
+        env:
+          EMSDK_VERSION: 7.0.5
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: Build the site
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          make -j"$(nproc)" -C blueMSX/Make/web site
+
+      # The folder, not site.zip: the artifact is itself a zip.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: blueMSX+-web-${{ github.event_name == 'pull_request' && 'ci-' || '' }}${{ github.sha }}
+          path: blueMSX/Make/web/site/
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 14 }}
+          if-no-files-found: error
