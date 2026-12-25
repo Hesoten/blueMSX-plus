@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Hesoten. SPDX-License-Identifier: BSD-3-Clause -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>blueMSX+ Web</title>
+<meta name="description" content="blueMSX+ Web, an MSX emulator that runs in the browser. ブラウザで動作する MSX エミュレータ blueMSX+ の Web 版です。">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<script src="lang.js"></script>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<div id="topEdge" aria-hidden="true"></div>
+<div id="app">
+ <nav id="rail" aria-label="操作">
+  <button id="power" aria-label="電源を入れる"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8.5"/><path d="M7.2 6.2a8 8 0 1 0 9.6 0"/></svg>電源</button>
+  <button data-open="media"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 5.5a1 1 0 0 1 1-1h19a1 1 0 0 1 1 1v13h-3.5v-3h-14v3H1.5z"/><path d="M5 7.5h14v4.5H5z" fill="currentColor" stroke="none"/><path d="M7.5 16v2.5M10.5 16v2.5M13.5 16v2.5M16.5 16v2.5"/></svg>メディア</button>
+  <button data-open="state"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12V20l-6-4.4L6 20z"/><path d="M12 6.5v5M9.8 9.4 12 11.6l2.2-2.2"/></svg>ステート</button>
+  <button class="group1" id="showKeys" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>キーボード</button>
+  <button id="showPads" aria-pressed="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6V9h5.5v6H15v5.5H9V15H3.5V9H9z"/></svg>パッド</button>
+  <button data-open="look"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 14.5h18M13.5 4v10.5"/></svg>表示</button>
+  <button class="group1" data-open="unit"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="10" rx="1.5"/><path d="M4.5 16h15l2 5h-19zM7 18.5h7M17 18.5h.01"/></svg>マシン</button>
+  <button data-open="setup"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h9M17.5 6.5h3M3.5 12h2.5M11 12h9.5M3.5 17.5h8M16.5 17.5h4"/><circle cx="15" cy="6.5" r="2.5"/><circle cx="8.5" cy="12" r="2.5"/><circle cx="14" cy="17.5" r="2.5"/></svg>設定</button>
+ </nav>
+ <button id="handle" aria-label="ボタンバーを表示"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+ <main id="main">
+ <div id="screenPane"><div id="stageBox"><div id="stage">
+  <div id="screen"><div id="frame"><canvas id="skin" hidden></canvas><div id="bar" role="menubar" aria-label="メニュー" hidden></div><div id="mon"><canvas id="view"></canvas></div><div id="off"><button id="go" aria-label="電源を入れる"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8.5"/><path d="M7.2 6.2a8 8 0 1 0 9.6 0"/></svg></button><p id="offText" role="status"></p><button id="offMachine"></button><button id="lastRun" hidden>前回の続きから再開</button></div><button id="paused" aria-label="再開" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></button><div id="tip" hidden></div></div></div>
+  <canvas id="leds" aria-hidden="true"></canvas>
+  <div class="quick" id="quickL"></div>
+  <div class="quick" id="quickR"></div>
+  <div id="pad" role="group" aria-label="方向パッド"><i></i><i></i><i></i><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="padFace" x2="0" y2="1"><stop stop-color="#1f2125"/><stop offset="1" stop-color="#15171a"/></linearGradient></defs><path class="lip" d="M36 10q0-6 6-6h16q6 0 6 6v23q0 3 3 3h23q6 0 6 6v16q0 6-6 6h-23q-3 0-3 3v23q0 6-6 6h-16q-6 0-6-6v-23q0-3-3-3h-23q-6 0-6-6v-16q0-6 6-6h23q3 0 3-3z"/><path d="M36 10q0-6 6-6h16q6 0 6 6v23q0 3 3 3h23q6 0 6 6v16q0 6-6 6h-23q-3 0-3 3v23q0 6-6 6h-16q-6 0-6-6v-23q0-3-3-3h-23q-6 0-6-6v-16q0-6 6-6h23q3 0 3-3z"/><path class="shine" d="M37 10q0-5 5-5h16q5 0 5 5M64 37h26q5 0 5 5M5 42q0-5 5-5h26"/></svg></div>
+  <div id="shots"><button data-b="1">B</button><button data-b="0">A</button></div>
+  <section id="meter" hidden aria-label="パフォーマンス">
+   <dl>
+    <dt>速度</dt><dd id="mSpeed">-</dd>
+    <dt>フレームレート</dt><dd id="mFps">-</dd>
+    <dt>処理負荷</dt><dd id="mLoad">-</dd>
+    <dt>ビューアとミキサー</dt><dd id="mTools">-</dd>
+    <dt>音切れ</dt><dd id="mGaps">-</dd>
+    <dt>バッファ残量（最小）</dt><dd id="mQueue">-</dd>
+    <dt>音声の遅延（推定）</dt><dd id="mDelay">-</dd>
+    <dt>最高速度</dt><dd id="mMax">未計測</dd>
+   </dl>
+   <div class="row"><button id="measure">最高速度を計測</button><button id="copy">結果をコピー</button></div>
+   <textarea id="report" readonly hidden aria-label="計測結果"></textarea>
+  </section>
+  <div id="cover" hidden><p>一時停止中です。</p><button id="resume">再開</button></div>
+ </div></div>
+ <section id="deck" role="toolbar" aria-label="コントロールデッキ" hidden><div></div></section></div>
+ <section class="tool" id="viewer" aria-label="オーディオビューア" hidden><div class="area"><canvas></canvas><p>エミュレータは停止しています。</p></div></section>
+ <section class="tool" id="mixer" aria-label="詳細ミキサー" hidden><div class="area"><canvas></canvas><p>エミュレータは停止しています。</p></div></section>
+ </main>
+ <section id="keys" hidden aria-label="MSX キーボード"><div id="board"></div></section>
+ <div id="say" role="status" hidden></div>
+ <aside id="panel" hidden aria-labelledby="panelTitle"><header class="top"><h2 id="panelTitle"></h2><button id="panelClose" aria-label="閉じる">×</button></header>
+ <section data-panel="media" data-title="メディア" hidden>
+  <h3>カートリッジスロット</h3>
+  <div id="carts" style="display:contents"></div>
+  <h3>ディスクドライブ</h3>
+  <div id="drives" style="display:contents"></div>
+  <h3>カセットテープ</h3>
+  <div id="tapes" style="display:contents"></div>
+  <h3 id="hardTitle">ハードディスク / SD カード</h3>
+  <div id="hards" style="display:contents"></div>
+  <input id="rom0File" type="file" multiple hidden><input id="rom1File" type="file" multiple hidden><input id="disk0File" type="file" multiple hidden><input id="disk1File" type="file" multiple hidden><input id="tapeFile" type="file" multiple hidden><input id="hardFile" type="file" hidden>
+ </section>
+ <section data-panel="state" data-title="ステート" hidden>
+  <div class="pair"><button id="quickSave">クイックセーブ</button><button id="quickLoad">クイックロード</button></div>
+  <div id="stateHead"><h3>ステート一覧</h3><select id="stateTitle" aria-label="名前" hidden></select></div>
+  <div id="states"></div>
+ </section>
+ <section data-panel="unit" data-title="マシン" hidden>
+  <h3>マシン構成</h3>
+  <label class="now"><span id="machineName"></span><select id="machine" aria-label="マシン構成">
+   <optgroup label="同梱のマシン構成">
+   <option value="MSX2+ - C-BIOS FDD - JP">MSX2+ - C-BIOS FDD - JP</option>
+   <option value="MSXturboR - C-BIOS FDD">MSXturboR - C-BIOS FDD</option>
+   <option value="MSX - C-BIOS - JP">MSX - C-BIOS - JP</option>
+   </optgroup><optgroup id="ownMachines" label="読み込んだマシン構成" hidden></optgroup>
+  </select></label>
+  <details id="shortBox" hidden><summary id="shortCount"></summary><pre id="shortList"></pre></details>
+  <h3>BIOS とデータ</h3>
+  <p id="homeNote" hidden>データの読み込みは、ホーム画面に追加してから行ってください。</p>
+  <div class="pair"><button id="load" aria-haspopup="menu">読み込む…</button><button id="exportAll">書き出す</button></div>
+  <input id="loadFolder" class="behind" type="file" tabindex="-1" aria-hidden="true" webkitdirectory><input id="loadZip" class="behind" type="file" tabindex="-1" aria-hidden="true">
+  <p id="loadSay" role="status"></p>
+  <div id="loadAsk" class="asks"></div>
+  <p id="saveSay" role="status"></p>
+  <div id="folderPart" hidden><div class="group"><label class="set"><span>フォルダに自動保存</span><input id="folderOn" type="checkbox" switch></label></div>
+  <p id="syncSay" role="status"></p><div id="syncAsk" class="asks"></div></div>
+  <h3>保存されているデータ</h3><div class="group">
+  <div class="set"><span>マシン構成</span><span class="line"><output id="machineCount"></output><button id="clearMachines">削除</button></span></div>
+  <div class="set" id="diskRow" hidden><span>変更したディスクとテープ</span><output id="diskCount"></output></div>
+  <div class="set"><span>SRAM</span><span class="line"><output id="saveCount"></output><button id="clearSaves">削除</button></span></div>
+  <div class="set" id="themeRow" hidden><span>テーマ</span><span class="line"><output id="themeCount"></output><button id="clearThemes">削除</button></span></div>
+  </div>
+ </section>
+ <section data-panel="look" data-title="表示" hidden>
+  <h3>表示項目</h3><div class="group">
+  <label class="set"><span>キーボード</span><input type="checkbox" switch data-shows="showKeys"></label>
+  <label class="set"><span>パッド</span><input type="checkbox" switch data-shows="showPads"></label>
+  <label class="set"><span>オーディオビューア</span><input type="checkbox" switch data-shows="showViewer"></label>
+  <label class="set"><span>詳細ミキサー</span><input type="checkbox" switch data-shows="showMixer"></label>
+  <label class="set"><span>コントロールデッキ</span><input type="checkbox" switch data-shows="showDeck"></label>
+  <label class="set"><span>パフォーマンス</span><input type="checkbox" switch data-shows="showMeter"></label>
+  </div>
+  <h3>ツールウィンドウの配置</h3>
+  <div class="thumbs" data-thumbs></div>
+  <div class="group">
+  <div class="set"><span>オーディオビューアのサイズ</span><span class="line"><button data-zoom="-1" data-of="viewer" aria-label="オーディオビューアを縮小">－</button><button data-zoom="1" data-of="viewer" aria-label="オーディオビューアを拡大">＋</button></span></div>
+  <div class="set"><span>詳細ミキサーのサイズ</span><span class="line"><button data-zoom="-1" data-of="mixer" aria-label="詳細ミキサーを縮小">－</button><button data-zoom="1" data-of="mixer" aria-label="詳細ミキサーを拡大">＋</button></span></div>
+  </div>
+   <h3>画面</h3><div class="group">
+  <label class="set" id="videoRow" hidden><span>ビデオ出力</span><select id="videoOut"></select></label>
+  <label class="set" id="videoAutoRow" hidden><span>ビデオチップの自動認識</span><input id="videoAuto" type="checkbox" switch></label>
+  <label class="set"><span>テーマ</span><select id="themeName"><option value="">なし</option></select></label>
+  <label class="set"><span>LED 表示</span><select id="ledMode"><option value="fade">フェード</option><option value="on">常に表示</option><option value="off">オフ</option></select></label>
+  <div class="set"><span>ボタンバーのサイズ</span><span class="line"><button data-bar="-1" aria-label="ボタンバーを縮小">－</button><button data-bar="1" aria-label="ボタンバーを拡大">＋</button></span></div>
+  <label class="set"><span>ボタンバーを自動的に隠す</span><input id="tuck" type="checkbox" switch></label>
+  </div>
+  <div class="pair"><button id="full">フルスクリーン</button><button id="shoot">スクリーンショット</button></div>
+  <h3>キーボード</h3><div class="group">
+  <label class="set"><span>デザイン</span><select id="keyLook"><option value="real">実機風</option><option value="line">ライン</option></select></label>
+  </div>
+  <h3>パッド</h3><div class="group">
+  <label class="set"><span>デザイン</span><select id="padLook"><option value="hard">コントローラー風</option><option value="line">ライン</option></select></label>
+  <label class="set"><span>サイズ</span><output id="padSizeText"></output><input id="padSize" type="range" aria-label="サイズ" min="60" max="150" step="5"></label>
+  <label class="set"><span>画面に重ねて表示</span><input id="padOver" type="checkbox" switch></label>
+  <div id="keyPick" role="group" aria-label="表示するキー"></div>
+  <label class="set"><span>割り当て</span><select id="padMode"><option value="joy">ジョイスティック</option><option value="keys">カーソルキーとスペース</option></select></label>
+  </div>
+ </section>
+ <section data-panel="setup" data-title="設定" hidden>
+  <div role="tablist" aria-label="設定の種類"></div>
+  <div role="tabpanel"></div>
+  <button data-again hidden>再起動して反映</button>
+ </section>
+ </aside>
+</div>
+<dialog id="slotBox" aria-labelledby="slotTitle"><h2 id="slotTitle"></h2>
+ <div class="card"><b id="slotNow"></b></div>
+ <div class="group">
+  <label class="set" id="typeRow" hidden><span>ROM タイプ</span><select id="romType"></select></label>
+  <div class="set" id="needRow" hidden><span id="needName"></span><span class="line"><output id="needText"></output><label class="file"><span id="needLabel"></span><input id="need" type="file"></label></span></div>
+ </div>
+ <p id="slotSay" role="status"></p>
+ <button id="slotDone"></button>
+</dialog>
+<dialog id="waitBox" aria-labelledby="waitText"><p id="waitText" tabindex="-1" autofocus></p><button id="waitStop">キャンセル</button></dialog>
+<dialog id="chooseBox" aria-labelledby="chooseTitle"><h2 id="chooseTitle"></h2><div id="chooseList"></div><input id="imageFile" type="file" hidden><button id="chooseCancel">キャンセル</button></dialog>
+<dialog id="shotBox" aria-label="スクリーンショット"><img id="shotImage" alt="MSX の画面"><p class="hint">画像は長押しまたは右クリックで保存できます。</p><button id="shotDone">閉じる</button></dialog>
+
+<div id="menu" role="menu" hidden></div>
+<div hidden><select id="buffer"><option value="15">15 ms</option><option value="25">25 ms</option><option value="40" selected>40 ms</option><option value="60">60 ms</option><option value="100">100 ms</option></select><select id="language"><option value="">自動</option><option value="ja">日本語</option><option value="en">English</option></select><input id="awake" type="checkbox" switch><input id="behind" type="checkbox" switch><button id="about"></button><button id="showViewer"></button><button id="showMixer"></button><button id="showDeck"></button><button id="showMeter"></button><select id="dropSlot"><option value="0">スロット 1</option><option value="1">スロット 2</option></select><select id="dropDrive"><option value="0">ドライブ A</option><option value="1">ドライブ B</option></select></div>
+<dialog id="info" aria-labelledby="infoTitle">
+ <header class="top"><h2 id="infoTitle" tabindex="-1">使い方とライセンス</h2><button id="closeInfo" aria-label="閉じる">×</button></header>
+ <p id="release" class="hint">blueMSX+ Web 版</p>
+ <h3>ゲームの起動</h3>
+ <p>「メディア」で ROM、ディスク、テープのイメージを挿入し、「電源」を押します。zip も選択できます。</p>
+ <h3>実機の BIOS の使用</h3>
+ <p>BASIC やカセットテープを使用するには、実機の BIOS が必要です。実機の BIOS を入れた Machines フォルダ（Windows 版と同じ形式）、またはその zip を用意し、「マシン」の「読み込む…」で読み込んでから、機種を選択してください。</p>
+ <p id="androidNote" hidden>Android の制限により、選択できないフォルダがあります。その場合は、zip を選択するか、別のフォルダに移動してから選択してください。</p>
+ <h3>データの保存</h3>
+ <p>ゲームのセーブなど、ディスクや SRAM に書き込まれた内容は、元のファイルとは別に保存されます。元のファイルは変更されません。</p>
+ <p id="lostInApp" hidden>このアプリを削除すると、保存した内容も失われます。</p>
+ <p id="lostInBrowser">ブラウザの Cookie とサイトデータを削除すると、アプリとしてインストールしていても、保存した内容が失われます。</p>
+ <p>大切なデータは、「マシン」の「書き出す」で zip に保存してください。ステート、SRAM、変更されたディスクとテープ、HDD/SD イメージの変更部分が保存されます。</p>
+ <p id="folderNote" hidden>「マシン」の「フォルダに自動保存」をオンにしてフォルダを選択すると、「書き出す」と同じ内容が、変更のたびにそのフォルダに保存されます。ブラウザのデータが失われた場合は、同じフォルダを選択すると読み込まれます。</p>
+ <h3>ステートと巻き戻し</h3>
+ <p>ステートの読み込みや巻き戻しをしても、ディスク、テープ、HDD/SD イメージの内容は元に戻りません。SRAM も戻らない場合があります。</p>
+ <h3>バックグラウンドでの動作</h3>
+ <p>ほかのアプリやタブへの切り替え、画面のロックなどで表示されなくなると一時停止し、戻ると再開します。音楽などの再生を続けるには、「設定」の「その他」で「バックグラウンドで再生を続ける」をオンにしてください。</p>
+ <p>バックグラウンドで終了された場合や、Android の戻る操作で終了した場合は、次に開いたときに表示される「前回の続きから再開」で再開できます。</p>
+ <h3>外付けキーボード</h3>
+ <p>F6 が SELECT、F7 が STOP、左 Alt が GRAPH、右 Alt が「かな」です。</p>
+ <p>マウスやタッチを使わずに画面のボタンを操作するには、F10 を押します。Tab キーで移動し、Enter キーで選択します。もう一度 F10 を押すと、MSX のキー入力に戻ります。</p>
+ <h3 id="legal">プライバシー</h3>
+ <p>読み込んだ ROM やディスク、保存したデータが外部に送信されることはありません。</p>
+ <h3>ライセンス</h3>
+ <p>Original blueMSX (C) 2003-2016 Daniel Vik and contributors. blueMSX+ fork (C) 2020-2026 blueMSX+ contributors.</p>
+ <p>blueMSX+ は GPLv2 で公開しています。複製、改変、配布は自由に行えます。配布する場合は、ソースコードの公開など、GPLv2 の条件に従ってください。</p>
+ <p>同梱の C-BIOS などには、それぞれのライセンスが適用されます。</p>
+ <p>ソースコード: <a href="https://github.com/Hesoten/blueMSX-plus">github.com/Hesoten/blueMSX-plus</a></p>
+ <details><summary>同梱物のライセンス</summary><pre id="licenses"></pre></details>
+ <h3>注意事項・免責事項</h3>
+ <p>MSX は MSX ライセンシングコーポレーションの登録商標です。</p>
+ <p>blueMSX+ は正常動作を保証しない、無保証のソフトウェアです。本ソフトウェアの使用によって生じたいかなる損害 (データ消失・ハードウェア損傷・経済的損失等を含み、これらに限られない) について、blueMSX+ およびオリジナル版 blueMSX の開発者・コントリビューターは一切の責任を負いません。</p>
+ <p>blueMSX+ は blueMSX の非公式フォークです。本ソフトウェアに関する問い合わせをオリジナル版 blueMSX の開発チームや、MSX 関連各社・各団体に行わないでください。</p>
+</dialog>
+<script src="check.js"></script>
+<script src="en.js"></script>
+<script src="database.js"></script>
+<script src="disk.js"></script>
+<script src="zip.js"></script>
+<script src="changes.js"></script>
+<script src="vault.js"></script>
+<script src="machines.js"></script>
+<script src="audio.js"></script>
+<script src="tools.js"></script>
+<script src="screen.js"></script>
+<script src="theme.js"></script>
+<script src="settings.js"></script>
+<script src="leds.js"></script>
+<script src="deck.js"></script>
+<script src="layout.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
