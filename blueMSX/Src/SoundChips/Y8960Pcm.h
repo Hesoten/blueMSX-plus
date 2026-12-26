@@ -29,23 +29,30 @@
 /* Both are mono, sound equally on the left and the right, and have no volume
 ** register of their own: only the master applies. Times are board times. */
 
-/* The board clocks between two ticks of the PCM's clock: 1364 clocks of the
-** cartridge's 21.47727MHz, which is the board's own frequency, so 15746Hz. */
-#define Y8960_PCM_PERIOD 1364
+/* The board clocks between two ticks of the PCM's clock, as in the turboR's own
+** PCM: 15700Hz. */
+#define Y8960_PCM_PERIOD 1368
 
 typedef struct Y8960Pcm Y8960Pcm;
 
 Y8960Pcm* y8960PcmCreate(Mixer* mixer);
 void      y8960PcmDestroy(Y8960Pcm* pcm);
 void      y8960PcmReset(Y8960Pcm* pcm, UInt32 time);
-/* port 0 is A4h, the sample, and 1 is A5h, the control. Neither is read. */
+/* port 0 is A4h, the sample, and 1 is A5h, the control. Read, they give the
+** count of the clock's ticks in bits 0-1, and the comparator in bit 7 over the
+** control. */
 void      y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time);
+UInt8     y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time);
+/* What y8960PcmRead would give, changing nothing. */
+UInt8     y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time);
+/* Whether bit 1 of A5h mutes the whole card, as it does from the reset on. */
+int       y8960PcmMutesCard(const Y8960Pcm* pcm);
 /* Whether a sample waits in the first stage of the double buffer. If so,
 ** *time is the clock tick that passes it on, and y8960PcmTick is to be called
 ** then. */
 int       y8960PcmPendingTick(Y8960Pcm* pcm, UInt32* time);
 void      y8960PcmTick(Y8960Pcm* pcm, UInt32 time);
-/* 0 the sample written, 1 the second stage of the double buffer, 2 the control. */
+/* 0 the sample written, 1 the one that is out, 2 the control. */
 UInt8     y8960PcmPeek(Y8960Pcm* pcm, int reg);
 void      y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time);
 void      y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time);

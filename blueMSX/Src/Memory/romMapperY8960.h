@@ -37,7 +37,8 @@
 ** the enabler bits are gathered at the top of romMapperY8960Scc.c. */
 typedef enum {
     Y8960_IO_OPLL,      /* 7CH-7DH, enabler 1 bit 0 */
-    Y8960_IO_OPL2,      /* C0H-C1H, enabler 2 bit 0 */
+    Y8960_IO_OPL2,      /* C0H-C1H, enabler 2 bit 0, with bit 4 at 0 */
+    Y8960_IO_OPL2_2ND,  /* C2H-C3H, enabler 2 bit 0, with bit 4 at 1 */
     Y8960_IO_SSGS,      /* A0H-A2H, enabler 2 bit 1 */
     Y8960_IO_OPM,       /* 7EH-7FH, enabler 2 bit 2 */
     Y8960_IO_TIMER     /* B0H-B3H, enabler 2 bit 7 */
@@ -93,6 +94,9 @@ Int32 y8960MixerGain(Y8960Volume channel);
 ** and the 1-bit sound, which have no volume register: the master only, 4.12
 ** fixed point. */
 Int32 y8960MixerMixUnitGain(void);
+/* Silences the whole card: every gain above is then 0. The PCM block decides
+** it and keeps it. */
+void  y8960MixerSetMute(int muted);
 
 /* The blocks are separate devices, which the whole card below creates
 ** together.
@@ -117,12 +121,19 @@ void romMapperY8960OpmDestroy(void);
 /* Answers on the switched I/O (40h-4Fh), which no enabler gates. */
 int  romMapperY8960SysCtrlCreate(void);
 void romMapperY8960SysCtrlDestroy(void);
-/* Write only and ungated: the turboR PCM on A4h-A5h, and the 1-bit sound on
-** AAh-ABh, beside the MSX's own devices there. */
+/* The ports are write only and ungated: the turboR PCM on A4h-A5h, and the
+** 1-bit sound on AAh-ABh, beside the MSX's own devices there. */
 int  romMapperY8960PcmCreate(void);
 void romMapperY8960PcmDestroy(void);
 int  romMapperY8960KeyclickCreate(void);
 void romMapperY8960KeyclickDestroy(void);
+
+/* The turboR PCM's two registers in the memory mapped window, 7FE0h (as A4h,
+** port 0) and 7FE1h (as A5h, port 1), which the SCC block hands over. Only
+** here does the cartridge answer their reads. */
+void  y8960PcmWindowWrite(int port, UInt8 value);
+UInt8 y8960PcmWindowRead(int port);
+UInt8 y8960PcmWindowPeek(int port);
 
 /* The whole card: the SCC block plus the nine other blocks, as a cartridge.
 ** romData may be NULL, which is the card with no firmware in it. */

@@ -40,17 +40,29 @@
 /*****************************************************************************
 ** The turboR PCM
 **
-** As the cartridge's RTL (tr_pcm.v) has it, which differs from the turboR's
-** own PCM (romMapperTurboRPcm.c) in three things:
-**  - bit 0 of A5h is the other way around: 0 is the double buffer, which
-**    passes the sample on at the next tick, and 1 puts it out at once
-**  - the clock ticks every 1364 board clocks and runs on from the reset,
-**    whatever is written
-**  - bit 1 of A5h silences the PCM only, not the whole machine
-** Bit 3 (SEL) picks the input instead of the samples. The cartridge leaves the
-** input unconnected and means it to be silent; its RTL puts out 127, a direct
-** level, which is not emulated. Bits 2 and 4 serve only the comparator, which
-** the cartridge cannot be read through.
+** As the cartridge's RTL (tr_pcm.v) has it, which is made to work as the
+** turboR's own PCM does:
+**  - bit 0 of A5h set is the double buffer, which passes a sample on at the
+**    next tick of the clock; clear, a sample goes out at once. The second
+**    stage takes the sample on every tick in either setting, so right after
+**    bit 0 is set, what is out is the sample of the last tick
+**  - the clock ticks every 1368 board clocks and runs on from the reset. A
+**    write to A4h sets the count of its ticks to 0 and leaves its phase, but
+**    not while bit 3 picks the input: the turboR's BIOS counts from the write
+**    when it plays (PCMPLY), and on through its writes when it records
+**    (PCMREC)
+**  - the comparator, bit 7 of a read of A5h, is 0 while the sample that is out
+**    is above its reference. That is the input while bit 3 is set, and what is
+**    out itself while it is clear, which gives 1. Bit 4 set holds the
+**    reference as it was. Bit 2, for a filter the RTL does not have, changes
+**    nothing
+**  - bit 1 of A5h clear mutes the whole card, as it mutes all of a turboR, and
+**    it is clear after a reset. A turboR's BIOS sets it on its way up; in any
+**    other MSX the software that uses the card has to
+**
+** Reads are answered in the memory mapped window alone, the ports being the
+** machine's. Bit 3 (SEL) also puts out the input instead of the samples. The
+** cartridge leaves the input unconnected, so it is silence, 127.
 */
 /* Mixed in the card's units at its master gain, without the DAC's low-pass.
 ** It keeps its pitch at other speeds, as the turboR's own PCM does. */
@@ -61,36 +73,49 @@ static const DacOptions pcmDac = {
 struct Y8960Pcm {
     DAC*      dac;
     UInt32    tickTime;     /* the last tick at or before the last sync */
+    UInt8     counter;      /* the ticks from the reset or the last write to A4h, modulo 4 */
     UInt8     sample;       /* A4h, the first stage of the double buffer */
     UInt8     buffered;     /* the second stage */
     UInt8     control;      /* A5h */
+    UInt8     held;         /* the comparator's reference while bit 4 of A5h holds it */
+    UInt8     cardMuted;    /* bit 1 of A5h clear, but for a state from before the mute */
 };
 
 /* The second stage takes the sample on every tick. The sample only changes in
 ** a write, which syncs first, so it is still the same as at the last sync.
 **
-** The board time wraps after 200 seconds; a PCM left alone that long loses
-** the phase of its clock. Nothing can tell: the clock is not read on the
-** cartridge, and it runs apart from any other. */
+** The board time wraps after 200 seconds; a PCM neither written nor read for
+** that long loses the phase of its clock, which runs apart from any other. */
 static void pcmSync(Y8960Pcm* pcm, UInt32 time)
 {
     UInt32 ticks = (time - pcm->tickTime) / Y8960_PCM_PERIOD;
 
     if (ticks != 0) {
         pcm->buffered  = pcm->sample;
+        pcm->counter   = (UInt8)((pcm->counter + ticks) & 3);
         pcm->tickTime += ticks * Y8960_PCM_PERIOD;
     }
 }
 
-static Int32 pcmOutput(Y8960Pcm* pcm)
+static UInt8 pcmOut(const Y8960Pcm* pcm)
 {
-    UInt8 value;
+    return (pcm->control & 0x01) ? pcm->buffered : pcm->sample;
+}
 
+static UInt8 pcmReference(const Y8960Pcm* pcm)
+{
+    if (pcm->control & 0x10) {
+        return pcm->held;
+    }
+    return (pcm->control & 0x08) ? 127 : pcmOut(pcm);
+}
+
+static Int32 pcmOutput(const Y8960Pcm* pcm)
+{
     if (!(pcm->control & 0x02) || (pcm->control & 0x08)) {
         return 0;
     }
-    value = (pcm->control & 0x01) ? pcm->sample : pcm->buffered;
-    return (127 - (Int32)value) * PCM_FACTOR;
+    return (127 - (Int32)pcmOut(pcm)) * PCM_FACTOR;
 }
 
 Y8960Pcm* y8960PcmCreate(Mixer* mixer)
@@ -113,9 +138,12 @@ void y8960PcmDestroy(Y8960Pcm* pcm)
 void y8960PcmReset(Y8960Pcm* pcm, UInt32 time)
 {
     pcm->tickTime = time;
+    pcm->counter  = 0;
     pcm->sample   = 127;
     pcm->buffered = 127;
     pcm->control  = 0;
+    pcm->held     = 127;
+    pcm->cardMuted = 1;
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
@@ -123,17 +151,22 @@ void y8960PcmWrite(Y8960Pcm* pcm, int port, UInt8 value, UInt32 time)
 {
     pcmSync(pcm, time);
     if (port) {
-        pcm->control = value & 0x1f;
+        pcm->held      = pcmReference(pcm);
+        pcm->control   = value & 0x1f;
+        pcm->cardMuted = !(value & 0x02);
     }
     else {
         pcm->sample = value;
+        if (!(pcm->control & 0x08)) {
+            pcm->counter = 0;
+        }
     }
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
 int y8960PcmPendingTick(Y8960Pcm* pcm, UInt32* time)
 {
-    if (pcm->buffered == pcm->sample) {
+    if (!(pcm->control & 0x01) || pcm->buffered == pcm->sample) {
         return 0;
     }
     *time = pcm->tickTime + Y8960_PCM_PERIOD;
@@ -146,11 +179,34 @@ void y8960PcmTick(Y8960Pcm* pcm, UInt32 time)
     dacWriteLevelAt(pcm->dac, DAC_CH_MONO, pcmOutput(pcm), time);
 }
 
+int y8960PcmMutesCard(const Y8960Pcm* pcm)
+{
+    return pcm->cardMuted;
+}
+
+UInt8 y8960PcmPeekPort(const Y8960Pcm* pcm, int port, UInt32 time)
+{
+    Y8960Pcm now = *pcm;
+
+    pcmSync(&now, time);
+    if (!port) {
+        return now.counter;
+    }
+    return (UInt8)((pcmOut(&now) > pcmReference(&now) ? 0x00 : 0x80) | now.control);
+}
+
+UInt8 y8960PcmRead(Y8960Pcm* pcm, int port, UInt32 time)
+{
+    /* The instruction that reads can pass a tick before its timer has run. */
+    y8960PcmTick(pcm, time);
+    return y8960PcmPeekPort(pcm, port, time);
+}
+
 UInt8 y8960PcmPeek(Y8960Pcm* pcm, int reg)
 {
     switch (reg) {
     case 0:  return pcm->sample;
-    case 1:  return pcm->buffered;
+    case 1:  return pcmOut(pcm);
     default: return pcm->control;
     }
 }
@@ -164,12 +220,16 @@ void y8960PcmSaveState(Y8960Pcm* pcm, UInt32 time)
     saveStateSet(state, "buffered", pcm->buffered);
     saveStateSet(state, "control",  pcm->control);
     saveStateSet(state, "phase",    time - pcm->tickTime);
+    saveStateSet(state, "counter",  pcm->counter);
+    saveStateSet(state, "held",     pcm->held);
+    saveStateSet(state, "cardMuted", pcm->cardMuted);
 
     saveStateClose(state);
 }
 
 /* A state without the section is one from before the PCM: the PCM loads as
-** after a reset. */
+** after a reset. One without cardMuted is from before the mute covered the
+** card, whose sound goes on. */
 void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
 {
     SaveState* state = saveStateOpenForRead("y8960pcm");
@@ -180,6 +240,9 @@ void y8960PcmLoadState(Y8960Pcm* pcm, UInt32 time)
     pcm->control  = (UInt8)saveStateGet(state, "control",  0) & 0x1f;
     phase         = saveStateGet(state, "phase", 0) % Y8960_PCM_PERIOD;
     pcm->tickTime = time - phase;
+    pcm->counter  = (UInt8)saveStateGet(state, "counter", 0) & 3;
+    pcm->held     = (UInt8)saveStateGet(state, "held", 127);
+    pcm->cardMuted = saveStateGet(state, "cardMuted", 0) ? 1 : 0;
 
     saveStateClose(state);
 
@@ -202,10 +265,37 @@ static const DacOptions keyclickDac = {
     MIXER_CHANNEL_Y8960, 0, 0, y8960MixerMixUnitGain, Y8960_GAIN_ONE
 };
 
+/* The card's output takes one sample every 10.6us without averaging, so it
+** keeps every high pulse for at least 512 of its 42.95MHz clocks, or the short
+** key click of an R800 could fall between two samples. No pulse is lost here,
+** but a short one would come out weaker than from the card. */
+#define KEYCLICK_MIN_HIGH 256   /* board clocks, about 11.9us */
+
 struct Y8960Keyclick {
     DAC*      dac;
     UInt8     on;
+    UInt32    holdEnd;      /* the output stays high until then */
 };
+
+/* A fall within the hold is put at its end. If the bit rises again before
+** that, the rise is put there as well: the two steps cancel out, and the pulse
+** goes on as one, as on the card. */
+static void keyclickSet(Y8960Keyclick* keyclick, int on, UInt32 time)
+{
+    UInt32 holdLeft = keyclick->holdEnd - time;
+
+    if (on == keyclick->on) {
+        return;
+    }
+    if (holdLeft > KEYCLICK_MIN_HIGH) {     /* over, perhaps long ago */
+        holdLeft = 0;
+    }
+    if (on) {
+        keyclick->holdEnd = time + KEYCLICK_MIN_HIGH;
+    }
+    keyclick->on = (UInt8)on;
+    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, on ? KEYCLICK_STEP : 0, time + holdLeft);
+}
 
 Y8960Keyclick* y8960KeyclickCreate(Mixer* mixer)
 {
@@ -225,25 +315,22 @@ void y8960KeyclickDestroy(Y8960Keyclick* keyclick)
 
 void y8960KeyclickReset(Y8960Keyclick* keyclick, UInt32 time)
 {
-    keyclick->on = 0;
+    keyclick->on      = 0;
+    keyclick->holdEnd = time;
     dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, 0, time);
 }
 
 void y8960KeyclickWrite(Y8960Keyclick* keyclick, int port, UInt8 value, UInt32 time)
 {
     if (!port) {
-        keyclick->on = (value >> 7) & 1;
+        keyclickSet(keyclick, (value >> 7) & 1, time);
     }
     else if (value & 0x80) {
-        keyclick->on = 0;
+        keyclickSet(keyclick, 0, time);
     }
     else if ((value & 0x0e) == 0x0e) {
-        keyclick->on = value & 1;
+        keyclickSet(keyclick, value & 1, time);
     }
-    else {
-        return;
-    }
-    dacWriteLevelAt(keyclick->dac, DAC_CH_MONO, keyclick->on ? KEYCLICK_STEP : 0, time);
 }
 
 int y8960KeyclickIsOn(Y8960Keyclick* keyclick)
@@ -264,7 +351,8 @@ void y8960KeyclickLoadState(Y8960Keyclick* keyclick, UInt32 time)
 {
     SaveState* state = saveStateOpenForRead("y8960keyclick");
 
-    keyclick->on = saveStateGet(state, "on", 0) ? 1 : 0;
+    keyclick->on      = saveStateGet(state, "on", 0) ? 1 : 0;
+    keyclick->holdEnd = time;
 
     saveStateClose(state);
 

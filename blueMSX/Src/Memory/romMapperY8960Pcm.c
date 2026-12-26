@@ -32,7 +32,8 @@
 
 /* No enabler gates these, and the cartridge never answers a read on them, so
 ** that it can sit in a turboR beside the machine's own PCM: both take every
-** write, and the machine's answers the reads. */
+** write, and the machine's answers the reads. The same two registers are in
+** the memory mapped window, which the SCC block decodes, and are read there. */
 #define Y8960_PCM_SAMPLE  0xA4
 #define Y8960_PCM_CONTROL 0xA5
 
@@ -61,15 +62,45 @@ static void onTick(RomMapperY8960Pcm* rm, UInt32 time)
     schedule(rm);
 }
 
+static void writePcm(RomMapperY8960Pcm* rm, int port, UInt8 value)
+{
+    y8960PcmWrite(rm->pcm, port, value, boardSystemTime());
+    y8960MixerSetMute(y8960PcmMutesCard(rm->pcm));
+    schedule(rm);
+}
+
 static void writeIo(RomMapperY8960Pcm* rm, UInt16 port, UInt8 value)
 {
-    y8960PcmWrite(rm->pcm, port == Y8960_PCM_CONTROL, value, boardSystemTime());
-    schedule(rm);
+    writePcm(rm, port == Y8960_PCM_CONTROL, value);
+}
+
+void y8960PcmWindowWrite(int port, UInt8 value)
+{
+    if (thePcm != NULL) {
+        writePcm(thePcm, port, value);
+    }
+}
+
+UInt8 y8960PcmWindowRead(int port)
+{
+    UInt8 value = 0xFF;
+
+    if (thePcm != NULL) {
+        value = y8960PcmRead(thePcm->pcm, port, boardSystemTime());
+        schedule(thePcm);
+    }
+    return value;
+}
+
+UInt8 y8960PcmWindowPeek(int port)
+{
+    return thePcm != NULL ? y8960PcmPeekPort(thePcm->pcm, port, boardSystemTime()) : 0xFF;
 }
 
 static void reset(RomMapperY8960Pcm* rm)
 {
     y8960PcmReset(rm->pcm, boardSystemTime());
+    y8960MixerSetMute(y8960PcmMutesCard(rm->pcm));
     schedule(rm);
 }
 
@@ -81,6 +112,7 @@ static void saveState(RomMapperY8960Pcm* rm)
 static void loadState(RomMapperY8960Pcm* rm)
 {
     y8960PcmLoadState(rm->pcm, boardSystemTime());
+    y8960MixerSetMute(y8960PcmMutesCard(rm->pcm));
     schedule(rm);
 }
 
