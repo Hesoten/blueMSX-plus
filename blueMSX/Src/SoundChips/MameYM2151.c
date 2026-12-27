@@ -904,6 +904,9 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 	r &= 0xff;
 	v &= 0xff;
 
+	if (chip->variant == VARIANT_YM2164 && (chip->test&0x10) && (r < 0x08 || r >= 0x20))
+		v = 0xff;
+
 	chip->regs[r] = (UInt8)v;
 
 	switch(r & 0xe0){
@@ -915,6 +918,13 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 			{
 				chip->test = v;
 				if (v&2) chip->lfo_phase = 0;
+				if (chip->variant == VARIANT_YM2164 && (v&0x10))
+				{
+					int i;
+
+					for (i=0x00; i<0x08; i++) YM2151WriteReg(chip, i, 0xff);
+					for (i=0x20; i<0x100; i++) YM2151WriteReg(chip, i, 0xff);
+				}
 			}
 			break;
 

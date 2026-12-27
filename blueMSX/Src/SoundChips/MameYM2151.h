@@ -51,6 +51,7 @@ typedef struct {
 **
 **                       YM2151         YM2164
 **   test register       01h            09h
+**   ... its bit 4       not emulated   1: 00h-07h and 20h-FFh are held at FFh
 **   one timer B count   1024 clocks    2048 clocks
 **   60h-7Fh, bit 7      not used       1: the level moves to the new TL in steps
 **   00h-07h             not used       a channel's steps: one each value + 1 samples
