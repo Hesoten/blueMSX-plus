@@ -39,7 +39,7 @@
 | FM-PAC カートリッジ | `FMPAC.rom` | blueMSX+ に組み込まれた最小限の ROM で動作します |
 | MoonSound | `MOONSOUND.rom` | 波形 ROM の音色は鳴りません (FM 音源とサンプル RAM は動作します) |
 | [Yamaha SFG-01](sound-cartridges.md) | `SFG-01.rom` | YM2151 は動作しますが、SFG の BIOS を使うソフトウェアは使用できません |
-| [Yamaha SFG-05](sound-cartridges.md) | `SFG-05.rom` | 同上 |
+| [Yamaha SFG-05](sound-cartridges.md) | `SFG-05.rom` | YM2164 は動作しますが、SFG の BIOS を使うソフトウェアは使用できません |
 | [Makoto](sound-cartridges.md) | `ym2608_rhythm.rom` | リズム音源が鳴りません |
 | [Sunrise IDE](ide-scsi.md) | `SUNRISEIDE.rom` | BIOS がないため、MSX からドライブを使用できません |
 | [Beer IDE](ide-scsi.md) | `beeride.rom` | 同上 |

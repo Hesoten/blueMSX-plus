@@ -31,12 +31,13 @@
 #include "MsxTypes.h"
 #include "AudioMixer.h"
 #include "DebugDeviceManager.h"
+#include "MameYM2151.h"
 
 /* Type definitions */
 typedef struct YM2151 YM2151;
 
 /* Constructor and destructor */
-YM2151* ym2151Create(Mixer* mixer);
+YM2151* ym2151Create(Mixer* mixer, YM2151Variant variant);
 void ym2151Destroy(YM2151* ym2151);
 void ym2151Reset(YM2151* ym2151);
 void ym2151LoadState(YM2151* ym2151);

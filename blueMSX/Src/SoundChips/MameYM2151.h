@@ -47,9 +47,22 @@ typedef struct {
     void (*writePort)(void* ref, UInt32 port, UInt8 value);
 } YM2151Callbacks;
 
+/* The YM2164 (OPP) is a YM2151 (OPM) apart from these:
+**
+**                       YM2151         YM2164
+**   test register       01h            09h
+**   ... its bit 4       not emulated   1: 00h-07h and 20h-FFh are held at FFh
+**   one timer B count   1024 clocks    2048 clocks
+**   60h-7Fh, bit 7      not used       1: the level moves to the new TL in steps
+**   00h-07h             not used       a channel's steps: one each value + 1 samples
+**
+** The core reports timer B in the YM2151's time; the unit runs the timers and
+** doubles it. */
+typedef enum { VARIANT_YM2151, VARIANT_YM2164 } YM2151Variant;
+
 /* stateSection names the core's save state section; it must outlive the chip. */
 MameYm2151* YM2151Create(void* ref, const YM2151Callbacks* callbacks,
-                         const char* stateSection, int clock, int rate);
+                         const char* stateSection, YM2151Variant variant, int clock, int rate);
 void YM2151Destroy(MameYm2151* chip);
 void YM2151ResetChip(MameYm2151* chip);
 void YM2151UpdateOne(MameYm2151* chip,Int16* bufL, Int16* bufR, int length);

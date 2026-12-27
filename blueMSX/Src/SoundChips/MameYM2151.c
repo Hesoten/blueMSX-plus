@@ -71,6 +71,7 @@ struct MameYm2151
     void* ref;
     YM2151Callbacks cb;
     const char* stateSection;
+    YM2151Variant variant;
 
 	YM2151Operator	oper[32];			/* the 32 operators */
 
@@ -109,7 +110,9 @@ struct MameYm2151
 
     UInt16      timer_A_val;
 
-    UInt8       regs[256];          /* last value written to each register, for the debugger */
+    UInt8       tl_wait[8];         /* YM2164: samples since each channel's last TL step */
+
+    UInt8       regs[256];          /* last value written to each register */
 
 	/*	Frequency-deltas to get the closest frequency possible.
 	*	There are 11 octaves because of DT2 (max 950 cents over base frequency)
@@ -901,14 +904,28 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 	r &= 0xff;
 	v &= 0xff;
 
+	if (chip->variant == VARIANT_YM2164 && (chip->test&0x10) && (r < 0x08 || r >= 0x20))
+		v = 0xff;
+
 	chip->regs[r] = (UInt8)v;
 
 	switch(r & 0xe0){
 	case 0x00:
 		switch(r){
 		case 0x01:	/* LFO reset(bit 1), Test Register (other bits) */
-			chip->test = v;
-			if (v&2) chip->lfo_phase = 0;
+		case 0x09:
+			if (r == (chip->variant == VARIANT_YM2164 ? 0x09 : 0x01))
+			{
+				chip->test = v;
+				if (v&2) chip->lfo_phase = 0;
+				if (chip->variant == VARIANT_YM2164 && (v&0x10))
+				{
+					int i;
+
+					for (i=0x00; i<0x08; i++) YM2151WriteReg(chip, i, 0xff);
+					for (i=0x20; i<0x100; i++) YM2151WriteReg(chip, i, 0xff);
+				}
+			}
 			break;
 
 		case 0x08:
@@ -1077,6 +1094,8 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 		break;
 
 	case 0x60:		/* TL */
+		if (chip->variant == VARIANT_YM2164 && (v&0x80))
+			break;		/* advance_tl moves it */
 		op->tl = (v&0x7f)<<(ENV_BITS-7); /* 7bit TL */
 		break;
 
@@ -1155,7 +1174,7 @@ static void ym2151_state_save_register( MameYm2151 *chip )
 }
 
 MameYm2151* YM2151Create(void* ref, const YM2151Callbacks* callbacks,
-                         const char* stateSection, int clock, int rate)
+                         const char* stateSection, YM2151Variant variant, int clock, int rate)
 {
     MameYm2151 *chip = (MameYm2151 *)calloc(1, sizeof(MameYm2151));
 
@@ -1163,6 +1182,7 @@ MameYm2151* YM2151Create(void* ref, const YM2151Callbacks* callbacks,
     /* Set before YM2151ResetChip below, which already calls timerStart. */
     chip->cb = *callbacks;
     chip->stateSection = stateSection;
+    chip->variant = variant;
 
 	init_tables();
 
@@ -1227,6 +1247,7 @@ void YM2151ResetChip(MameYm2151 *chip)
 	chip->status    = 0;
 
 	memset(chip->regs, 0, sizeof(chip->regs));
+	memset(chip->tl_wait, 0, sizeof(chip->tl_wait));
 	YM2151WriteReg(chip, 0x1b, 0);	/* only because of CT1, CT2 output pins */
 	YM2151WriteReg(chip, 0x18, 0);	/* set LFO frequency */
 	for (i=0x20; i<0x100; i++)		/* set the operators */
@@ -1859,6 +1880,39 @@ static void advance(void)
 
 
 
+/* YM2164: one sample of the levels that move to their TL. A level going down in
+** attenuation stops as soon as its upper 7 bits match, 7/8 of a TL step short.
+** The wait is compared for equality, so a shorter one set after its time has
+** passed first lets the count wrap around. */
+static void advance_tl(MameYm2151 *chip)
+{
+	int c, i;
+
+	for (c = 0; c < 8; c++)
+	{
+		if (chip->tl_wait[c] != chip->regs[c])
+		{
+			chip->tl_wait[c]++;
+			continue;
+		}
+		chip->tl_wait[c] = 0;
+		for (i = 0; i < 4; i++)
+		{
+			YM2151Operator *op = &chip->oper[c*4+i];
+			UInt32 target = chip->regs[0x60+i*8+c];
+			UInt32 level = op->tl>>(ENV_BITS-7);
+
+			if (!(target&0x80))
+				continue;
+			target &= 0x7f;
+			if (level < target)
+				op->tl++;
+			else if (level > target)
+				op->tl--;
+		}
+	}
+}
+
 /*	Generate samples for one of the YM2151's
 *
 *	'num' is the number of virtual YM2151
@@ -1878,6 +1932,8 @@ void YM2151UpdateOne(MameYm2151* chip, Int16* bufL, Int16* bufR, int length)
 	for (i=0; i<length; i++)
 	{
 		advance_eg();
+		if (chip->variant == VARIANT_YM2164)
+			advance_tl(chip);
 
 		chip->chanout[0] = 0;
 		chip->chanout[1] = 0;
@@ -2109,6 +2165,8 @@ void YM2151LoadState(MameYm2151* chip)
 
     memset(chip->regs, 0, sizeof(chip->regs));
     saveStateGetBuffer(state, "regs", chip->regs, sizeof(chip->regs));
+    memset(chip->tl_wait, 0, sizeof(chip->tl_wait));
+    saveStateGetBuffer(state, "tl_wait", chip->tl_wait, sizeof(chip->tl_wait));
 
     saveStateClose(state);
 }
@@ -2282,6 +2340,7 @@ void YM2151SaveState(MameYm2151* chip)
     }
 
     saveStateSetBuffer(state, "regs", chip->regs, sizeof(chip->regs));
+    saveStateSetBuffer(state, "tl_wait", chip->tl_wait, sizeof(chip->tl_wait));
 
     saveStateClose(state);
 }
@@ -2289,22 +2348,26 @@ void YM2151SaveState(MameYm2151* chip)
 void YM2151GetDebugInfo(MameYm2151* chip, DbgDevice* dbgDevice)
 {
     /* 19h is shown as the AMD and PMD it holds; 20h-FFh all exist. */
-    static const UInt8 lowRegs[] = { 0x01, 0x08, 0x0f, 0x10, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1b };
+    static const UInt8 opm[] = { 0x01, 0x08, 0x0f, 0x10, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1b };
+    static const UInt8 opp[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+                                 0x0f, 0x10, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1b };
+    const UInt8* low = chip->variant == VARIANT_YM2164 ? opp : opm;
+    int lows = chip->variant == VARIANT_YM2164 ? sizeof(opp) : sizeof(opm);
     DbgRegisterBank* regBank;
     char name[8];
     int count = 0;
     int i;
 
-    regBank = dbgDeviceAddRegisterBank(dbgDevice, langDbgRegs(), sizeof(lowRegs) + 1 + 0xe0);
+    regBank = dbgDeviceAddRegisterBank(dbgDevice, langDbgRegs(), lows + 1 + 0xe0);
 
-    for (i = 0; i < (int)sizeof(lowRegs); i++) {
-        if (lowRegs[i] == 0x19) {
+    for (i = 0; i < lows; i++) {
+        if (low[i] == 0x19) {
             dbgRegisterBankAddRegister(regBank, count++, "AMD", 8, chip->amd);
             dbgRegisterBankAddRegister(regBank, count++, "PMD", 8, (UInt8)chip->pmd);
         }
         else {
-            sprintf(name, "R%.2x", lowRegs[i]);
-            dbgRegisterBankAddRegister(regBank, count++, name, 8, chip->regs[lowRegs[i]]);
+            sprintf(name, "R%.2x", low[i]);
+            dbgRegisterBankAddRegister(regBank, count++, name, 8, chip->regs[low[i]]);
         }
     }
     for (i = 0x20; i < 0x100; i++) {
@@ -2343,6 +2406,7 @@ void YM2151ReadState(const MameYm2151* chip, SoundFmState* fm)
     fm->channels = 8;
     fm->panned   = 1;
     fm->opm      = 1;
+    fm->opp      = chip->variant == VARIANT_YM2164;
     for (i = 0; i < 8; i++) {
         SoundFmChannel* c = &fm->ch[i];
         int kc   = chip->regs[0x28 + i] & 0x7f;

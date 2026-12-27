@@ -14,7 +14,7 @@ Insert sound cartridges from [File] → [Cartridge Slot 1] (or [Cartridge Slot 2
 | FM-PAC Cartridge | Panasonic's MSX-MUSIC cartridge. It has a Yamaha YM2413 (OPLL) and 8 KB of battery-backed SRAM, and can save game data in the same way as the [PAC Cartridge](overview.md#special-cartridges) |
 | MSX-AUDIO | A standard for sound cartridges with the Yamaha Y8950. The Y8950 has an FM sound chip and an ADPCM sound chip. Panasonic, Philips and Toshiba released cartridges |
 | MoonSound | A sound cartridge sold by Sunrise. It has a Yamaha YMF278B (OPL4), a wave ROM (YRW-801) and sample RAM |
-| Yamaha SFG-01, SFG-05 | FM sound units that Yamaha developed for its own MSX computers (the CX series). They have a Yamaha YM2151 (OPM) and a MIDI interface (YM2148), and a dedicated music keyboard can be connected. The SFG-05 ROM also supports MIDI input |
+| Yamaha SFG-01, SFG-05 | FM sound units that Yamaha developed for its own MSX computers (the CX series). They have an FM sound chip (YM2151 (OPM) in the SFG-01, YM2164 (OPP) in the SFG-05) and a MIDI interface (YM2148), and a dedicated music keyboard can be connected. The SFG-05 ROM also supports MIDI input. Some early SFG-05 units have a YM2151, but the SFG-05 of blueMSX+ always has a YM2164 |
 | Makoto | A sound cartridge with a Yamaha YM2608 (OPNA) |
 | Y8960 Cartridge | See [Y8960](../features/y8960.md) |
 

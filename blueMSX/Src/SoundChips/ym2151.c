@@ -52,8 +52,10 @@ struct YM2151 {
     MameYm2151* opl;
     BoardTimer* timer1;
     BoardTimer* timer2;
+    UInt32 timerStep1;      /* board time of one count in timerValue */
+    UInt32 timerStep2;
     UInt32 timerValue1;
-    UInt32 timerValue2;
+    UInt32 timerValue2;     /* 16 to one count of register 12h, on both chips, so that states stay readable */
     UInt32 timeout1;
     UInt32 timeout2;
     UInt32 timerRunning1;
@@ -133,8 +135,8 @@ static void ym2151TimerStart(void* ptr, int timer, int start)
         if (start != 0) {
             if (!ym2151->timerRunning1) {
                 UInt32 systemTime = boardSystemTime();
-                UInt32 adjust = systemTime % TIMER_FREQUENCY;
-                ym2151->timeout1 = systemTime + TIMER_FREQUENCY * ym2151->timerValue1 - adjust;
+                UInt32 adjust = systemTime % ym2151->timerStep1;
+                ym2151->timeout1 = systemTime + ym2151->timerStep1 * ym2151->timerValue1 - adjust;
                 boardTimerAdd(ym2151->timer1, ym2151->timeout1);
                 ym2151->timerRunning1 = 1;
             }
@@ -150,8 +152,8 @@ static void ym2151TimerStart(void* ptr, int timer, int start)
         if (start != 0) {
             if (!ym2151->timerRunning2) {
                 UInt32 systemTime = boardSystemTime();
-                UInt32 adjust = systemTime % (16 * TIMER_FREQUENCY);
-                ym2151->timeout2 = systemTime + TIMER_FREQUENCY * ym2151->timerValue2 - adjust;
+                UInt32 adjust = systemTime % (16 * ym2151->timerStep2);
+                ym2151->timeout2 = systemTime + ym2151->timerStep2 * ym2151->timerValue2 - adjust;
                 boardTimerAdd(ym2151->timer2, ym2151->timeout2);
                 ym2151->timerRunning2 = 1;
             }
@@ -338,20 +340,22 @@ void ym2151SetSampleRate(void* ref, UInt32 rate)
     ym2151->rate = rate;
 }
 
-YM2151* ym2151Create(Mixer* mixer)
+YM2151* ym2151Create(Mixer* mixer, YM2151Variant variant)
 {
     YM2151* ym2151;
     
     ym2151 = (YM2151*)calloc(1, sizeof(YM2151));
 
     ym2151->mixer = mixer;
+    ym2151->timerStep1 = TIMER_FREQUENCY;
+    ym2151->timerStep2 = variant == VARIANT_YM2164 ? 2 * TIMER_FREQUENCY : TIMER_FREQUENCY;
 
     ym2151->timer1 = boardTimerCreate(onTimeout1, ym2151);
     ym2151->timer2 = boardTimerCreate(onTimeout2, ym2151);
 
     ym2151->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_YAMAHA_SFG, 1, ym2151Sync, ym2151SetSampleRate, ym2151);
 
-    ym2151->opl = YM2151Create(ym2151, &ym2151Callbacks, "ym2151_core", FREQUENCY, SAMPLERATE);
+    ym2151->opl = YM2151Create(ym2151, &ym2151Callbacks, "ym2151_core", variant, FREQUENCY, SAMPLERATE);
 
     /* A channel sample reaches the mixer 11 times larger. */
     YM2151AttachVoices(ym2151->opl, mixer, ym2151->handle, 11.0f);

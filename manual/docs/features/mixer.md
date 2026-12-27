@@ -8,7 +8,7 @@
 
 ![ミキサー](../assets/features/mixer.png)
 
-音源の種類ごとに、PAN のつまみ、レベルメーター、音量のフェーダー、有効・無効の切り替えが並びます。下部のラベルは略称で、`M-M` は MSX-MUSIC、`M-A` は MSX-AUDIO、`M-S` は MoonSound、`SFG` はヤマハの SFG-01・SFG-05 (YM2151)、`PCM` は MSXturboR の PCM 音源、`KBD` はキークリック音、`I-O` はフロッピーディスクドライブの動作音、`CAS` はカセットテープの音です。`MIDI` の欄の音量、PAN、有効・無効は、[MIDI 設定](../settings/midi.md) の [MIDI アウト] で選択した PC の MIDI 出力デバイスの音量に反映されます。音量の変更に対応していないデバイスでは、音は変わりません。右端の [MASTER] は全体の音量です。
+音源の種類ごとに、PAN のつまみ、レベルメーター、音量のフェーダー、有効・無効の切り替えが並びます。下部のラベルは略称で、`M-M` は MSX-MUSIC、`M-A` は MSX-AUDIO、`M-S` は MoonSound、`SFG` はヤマハの SFG-01 (YM2151)・SFG-05 (YM2164)、`PCM` は MSXturboR の PCM 音源、`KBD` はキークリック音、`I-O` はフロッピーディスクドライブの動作音、`CAS` はカセットテープの音です。`MIDI` の欄の音量、PAN、有効・無効は、[MIDI 設定](../settings/midi.md) の [MIDI アウト] で選択した PC の MIDI 出力デバイスの音量に反映されます。音量の変更に対応していないデバイスでは、音は変わりません。右端の [MASTER] は全体の音量です。
 
 ## 詳細ミキサー { #detailed-mixer }
 
