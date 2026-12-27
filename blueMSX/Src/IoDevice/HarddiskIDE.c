@@ -9,6 +9,9 @@
 **
 ** Copyright (C) 2003-2006 Daniel Vik
 **
+** Modified 2026 by Hesoten for blueMSX+ fork.
+** See https://github.com/Hesoten/blueMSX-plus for change history.
+**
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
 ** the Free Software Foundation; either version 2 of the License, or
@@ -301,6 +304,8 @@ void harddiskIdeWriteRegister(HarddiskIde* hd, UInt8 reg, UInt8 value)
 void harddiskIdeLoadState(HarddiskIde* ide)
 {
     SaveState* state = saveStateOpenForRead("harddiskIde");
+    const UInt32 size = sizeof(ide->sectorData);
+    UInt32 offset;
 
     ide->errorReg               = (UInt8)saveStateGet(state, "errorReg",        0);
     ide->sectorCountReg         = (UInt8)saveStateGet(state, "sectorCountReg",  0);
@@ -314,13 +319,38 @@ void harddiskIdeLoadState(HarddiskIde* ide)
     ide->transferWrite          = saveStateGet(state, "transferWrite",          0);
     ide->transferCount          = saveStateGet(state, "transferCount",          0);
     ide->transferSectorNumber   = saveStateGet(state, "transferSectorNumber",   0);
+    offset                      = saveStateGet(state, "sectorDataOffset",       size);
+    saveStateGetBuffer(state, "sectorData", ide->sectorData, size);
 
     saveStateClose(state);
+
+    /* A transfer whose data is missing or does not fit in the buffer ends with an error. */
+    if ((ide->transferRead && (offset > size || ide->transferCount > (size - offset) / 2)) ||
+        (ide->transferWrite && offset >= 512)) {
+        setError(ide, 0x04);
+        offset = 0;
+    }
+    ide->sectorDataOffset = (int)offset;
+}
+
+/* Returns the number of bytes in sectorData that the current transfer uses. */
+static UInt32 getTransferSize(HarddiskIde* ide)
+{
+    UInt32 size = 0;
+
+    if (ide->transferRead) {
+        size = ide->sectorDataOffset + ide->transferCount * 2;
+    }
+    else if (ide->transferWrite) {
+        size = 512;
+    }
+    return size < sizeof(ide->sectorData) ? size : sizeof(ide->sectorData);
 }
 
 void harddiskIdeSaveState(HarddiskIde* ide)
 {
     SaveState* state = saveStateOpenForWrite("harddiskIde");
+    UInt32 size = getTransferSize(ide);
 
     saveStateSet(state, "errorReg",               ide->errorReg);
     saveStateSet(state, "sectorCountReg",         ide->sectorCountReg);
@@ -334,17 +364,19 @@ void harddiskIdeSaveState(HarddiskIde* ide)
     saveStateSet(state, "transferWrite",          ide->transferWrite);
     saveStateSet(state, "transferCount",          ide->transferCount);
     saveStateSet(state, "transferSectorNumber",   ide->transferSectorNumber);
+    saveStateSet(state, "sectorDataOffset",       ide->sectorDataOffset);
+    if (size > 0) {
+        saveStateSetBuffer(state, "sectorData", ide->sectorData, size);
+    }
 
     saveStateClose(state);
 }
 
 HarddiskIde* harddiskIdeCreate(int diskId)
 {
-    HarddiskIde* hd = malloc(sizeof(HarddiskIde));
+    HarddiskIde* hd = calloc(1, sizeof(HarddiskIde));
 
     hd->diskId = diskId;
-    hd->transferRead = 0;
-    hd->transferWrite = 0;
 
     harddiskIdeReset(hd);
 
