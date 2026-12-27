@@ -71,6 +71,7 @@ struct MameYm2151
     void* ref;
     YM2151Callbacks cb;
     const char* stateSection;
+    YM2151Variant variant;
 
 	YM2151Operator	oper[32];			/* the 32 operators */
 
@@ -907,8 +908,12 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 	case 0x00:
 		switch(r){
 		case 0x01:	/* LFO reset(bit 1), Test Register (other bits) */
-			chip->test = v;
-			if (v&2) chip->lfo_phase = 0;
+		case 0x09:
+			if (r == (chip->variant == VARIANT_YM2164 ? 0x09 : 0x01))
+			{
+				chip->test = v;
+				if (v&2) chip->lfo_phase = 0;
+			}
 			break;
 
 		case 0x08:
@@ -1155,7 +1160,7 @@ static void ym2151_state_save_register( MameYm2151 *chip )
 }
 
 MameYm2151* YM2151Create(void* ref, const YM2151Callbacks* callbacks,
-                         const char* stateSection, int clock, int rate)
+                         const char* stateSection, YM2151Variant variant, int clock, int rate)
 {
     MameYm2151 *chip = (MameYm2151 *)calloc(1, sizeof(MameYm2151));
 
@@ -1163,6 +1168,7 @@ MameYm2151* YM2151Create(void* ref, const YM2151Callbacks* callbacks,
     /* Set before YM2151ResetChip below, which already calls timerStart. */
     chip->cb = *callbacks;
     chip->stateSection = stateSection;
+    chip->variant = variant;
 
 	init_tables();
 
@@ -2289,22 +2295,26 @@ void YM2151SaveState(MameYm2151* chip)
 void YM2151GetDebugInfo(MameYm2151* chip, DbgDevice* dbgDevice)
 {
     /* 19h is shown as the AMD and PMD it holds; 20h-FFh all exist. */
-    static const UInt8 lowRegs[] = { 0x01, 0x08, 0x0f, 0x10, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1b };
+    static const UInt8 lowRegs[2][10] = {
+        { 0x01, 0x08, 0x0f, 0x10, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1b },     /* VARIANT_YM2151 */
+        { 0x08, 0x09, 0x0f, 0x10, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1b },     /* VARIANT_YM2164 */
+    };
+    const UInt8* low = lowRegs[chip->variant];
     DbgRegisterBank* regBank;
     char name[8];
     int count = 0;
     int i;
 
-    regBank = dbgDeviceAddRegisterBank(dbgDevice, langDbgRegs(), sizeof(lowRegs) + 1 + 0xe0);
+    regBank = dbgDeviceAddRegisterBank(dbgDevice, langDbgRegs(), sizeof(lowRegs[0]) + 1 + 0xe0);
 
-    for (i = 0; i < (int)sizeof(lowRegs); i++) {
-        if (lowRegs[i] == 0x19) {
+    for (i = 0; i < (int)sizeof(lowRegs[0]); i++) {
+        if (low[i] == 0x19) {
             dbgRegisterBankAddRegister(regBank, count++, "AMD", 8, chip->amd);
             dbgRegisterBankAddRegister(regBank, count++, "PMD", 8, (UInt8)chip->pmd);
         }
         else {
-            sprintf(name, "R%.2x", lowRegs[i]);
-            dbgRegisterBankAddRegister(regBank, count++, name, 8, chip->regs[lowRegs[i]]);
+            sprintf(name, "R%.2x", low[i]);
+            dbgRegisterBankAddRegister(regBank, count++, name, 8, chip->regs[low[i]]);
         }
     }
     for (i = 0x20; i < 0x100; i++) {
@@ -2343,6 +2353,7 @@ void YM2151ReadState(const MameYm2151* chip, SoundFmState* fm)
     fm->channels = 8;
     fm->panned   = 1;
     fm->opm      = 1;
+    fm->opp      = chip->variant == VARIANT_YM2164;
     for (i = 0; i < 8; i++) {
         SoundFmChannel* c = &fm->ch[i];
         int kc   = chip->regs[0x28 + i] & 0x7f;

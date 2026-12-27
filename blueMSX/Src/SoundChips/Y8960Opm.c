@@ -330,7 +330,7 @@ Y8960OpmChip* y8960OpmCreate(Mixer* mixer)
     chip->handle = mixerRegisterChannel(mixer, MIXER_CHANNEL_Y8960, 1,
                                         y8960OpmSync, y8960OpmSetSampleRate, chip);
 
-    chip->opm  = YM2151Create(chip, &y8960OpmCallbacks, "y8960opm_core", FREQUENCY, SAMPLERATE);
+    chip->opm  = YM2151Create(chip, &y8960OpmCallbacks, "y8960opm_core", VARIANT_YM2151, FREQUENCY, SAMPLERATE);
     chip->rate = mixerGetSampleRate(mixer);
     /* The core scales each channel before the pan; the sync keeps scale on the block's gain. */
     chip->voices = YM2151AttachVoices(chip->opm, mixer, chip->handle, Y8960_OPM_VOLUME);

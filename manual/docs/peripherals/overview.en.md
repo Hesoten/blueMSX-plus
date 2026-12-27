@@ -39,7 +39,7 @@ The following cartridges load a file with a fixed name from the `Machines/Shared
 | FM-PAC Cartridge | `FMPAC.rom` | Works with a minimal ROM built into blueMSX+ |
 | MoonSound | `MOONSOUND.rom` | The instruments in the wave ROM do not play (the FM sound chip and the sample RAM work) |
 | [Yamaha SFG-01](sound-cartridges.md) | `SFG-01.rom` | The YM2151 works, but software that uses the SFG BIOS cannot be used |
-| [Yamaha SFG-05](sound-cartridges.md) | `SFG-05.rom` | Same as above |
+| [Yamaha SFG-05](sound-cartridges.md) | `SFG-05.rom` | The YM2164 works, but software that uses the SFG BIOS cannot be used |
 | [Makoto](sound-cartridges.md) | `ym2608_rhythm.rom` | The rhythm sound source does not play |
 | [Sunrise IDE](ide-scsi.md) | `SUNRISEIDE.rom` | There is no BIOS, so the MSX cannot use the drive |
 | [Beer IDE](ide-scsi.md) | `beeride.rom` | Same as above |

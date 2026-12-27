@@ -548,7 +548,9 @@ int romMapperSfg05Create(const char* filename, UInt8* romData,
         slotMapPage(rm->slot, rm->sslot, rm->startPage + i, NULL, 0, 0);
     }
 
-    rm->ym2151 = ym2151Create(boardGetMixer());
+    /* The first SFG-05 units had a YM2151, but their ROM is reported to carry the same
+    ** model byte (0088h), and software takes that byte to mean a YM2164. */
+    rm->ym2151 = ym2151Create(boardGetMixer(), size == SFG01_ROM_SIZE ? VARIANT_YM2151 : VARIANT_YM2164);
     rm->ym2148 = ym2148Create();
     rm->ykIo = ykIoCreate();
 

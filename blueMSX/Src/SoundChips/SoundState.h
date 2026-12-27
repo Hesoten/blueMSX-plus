@@ -141,6 +141,7 @@ typedef struct SoundFmState {
     UInt8  rhythm;      /* the drums are in use */
     UInt8  panned;      /* pan is used */
     UInt8  opm;         /* 4 operators in the order and connections of the OPM and OPN */
+    UInt8  opp;         /* an OPM that is a YM2164 */
     UInt8  sampledDrums;    /* the drums are samples without an envelope: stage, envelope and total say nothing */
 } SoundFmState;
 

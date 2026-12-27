@@ -513,7 +513,7 @@ int romMapperNetCreate(const char* filename, UInt8* romData,
         slotMapPage(rm->slot, rm->sslot, rm->startPage + i, NULL, 0, 0);
     }
 
-    rm->ym2151 = ym2151Create(boardGetMixer());
+    rm->ym2151 = ym2151Create(boardGetMixer(), VARIANT_YM2151);
     rm->ym2148 = ym2148Create();
     rm->ykIo = ykIoCreate();
 

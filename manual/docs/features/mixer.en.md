@@ -8,7 +8,7 @@ Select [Tools] → [Sound Mixer] (`LCtrl + LAlt + M`) to open the mixer, which a
 
 ![Sound Mixer](../assets/features/mixer.png)
 
-For each type of sound chip there is a PAN knob, a level meter, a volume fader and an on/off switch. The labels at the bottom are abbreviations: `M-M` is MSX-MUSIC, `M-A` is MSX-AUDIO, `M-S` is MoonSound, `SFG` is the Yamaha SFG-01 and SFG-05 (YM2151), `PCM` is the PCM sound of the MSXturboR, `KBD` is the key click, `I-O` is the sound of the floppy disk drive working, and `CAS` is the sound of the cassette tape. The volume, PAN and on/off setting in the `MIDI` column are applied to the volume of the PC's MIDI output device selected in [MIDI Out] in [MIDI Settings](../settings/midi.md). With a device that does not support changing the volume, the sound does not change. [MASTER] at the right end is the overall volume.
+For each type of sound chip there is a PAN knob, a level meter, a volume fader and an on/off switch. The labels at the bottom are abbreviations: `M-M` is MSX-MUSIC, `M-A` is MSX-AUDIO, `M-S` is MoonSound, `SFG` is the Yamaha SFG-01 (YM2151) and SFG-05 (YM2164), `PCM` is the PCM sound of the MSXturboR, `KBD` is the key click, `I-O` is the sound of the floppy disk drive working, and `CAS` is the sound of the cassette tape. The volume, PAN and on/off setting in the `MIDI` column are applied to the volume of the PC's MIDI output device selected in [MIDI Out] in [MIDI Settings](../settings/midi.md). With a device that does not support changing the volume, the sound does not change. [MASTER] at the right end is the overall volume.
 
 ## Detailed Mixer { #detailed-mixer }
 

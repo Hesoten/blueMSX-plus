@@ -81,7 +81,7 @@ static const char* partName(const MixerInstanceInfo& i, const SoundChipState& s)
     switch (i.type) {
     case MIXER_CHANNEL_MSXAUDIO:   return "Y8950";
     case MIXER_CHANNEL_MOONSOUND:  return "YMF278B";
-    case MIXER_CHANNEL_YAMAHA_SFG: return "YM2151";
+    case MIXER_CHANNEL_YAMAHA_SFG: return s.fm.opp ? "YM2164" : "YM2151";
     case MIXER_CHANNEL_OPNA_FM:
     case MIXER_CHANNEL_OPNA_SSG:   return "YM2608";
     }
