@@ -62,7 +62,7 @@ export async function writeImageBack(image) {
   // The file now has different content and therefore a new key, so the machine restarts with a new entry.
   const drive = floppies.indexOf(image), inDeck = tape === image;
   const key = image.name + '|' + await digest(bytes);
-  const next = { ...image, bytes, first: bytes, id: newId(), key, changed: false };
+  const next = { ...image, bytes, first: bytes, id: newId(), key, changed: false, from: new File([bytes], image.name) };
   for (const set of [...diskSets, tapeSet]) {
     const i = set.indexOf(image);
     if (i >= 0) set[i] = next;

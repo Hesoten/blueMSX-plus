@@ -7,7 +7,7 @@ const Vault = (() => {
     'SRAM',             // same format as the SRAM folder of the Windows version
     'Disks',            // images of floppies and tapes that were written to
     'States',           // save states
-    'Media',            // ROMs, disks and tapes that the save states use, each in a folder named after its hash
+    'Media',            // files that the save states use, each in a folder named after its hash
     'HDD'               // changed blocks of hard disk and SD card images
   ];
   const INDEX = 'bluemsx-web.json';             // key and name of the image for each file in Disks/
@@ -19,6 +19,7 @@ const Vault = (() => {
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   };
   const lastPart = key => key.split('|').pop();         // the hash in a key
+  const startingWith = prefix => IDBKeyRange.bound(prefix, prefix + '\uffff');
 
   /* ---- saved data as files ---- */
   // Returns { here, index }. here: path -> { bytes(), size }. index: path of a disk -> { key, name }.
@@ -135,17 +136,32 @@ const Vault = (() => {
     const isText = value => typeof value === 'string';
     const isMedium = medium => medium === null || isText(medium?.key) && isText(medium.name);
     const isPair = list => Array.isArray(list) && list.length === 2;
+    const isSet = set => set === null || Array.isArray(set?.files) && set.files.every(file => file && isMedium(file));
+    const isSets = sets => isPair(sets?.floppies) && [...sets.floppies, sets.tape].every(isSet);
     return isText(state?.id) && isText(state.machine) && state.time > 0
       && isPair(state.slots) && state.slots.every(slot => slot && isMedium(slot.rom) && Array.isArray(slot.disks))
       && isPair(state.floppies) && state.floppies.every(isMedium)
-      && isMedium(state.tape ?? null);
+      && isMedium(state.tape ?? null)
+      && (state.sets === undefined || isSets(state.sets));
   }
 
   // Title of the states that are named after a file.
   const stateTitle = name => name.replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|]/g, '_') || 'unknown';
 
-  // name: file name that the state is named after. used: { key, name, bytes } of the media. Returns the new id.
-  async function saveState(name, info, sta, used) {
+  // name: file name that the state is named after. used: { key, name, bytes } of the media. setFiles: the same for the
+  // files of the sets, which are left out if the state cannot be stored with them. Returns the new id.
+  async function saveState(name, info, sta, used, setFiles = []) {
+    try {
+      return await storeState(name, info, sta, [...used, ...setFiles]);
+    } catch (err) {
+      await removeUnused().catch(() => {});
+      if (!setFiles.length) throw err;
+      await remove('sync', 'sets').catch(() => {});     // takes the same space again
+      return storeState(name, { ...info, sets: undefined }, sta, used);
+    }
+  }
+
+  async function storeState(name, info, sta, used) {
     const ids = await keys('states');
     const numbered = number => `${stateTitle(name)}_${String(number).padStart(2, '0')}`;
     let number = 0;
@@ -154,7 +170,7 @@ const Vault = (() => {
     const zip = makeZip([['info.json', toBytes(JSON.stringify(full))], ['state.sta', new Uint8Array(sta)]]);
     const pack = await zip.arrayBuffer();
     for (const medium of used) {
-      if (!await get('media', medium.key)) await put('media', medium.key, { name: medium.name, bytes: medium.bytes });
+      if (!await count('media', medium.key)) await put('media', medium.key, { name: medium.name, bytes: medium.bytes });
     }
     await put('states', id, { ...full, pack });
     return id;
@@ -173,9 +189,14 @@ const Vault = (() => {
   // Deletes a state and the media that no other state uses.
   async function removeState(id) {
     await remove('states', id);
+    await removeUnused();
+  }
+
+  async function removeUnused() {
     const used = new Set();
-    for (const { slots, floppies, tape } of await states()) {
-      for (const medium of [...slots.map(slot => slot.rom), ...floppies, tape]) {
+    for (const { slots, floppies, tape, sets } of await states()) {
+      const files = sets ? [...sets.floppies, sets.tape].flatMap(set => set?.files ?? []) : [];
+      for (const medium of [...slots.map(slot => slot.rom), ...floppies, tape, ...files]) {
         if (medium) used.add(lastPart(medium.key));
       }
     }
@@ -195,8 +216,7 @@ const Vault = (() => {
       unknown: [],      // disk missing from the index
       same: 0
     };
-    const prefix = where + '|';
-    const synced = (await all('sync')).filter(([key]) => key.startsWith(prefix));
+    const prefix = where + '|', synced = await all('sync', startingWith(prefix));
     const common = new Map(synced.map(([key, value]) => [key.slice(prefix.length), value]));
     // Whether both sides had this version. An older one counts only in a zip, where it is an old backup.
     const hadBoth = (last, hash) => !!last && (last.hash === hash || where === 'zip' && !!last.older?.includes(hash));
@@ -313,7 +333,7 @@ const Vault = (() => {
   async function chooseFolder() {
     const picked = await showDirectoryPicker({ id: 'bluemsx', mode: 'readwrite' });
     const old = await get('sync', 'folder').catch(() => null);
-    if (!old || !await old.isSameEntry(picked)) await remove('sync', IDBKeyRange.bound('folder|', 'folder|\uffff'));
+    if (!old || !await old.isSameEntry(picked)) await remove('sync', startingWith('folder|'));
     await put('sync', 'folder', picked);
     folder = picked;
   }
@@ -354,7 +374,7 @@ const Vault = (() => {
 
   // Returns the files of the folder as { there, known } for compare().
   async function readFolder() {
-    const there = new Map(), synced = new Map(await all('sync'));
+    const there = new Map(), synced = new Map(await all('sync', startingWith('folder|')));
     let known = {};
     const isWanted = (parent, name) => parent ? parent === 'Media/' : FOLDERS.includes(name);
     // parent: path of the directory with a "/" at the end, or '' for the folder itself.
