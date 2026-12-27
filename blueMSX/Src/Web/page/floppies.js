@@ -11,6 +11,7 @@ import { forgetEjected, keepEjected, stored } from './stored.js';
 import { changesText, exportImage, showMedia, writeImageBack } from './media.js';
 import { exclusive } from './lock.js';
 import { takeMachines } from './imports.js';
+import { keepSets } from './sets.js';
 
 export const floppies = [null, null];
 export const diskSets = [[], []];       // images picked together for each drive, for swapping disks
@@ -55,6 +56,7 @@ async function putDisk(drive, list, disk) {
     // An empty second drive offers the same disks for swapping.
     if (!floppies[1 - drive]) diskSets[1 - drive] = list;
     changeDisk(drive, disk);
+    keepSets();
   } catch (err) {
     unreadable(err);
   }

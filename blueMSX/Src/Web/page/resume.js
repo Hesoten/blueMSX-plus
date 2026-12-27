@@ -7,6 +7,7 @@ import { askForImages } from './harddisks.js';
 import { loadState, takeState } from './states.js';
 import { powerOff, powerOn, storeAll } from './power.js';
 import { runningSomewhere } from './lock.js';
+import { dropSets } from './sets.js';
 
 // The state of the machine is stored when the page is hidden. It is deleted when the page is shown again, because the
 // disks may change after that.
@@ -69,7 +70,9 @@ export function dropLast() {
 // Offers to resume if there is a stored state and no machine runs.
 export async function showLast() {
   if (await runningSomewhere() || emu.power) return;
-  $('lastRun').hidden = !(await Vault.keys('sync')).includes('last');
+  const found = (await Vault.keys('sync')).includes('last');
+  $('lastRun').hidden = !found;
+  if (!found) dropSets();
 }
 
 export const cannotResume = () =>

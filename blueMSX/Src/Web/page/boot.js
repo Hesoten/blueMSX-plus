@@ -22,6 +22,7 @@ import { gotTapeFiles, tape, tapeForWorker, tapeMoved } from './tapes.js';
 import { gotState } from './states.js';
 import { dropLast, keepLast } from './resume.js';
 import { syncSoon } from './folder.js';
+import { keepSets } from './sets.js';
 
 export const pendingSettings = new Map();       // settings changed while the machine is starting
 export let ending = Promise.resolve();          // resolves when the previous worker has ended
@@ -135,6 +136,7 @@ function machineStarted(d) {
   emu.ready = true;
   follow();
   dropLast();
+  keepSets();
   if (document.hidden) keepLast();
   bootEnded(true);
   if ($('power').getAttribute('aria-expanded') === 'true') {

@@ -12,14 +12,15 @@ import { changesText, exportImage, showMedia, writeImageBack } from './media.js'
 import { exclusive } from './lock.js';
 import { takeMachines } from './imports.js';
 import { emptyWav } from './sound.js';
+import { keepSets } from './sets.js';
 
 export let tape = null;
 export let tapeSet = [];        // tapes picked together
 
-// Sets the tape without telling the worker, before the machine starts.
-export function placeTape(image) {
+// Sets the tape without telling the worker, before the machine starts. list: the tapes picked together with it.
+export function placeTape(image, list = image ? [image] : []) {
   tape = image;
-  tapeSet = image ? [image] : [];
+  tapeSet = list;
 }
 export function replaceTape(image) {
   tape = image;
@@ -74,6 +75,7 @@ async function putTape(list, image) {
     await waitFor(() => loadImage(image));
     tapeSet = list;
     changeTape(image);
+    keepSets();
   } catch (err) {
     unreadable(err);
   }

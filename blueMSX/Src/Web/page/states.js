@@ -19,6 +19,7 @@ import { powerOff, powerOn } from './power.js';
 import { holdSound } from './sound.js';
 import { cannotResume } from './resume.js';
 import { syncSoon } from './folder.js';
+import { noteSets, restoreSets, setsForState } from './sets.js';
 
 /* ---- saving ---- */
 const waiting = new Map();      // functions waiting for a state of the worker, by request number
@@ -31,11 +32,11 @@ export function gotState(d) {
 // Key of the contents of an image. The key of a floppy or tape image starts with its name.
 const contentKey = key => key.split('|').pop();
 
-// Returns the state of the running machine as { info, bytes, complete, media }. complete: everything that the machine
-// wrote is in the database. media: contents of the inserted ROMs, disks and tape. hold: the worker stores no later
-// changes until it is told to.
+// Returns the state of the running machine as { info, bytes, complete, media, note }. complete: everything that the
+// machine wrote is in the database. media: contents of the inserted ROMs, disks and tape. note: from noteSets().
+// hold: the worker stores no later changes until it is told to.
 export async function takeState(thumb, hold = false) {
-  const media = [], image = tape;
+  const media = [], image = tape, note = noteSets();
   const addRom = rom => {
     media.push({ key: rom.key, name: rom.name, bytes: rom.bytes });
     return { name: rom.name, key: rom.key };
@@ -67,7 +68,8 @@ export async function takeState(thumb, hold = false) {
   waiting.delete(id);
   if (!bytes) throw new Error(T('エミュレータは停止しています'));
   if (info.tape) info.tape.pos = image.pos ?? 0;
-  return { info, bytes, complete, media };
+  info.sets = note();
+  return { info, bytes, complete, media, note };
 }
 
 function thumbnail() {
@@ -87,10 +89,11 @@ async function saveState() {
   if ($('quickSave').disabled) return;
   $('quickSave').disabled = true;
   try {
-    const { info, bytes, media } = await takeState(thumbnail());
+    const { info, bytes, media, note } = await takeState(thumbnail());
     // A state is named after the first ROM, disk or tape, as in the Windows version.
     const first = slots[0].rom ?? slots[1].rom ?? floppies[0] ?? floppies[1] ?? tape;
-    const id = await Vault.saveState(first?.name ?? 'unknown', info, bytes, media);
+    const [sets, files] = await setsForState(note);
+    const id = await Vault.saveState(first?.name ?? 'unknown', { ...info, sets }, bytes, media, files);
     say(T('{0} に保存しました', id));
     $('stateTitle').value = '';
     if (Panel.now === 'state') Panel.open('');
@@ -202,6 +205,7 @@ async function restore(state, booting) {
     state.last ? state.bytes : await Vault.stateBytes(state)
   ]);
   if (nextTape) Object.assign(nextTape, { pos: state.tape.pos, readOnly: state.tape.readOnly });
+  const [listA, listB, tapes] = await waitFor(() => restoreSets(state, disks, nextTape));
   const differing = await findHardDisks(state, nextSlots);
   if (!emu.power) return;       // turned off while the images were searched
   if (differing && state.last) {
@@ -211,11 +215,9 @@ async function restore(state, booting) {
 
   slots.splice(0, 2, ...nextSlots);
   for (const image of [...floppies, tape]) keepEjected(image);
-  disks.forEach((disk, drive) => {
-    floppies[drive] = disk;
-    if (disk) diskSets[drive] = [disk];
-  });
-  placeTape(nextTape ?? null);
+  floppies.splice(0, 2, ...disks);
+  diskSets.splice(0, 2, listA, listB);
+  placeTape(nextTape ?? null, tapes);
   $('machine').value = state.machine;
   store.set('machine', state.machine);
   showMachine();

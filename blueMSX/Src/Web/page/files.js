@@ -32,7 +32,7 @@ export function storeErrorText(err) {
 
 /* ---- sorting ---- */
 // Returns the picked files as { disks, roms, tapes, all }, with each zip file replaced by the files in it. Each entry
-// is { name, size, read, handle }.
+// is { name, size, read, handle, from }. from: the picked file that contains it.
 export async function sortFiles(list) {
   const all = [];
   for (const file of list) {
@@ -41,17 +41,19 @@ export async function sortFiles(list) {
     } else if (OTHER_ARCHIVES.test(file.name)) {
       throw new Error(T('この形式の圧縮ファイルには対応していません。展開するか、zip に変換してから選択してください'));
     } else {
-      all.push({ name: file.name, handle: file.handle, size: file.size, read: () => file.arrayBuffer() });
+      all.push({ name: file.name, handle: file.handle, size: file.size, read: () => file.arrayBuffer(), from: file });
     }
   }
-  const matching = pattern => all.filter(f => pattern.test(f.name)).sort((a, b) => byName(a.name, b.name));
+  // Files with the same name are sorted by their zip, so that a set that is opened again has the same order.
+  const compare = (a, b) => byName(a.name, b.name) || byName(a.from.name, b.from.name);
+  const matching = pattern => all.filter(f => pattern.test(f.name)).sort(compare);
   return { disks: matching(DISKS), roms: matching(ROMS), tapes: matching(TAPES), all };
 }
 
 async function filesInZip(file) {
   const isMetadata = path => /(^|\/)(__MACOSX\/|\.)/.test(path);
   const files = (await unzip(file, LARGEST_FILE)).filter(([path]) => !isMetadata(path));
-  return files.map(([path, read, size]) => ({ name: path.split('/').pop(), read, size }));
+  return files.map(([path, read, size]) => ({ name: path.split('/').pop(), read, size, from: file }));
 }
 
 /* ---- loading ---- */
