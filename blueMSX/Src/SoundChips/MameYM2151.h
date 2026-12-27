@@ -52,6 +52,8 @@ typedef struct {
 **                       YM2151         YM2164
 **   test register       01h            09h
 **   one timer B count   1024 clocks    2048 clocks
+**   60h-7Fh, bit 7      not used       1: the level moves to the new TL in steps
+**   00h-07h             not used       a channel's steps: one each value + 1 samples
 **
 ** The core reports timer B in the YM2151's time; the unit runs the timers and
 ** doubles it. */
