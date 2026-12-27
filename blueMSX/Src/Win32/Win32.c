@@ -107,6 +107,7 @@
 #include "AmdFlash.h"
 #include "TokenExtract.h"
 #include "Emulator.h"
+#include "Patch.h"
 #include "Debugger.h"
 #include "ControlDebuggerListener.h"
 #include "ControlStopLog.h"
@@ -2300,8 +2301,6 @@ static void flashProblemShow(int problem, char* fileName)
 #define TIMER_MENUUPDATE                    18
 #define TIMER_CLIP_REGION                   19
 #define TIMER_MENU_HOVER                    21
-
-void  PatchDiskSetBusy(int driveId, int busy);
 
 void updateMenu(int show);
 void archUpdateDisplayKeepalive(void);

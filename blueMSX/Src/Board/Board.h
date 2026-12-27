@@ -100,6 +100,20 @@ int boardRun(Machine* machine,
              int reverseBufferCnt,
              int (*syncCallback)(int, int));
 
+/* boardRun in parts, for a host that cannot block in it (a browser). Begin takes what boardRun
+** takes and returns its result; End gets that result. Each slice runs until syncCallback
+** returns -99. All on one thread. */
+int boardRunBegin(Machine* machine,
+                  BoardDeviceInfo* deviceInfo,
+                  Mixer* mixer,
+                  char* stateFile,
+                  int frequency,
+                  int reversePeriod,
+                  int reverseBufferCnt,
+                  int (*syncCallback)(int, int));
+void boardRunSlice(void);
+void boardRunEnd(int success);
+
 int boardRewind(int snapshots);
 int boardRewindOne();
 /* Drops the snapshots taken after dropAfter and loads the newest one left taken at or before

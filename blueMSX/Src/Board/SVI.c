@@ -37,6 +37,7 @@
 #include "R800Dasm.h"
 #include "R800SaveState.h"
 #include "R800Debug.h"
+#include "Patch.h"
 
 #include "AY8910.h"
 #include "SviPPI.h"
@@ -65,8 +66,6 @@ static UInt8*          sviRam;
 static UInt8           psgAYReg15;
 static int             svi328Col80Enabled;
 static UInt8           lastJoystickValue;
-
-extern void PatchZ80(void* ref, CpuRegs* cpu);
 
 static void sviMemWrite(void* ref, UInt16 address, UInt8 value)
 {

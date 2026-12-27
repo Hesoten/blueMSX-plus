@@ -38,6 +38,7 @@
 #include "R800Dasm.h"
 #include "R800SaveState.h"
 #include "R800Debug.h"
+#include "Patch.h"
 
 #include "SaveState.h"
 #include "MsxPPI.h"
@@ -55,8 +56,6 @@
 #include "ramMapperIo.h"
 #include "CoinDevice.h"
 #include "romMapperDRAM.h"
-
-void PatchZ80(void* ref, CpuRegs* cpuRegs);
 
 // Hardware
 static MsxPsg*         msxPsg;

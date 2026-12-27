@@ -1227,6 +1227,7 @@
     <ClCompile Include="..\..\Src\Emulator\AppConfig.c" />
     <ClCompile Include="..\..\Src\Emulator\CommandLine.c" />
     <ClCompile Include="..\..\Src\Emulator\Emulator.c" />
+    <ClCompile Include="..\..\Src\Emulator\EmulatorSpeed.c" />
     <ClCompile Include="..\..\Src\Emulator\FileHistory.c" />
     <ClCompile Include="..\..\Src\Emulator\LaunchFile.c" />
     <ClCompile Include="..\..\Src\Emulator\Properties.c" />
@@ -1743,6 +1744,7 @@
     <ClInclude Include="..\..\Src\Emulator\Actions.h" />
     <ClInclude Include="..\..\Src\Emulator\AppConfig.h" />
     <ClInclude Include="..\..\Src\Emulator\CommandLine.h" />
+    <ClInclude Include="..\..\Src\Bios\Patch.h" />
     <ClInclude Include="..\..\Src\Emulator\Emulator.h" />
     <ClInclude Include="..\..\Src\Emulator\FileHistory.h" />
     <ClInclude Include="..\..\Src\Emulator\LaunchFile.h" />

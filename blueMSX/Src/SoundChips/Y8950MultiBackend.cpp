@@ -143,7 +143,7 @@ Y8950MultiBackend::Y8950MultiBackend(void* hostRef)
     ** NULL backend.  Initial value is taken from Properties; a stale
     ** .ini that points at a disabled backend would leave us silent. */
     Properties* p = propGetGlobalProperties();
-    int desired = p ? p->sound.chip.y8950BackendActive : s_active;
+    int desired = p ? p->sound.chip.y8950BackendActive : (int)s_active;
     if (desired < 0 || desired >= Y8950_BACKEND_COUNT || backends[desired] == NULL) {
         desired = -1;
         for (int i = 0; i < Y8950_BACKEND_COUNT; i++) {
