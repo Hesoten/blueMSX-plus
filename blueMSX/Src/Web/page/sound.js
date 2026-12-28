@@ -219,8 +219,9 @@ export function emptyWav() {
 }
 
 // Android keeps a page in the background running for longer if it has a media notification, which needs an audio
-// element that plays for more than 5 seconds. The element is silent.
-let silence = null;
+// element that plays for more than 5 seconds. The element is silent. It is not used in Safari, where it is not needed
+// and can silence the sound over AirPlay.
+let silence = null, prepared = false;
 
 function makeSilence() {
   const wav = new Uint8Array(WAV_HEADER + 10 * RATE).fill(128), view = new DataView(wav.buffer);
@@ -237,8 +238,9 @@ export function playBehind(on) {
     silence?.pause();
     return;
   }
-  if (!silence) {
-    silence = makeSilence();
+  if (!prepared) {
+    prepared = true;
+    if (!navigator.audioSession) silence = makeSilence();
     const session = navigator.mediaSession;
     if (session) {
       session.metadata = new MediaMetadata({ title: 'blueMSX+' });
@@ -249,5 +251,5 @@ export function playBehind(on) {
       session.setActionHandler('pause', () => { if (!emu.state) pause(); });
     }
   }
-  silence.play().catch(() => {});
+  silence?.play().catch(() => {});
 }
