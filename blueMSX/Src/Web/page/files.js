@@ -84,15 +84,11 @@ export async function loadImage(image) {
 // Whether the running machine uses an image.
 export const inMachine = image => !!emu.worker && (floppies.includes(image) || tape === image);
 
-// Updates the image from the database. Another tab, or the same disk in the other drive, may have changed it.
+// Updates the image from the database. Another tab, or the same disk in the other drive, may have changed it. Fails if
+// the database cannot be read, because a machine with the older content would overwrite the changes.
 export async function refreshImage(image) {
   if (image.unsaved || inMachine(image)) return;        // the image here is the newest one
-  let entry;
-  try {
-    entry = await Vault.get('disks', image.key);
-  } catch {
-    return;
-  }
+  const entry = await transact('disks', 'readonly', store => answer(store.get(image.key)));
   if (!entry && !image.changed) return;
   const bytes = entry ? entry.bytes : image.first;
   image.changed = !!entry;

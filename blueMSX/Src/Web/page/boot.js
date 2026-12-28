@@ -15,7 +15,7 @@ import { showLamps } from './keyboard.js';
 import { sendHeldKeys } from './keys.js';
 import { roms, showEditor, showSlots, showTypes, slots } from './slots.js';
 import { gotDiscarded, gotDiskState, writing } from './harddisks.js';
-import { imageForWorker, refreshImage } from './files.js';
+import { errorText, imageForWorker, refreshImage } from './files.js';
 import { answered, imageWritten, noteStored, noteUnsaved } from './stored.js';
 import { floppies } from './floppies.js';
 import { gotTapeFiles, tape, tapeForWorker, tapeMoved } from './tapes.js';
@@ -75,7 +75,12 @@ export async function boot(state = null) {
     return false;
   }
   // The previous machine or another tab may have changed the images.
-  for (const image of [...floppies, tape]) if (image) await refreshImage(image);
+  try {
+    for (const image of [...floppies, tape]) if (image) await refreshImage(image);
+  } catch (err) {
+    if (turn === boots) powerOff(T('読み込めませんでした: ') + errorText(err));
+    return false;
+  }
   // Another image may be written while this waits.
   for (let last = null; last !== writing;) await (last = writing);
   await audioReady;

@@ -1,9 +1,9 @@
 // The "media" section of the panel, and what floppy and tape images have in common.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
-import { $ } from './common.js';
+import { $, say } from './common.js';
 import { emu } from './emu.js';
-import { exportFile, inMachine, newId, refreshImage, writeBack } from './files.js';
+import { errorText, exportFile, inMachine, newId, refreshImage, writeBack } from './files.js';
 import { diskSets, floppies, floppyCards } from './floppies.js';
 import { replaceTape, tape, tapeCard, tapeSet } from './tapes.js';
 import { hardDiskCards } from './harddisks.js';
@@ -26,7 +26,12 @@ export function changesText(image) {
 
 export async function exportImage(image) {
   await stored();
-  await refreshImage(image);
+  try {
+    await refreshImage(image);
+  } catch (err) {
+    say(T('書き出せませんでした: ') + errorText(err));
+    return;
+  }
   exportFile(image.name, new Blob([image.bytes], { type: 'application/octet-stream' }));
 }
 
