@@ -74,7 +74,9 @@ export function askTools() {
     if (w < 1 || h < 1) continue;
     tool.busy = true;
     tool.askedAt = now;
-    const latency = (ctx?.baseLatency || 0) + (ctx?.outputLatency || 0);
+    // Safari keeps reporting the latency of AirPlay, about 2 seconds, after it is turned off.
+    const output = ctx?.outputLatency || 0;
+    const latency = (ctx?.baseLatency || 0) + (output > 1 ? 0 : output);
     send({
       do: 'tool', tool: tool.index, w, h, scale: dpr * tool.zoom, events: tool.events,
       late: Math.round(latency * RATE)
