@@ -26,7 +26,7 @@ import { loadingState, showStates } from './states.js';
 import { showLast } from './resume.js';
 import { stored } from './stored.js';
 import { showFolder } from './folder.js';
-import './fullscreen.js';
+import './wholescreen.js';
 import './pads.js';
 import './keyboard.js';
 import './back.js';

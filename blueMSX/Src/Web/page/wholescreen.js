@@ -1,4 +1,4 @@
-// The full screen button.
+// The full screen button. The default filters of uBlock Origin block a file named fullscreen.js on pages.dev.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
 import { $, dialogOpen, say } from './common.js';
