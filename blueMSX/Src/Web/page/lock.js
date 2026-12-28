@@ -64,6 +64,8 @@ export async function exclusive(act) {
   }
 }
 
+export const isWriting = () => users > 0;
+
 export async function runningSomewhere() {
   return !!navigator.locks && (await navigator.locks.query()).held.some(lock => lock.name === 'bluemsx-running');
 }

@@ -161,7 +161,7 @@ function machineStarted(d) {
     tape: !d.turboR
   });
   $('cover').hidden = audible();
-  slots.forEach((slot, i) => { slot.units = d.units[i]; });
+  slots.forEach((slot, i) => Object.assign(slot, { units: d.units[i], unitsIn: $('machine').value }));
   emu.drives = d.drives;
   emu.cassette = !d.turboR;
   showTypes(d.types);

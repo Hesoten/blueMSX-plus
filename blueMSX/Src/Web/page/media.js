@@ -10,11 +10,13 @@ import { hardDiskCards } from './harddisks.js';
 import { stored } from './stored.js';
 import { exclusive } from './lock.js';
 import { boot, endWorker } from './boot.js';
+import { keepInserted, removeWrittenBack } from './inserted.js';
 
 export function showMedia() {
   $('drives').replaceChildren(...floppyCards());
   $('tapes').replaceChildren(tapeCard());
   $('hards').replaceChildren(...hardDiskCards());
+  keepInserted();
 }
 
 /* ---- floppy and tape images ---- */
@@ -57,7 +59,7 @@ export async function writeImageBack(image) {
       throw err;
     }
     await stream.close();
-    await Vault.remove('disks', image.key);
+    await removeWrittenBack(image);
   }));
   if (!written) {
     if (ended && !emu.worker) boot();
@@ -74,6 +76,6 @@ export async function writeImageBack(image) {
   }
   if (drive >= 0) floppies[drive] = next;
   else if (inDeck) replaceTape(next);
-  else showMedia();
+  showMedia();
   if (drive >= 0 || inDeck || ended && !emu.worker) boot();
 }

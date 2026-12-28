@@ -389,6 +389,12 @@ Lang.start({
   '保存できませんでした: ': 'Could not save: ',
   'マシン構成「{0}」が見つかりません。「マシン」で読み込んでください': 'Machine configuration “{0}” not found. Import it under Machine',
   'HDD/SD イメージ「{0}」を選択してください': 'Choose the HDD/SD image “{0}”',
+  'HDD/SD イメージ「{0}」を挿入するには、アクセスを許可してください': 'To insert the HDD/SD image “{0}”, allow access to it',
+  '許可する…': 'Allow…',
+  'HDD/SD イメージ「{0}」を開けませんでした。もう一度ファイルを選択してください': 'The HDD/SD image “{0}” could not be opened. Choose the file again',
+  '挿入せずに起動': 'Start without it',
+  '挿入されていません': 'Not inserted',
+  '電源を入れるときに挿入します': 'Will be inserted when you press Power',
   'ファイルの名前またはサイズが異なります。「{0}」を選択してください': 'The file has a different name or size. Choose “{0}”',
   '{0} を読み込みました': 'Loaded {0}',
   '保存したステートはありません': 'No saved states',
@@ -525,6 +531,8 @@ Lang.start({
   'ゲームの起動': 'Starting a game',
   '「メディア」で ROM、ディスク、テープのイメージを挿入し、「電源」を押します。zip も選択できます。':
     'Insert a ROM, disk or tape image under Media and press Power. Zip files also work.',
+  '挿入した ROM、ディスク、テープは、次に開いたときも挿入されています。元のファイルを変更した場合は、もう一度挿入してください。HDD/SD イメージは、電源を入れるときにファイルの選択が必要な場合があります。':
+    'Inserted ROMs, disks and tapes are still inserted the next time you open the page. If you change the original file, insert it again. For hard disk and SD card images, you may have to select the file when you press Power.',
   '実機の BIOS の使用': 'Using the BIOS of a real machine',
   'BASIC やカセットテープを使用するには、実機の BIOS が必要です。実機の BIOS を入れた Machines フォルダ（Windows 版と同じ形式）、またはその zip を用意し、「マシン」の「読み込む…」で読み込んでから、機種を選択してください。':
     'BASIC and cassette tapes need the BIOS of a real machine. Prepare a Machines folder that contains it (same format as the Windows version), or a zip of the folder. Import it with “Import…” under Machine, then select the machine.',

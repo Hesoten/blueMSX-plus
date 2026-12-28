@@ -12,7 +12,7 @@ const Vault = (() => {
   ];
   const INDEX = 'bluemsx-web.json';             // key and name of the image for each file in Disks/
   const LARGEST = 512 << 20, LARGEST_ZIP = 1024 << 20;
-  const { get, put, remove, all, keys, count, access } = Database;
+  const { get, put, remove, all, keys, count, access, attempt } = Database;
 
   const toBuffer = bytes => {
     if (!(bytes instanceof Uint8Array)) return bytes;
@@ -131,15 +131,19 @@ const Vault = (() => {
     return { ...info, pack };
   }
 
+  const isText = value => typeof value === 'string';
+
   // Whether a state has all the fields that the list and the start code use.
-  function isState(state) {
-    const isText = value => typeof value === 'string';
+  const isState = state =>
+    isText(state?.id) && isText(state.machine) && state.time > 0 && isMedia(state);
+
+  // The same for the media of a state.
+  function isMedia(state) {
     const isMedium = medium => medium === null || isText(medium?.key) && isText(medium.name);
     const isPair = list => Array.isArray(list) && list.length === 2;
     const isSet = set => set === null || Array.isArray(set?.files) && set.files.every(file => file && isMedium(file));
     const isSets = sets => isPair(sets?.floppies) && [...sets.floppies, sets.tape].every(isSet);
-    return isText(state?.id) && isText(state.machine) && state.time > 0
-      && isPair(state.slots) && state.slots.every(slot => slot && isMedium(slot.rom) && Array.isArray(slot.disks))
+    return isPair(state?.slots) && state.slots.every(slot => slot && isMedium(slot.rom) && Array.isArray(slot.disks))
       && isPair(state.floppies) && state.floppies.every(isMedium)
       && isMedium(state.tape ?? null)
       && (state.sets === undefined || isSets(state.sets));
@@ -452,8 +456,8 @@ const Vault = (() => {
   }
 
   return {
-    INDEX, LARGEST, get, put, remove, all, keys, count,
-    stateTitle, saveState, states, stateBytes, removeState,
+    INDEX, LARGEST, get, put, remove, all, keys, count, access, attempt,
+    isMedia, stateTitle, saveState, states, stateBytes, removeState,
     isExport, exportZip, openZip,
     canFolder, chooseFolder, openFolder, leaveFolder, syncFolder,
     get folder() { return folder?.name ?? ''; }

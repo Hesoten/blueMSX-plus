@@ -6,7 +6,7 @@ import { PAUSED, RUNNING, STOPPED, emu, send } from './emu.js';
 import { Panel, peek } from './rail.js';
 import { ctx, stuck, closeSound, freshAudio, openSound, renewAudio, playBehind } from './sound.js';
 import { leaveLock, takeLock } from './lock.js';
-import { boot, cancelBoot, firstState } from './boot.js';
+import { boot, boots, cancelBoot, firstState } from './boot.js';
 import { forgetPicture, leds } from './picture.js';
 import { forgetTools } from './toolwindows.js';
 import { clearStats } from './meter.js';
@@ -16,10 +16,11 @@ import { showLamps } from './keyboard.js';
 import { allUp } from './keys.js';
 import { romsLoaded, showEditor } from './slots.js';
 import { showMedia } from './media.js';
-import { showStoredChanges } from './harddisks.js';
+import { askForAccess, askForRemembered, showStoredChanges } from './harddisks.js';
 import { machinesLoaded } from './imports.js';
 import { syncAtStart, syncing, syncNow } from './folder.js';
 import { stored } from './stored.js';
+import { broughtBack } from './inserted.js';
 import { dropLast, keepLast, leaving, showLast, storing } from './resume.js';
 
 /* ---- on and off ---- */
@@ -91,7 +92,7 @@ export async function powerOn() {
     preparing = Promise.all([loading, romsLoaded, machinesLoaded]);
   }
   try {
-    await Promise.all([audioStarted, preparing, syncing, syncAtStart()]);
+    await Promise.all([audioStarted, preparing, syncing, syncAtStart(), broughtBack()]);
     if (turn !== turns) return false;
   } catch (err) {
     if (turn !== turns) return false;
@@ -149,7 +150,13 @@ async function loadCore() {
 
 /* ---- buttons ---- */
 $('go').onclick = async () => {
-  if (!emu.power && await powerOn()) boot(firstState);
+  if (emu.power) return;
+  const on = powerOn(), access = askForAccess();
+  if (!await on) return;
+  const turn = boots, start = !!firstState || await askForRemembered(access);
+  if (boots !== turn) return;           // a state was loaded or the power was turned off
+  if (start) boot(firstState);
+  else powerOff();
 };
 // Turning the power on takes one press. Turning it off or resetting can lose data, so both need a second press in the
 // menu.

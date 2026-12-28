@@ -49,6 +49,12 @@ onPicked($('hardFile'), ([file]) => putHardDisk(...pickingFor, file));
 export function putHardDisk(i, unit, file) {
   const slot = slots[i];
   if (file === undefined) return;
+  if (!file && !slot.disks[unit]) {     // the machine does not have a remembered image, so it is not restarted
+    slot.remembered[unit] = null;
+    showMedia();
+    say(T('イメージを取り出しました'));
+    return;
+  }
   if (file) {
     const problem = whyUnusable(file, slot.disks[unit]);
     if (problem) {
@@ -60,6 +66,7 @@ export function putHardDisk(i, unit, file) {
   slot.disks[unit] = file;
   slot.handles[unit] = file?.handle ?? null;
   slot.states[unit] = null;
+  slot.remembered[unit] = null;
   showMedia();
   showStoredChanges();
   if (emu.power) {
@@ -83,9 +90,11 @@ function whyUnusable(file, replaced) {
 // The picked files are remembered while the page is open, and their handles are stored if the browser provides them.
 const pickedImages = new Map();         // image name and size to [file, handle] pairs, newest first
 const imageName = disk => `image|${disk.name}|${disk.size}`;
+const knownHandles = new Map();         // handles by image name, in memory because askForAccess() cannot wait for them
 
 function remember(file) {
   const name = imageName(file);
+  if (file.handle) knownHandles.set(name, file.handle);
   pickedImages.set(name, [[file, file.handle ?? null], ...pickedImages.get(name) ?? []].slice(0, 4));
   if (file.handle) Vault.put('sync', name, file.handle).catch(() => {});
 }
@@ -127,22 +136,69 @@ export async function findImage(disk) {
   return changed;
 }
 
+async function storedHandle(disk) {
+  const name = imageName(disk);
+  if (!Vault.canFolder) return null;
+  if (!knownHandles.has(name)) {
+    const handle = await Vault.get('sync', name).catch(() => null);
+    if (handle) knownHandles.set(name, handle);
+  }
+  return knownHandles.get(name) ?? null;
+}
+
+const READ = { mode: 'read' };
+const isAllowed = handle => handle.queryPermission(READ).then(state => state === 'granted', () => false);
+
+// Asks the user for access to a file. The browser allows this only for a few seconds after a press, and an answer does
+// not extend that time. While the question is open, another call waits for the same answer.
+const questions = new Map();            // promises of the open questions, by handle
+function requestAccess(handle) {
+  if (!questions.has(handle)) {
+    const end = () => { questions.delete(handle); };
+    questions.set(handle, prompting(handle.requestPermission(READ)).then(end, end));
+  }
+  return questions.get(handle);
+}
+
+// Opens the image if that is possible without asking the user.
 async function openStoredImage(disk) {
-  if (!Vault.canFolder) return false;
   try {
-    const handle = await Vault.get('sync', imageName(disk));
-    if (!handle || await prompting(handle.requestPermission({ mode: 'read' })) !== 'granted') return false;
+    const handle = await storedHandle(disk);
+    if (!handle || !await isAllowed(handle)) return false;
     return await checkImage(disk, [null, handle]);
   } catch {
     return false;       // moved or not permitted, so the user has to pick the file
   }
 }
 
-// Asks the user for the image that findImage() did not find. Returns [file, handle, differs], or throws Stopped. The
-// dialog stays open behind the file picker, because not every browser reports that the picker was closed.
-export async function pickImage(disk) {
-  const input = $('imageFile');
-  let picked = null;
+// Asks the user for an image that could not be opened: first for access, if only that is missing, and then for the
+// file. starting is given when the machine is about to start, and returns false if it is not to start any more.
+// Returns [file, handle, differs], or null for a start without the image, or throws Stopped.
+export async function pickImage(disk, starting) {
+  const box = $('chooseBox'), input = $('imageFile'), handle = await storedHandle(disk);
+  let picked = null, skipped = false, refused = false;
+  const show = (title, label, act) => {
+    if (starting && !starting()) throw new Stopped();
+    const buttons = [{ label, now: false, stays: true, act }];
+    if (starting) buttons.push({ label: T('挿入せずに起動'), now: false, act() { skipped = true; } });
+    return choose(title, buttons, button => button);
+  };
+  const finish = found => {
+    picked = found;
+    box.close();
+  };
+
+  if (handle && !await isAllowed(handle)) {
+    await show(T('HDD/SD イメージ「{0}」を挿入するには、アクセスを許可してください', disk.name), T('許可する…'), async () => {
+      await requestAccess(handle);
+      const found = await openStoredImage(disk);
+      if (!box.open || starting && !starting()) return;         // canceled, or another dialog is open now
+      refused = !found || !starting && found[2];        // a state needs the same content
+      finish(refused ? null : found);
+    });
+    if (!picked && !skipped && !refused) throw new Stopped();
+  }
+
   const unreadable = () => { $('chooseTitle').textContent = T(DISK_PROBLEMS.read); };
   const take = async ([file]) => {
     if (imageName(file) !== imageName(disk)) {
@@ -155,34 +211,93 @@ export async function pickImage(disk) {
     } catch {
       return;           // canceled, so another file can be picked
     }
-    if (found) {
-      picked = found;
-      $('chooseBox').close();
-    } else {
-      unreadable();
-    }
+    if (found) finish(found);
+    else unreadable();
   };
-  onPicked(input, take);
-  await choose(T('HDD/SD イメージ「{0}」を選択してください', disk.name), [disk], () => ({
-    label: T('ファイルを選択…'),
-    now: false,
-    stays: true,
-    act: () => pickFiles(input, take, false).catch(unreadable)
-  }));
-  input.onchange = null;
+  if (!picked && !skipped) {
+    onPicked(input, take);
+    const title = handle ? T('HDD/SD イメージ「{0}」を開けませんでした。もう一度ファイルを選択してください', disk.name)
+      : T('HDD/SD イメージ「{0}」を選択してください', disk.name);
+    // The dialog stays open behind the file picker, because not every browser reports that the picker was closed.
+    await show(title, T('ファイルを選択…'), () => pickFiles(input, take, false).catch(unreadable));
+    input.onchange = null;
+  }
+  if (skipped) return null;
   if (!picked) throw new Stopped();
   remember(picked[0]);
   return picked;
 }
 
-// Asks for access to the images of a save state. The browser allows this only for a few seconds after a tap, which may
-// have passed when the machine files are loaded.
+// Asks for access to the images of a save state. All questions are requested at once, because the time in which the
+// browser allows it may have passed when the first one is answered or the machine files are loaded.
 export async function askForImages(state) {
-  if (!Vault.canFolder) return;
-  for (const disk of state.slots.flatMap(slot => slot.disks)) {
-    if (!disk || pickedImages.has(imageName(disk))) continue;
-    const handle = await Vault.get('sync', imageName(disk)).catch(() => null);
-    if (handle) await prompting(handle.requestPermission({ mode: 'read' })).catch(() => {});
+  const disks = state.slots.flatMap(slot => slot.disks).filter(disk => disk && !pickedImages.has(imageName(disk)));
+  const handles = await Promise.all(disks.map(storedHandle));
+  await Promise.all(handles.filter(Boolean).map(requestAccess));
+}
+
+/* ---- images that were inserted when the page was closed ---- */
+const declined = new Set();     // names of images that the user chose to start without, which are not asked for again
+
+// Whether a machine that starts now needs the image. The number of units may be known only for another machine.
+const isNeeded = (slot, unit) => unit < unitsOf(slot)
+  && (slot.cart || slot.rom || !slot.unitsIn || slot.unitsIn === $('machine').value);
+
+// Inserts the remembered images whose files can be read without asking the user.
+export async function insertRemembered() {
+  await insertEach(async disk => {
+    const found = await openStoredImage(disk);
+    return !emu.prepared && found;      // the power was turned on without waiting for this
+  });
+}
+
+// Asks for access to the remaining ones. Must be called in the press that turns the power on, before any await.
+export function askForAccess() {
+  const needed = slots.flatMap(slot => slot.remembered.filter((disk, unit) => disk && isNeeded(slot, unit)));
+  const names = needed.map(imageName).filter(name => !declined.has(name));
+  const handles = names.map(name => knownHandles.get(name)).filter(Boolean);
+  return Promise.all(handles.map(requestAccess));
+}
+
+// Inserts them before the machine starts, and shows a dialog for each one that cannot be opened. access: the result of
+// askForAccess(). Returns false if the machine is not to start.
+export async function askForRemembered(access) {
+  const turn = boots, starting = () => boots === turn;
+  await Promise.all([access, writing]);
+  // The files may have been changed since the page was opened.
+  for (const { disks, handles } of slots) {
+    for (const [unit, handle] of handles.entries()) {
+      const file = await handle?.getFile().catch(() => null);
+      if (file && handles[unit] === handle) disks[unit] = Object.assign(file, { handle });
+    }
+  }
+  try {
+    await insertEach(async (disk, slot, unit) => {
+      const found = await openStoredImage(disk);
+      if (found || declined.has(imageName(disk)) || !isNeeded(slot, unit)) return found;
+      const picked = await pickImage(disk, starting);
+      if (!picked) declined.add(imageName(disk));
+      return picked;
+    });
+  } catch (err) {
+    if (err instanceof Stopped) return false;
+    throw err;
+  }
+  return starting();
+}
+
+// find(disk, slot, unit) returns [file, handle] for a remembered image, or a false value.
+async function insertEach(find) {
+  for (const slot of slots) {
+    for (const [unit, disk] of slot.remembered.entries()) {
+      // The user may have inserted the same image in another drive.
+      const found = disk && !whyUnusable(disk) && await find(disk, slot, unit);
+      if (!found || slot.remembered[unit] !== disk || whyUnusable(found[0])) continue;
+      [slot.disks[unit], slot.handles[unit]] = found;
+      slot.remembered[unit] = null;
+      showMedia();
+      showStoredChanges();
+    }
   }
 }
 
@@ -280,18 +395,20 @@ export function hardDiskCards() {
 }
 
 function hardDiskCard(i, unit) {
-  const slot = slots[i], file = slot.disks[unit], { bytes, problem } = slot.states[unit] ?? {};
+  const slot = slots[i], file = slot.disks[unit], image = file ?? slot.remembered[unit];
+  const { bytes, problem } = slot.states[unit] ?? {};
   const number = unitsOf(slot) > 1 ? ` - ${unit + 1}` : '';
   let more = '';
-  if (file) {
-    more = sizeText(file.size);
-    if (problem) more += T('、') + T(DISK_PROBLEMS[problem]);
+  if (image) {
+    more = sizeText(image.size);
+    if (!file) more += T('、') + (emu.ready || declined.has(imageName(image)) ? T('挿入されていません') : T('電源を入れるときに挿入します'));
+    else if (problem) more += T('、') + T(DISK_PROBLEMS[problem]);
     else if (bytes) more += T('、変更 {0}', sizeText(bytes));
   }
   const discard = () => send({ do: 'discard', disk: i * 2 + unit });
-  return card(T('スロット {0}: {1}', i + 1, contents(slot)) + number, file ? file.name : T('なし'), more, [
+  return card(T('スロット {0}: {1}', i + 1, contents(slot)) + number, image ? image.name : T('なし'), more, [
     [file ? T('別のファイルを挿入') : T('挿入'), () => pickHardDisk(i, unit)],
-    file && [T('取り出し'), () => putHardDisk(i, unit, null)],
+    image && [T('取り出し'), () => putHardDisk(i, unit, null)],
     bytes && [T('変更を反映して書き出す'), () => exportHardDisk(slot, unit)],
     bytes && slot.handles[unit]
       && twice(T('元のファイルに上書き'), `hd${i}${unit}`, () => writeHardDiskBack(slot, unit), showMedia),
@@ -301,12 +418,12 @@ function hardDiskCard(i, unit) {
 
 export function hardDiskMenu() {
   const items = slots.flatMap((slot, i) => Array.from({ length: unitsOf(slot) }, (_, unit) => {
-    const file = slot.disks[unit];
+    const file = slot.disks[unit], image = file ?? slot.remembered[unit];
     return {
-      label: T('スロット {0} - {1}', i + 1, unit + 1) + (file ? `: ${file.name}` : ''),
+      label: T('スロット {0} - {1}', i + 1, unit + 1) + (image ? `: ${image.name}` : ''),
       sub: [
         { label: file ? T('別のファイルを挿入…') : T('挿入…'), act: () => pickHardDisk(i, unit) },
-        { label: T('取り出し'), off: !file, act: () => putHardDisk(i, unit, null) }
+        { label: T('取り出し'), off: !image, act: () => putHardDisk(i, unit, null) }
       ]
     };
   }));

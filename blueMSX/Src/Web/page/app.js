@@ -24,8 +24,10 @@ import { findMadeTapes, insertTapes, tape } from './tapes.js';
 import { busy, showData, showMachine, showMachines, takeMachines } from './imports.js';
 import { loadingState, showStates } from './states.js';
 import { showLast } from './resume.js';
-import { stored } from './stored.js';
+import { ejected, images, stored, unsaved } from './stored.js';
+import { bringBack, insertedDone, insertedKept } from './inserted.js';
 import { showFolder } from './folder.js';
+import { isWriting } from './lock.js';
 import './wholescreen.js';
 import './pads.js';
 import './keyboard.js';
@@ -144,6 +146,7 @@ showLast().catch(() => {});
 showFolder();
 showStates();
 requestAnimationFrame(draw);
+requestAnimationFrame(() => setTimeout(bringBack));
 showPower(false);
 takeValues(firstValues());
 preloadCore();
@@ -154,7 +157,12 @@ const holdsMedia = () => floppies.some(Boolean) || !!tape
   || slots.some(slot => slot.cart || slot.rom || slot.disks.some(Boolean));
 
 window.pageRunning = active;
-window.pageBusy = () => active() || holdsMedia();       // reloading the page would lose data
+// Whether reloading the page would lose data. The inserted media are brought back, except hard disk images without a
+// file handle.
+window.pageBusy = () => active() || isWriting() || dialogOpen() || unsaved.size > 0 || ejected.length > 0
+  || images().some(image => image.unsaved)
+  || slots.some(({ disks, handles }) => disks.some((file, unit) => file && !handles[unit]))
+  || holdsMedia() && !insertedKept();
 window.pageSay = say;
 window.pageEnd = async () => {
   if (emu.power) {
@@ -162,6 +170,7 @@ window.pageEnd = async () => {
     await ending;
   }
   await stored();
+  await insertedDone();
 };
 addEventListener('version', () => settings.update());
 settings.update();

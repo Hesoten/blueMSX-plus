@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import { $ } from './common.js';
 import { emu, send } from './emu.js';
-import { askForImages } from './harddisks.js';
+import { askForAccess, askForImages } from './harddisks.js';
 import { loadState, takeState } from './states.js';
 import { powerOff, powerOn, storeAll } from './power.js';
 import { runningSomewhere } from './lock.js';
@@ -81,7 +81,9 @@ export const cannotResume = () =>
 $('lastRun').onclick = async () => {
   const readLast = () => Vault.get('sync', 'last').catch(() => null);
   // Turning the power on first keeps the audio output within the tap.
-  const on = powerOn(), found = await readLast();
+  const on = powerOn();
+  askForAccess();
+  const found = await readLast();
   if (found) await askForImages(found);
   if (!await on) return;
   // Synchronization may have changed the disks and deleted the state.

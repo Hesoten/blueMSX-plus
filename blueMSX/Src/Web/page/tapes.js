@@ -13,6 +13,7 @@ import { exclusive } from './lock.js';
 import { takeMachines } from './imports.js';
 import { emptyWav } from './sound.js';
 import { keepSets } from './sets.js';
+import { keepInserted } from './inserted.js';
 
 export let tape = null;
 export let tapeSet = [];        // tapes picked together
@@ -118,7 +119,7 @@ export function pickTape() {
 const MADE_SUFFIX = /\|made-[0-9a-f]+$/;
 let madeKeys = [];              // keys in the database
 
-const isMade = key => MADE_SUFFIX.test(key);
+export const isMade = key => MADE_SUFFIX.test(key);
 const madeName = key => key.replace(MADE_SUFFIX, '');
 const madeTapes = () => [...new Set([...madeKeys, ...ejected.map(image => image.key).filter(isMade)])];
 
@@ -128,9 +129,13 @@ export async function findMadeTapes() {
   } catch { /* the known ones are kept */ }
 }
 
-function putMadeTape(key) {
+export function madeTape(key) {
   const bytes = emptyWav();
-  const image = ejected.find(old => old.key === key) ?? { id: newId(), name: madeName(key), key, bytes, first: bytes };
+  return { id: newId(), name: madeName(key), key, bytes, first: bytes };
+}
+
+function putMadeTape(key) {
+  const image = ejected.find(old => old.key === key) ?? madeTape(key);
   return putTape([image], image);
 }
 
@@ -176,11 +181,13 @@ export let gotTapeFiles = () => {};     // called when the worker answers
 export function tapeMoved(id, pos) {
   const image = imageById(id);
   if (image) image.pos = pos;
+  if (image === tape) keepInserted();
 }
 
 function seekTape(pos) {
   if (!tape) return;
   tape.pos = pos;
+  keepInserted();
   send({ do: 'tapeSeek', pos });
 }
 

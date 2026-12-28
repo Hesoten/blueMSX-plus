@@ -37,7 +37,7 @@ const answer = request => new Promise((resolve, reject) => {
 });
 const finished = transaction => new Promise((resolve, reject) => {
   transaction.oncomplete = () => resolve();
-  transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  transaction.onabort = () => reject(transaction.error);        // a failed request aborts it, and only then sets error
 });
 
 // Starts a transaction on one store. The state for resuming depends on the disks and saves, so changing them deletes
@@ -48,6 +48,20 @@ function begin(db, name, mode) {
   if (dropsLast) transaction.objectStore('sync').delete('last');
   return transaction;
 }
+
+// Deletes the record and the copies of the inserted media (inserted.js), because all other data is more important.
+const INSERTED_KEYS = IDBKeyRange.bound('inserted', 'inserted|\uffff');
+async function dropCopies() {
+  const db = await openStore();
+  try {
+    const transaction = db.transaction('sync', 'readwrite'), done = finished(transaction);
+    transaction.objectStore('sync').delete(INSERTED_KEYS);
+    await done;
+  } finally {
+    db.close();
+  }
+}
+const isFull = err => err?.name === 'QuotaExceededError';
 
 // Runs act(store) in one transaction and returns its result. A failure is retried once with a new connection, because
 // Safari may close the connection of a page in the background. act must issue all its requests synchronously.
@@ -65,6 +79,7 @@ async function transact(name, mode, act) {
       if (base === used) base = null;
       used.then(db => db.close()).catch(() => {});
       if (again) throw err;
+      if (isFull(err)) await dropCopies().catch(() => {});
     }
   }
 }
@@ -73,7 +88,7 @@ async function transact(name, mode, act) {
 const Database = (() => {
   // Runs act(store) in one transaction and returns its result. keep: the change does not affect the machine, so the
   // state for resuming is kept.
-  async function access(name, mode, act, keep = false) {
+  async function attempt(name, mode, act, keep = false) {
     const db = await openStore();
     try {
       const transaction = keep ? db.transaction(name, mode) : begin(db, name, mode), done = finished(transaction);
@@ -82,6 +97,16 @@ const Database = (() => {
       return result;
     } finally {
       db.close();
+    }
+  }
+  // The same, but repeated without the copies of the inserted media if there is not enough space.
+  async function access(...request) {
+    try {
+      return await attempt(...request);
+    } catch (err) {
+      if (!isFull(err)) throw err;
+      await dropCopies().catch(() => {});
+      return attempt(...request);
     }
   }
   const get = (name, key) => access(name, 'readonly', store => answer(store.get(key)));
@@ -96,5 +121,5 @@ const Database = (() => {
     return found.map((key, i) => [key, values[i]]);
   });
 
-  return { access, get, put, remove, keys, count, all };
+  return { attempt, access, get, put, remove, keys, count, all };
 })();
