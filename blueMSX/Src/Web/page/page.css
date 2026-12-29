@@ -770,6 +770,10 @@ select optgroup { background-color: #232529; color: var(--soft); font-weight: 60
 }
 .set output { font-variant-numeric: tabular-nums; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; }
 .set.off { opacity: .45; }
+#folderRow { grid-template-columns: auto minmax(0, 1fr); }
+#folderRow .line { flex-wrap: nowrap; justify-content: flex-end; }
+#folderRow button { flex: none; }
+#folderName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #shotImage {
   display: block;
   max-width: 100%;
