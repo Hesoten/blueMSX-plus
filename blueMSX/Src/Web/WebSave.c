@@ -42,6 +42,7 @@
 #include "MsxTypes.h"
 #include "AmdFlash.h"
 #include "Emulator.h"
+#include "RTC.h"
 #include "sramLoader.h"
 
 typedef struct {
@@ -157,8 +158,24 @@ AmdFlash* __wrap_amdFlashCreate(AmdType type, int flashSize, int sectorSize, UIn
     return flash;
 }
 
-/* Writes the save files whose memory changed and returns their number. The devices exist only
-** while the machine is on. */
+static RTC* clockIc;            /* NULL while the machine has none */
+
+RTC* __real_rtcCreate(int enable, char* cmosName);
+void __real_rtcDestroy(RTC* rtc);
+
+RTC* __wrap_rtcCreate(int enable, char* cmosName)
+{
+    return clockIc = __real_rtcCreate(enable, cmosName);
+}
+
+void __wrap_rtcDestroy(RTC* rtc)
+{
+    clockIc = NULL;
+    __real_rtcDestroy(rtc);
+}
+
+/* Writes the save files whose memory changed and returns their number, without the file of the
+** clock, whose time always changes. The devices exist only while the machine is on. */
 EMSCRIPTEN_KEEPALIVE int webSaveSram(void)
 {
     int written = 0;
@@ -167,6 +184,7 @@ EMSCRIPTEN_KEEPALIVE int webSaveSram(void)
     if (emulatorGetState() == EMU_STOPPED) {
         return 0;
     }
+    if (clockIc != NULL) rtcSave(clockIc);
     for (i = 0; i < saveCount; i++) {
         SaveMemory* s = &saves[i];
         UInt32 sum = sumOf(s->data, s->length);
