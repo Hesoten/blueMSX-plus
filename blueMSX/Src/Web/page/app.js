@@ -127,6 +127,7 @@ addEventListener('language', () => {
 /* ---- about ---- */
 $('about').onclick = async () => {
   $('info').showModal();
+  $('info').scrollTop = 0;
   const licenses = $('licenses');
   if (licenses.textContent) return;
   try {

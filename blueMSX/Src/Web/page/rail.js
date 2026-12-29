@@ -47,13 +47,16 @@ export const Panel = {
   onopen: () => {},     // called with the name before a section is shown
 
   open(name) {
+    const opened = name !== this.now;
     this.now = name;
     peek(!!name);
     this.onopen(name);
     $('panel').hidden = !name;
     for (const section of document.querySelectorAll('#panel section')) {
       section.hidden = section.dataset.panel !== name;
-      if (!section.hidden) $('panelTitle').textContent = section.dataset.title;
+      if (section.hidden) continue;
+      $('panelTitle').textContent = section.dataset.title;
+      if (opened) section.scrollTop = 0;
     }
     for (const button of document.querySelectorAll('[data-open]')) {
       button.setAttribute('aria-expanded', button.dataset.open === name);
