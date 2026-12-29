@@ -1005,7 +1005,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 #off.busy #go svg { opacity: .35; }
 
 /* power button in the middle, status text above it, machine name below it */
-#off { --half: calc(clamp(44px, 13cqw, 84px)/2); }
+#off { --half: calc(clamp(44px, 13cqw, 84px)/2); --tall: clamp(92px, 17cqw, 132px); }
 #offMachine {
   position: absolute;
   left: 50%;
@@ -1026,23 +1026,39 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 }
 #offMachine::after { content: "›"; margin-left: 8px; }
 #offMachine:hover { background: rgb(6 40 58/.42); }
-#off.busy :is(#offMachine,#lastRun), #lastRun[hidden] { display: none; }
-#lastRun {
+#off.busy :is(#offMachine,#starts), #off.wait :is(#go,#offMachine,#starts), #starts[hidden] { display: none; }
+
+/* two buttons in place of the power button, while a stored state can be resumed */
+#off:not(.busy):has(#starts:not([hidden])) { --half: calc(var(--tall)/2); }
+#off:not(.busy):has(#starts:not([hidden])) #go { display: none; }
+#starts {
   position: absolute;
-  left: 50%;
-  top: calc(50% + var(--half) + 58px);
-  transform: translateX(-50%);
-  max-width: 80%;
-  min-height: 40px;
-  padding: 0 18px;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: var(--tall);
+  display: flex;
+  gap: clamp(12px, 3cqw, 28px);
+}
+#starts button {
+  width: min(clamp(150px, 27cqw, 210px), 50cqw - 18px, 64cqh - 8px);
+  min-height: 0;
+  padding: 4px 8px;
   border: 0;
   border-radius: 20px;
   background: rgb(6 40 58/.42);
   color: #fff;
-  font-size: 14px;
-  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(14px, 2.4cqw, 17px);
+  line-height: 1.25;
+  transition: background .15s;
 }
-#lastRun:hover { background: rgb(6 40 58/.6); }
+#starts button:hover { background: rgb(6 40 58/.7); }
+#starts svg { width: clamp(30px, 6.5cqw, 46px); height: auto; aspect-ratio: 1; }
 
 /* resume button in the middle of the paused picture */
 #paused {
@@ -1414,5 +1430,5 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
 @container (max-height: 260px) {
   #offText { left: 2%; right: 2%; font-size: 11px; }
   #off #offMachine { display: none; }
-  #lastRun { top: calc(50% + var(--half) + 6px); }
+  #off { --tall: min(92px, 45cqh); }
 }

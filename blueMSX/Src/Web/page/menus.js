@@ -38,6 +38,11 @@ const resetItem = () => ({
   }
 });
 
+export const startMenu = () => [
+  { label: T('前回の続きから再開'), act: click('lastRun') },
+  { label: T('最初から起動'), act: click('fresh') }
+];
+
 export const runMenu = () => [
   {
     label: emu.state ? continueLabel() : T('一時停止'),

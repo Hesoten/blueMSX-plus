@@ -5,7 +5,7 @@ import { $ } from './common.js';
 import { emu, send } from './emu.js';
 import { askForAccess, askForImages } from './harddisks.js';
 import { loadState, takeState } from './states.js';
-import { powerOff, powerOn, storeAll } from './power.js';
+import { powerOff, powerOn, showPowerMenu, storeAll } from './power.js';
 import { runningSomewhere } from './lock.js';
 import { dropSets } from './sets.js';
 
@@ -13,8 +13,8 @@ import { dropSets } from './sets.js';
 // disks may change after that.
 let lastDone = Promise.resolve();       // the changes of the stored state are made one after another
 
-// The steps after the first press of Android's back button. In both, the state is kept although the page is visible, and
-// nothing else may be stored, because that could delete the state.
+// The steps after the first press of Android's back button. In both, the state is kept although the page is visible,
+// and nothing else may be stored, because that could delete the state.
 export let storing = false;     // the state is being stored
 export let leaving = false;     // the app may be closing
 let attempted = false;          // a state may have been stored for this
@@ -60,19 +60,35 @@ export function stay() {
 }
 
 export function dropLast() {
-  $('lastRun').hidden = true;
+  offer(false);
   lastDone = lastDone.then(() => {
     send({ do: 'release' });
     return Vault.remove('sync', 'last');
   }).catch(() => {});
 }
 
+// Shows two buttons, for resuming and for starting from the beginning, or only one that turns the power on.
+function offer(found) {
+  if (!found && !$('starts').hidden && !emu.power) Menu.close();        // it may be the menu with the same two items
+  $('starts').hidden = !found;
+  showPowerMenu();
+}
+
 // Offers to resume if there is a stored state and no machine runs.
 export async function showLast() {
   if (await runningSomewhere() || emu.power) return;
   const found = (await Vault.keys('sync')).includes('last');
-  $('lastRun').hidden = !found;
+  offer(found);
   if (!found) dropSets();
+}
+
+export let deciding = true;     // it is not known yet which buttons to show, so none is shown and none can be used
+
+// Shows the buttons after the page is opened. A press before that could start normally and delete the state.
+export async function showFirst() {
+  await showLast().catch(() => {});
+  deciding = false;
+  $('off').classList.remove('wait');
 }
 
 export const cannotResume = () =>
@@ -92,6 +108,6 @@ $('lastRun').onclick = async () => {
     loadState(async () => state);
     return;
   }
-  $('lastRun').hidden = true;
+  offer(false);
   powerOff(cannotResume());
 };

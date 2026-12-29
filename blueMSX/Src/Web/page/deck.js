@@ -15,10 +15,10 @@ class Deck {
     onTo: '<path d="M3 5h18v14H3zm1.8 1.8v10.4h14.4V6.8z" fill-rule="evenodd"/><path d="M9.5 8.3v7.4l5.8-3.7z"/>'
   };
   static SPEEDS = [100, 25, 10];
-  static percentToLog = percent => Math.round(50 + 15.0515 * Math.log2(percent / 100));    // same formula as EmulatorSpeed.c
+  static percentToLog = percent => Math.round(50 + 15.0515 * Math.log2(percent / 100));  // as in EmulatorSpeed.c
 
-  // act: callbacks run(), step(way, change), hold(which, on), speed(setting value) and say(text). way is -1 or 1,
-  // and change steps to the next picture that differs.
+  // act: callbacks run(click event), step(way, change), hold(which, on), speed(setting value) and say(text). way is
+  // -1 or 1, and change steps to the next picture that differs.
   constructor(box, act) {
     Object.assign(this, { box, act, state: 2, now: {}, speed: 50, held: null, buttons: {}, why: {} });
     const add = (parent, tag, className) =>
@@ -30,14 +30,14 @@ class Deck {
       element.innerHTML = icon ? `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>` : '';
       element.onclick = e => {
         if (this.why[name]) act.say(this.why[name]);
-        else press?.();
+        else press?.(e);
         if (e.detail) element.blur();
       };
       parent.append(element);
       return element;
     };
     const first = group(), second = group(), third = group();
-    button(first, 'run', () => act.run());
+    button(first, 'run', e => act.run(e));
     button(first, 'back', () => act.step(-1, false));
     button(first, 'on', () => act.step(1, false));
     button(first, 'backTo', () => act.step(-1, true));

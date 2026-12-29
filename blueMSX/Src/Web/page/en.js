@@ -27,6 +27,7 @@ Lang.start({
   '動作中は画面をスリープさせない': 'Keep the screen on while running',
   'バックグラウンドで再生を続ける': 'Keep playing in the background',
   '前回の続きから再開': 'Resume last session',
+  '最初から起動': 'Start from the beginning',
   '前回の続きから再開しました': 'Last session resumed',
   'ディスク、テープ、または SRAM が変更されたため、前回の続きから再開できません。': 'The last session cannot be resumed because a disk, a tape or SRAM has changed.',
   '方向パッド': 'Directional pad',
