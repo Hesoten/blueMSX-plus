@@ -627,6 +627,57 @@ dialog button, dialog select, dialog .file { font-size: 13px; min-height: 38px; 
 #getApp:has(#addHome[hidden]):has(#install[hidden]) { display: none; }
 #info #legal { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 #info details { margin: 6px 0; }
+
+/* diagram of where data is saved, in the help. data-folder: only with access to files and folders */
+#storage {
+  display: grid;
+  grid-template-columns: 3fr auto 2fr;
+  max-width: 430px;
+  margin: 6px auto 8px;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+#storage div {
+  display: grid;
+  align-content: center;
+  padding: 6px 2px;
+  border: 1px solid #5b5e64;
+  border-radius: 8px;
+  background: var(--raise);
+}
+#storage b { font-weight: 600; }
+#storage .msx { border-color: var(--pick); }
+#storage .save { grid-area: 2/3; }
+#storage .over { grid-area: 2/1; text-align: left; }
+#storage .wide { grid-column: 1/-1; }
+#storage > section { grid-area: 4/1/auto/-1; display: grid; grid-template-rows: auto 1fr; }
+#storage > section:not([data-folder]) { margin-right: calc(50% + 6px); }
+#storage > section[data-folder] { margin-left: calc(50% + 6px); }
+#storage :is(div, p) > span { font-size: 12px; line-height: 1.4; color: var(--soft); }
+#storage p { display: flex; justify-content: center; gap: 14px; margin: 5px 0; }
+#storage p > span { display: flex; align-items: center; gap: 5px; min-height: 34px; color: var(--ink); }
+#storage .insert { align-items: center; margin: 0 8px; }
+#storage .insert > span { flex-direction: column; gap: 0; }
+#storage p > span::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 32px;
+  background: var(--pick);
+  clip-path: polygon(4px 0, 7px 0, 7px 23px, 100% 23px, 50% 100%, 0 23px, 4px 23px);
+}
+#storage .down::before { content: "" / "↓"; }
+#storage .up::before { content: "" / "↑"; transform: rotate(180deg); }
+#storage .right::before { content: "" / "→"; order: 1; margin: -9px 10px; transform: rotate(-90deg); }
+#storage .both::before {
+  content: "" / "↑↓";
+  clip-path: polygon(50% 0, 100% 9px, 7px 9px, 7px 23px, 100% 23px, 50% 100%, 0 23px, 4px 23px, 4px 9px, 0 9px);
+}
+#info:has(#folderNote[hidden]) [data-folder] { display: none; }
+#info:has(#folderNote[hidden]) #storage > section { margin: 0; }
+
 #chooseBox { width: min(420px, 94vw); }
 #chooseBox h2 { margin: 0 0 8px; overflow-wrap: anywhere; }
 #chooseList {

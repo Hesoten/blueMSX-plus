@@ -78,6 +78,7 @@ export async function showFolder(how) {
   $('folderOn').checked = how !== '';
   $('folderRow').hidden = !how;
   $('folderName').textContent = Vault.folderName;
+  $('folderHint').hidden = how !== '';
   if (how !== 'closed') return;
   // The browser asks for the permission when the power is turned on.
   tellSync(emu.power

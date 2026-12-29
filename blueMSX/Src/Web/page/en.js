@@ -86,6 +86,8 @@ Lang.start({
   'フォルダに自動保存': 'Auto-save to a folder',
   '保存先': 'Folder',
   '変更…': 'Change…',
+  '空のフォルダ、または以前使用したフォルダを選択してください。その中に Disks、SRAM などのフォルダが作成されます。':
+    'Choose an empty folder or the one you used before. Folders such as Disks and SRAM are created in it.',
   '保存されているデータ': 'Stored data',
   '削除': 'Delete',
   '変更したディスクとテープ': 'Modified disks and tapes',
@@ -544,15 +546,24 @@ Lang.start({
   'Android の制限により、選択できないフォルダがあります。その場合は、zip を選択するか、別のフォルダに移動してから選択してください。':
     'Android does not allow some folders to be chosen. In that case, choose a zip, or move the folder to another place first.',
   'データの保存': 'Saving your data',
-  'ゲームのセーブなど、ディスクや SRAM に書き込まれた内容は、元のファイルとは別に保存されます。元のファイルは変更されません。':
-    'Game saves and everything else written to disks and SRAM are saved separately from the original files. The original files are not changed.',
+  'ゲームのセーブなど、MSX が書き込んだ内容は、元のファイルとは別に保存されます。同じファイルをもう一度挿入すると、保存された内容が使用されます。':
+    'Game saves and everything else the MSX writes are saved separately from the original files. When you insert the same file again, the saved data is used.',
+  '元のファイルも変更するには、「メディア」の「元のファイルに上書き」を選択します。':
+    ' To change the original file too, choose “Overwrite the original file” under Media.',
+  '元のファイル': 'Original file',
+  'ROM、ディスク、テープ、HDD/SD': 'ROM, disk, tape, HDD/SD',
+  '保存': 'Save',
+  'ブラウザの保存領域': 'Browser storage',
+  'HDD/SD の変更部分、SRAM、ステート': 'Changes to HDD/SD, SRAM, save states',
+  '自動保存用のフォルダ': 'Folder for auto-save',
+  'Disks、SRAM などのフォルダ': 'Disks, SRAM and other folders',
   'このアプリを削除すると、保存した内容も失われます。': 'Deleting this app also deletes what was saved.',
   'ブラウザの Cookie とサイトデータを削除すると、アプリとしてインストールしていても、保存した内容が失われます。':
     'Deleting the browser’s cookies and site data also deletes what was saved, even if you installed the app.',
-  '大切なデータは、「マシン」の「書き出す」で zip に保存してください。ステート、SRAM、変更されたディスクとテープ、HDD/SD イメージの変更部分が保存されます。':
-    'Use Export under Machine to save important data to a zip. It contains your save states, SRAM, changed disks and tapes, and the changes to HDD/SD images.',
-  '「マシン」の「フォルダに自動保存」をオンにしてフォルダを選択すると、「書き出す」と同じ内容が、変更のたびにそのフォルダに保存されます。ブラウザのデータが失われた場合は、同じフォルダを選択すると読み込まれます。':
-    'Turn on “Auto-save to a folder” under Machine and choose a folder to save the same data as Export there whenever it changes. If the browser data is lost, choose the same folder to import it.',
+  '大切なデータは、「マシン」の「書き出す」で zip に保存してください。図の「ブラウザの保存領域」にあるデータだけが保存されるため、元のファイル、BIOS、テーマも別に保管してください。HDD/SD の変更部分は、元のイメージがないと使用できません。変更を反映した完全なイメージは、「メディア」で 1 つずつ、別のファイルとして書き出せます。':
+    'Use Export under Machine to save important data to a zip. It contains only the data shown under “Browser storage” in the diagram, so keep the original files, the BIOS and themes separately too. HDD/SD changes cannot be used without the original image. To get a complete image with the changes, export it to a separate file under Media, one at a time.',
+  '「マシン」の「フォルダに自動保存」をオンにしてフォルダを選択すると、同じデータが変更のたびにそのフォルダにも保存されます。ブラウザのデータが失われた場合は、同じフォルダを選択すると読み込まれます。':
+    'Turn on “Auto-save to a folder” under Machine and choose a folder to save the same data there too whenever it changes. If the browser data is lost, choose the same folder to import it.',
   'ステートと巻き戻し': 'States and rewinding',
   'ステートの読み込みや巻き戻しをしても、ディスク、テープ、HDD/SD イメージの内容は元に戻りません。SRAM も戻らない場合があります。':
     'Loading a state or rewinding does not restore disks, tapes or HDD/SD images. SRAM may not be restored either.',
