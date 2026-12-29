@@ -8,7 +8,7 @@
 import { $, dialogOpen, say, store } from './common.js';
 import { emu, send } from './emu.js';
 import { Panel } from './rail.js';      // before wait.js, which stops some events
-import { unreadable, waitFor } from './wait.js';
+import { unreadable, waitFor, waiting } from './wait.js';
 import { relabelAsked } from './cards.js';
 import { draw, leds } from './picture.js';
 import { layout, showTool, tools } from './toolwindows.js';
@@ -26,6 +26,7 @@ import { loadingState, showStates } from './states.js';
 import { showFirst } from './resume.js';
 import { ejected, images, stored, unsaved } from './stored.js';
 import { bringBack, insertedDone, insertedKept } from './inserted.js';
+import { hasUnstoredChanges, showStoredChanges } from './harddisks.js';
 import { showFolder } from './folder.js';
 import { isWriting } from './lock.js';
 import './wholescreen.js';
@@ -34,6 +35,7 @@ import './keyboard.js';
 import './back.js';
 
 const LARGEST_DROP = 64 << 20;          // larger files are hard disk images
+const RENEWED = 'bluemsx.renewed';      // message kept over the reload in pageRenew()
 
 /* ---- dropped files ---- */
 addEventListener('dragover', e => e.preventDefault());
@@ -153,17 +155,18 @@ takeValues(firstValues());
 preloadCore();
 
 /* ---- used by site/install.js and check.js ---- */
-const active = () => emu.power || loadingState || busy > 0;
+const active = () => emu.power || loadingState || busy > 0 || waiting();
 const holdsMedia = () => floppies.some(Boolean) || !!tape
   || slots.some(slot => slot.cart || slot.rom || slot.disks.some(Boolean));
 
 window.pageRunning = active;
-// Whether reloading the page would lose data. The inserted media are brought back, except hard disk images without a
-// file handle.
-window.pageBusy = () => active() || isWriting() || dialogOpen() || unsaved.size > 0 || ejected.length > 0
+// Whether reloading the page would lose data. The inserted media are brought back.
+const atRisk = () => active() || isWriting() || dialogOpen() || unsaved.size > 0 || ejected.length > 0
   || images().some(image => image.unsaved)
-  || slots.some(({ disks, handles }) => disks.some((file, unit) => file && !handles[unit]))
   || holdsMedia() && !insertedKept();
+// The user has to pick hard disk images without a file handle again.
+window.pageBusy = () => atRisk()
+  || slots.some(({ disks, handles }) => disks.some((file, unit) => file && !handles[unit]));
 window.pageSay = say;
 window.pageEnd = async () => {
   if (emu.power) {
@@ -173,6 +176,26 @@ window.pageEnd = async () => {
   await stored();
   await insertedDone();
 };
+// Reloads the page, because iOS blurs its top after the screen for saving. text: message to show afterwards. Returns
+// false if data could be lost or the page might not load.
+window.pageRenew = async text => {
+  if (active()) return false;
+  await showStoredChanges();            // it waits until the last machine has ended
+  await insertedDone();
+  const loads = navigator.serviceWorker?.controller || navigator.onLine;
+  if (!loads || atRisk() || hasUnstoredChanges() || $('loadAsk').hasChildNodes()) return false;
+  try {
+    sessionStorage.setItem(RENEWED, text);
+    sessionStorage.setItem('bluemsx.updating', '1');    // install.js does not count this opening
+  } catch { /* the message is not shown */ }
+  location.reload();
+  return true;
+};
 addEventListener('version', () => settings.update());
 settings.update();
+try {
+  const text = sessionStorage.getItem(RENEWED);
+  sessionStorage.removeItem(RENEWED);
+  if (text) say(text, 10000);
+} catch { /* the message is not shown */ }
 window.pageReady = true;

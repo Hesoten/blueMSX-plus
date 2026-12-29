@@ -1,4 +1,4 @@
-// File pickers, permission requests, and the box that is shown while files are read.
+// File pickers, permission requests, and the box that is shown while files are read or written.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
 import { $, say } from './common.js';
@@ -65,7 +65,9 @@ function begin(text, delay, stop) {
   clearTimeout(showing);
   current = { stop };
   $('waitText').textContent = text;
+  $('waitStop').textContent = T('キャンセル');
   $('waitStop').disabled = false;
+  box.classList.remove('done');
   if (!box.open) showing = setTimeout(() => box.showModal(), delay);
   return current;
 }
@@ -88,9 +90,10 @@ box.addEventListener('cancel', e => {
   e.preventDefault();
   stop();
 });
-// Android's back button can close the box without a cancel event.
+// Android's back button can close the box without a cancel event, even while the work cannot be canceled.
 box.addEventListener('close', () => {
-  if (!closing) stop();
+  if (!closing && current && $('waitStop').disabled) box.showModal();
+  else if (!closing) stop();
   closing = false;
 });
 
@@ -121,6 +124,14 @@ export async function waitFor(work) {
   } finally {
     end(job);
   }
+}
+
+// Shows a result in the box until the user closes it.
+export function showResult(text) {
+  const job = begin(text, 0, () => end(job));
+  job.done = true;
+  $('waitStop').textContent = T('閉じる');
+  box.classList.add('done');
 }
 
 /* ---- waiting for a file input ---- */
@@ -158,3 +169,6 @@ for (const kind of ['change', 'cancel']) {
     }
   }, true);
 }
+
+// Whether waitFor() is running. Not true while the box shows a result or only the picker of a file input is open.
+export const waiting = () => !!current && !current.done && current !== picking?.job;

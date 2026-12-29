@@ -1,12 +1,13 @@
 // Files from the user: sorting them, loading images and writing files.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
-import { say } from './common.js';
+import { inHomeApp, onAndroid, say, twoDigits } from './common.js';
 import { emu } from './emu.js';
-import { prompting } from './wait.js';
+import { Stopped, prompting, showResult, waitFor } from './wait.js';
 import { stored } from './stored.js';
 import { floppies } from './floppies.js';
 import { tape } from './tapes.js';
+import { leaveFor } from './resume.js';
 
 export const DISKS = /\.(dsk|di1|di2|360|720)$/i;
 export const ROMS = /\.(rom|mx1|mx2|ri)$/i;
@@ -14,6 +15,9 @@ export const TAPES = /\.(cas|wav|tsx)$/i;
 const OTHER_ARCHIVES = /\.(lzh|lha|7z|rar|gz|cab)$/i;
 const LARGEST_FILE = 32 << 20;          // for a ROM or floppy image, and for files in a zip
 const LARGEST_TAPE = 64 << 20;          // higher, because a WAV file can contain minutes of sound
+const LARGEST_SHARE = 256 << 20;        // the share sheet of iOS cannot read a file of 4 GB
+const WRITE_STEP = 4 << 20;             // bytes between two updates of the progress
+const LINK_LASTS = 10 * 60000;          // time in ms in which the browser can read the file of a link
 
 export const isZip = file => /\.zip$/i.test(file.name);
 export const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -111,41 +115,160 @@ export const imageForWorker = image => image && {
 };
 
 /* ---- writing ---- */
-// Saves a file with the save picker, the share sheet on touch devices, or a download.
-export async function saveFile(name, blob) {
+// The error for a file outside the browser that could not be written. Android writes a second copy of it first.
+export function writeErrorText(err) {
+  if (err.name !== 'QuotaExceededError') return errorText(err);
+  return T('保存先の空き容量が不足しています') + (onAndroid ? T('。ファイルの約 2 倍の空き容量が必要です') : '');
+}
+
+// Keeps the screen on, because the export may pause when the device sleeps. Returns the function that ends it.
+function keepScreenOn() {
+  const lock = navigator.wakeLock?.request('screen').catch(() => null);
+  return async () => { (await lock)?.release(); };
+}
+
+const LONG = 5000;              // time in ms after which the user may have looked away
+
+// Shows the box while work(job) writes a file. If it is canceled, this returns only after the work has ended.
+// Returns whether the user may have looked away.
+async function showWriting(work) {
+  const release = keepScreenOn(), start = performance.now();
+  let ended;
+  try {
+    await waitFor(job => ended = work(job));
+  } finally {
+    await ended.catch(() => {});
+    release();
+  }
+  return document.hidden || performance.now() - start >= LONG;
+}
+
+// Shows that a file was saved, in the box if the user may have looked away.
+const tellSaved = (text, lookedAway) => lookedAway ? showResult(text) : say(text);
+
+// Shows the text for the elapsed time, updated each second, until the promise is settled.
+async function showElapsed(job, textFor, promise) {
+  const start = performance.now();
+  const show = () => {
+    const seconds = Math.round((performance.now() - start) / 1000);
+    job.tell(textFor(`${Math.floor(seconds / 60)}:${twoDigits(seconds % 60)}`));
+  };
+  show();
+  const timer = setInterval(show, 1000);
+  try {
+    await promise;
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+async function writeTo(handle, blob, job) {
+  let shown = 0, writable;
+  job.tell(T('書き出し中（{0}%）', shown));
+  try {
+    writable = await handle.createWritable();
+    for (let at = 0; at < blob.size; at += WRITE_STEP) {
+      job.check();
+      await writable.write(blob.slice(at, at + WRITE_STEP));
+      const percent = Math.floor(Math.min(at + WRITE_STEP, blob.size) / blob.size * 100);
+      if (percent !== shown) job.tell(T('書き出し中（{0}%）', shown = percent));
+    }
+    // Android copies the whole file to its destination on close().
+    job.keep(true);
+    await showElapsed(job, time => T('ファイルを保存しています…（{0}）', time), writable.close());
+  } catch (err) {
+    await writable?.abort().catch(() => {});
+    // Chromium also uses this name for errors that are not a cancellation.
+    throw err.name === 'AbortError' ? new Error(err.message) : err;
+  }
+}
+
+// Adds the date and time to a file name, so that an export does not replace the original or an earlier export.
+export function stampedName(name) {
+  const [, base, type = ''] = name.match(/^(.+?)(?:-\d{8}-\d{6})?(\.[a-z]\w*)?$/is);
+  const now = new Date(), digits = (...numbers) => numbers.map(twoDigits).join('');
+  const date = digits(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  return `${base}-${date}-${digits(now.getHours(), now.getMinutes(), now.getSeconds())}${type}`;
+}
+
+const isShareable = blob => matchMedia('(pointer:coarse)').matches && blob.size <= LARGEST_SHARE;
+
+// Whether a file is saved with a link that opens the screen for saving of iOS.
+export const needsSavingScreen = blob => inHomeApp && !isShareable(blob);
+
+// Saves a file with the save picker, the share sheet on touch devices ('saved') or a link, whose result is not known:
+// 'started', or 'left' if it opened a screen from which the user has returned. Returns { how, name, lookedAway }.
+// source: handle of the file that blob reads. If chosen, the picker has emptied it: 'emptied'. asked: as in leaveFor().
+export async function saveFile(name, blob, source, asked) {
   if (Vault.canFolder && window.showSaveFilePicker) {
     // The picker throws a SecurityError if preparing a large file took too long after the user gesture.
     const picked = showSaveFilePicker({ suggestedName: name, id: 'bluemsx-out' });
     const handle = await prompting(picked).catch(err => { if (err.name !== 'SecurityError') throw err; });
     if (handle) {
-      await blob.stream().pipeTo(await handle.createWritable());
-      return;
+      if (source && await handle.isSameEntry(source).catch(() => false)) return { how: 'emptied' };
+      const lookedAway = await showWriting(job => writeTo(handle, blob, job));
+      return { how: 'saved', name: handle.name, lookedAway };
     }
   }
   const file = new File([blob], name, { type: blob.type });
-  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
+  if (isShareable(blob) && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
-      return;
+      return { how: 'saved', name };
     } catch (err) {
-      if (err.name === 'AbortError') throw err;
+      // iOS reports an AbortError also when it could not read the file.
+      if (err.name === 'AbortError' && !/reading files/.test(err.message)) throw err;
     }
   }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  try {
+    if (inHomeApp) await leaveFor(link, name, asked);
+    else link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(link.href), LINK_LASTS);
+  }
+  return { how: inHomeApp ? 'left' : 'started' };
 }
 
-// Saves a file and shows the result.
-export async function exportFile(name, blob) {
+// Whether the user has returned from the screen for saving of iOS since the last export started.
+let returned = false;
+addEventListener('pageshow', e => { if (e.persisted) returned = true; });
+
+// Resolves when the page is visible.
+const visible = () => new Promise(resolve => {
+  const check = () => {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', check);
+    resolve();
+  };
+  document.addEventListener('visibilitychange', check);
+  check();
+});
+
+// Saves a file and shows the result. Returns true if source was chosen as the destination, and shows nothing then.
+export async function exportFile(name, blob, source, asked) {
+  returned = false;
   try {
-    await saveFile(name, blob);
-    say(T('{0} を書き出しました', name));
+    const result = await saveFile(name, blob, source, asked);
+    if (result.how === 'emptied') return true;
+    if (result.how === 'saved') tellSaved(T('{0} を書き出しました', result.name), result.lookedAway);
+    if (result.how === 'left') {
+      await visible();
+      const text = T('イメージを保存した場合は、「ファイル」アプリなどの保存先で確認できます');
+      if (returned && await window.pageRenew(text)) return false;
+      say(text, 10000);
+    }
+    if (result.how !== 'started') return false;
+    const started = T('{0} の書き出しを開始しました', name);
+    say(blob.size > LARGEST_SHARE ? started + T('。終わるまでページを閉じないでください') : started);
   } catch (err) {
-    say(err.name === 'AbortError' ? T('書き出しをキャンセルしました') : T('書き出せませんでした: ') + errorText(err));
+    const canceled = err instanceof Stopped || err.name === 'AbortError';
+    if (canceled) say(T('書き出しをキャンセルしました'));
+    else showResult(T('書き出せませんでした: ') + writeErrorText(err));
   }
+  return false;
 }
 
 // Asks for write permission to the picked file and calls write to write it. Returns true on success.
@@ -155,11 +278,14 @@ export async function writeBack(handle, write) {
       say(T('書き込みが許可されていません'));
       return false;
     }
-    await write();
-    say(T('{0} に書き込みました', handle.name));
+    const lookedAway = await showWriting(job => {
+      job.keep(true);
+      return showElapsed(job, time => T('元のファイルに上書き中…（{0}）', time), write());
+    });
+    tellSaved(T('{0} に書き込みました', handle.name), lookedAway);
     return true;
   } catch (err) {
-    say(T('書き込めませんでした: ') + errorText(err));
+    showResult(T('書き込めませんでした: ') + writeErrorText(err));
     return false;
   }
 }

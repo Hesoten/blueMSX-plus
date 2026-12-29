@@ -1,10 +1,11 @@
 // Export of the saved data to a zip file and import from it. vault.js reads and writes the zip.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
-import { $, lines, twoDigits } from './common.js';
+import { $, lines } from './common.js';
 import { emu } from './emu.js';
 import { ask, card } from './cards.js';
-import { errorText, newId, saveFile } from './files.js';
+import { errorText, newId, saveFile, stampedName, writeErrorText } from './files.js';
+import { Stopped } from './wait.js';
 import { images, stored, unstored } from './stored.js';
 import { findMadeTapes } from './tapes.js';
 import { showMedia } from './media.js';
@@ -18,12 +19,6 @@ import { tellSync } from './folder.js';
 /* ---- export ---- */
 const tellSave = text => { $('saveSay').textContent = text; };
 
-function backupName() {
-  const now = new Date();
-  const date = [now.getFullYear(), twoDigits(now.getMonth() + 1), twoDigits(now.getDate())].join('');
-  return `bluemsx-${date}-${twoDigits(now.getHours())}${twoDigits(now.getMinutes())}.zip`;
-}
-
 async function exportAll() {
   tellSave(T('zip を作成中…'));
   await stored();
@@ -35,15 +30,20 @@ async function exportAll() {
       tellSave(T('書き出すデータがありません。'));
       return;
     }
-    await saveFile(backupName(), zip);
-    await done().catch(() => {});       // the zip is already saved, so an error is ignored
+    const { how } = await saveFile(stampedName('bluemsx.zip'), zip);
+    if (how === 'saved') await done().catch(() => {});       // the zip is already saved, so an error is ignored
+    const texts = {
+      saved: T('{0} 件を書き出しました。', count),
+      started: T('zip の書き出しを開始しました。'),
+      left: T('zip を保存した場合は、「ファイル」アプリなどの保存先で確認できます。')
+    };
     tellSave(lines(
-      T('{0} 件を書き出しました。BIOS と HDD イメージ本体は含まれません。', count),
+      texts[how] + T('元のファイルと BIOS は別に保管してください。'),
       left.length && T('サイズの上限を超えたため除外したファイル: {0}', left.join(T('、'))),
       lost.length && T('変更を書き出せなかったイメージ: {0}', lost.join(T('、')))));
   } catch (err) {
-    const canceled = err.name === 'AbortError';
-    tellSave(canceled ? T('書き出しをキャンセルしました。') : T('書き出せませんでした: ') + errorText(err));
+    const canceled = err instanceof Stopped || err.name === 'AbortError';
+    tellSave(canceled ? T('書き出しをキャンセルしました。') : T('書き出せませんでした: ') + writeErrorText(err));
   }
 }
 $('exportAll').onclick = () => whileBusy(exportAll);

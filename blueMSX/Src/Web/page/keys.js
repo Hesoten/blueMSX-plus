@@ -7,6 +7,7 @@ import { Panel, peek } from './rail.js';
 import { settings } from './controls.js';
 import { unsaved } from './stored.js';
 import { leaving } from './resume.js';
+import { waiting } from './wait.js';
 
 // Codes by the names that the browser gives to the keys.
 const CODES = {
@@ -203,7 +204,7 @@ addEventListener('blur', allUp);
 
 // Asks before the page is left, because a key used in a game or an edge swipe can trigger it by accident.
 addEventListener('beforeunload', e => {
-  if ((emu.power || unsaved.size) && !leaving) e.preventDefault();
+  if ((emu.power || unsaved.size || waiting()) && !leaving) e.preventDefault();
 });
 
 // Prevents Safari from selecting, zooming and scrolling when the controls are touched.

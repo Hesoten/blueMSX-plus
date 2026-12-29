@@ -5,14 +5,15 @@
 import { $, say } from './common.js';
 import { emu, send } from './emu.js';
 import { Panel } from './rail.js';
-import { Stopped, onPicked, pickFiles, prompting, waitFor } from './wait.js';
+import { Stopped, onPicked, pickFiles, prompting, showResult, waitFor } from './wait.js';
 import { card, choose, twice } from './cards.js';
-import { errorText, exportFile, writeBack } from './files.js';
+import { errorText, exportFile, stampedName, writeBack } from './files.js';
 import { cartUnits } from './cartridges.js';
 import { contents, showEditor, slots, specialMenu } from './slots.js';
 import { showMedia } from './media.js';
 import { stored, unstored } from './stored.js';
 import { exclusive } from './lock.js';
+import { exportWithPowerOff } from './resume.js';
 import { boot, boots, endWorker, ending } from './boot.js';
 import { syncSoon } from './folder.js';
 
@@ -332,6 +333,10 @@ export function gotDiskState(d) {
   showEditor();
 }
 
+// Whether an image has changes that the browser cannot store.
+export const hasUnstoredChanges = () => slots.some(slot =>
+  slot.states.some(state => state?.bytes && ['busy', 'store'].includes(state.problem)));
+
 // Receives the result of discarding the changes of a disk, which has stopped the machine.
 export function gotDiscarded(d) {
   boot();
@@ -341,14 +346,32 @@ export function gotDiscarded(d) {
 
 /* ---- writing changes ---- */
 async function exportHardDisk(slot, unit) {
-  const file = slot.disks[unit], { key } = slot.states[unit];
-  await stored();
+  const file = slot.disks[unit], handle = slot.handles[unit], { key } = slot.states[unit];
+  const name = stampedName(file.name);
+  const build = async () => {
+    await stored();
+    return HardDiskChanges.image(file, key, await unstoredBlocks(key));
+  };
+  const save = async (image, asked) => {
+    if (await exportFile(name, image, handle, asked)) await tellEmptied(key);
+  };
   try {
-    const rest = (await unstored()).hd.find(disk => disk.key === key);
-    await exportFile(file.name, await HardDiskChanges.image(file, key, rest));
+    await exportWithPowerOff(build, save);
   } catch (err) {
-    say(T('書き出せませんでした: ') + errorText(err));
+    say(err instanceof Stopped ? T('書き出しをキャンセルしました') : T('書き出せませんでした: ') + errorText(err));
   }
+}
+
+const unstoredBlocks = async key => (await unstored()).hd.find(disk => disk.key === key);
+
+// The user chose the image itself as the destination of the export. The MSX may have written to it meanwhile.
+async function tellEmptied(key) {
+  await stored();
+  const kept = !await unstoredBlocks(key) && !hasUnstoredChanges() && await HardDiskChanges.size(key).catch(() => 0);
+  const text = T('元のファイルが保存先に選択されたため、元のファイルが空になりました');
+  const advice =
+    T('。ブラウザに保存された変更は残っています。同じ名前と内容のファイルを挿入すると、続けて使用できます');
+  showResult(kept ? text + advice : text);
 }
 
 // Resolves when the changes are written to the image files and the new files are in the slots. No worker starts before.

@@ -2,7 +2,7 @@
 // machines.js stores the files.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
-import { $, lines, onAndroid, say, store } from './common.js';
+import { $, inHomeApp, lines, onAndroid, onApple, say, store } from './common.js';
 import { emu } from './emu.js';
 import { Panel } from './rail.js';
 import { Stopped, onPicked, waitFor } from './wait.js';
@@ -292,9 +292,6 @@ async function writeSaves(list) {
 }
 
 /* ---- notes for some devices ---- */
-const onApple = /iP(ad|hone)/.test(navigator.userAgent)
-  || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-const inHomeApp = onApple && !!navigator.standalone;
 // Shown only in a browser tab on iOS, because an app on the home screen keeps its data permanently.
 $('homeNote').hidden = !onApple || inHomeApp || window.top !== window;
 // An app on the iOS home screen has a storage of its own. Apps installed by Chrome or Edge share that of the browser.

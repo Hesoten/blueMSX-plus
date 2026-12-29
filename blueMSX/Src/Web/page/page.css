@@ -687,7 +687,7 @@ dialog button, dialog select, dialog .file { font-size: 13px; min-height: 38px; 
 #info:has(#folderNote[hidden]) #storage > section { margin: 0; }
 
 #chooseBox { width: min(420px, 94vw); }
-#chooseBox h2 { margin: 0 0 8px; overflow-wrap: anywhere; }
+#chooseBox h2 { margin: 0 0 8px; overflow-wrap: anywhere; white-space: pre-line; }
 #chooseList {
   display: grid;
   gap: 8px;
@@ -1246,7 +1246,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 @media (min-aspect-ratio: 1001/1000) {
   #say { max-width: max(312px, 100% - 2*(var(--u)*1.22 + 372px + env(safe-area-inset-left))); }
 }
-#say { pointer-events: none; white-space: pre-line; }
+#say { pointer-events: none; white-space: pre-line; overflow-wrap: anywhere; }
 #say[hidden] { display: none; }
 dialog {
   background: var(--body);
@@ -1263,10 +1263,10 @@ dialog::backdrop { background: rgb(0 0 0/.6); }
 dialog a { color: #fff; }
 #waitBox[open] {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template: minmax(3em, auto)/auto 1fr auto;       /* 2 lines, so that the box does not change size */
   align-items: center;
   gap: 14px;
-  min-width: min(340px, 94vw);
+  min-width: min(420px, 94vw);
 }
 #waitBox::before {
   content: "";
@@ -1277,7 +1277,8 @@ dialog a { color: #fff; }
   border-top-color: var(--pick);
   animation: turn 1s linear infinite;
 }
-#waitBox p { margin: 0; outline: 0; font-variant-numeric: tabular-nums; }
+#waitBox.done::before { visibility: hidden; }
+#waitBox p { margin: 0; outline: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @keyframes turn {
   to { transform: rotate(1turn); }
 }
