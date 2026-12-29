@@ -7,7 +7,7 @@ import { emu } from './emu.js';
 import { Panel } from './rail.js';
 import { Stopped, onPicked, waitFor } from './wait.js';
 import { ask, card, deleteTwice } from './cards.js';
-import { DISKS, ROMS, TAPES, errorText, isZip, storeErrorText } from './files.js';
+import { errorText, isZip, storeErrorText } from './files.js';
 import { loadRoms, showSlots } from './slots.js';
 import { boot, endWorker, ending } from './boot.js';
 import { stored } from './stored.js';
@@ -128,7 +128,7 @@ export async function whileBusy(act) {
 // The file input has no accept list, because Safari on an iPad may then not allow a zip file to be picked.
 $('load').onclick = e => {
   const items = [
-    { label: T('BIOS（Machines）、SRAM などのフォルダ…'), act: () => $('loadFolder').click() },
+    { label: T('フォルダ（Machines、SRAM など）…'), act: () => $('loadFolder').click() },
     { label: T('zip ファイル…'), act: () => $('loadZip').click() }
   ];
   Menu.toggle(e.currentTarget, items, 'below', !e.detail);
@@ -162,11 +162,13 @@ async function takeIn(source) {
 
 async function importFiles(source, job) {
   // [path, read, size] of each file
-  const list = source instanceof File ? await unzip(source, Vault.LARGEST)
-    : source.map(file => [file.webkitRelativePath || file.name, () => file.arrayBuffer(), file.size]);
+  const entry = file => [file.webkitRelativePath || file.name, () => file.arrayBuffer(), file.size];
+  const list = source instanceof File ? await unzip(source, Vault.LARGEST) : source.map(entry);
   const withoutTop = list.map(([path, ...rest]) => [path.slice(path.indexOf('/') + 1), ...rest]);
   const exported = [list, withoutTop].find(Vault.isExport);
-  const found = Machines.sort(list);
+  const zips = exported || source instanceof File ? [] : source.filter(isZipOfFolder);
+  const found = Machines.sort(zips.length ? source.filter(file => !zips.includes(file)).map(entry) : list);
+  await addFromZips(found, zips, job);
   const hasMachines = found.machines.length || found.themes.length;
   if (exported) {
     job.keep(true);
@@ -179,18 +181,26 @@ async function importFiles(source, job) {
   } else if (found.saves.length) {
     await addSaves(found.saves, job);
   } else {
-    throw new Error(whyNothingFound(list.map(([path]) => path)));
+    throw new Error(T('Machines、SRAM、Themes フォルダのいずれも見つかりません'));
   }
 }
 
-function whyNothingFound(paths) {
-  if (paths.some(path => DISKS.test(path) || TAPES.test(path))) {
-    return T('ディスクとテープは「メディア」で挿入してください');
+// Whether a file is directly in the picked folder and has the name of a zip of one of the three folders.
+const isZipOfFolder = ({ name, webkitRelativePath: path }) =>
+  path.split('/').length === 2 && /^(machines|sram|themes)[^/]*\.zip$/i.test(name);
+
+// Adds the files in zips to found, the result of Machines.sort(), for each kind that has no files yet. A newer zip
+// replaces files of the same name.
+async function addFromZips(found, zips, job) {
+  const missing = Object.keys(found).filter(kind => !found[kind].length);
+  for (const zip of zips.sort((a, b) => a.lastModified - b.lastModified)) {
+    job.check();
+    const files = await unzip(zip, Vault.LARGEST).catch(err => {
+      throw new Error(`${zip.name}: ${errorText(err)}`);
+    });
+    const inside = Machines.sort(files);
+    for (const kind of missing) found[kind] = [...new Map([...found[kind], ...inside[kind]])];
   }
-  if (paths.some(path => ROMS.test(path))) {
-    return T('マシン構成が見つかりません。BIOS は Machines フォルダごと、または zip で選択してください。ゲームは「メディア」で挿入してください');
-  }
-  return T('Machines、SRAM、Themes フォルダのいずれも見つかりません');
 }
 
 // Imports machines and themes, with the SRAM files beside them. before: the first line of the result.
