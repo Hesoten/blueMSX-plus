@@ -73,6 +73,9 @@ export function allUp() {
     button.classList.remove('on');
   }
   latched.clear();
+  for (const button of document.querySelectorAll('#keys .down')) button.classList.remove('down');
+  for (const timer of flashes.values()) clearTimeout(timer);
+  flashes.clear();
 }
 
 // Presses the keys that are held when a machine starts.
@@ -136,6 +139,21 @@ function closePanel() {
   opener.focus();
 }
 
+// Shows a key on the page as pressed while it is held on the computer.
+function light(code, on) {
+  document.querySelector(`#keys [data-code="${code}"]`)?.classList.toggle('down', on);
+}
+
+const flashes = new Map();      // timers by code
+
+// The same for the keys whose release is not used.
+function flash(code) {
+  clearTimeout(flashes.get(code));
+  light(code, true);
+  flashes.set(code, setTimeout(light, 100, code, false));
+}
+const isFlashed = code => code === CAPS || code === PAUSE;
+
 addEventListener('keydown', e => {
   const repeated = isRepeated(e);
   if (e.code === 'F10' && !e.altKey && !e.ctrlKey && !e.metaKey && !dialogOpen()) {
@@ -155,6 +173,8 @@ addEventListener('keydown', e => {
   if (repeated) return;
   typed.set(e.code, code);
   press(code, 'keyboard', true);
+  if (isFlashed(code)) flash(code);
+  else light(code, true);
   // The release of CapsLock may never be reported, so the key is released at once.
   if (code === CAPS) press(code, 'keyboard', false);
 });
@@ -168,6 +188,7 @@ addEventListener('keyup', e => {
   if (e.code === 'CapsLock' && onApple) {
     press(CAPS, 'keyboard', true);
     press(CAPS, 'keyboard', false);
+    flash(CAPS);
     return;
   }
   // The character, and so the code, may have changed since the key was pressed.
@@ -175,6 +196,7 @@ addEventListener('keyup', e => {
   if (!code) return;
   typed.delete(e.code);
   press(code, 'keyboard', false);
+  if (!isFlashed(code)) light(code, false);
 });
 
 addEventListener('blur', allUp);

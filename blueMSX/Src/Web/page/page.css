@@ -1057,7 +1057,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 }
 #keys button.m { background: #a3a398; font-size: clamp(8px, 1.02vw, 13px); }
 #keys button.m.num, #keys button.cur { font-size: clamp(11px, 1.45vw, 17px); }
-#keys button.on { background: var(--keyink); color: var(--key); }
+#keys button:is(.on,.down) { background: var(--keyink); color: var(--key); }
 #keys button.lit::after {
   content: "";
   position: absolute;
@@ -1074,7 +1074,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 #keys .c .l1 { left: 13%; top: 10%; font-size: .8em; }
 #keys .c .l2 { right: 10%; bottom: 12%; font-size: .8em; color: #5a4a2c; }
 #keys .c .l3 { right: 10%; top: 12%; font-size: .7em; color: #5a4a2c; }
-#keys .on span { color: #fff!important; }
+#keys :is(.on,.down) span { color: #fff!important; }
 #keys .m .l1 { display: block; margin-top: 3px; font-size: .85em; }
 
 /* smaller legends on low keys, so that the upper and lower parts do not overlap */
@@ -1093,7 +1093,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 }
 #keys[data-look=line] button.m { background: none; box-shadow: inset 0 0 0 1.2px #474c55; color: #a3a9b3; }
 #keys[data-look=line] .c :is(.l2,.l3) { color: #858c97; }
-#keys[data-look=line] button.on {
+#keys[data-look=line] button:is(.on,.down) {
   background: rgb(111 191 230/.4);
   box-shadow: inset 0 0 0 1.2px var(--pick);
   color: #fff;
@@ -1111,10 +1111,13 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
   background: #a3a398;
   box-shadow: 0 0 0 1px #4a4f52, 0 1px 0 1px rgb(255 255 255/.16);
 }
-#keys .guard.on .l0 { background: var(--keyink); box-shadow: 0 0 0 1px #4a4f52; }
+#keys .guard:is(.on,.down) .l0 { background: var(--keyink); box-shadow: 0 0 0 1px #4a4f52; }
 #keys[data-look=line] button.guard { background: none; box-shadow: inset 0 0 0 1.2px #474c55; }
 #keys[data-look=line] .guard .l0 { background: none; box-shadow: inset 0 0 0 1.2px #474c55; }
-#keys[data-look=line] .guard.on .l0 { background: rgb(111 191 230/.4); box-shadow: inset 0 0 0 1.2px var(--pick); }
+#keys[data-look=line] .guard:is(.on,.down) .l0 {
+  background: rgb(111 191 230/.4);
+  box-shadow: inset 0 0 0 1.2px var(--pick);
+}
 #meter {
   position: absolute;
   left: 12px;
