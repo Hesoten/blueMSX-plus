@@ -10,7 +10,7 @@ import { leaving } from './resume.js';
 
 // Codes by the names that the browser gives to the keys.
 const CODES = {
-  F1: 1, F2: 2, F3: 3, F4: 4, F5: 5, F6: 8, F7: 6,
+  F1: 1, F2: 2, F3: 3, F4: 4, F5: 5, F6: 8, F7: 6, F8: 64, PageUp: 6, End: 8, PageDown: 91,
   Home: 7, Insert: 9, Delete: 10, Escape: 11,
   Digit1: 12, Digit2: 13, Digit3: 14, Digit4: 15, Digit5: 16,
   Digit6: 17, Digit7: 18, Digit8: 19, Digit9: 20, Digit0: 21,
@@ -18,7 +18,7 @@ const CODES = {
   KeyQ: 27, KeyW: 28, KeyE: 29, KeyR: 30, KeyT: 31, KeyY: 32, KeyU: 33, KeyI: 34, KeyO: 35, KeyP: 36,
   BracketLeft: 37, BracketRight: 38, Enter: 39, ControlLeft: 40, ControlRight: 40,
   KeyA: 41, KeyS: 42, KeyD: 43, KeyF: 44, KeyG: 45, KeyH: 46, KeyJ: 47, KeyK: 48, KeyL: 49,
-  Semicolon: 50, Quote: 51, Backslash: 52, ShiftLeft: 53,
+  Semicolon: 50, Quote: 51, Backslash: 52, IntlBackslash: 24, ShiftLeft: 53,
   KeyZ: 54, KeyX: 55, KeyC: 56, KeyV: 57, KeyB: 58, KeyN: 59, KeyM: 60,
   Comma: 61, Period: 62, Slash: 63, IntlRo: 64, ShiftRight: 65,
   CapsLock: CAPS, AltLeft: 67, NonConvert: 68, Space: 69, Convert: 70, AltRight: KANA, KanaMode: KANA, Pause: PAUSE,
@@ -28,6 +28,15 @@ const CODES = {
   Numpad1: 85, Numpad2: 86, Numpad3: 87, NumpadSubtract: 88,
   Numpad0: 89, NumpadDecimal: 90, NumpadComma: 91, NumpadAdd: 92, NumpadEnter: 39
 };
+
+// The code of the MSX key for a key event, or undefined.
+function codeOf(e) {
+  // The ¥ key of the MSX, on keyboards that are not Japanese. The ] key of a Japanese keyboard has the same name.
+  if (e.code === 'Backslash' && ['\\', '|', '₩', '¥'].includes(e.key)) return 24;
+  // The ] key of the MSX. On a Japanese keyboard this is the 半角/全角 key, which types no character.
+  if (e.code === 'Backquote') return e.key.length === 1 || e.key === 'Dead' ? 52 : undefined;
+  return CODES[e.code];
+}
 
 /* ---- pressed keys ---- */
 // Several sources can hold the same key, so each code has the set of sources that hold it.
@@ -54,8 +63,11 @@ export function press(code, by, down) {
   if (was !== sources.size > 0) send({ do: 'key', code, down });
 }
 
+const typed = new Map();        // MSX codes of the pressed keys of the computer, by the names of the keys
+
 export function allUp() {
   held.clear();
+  typed.clear();
   send({ do: 'keysUp' });
   for (const button of document.querySelectorAll('#keys .on,#pad .on,#shots .on,.quick .on')) {
     button.classList.remove('on');
@@ -85,9 +97,22 @@ export function hold(button, down, up) {
 }
 
 /* ---- keyboard of the computer ---- */
+const onApple = /^(Mac|iP)/.test(navigator.platform);
+const CAPS_INTERVAL = 600;      // ms, longer than the time between the repeated events of a held key
+let lastCaps = -Infinity;
+
+// On a Japanese keyboard, Windows may report every press of CapsLock as a repeated one, and never the release.
+function isRepeated(e) {
+  if (e.code !== 'CapsLock' || onApple) return e.repeat;
+  const interval = e.timeStamp - lastCaps;
+  lastCaps = e.timeStamp;
+  return e.repeat && interval < CAPS_INTERVAL;
+}
+
 // Whether the page uses the key itself.
 function forPage(e) {
   if (dialogOpen() || Menu.isOpen || e.target.closest?.('select,textarea,input')) return true;
+  if (['PageUp', 'PageDown', 'End'].includes(e.code) && e.target.closest?.('#panel')) return true;
   return ['Tab', 'Enter', 'Space'].includes(e.code)
     && e.target.closest?.('#panel,#rail,.tool,#deck,#meter,#cover,#paused');
 }
@@ -112,6 +137,7 @@ function closePanel() {
 }
 
 addEventListener('keydown', e => {
+  const repeated = isRepeated(e);
   if (e.code === 'F10' && !e.altKey && !e.ctrlKey && !e.metaKey && !dialogOpen()) {
     e.preventDefault();
     if (!e.repeat) moveFocus();
@@ -123,16 +149,16 @@ addEventListener('keydown', e => {
     closePanel();
     return;
   }
-  const code = CODES[e.code];
+  const code = codeOf(e);
   if (!emu.power || !code || e.metaKey || forPage(e)) return;
   e.preventDefault();
-  if (e.repeat) return;
+  if (repeated) return;
+  typed.set(e.code, code);
   press(code, 'keyboard', true);
-  // Windows may not report keyup for CapsLock on a Japanese keyboard, so the key is released at once.
+  // The release of CapsLock may never be reported, so the key is released at once.
   if (code === CAPS) press(code, 'keyboard', false);
 });
 
-const onApple = /^(Mac|iP)/.test(navigator.platform);
 addEventListener('keyup', e => {
   if (e.key === 'Meta') {
     allUp();
@@ -144,7 +170,11 @@ addEventListener('keyup', e => {
     press(CAPS, 'keyboard', false);
     return;
   }
-  press(CODES[e.code], 'keyboard', false);
+  // The character, and so the code, may have changed since the key was pressed.
+  const code = typed.get(e.code);
+  if (!code) return;
+  typed.delete(e.code);
+  press(code, 'keyboard', false);
 });
 
 addEventListener('blur', allUp);

@@ -557,8 +557,8 @@ Lang.start({
   'バックグラウンドで終了された場合や、Android の戻る操作で終了した場合は、次に開いたときに表示される「前回の続きから再開」で再開できます。':
     'If it is closed while in the background, or if you leave it with Android’s back button or gesture, choose “Resume last session”, shown the next time you open it, to continue.',
   '外付けキーボード': 'External keyboard',
-  'F6 が SELECT、F7 が STOP、左 Alt が GRAPH、右 Alt が「かな」です。':
-    'F6 is SELECT, F7 is STOP, left Alt is GRAPH and right Alt is the かな (kana) key.',
+  'SELECT は End または F6、STOP は PageUp または F7、GRAPH は左 Alt、「かな」は右 Alt、「ろ」は F8 です。_ は Shift を押しながら F8 を押します。英語配列のキーボードでは刻印と違う記号になるキーがあり、「¥」は \\、「]」は ` のキーです。キーボードにないキーは、画面のキーボードで入力できます。':
+    'SELECT is End or F6, STOP is PageUp or F7, GRAPH is left Alt, かな (kana) is right Alt and ろ is F8. Shift+F8 types _. On an English keyboard, some keys type a symbol other than the one printed on them: ¥ is the \\ key and ] is the ` key. Keys that your keyboard does not have can be typed on the on-screen keyboard.',
   'マウスやタッチを使わずに画面のボタンを操作するには、F10 を押します。Tab キーで移動し、Enter キーで選択します。もう一度 F10 を押すと、MSX のキー入力に戻ります。':
     'To use the buttons on the page without a mouse or touch, press F10. Move with Tab and select with Enter. Press F10 again to return to typing on the MSX.',
   'プライバシー': 'Privacy',
