@@ -241,6 +241,7 @@ Lang.start({
 
   /* startup and status messages */
   '起動中…': 'Starting…',
+  '選択したファイルを読み込みます。しばらくお待ちください…': 'The selected files will be read. Please wait…',
   '読み込み中…': 'Loading…',
   '読み込み中（{0}{1} MB）': 'Loading ({0}{1} MB)',
   '読み込み中（{0} / {1}）': 'Loading ({0} / {1})',
