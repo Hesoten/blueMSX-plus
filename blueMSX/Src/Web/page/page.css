@@ -41,6 +41,14 @@ body {
   #app { --unit: 52px; }
 }
 
+/* After the reload of an update, Chromium on Android can keep a dvh that includes the height of its hidden toolbar.
+   An installed app has no toolbar, so 100% is enough there. */
+@supports not (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    #app { height: 100%; }
+  }
+}
+
 /* iOS 26 blurs the top of the page under its status bar unless a fixed element of full width has a background
    color there. WebKit reads the color, and clipping it to text paints nothing. */
 #topEdge { display: none; }
@@ -147,7 +155,7 @@ svg.i {
     align-self: end;
     width: max(24px, env(safe-area-inset-left));
     height: 96px;
-    margin: 0 0 calc(-1*env(safe-area-inset-bottom)) calc(-1*env(safe-area-inset-left));
+    margin: 0 0 0 calc(-1*env(safe-area-inset-left));
   }
 }
 main { grid-area: 1/2; }
@@ -165,7 +173,7 @@ main { grid-area: 1/2; }
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   font-size: 14px;
-  padding-top: env(safe-area-inset-top);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
 #panel[hidden], #panel section[hidden] { display: none; }
 .top { display: flex; align-items: center; padding: 8px 6px 4px 16px; }
@@ -1313,6 +1321,10 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
     height: max(24px, env(safe-area-inset-bottom));
     margin-bottom: calc(-1*env(safe-area-inset-bottom));
   }
+
+  /* The system bar of Android covers the safe area at the bottom. */
+  #app.android.tuck.on #handle { height: 24px; margin-bottom: 0; }
+
   #handle svg { width: 56px; height: 18px; }
   #handle path { transform: rotate(-90deg); transform-origin: 12px 12px; }
   main { grid-area: 1/1; }
@@ -1327,7 +1339,7 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
     border-radius: 18px 18px 0 0;
     border: 0;
     box-shadow: 0 -10px 34px rgb(0 0 0/.5);
-    padding-top: 0;
+    padding: 0;
   }
   #panel:has([data-panel=setup]:not([hidden])) { height: min(620px, 64dvh); }
   dialog {
@@ -1335,7 +1347,8 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
     max-width: none;
     margin: auto 0 0!important;
     border-radius: 18px 18px 0 0;
-    border-width: 1px 0 0;
+    border-width: 1px 0 env(safe-area-inset-bottom);
+    border-bottom-color: var(--body);
   }
 }
 
