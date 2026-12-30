@@ -53,8 +53,6 @@ async function putDisk(drive, list, disk) {
   try {
     await waitFor(() => loadImage(disk));
     diskSets[drive] = list;
-    // An empty second drive offers the same disks for swapping.
-    if (!floppies[1 - drive]) diskSets[1 - drive] = list;
     changeDisk(drive, disk);
     keepSets();
   } catch (err) {
@@ -138,7 +136,7 @@ function floppyCard(drive) {
   const more = [position, changesText(disk)].filter(Boolean).join(T('、'));
   if (emu.drives === 0) return card(title, T('この機種にはディスクドライブがありません'), more, []);
   return card(title, disk ? disk.name : T('なし'), more, [
-    set.length > 1 && [T('ディスクを入れ替え'), () => chooseDisk(drive, set)],
+    disk && set.length > 1 && [T('ディスクを入れ替え'), () => chooseDisk(drive, set)],
     [disk ? T('別のファイルを挿入') : T('挿入'), () => pickDisk(drive)],
     disk && [T('取り出し'), () => changeDisk(drive, null)],
     disk && [T('書き出す'), () => exportImage(disk)],
@@ -151,7 +149,7 @@ function floppyCard(drive) {
 export function diskMenu(drive) {
   const disk = floppies[drive], set = diskSets[drive];
   return [
-    ...set.length > 1 ? [{ label: T('ディスクを入れ替え…'), act: () => chooseDisk(drive, set) }] : [],
+    ...disk && set.length > 1 ? [{ label: T('ディスクを入れ替え…'), act: () => chooseDisk(drive, set) }] : [],
     { label: disk ? T('別のファイルを挿入…') : T('挿入…'), act: () => pickDisk(drive) },
     {
       label: T('取り出し') + (disk ? `: ${disk.name}` : ''),

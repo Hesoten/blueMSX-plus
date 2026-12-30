@@ -55,17 +55,18 @@ async function readRecord() {
     return;
   }
   const { sets } = record, all = [...sets.roms, ...sets.floppies, sets.tape];
-  waiting = [...record.slots, ...record.floppies, record.tape].map((entry, i) => ({ entry, set: all[i] }));
+  // An older record can have a set without a medium.
+  waiting = [...record.slots, ...record.floppies, record.tape].map((entry, i) => ({ entry, set: entry && all[i] }));
   sharing = !!sets.shared;
   tried = { json: JSON.stringify(record), complete: true };
 }
 
-// What the user inserts replaces what was not brought back. The second drive may have only got the set of the first.
+// What the user inserts replaces what was not brought back.
 function dropReplaced() {
   if (!waiting) return;
   const replaced = [
     ...slots.map(slot => slot.cart || slot.rom || slot.disks.some(Boolean)),
-    ...floppies.map((disk, drive) => disk || !waiting[2 + drive]?.entry && diskSets[drive].length),
+    ...floppies,
     tape
   ];
   waiting = waiting.map((place, i) => replaced[i] ? null : place);
@@ -118,7 +119,7 @@ async function write() {
   const present = new Set(await Vault.access('sync', 'readonly', store => answer(store.getAllKeys(INSERTED_KEYS))));
   const json = JSON.stringify(toRecord(places, shared));
   // The files may have been deleted for data that is more important. Then they are not written again.
-  if (json === tried.json) return tried.complete && present.has(RECORD);
+  if (json === tried.json) return fits && tried.complete && present.has(RECORD);
   if (!tried.json && !places.some(({ entry, set }) => entry?.key || entry?.rom || entry?.cart || set)) return fits;
   tried = { json, complete: false };
   const isPresent = ({ key }) => present.has(fileKey(key));
@@ -158,8 +159,8 @@ const without = ({ entry }) => ({ entry: entry?.disks ? { ...entry, rom: null } 
 // Returns the { entry, set } of a place and adds its files to files. If the picked files are too large or cannot be
 // read again, the set is reduced to the inserted medium. Returns null if that is too large as well.
 async function describe({ entry, image, list }, files) {
-  if (image ? isMade(image.key) : list.length < 2) return { entry, set: null };
-  const members = image && !list.includes(image) ? [image] : list;
+  if (!image || isMade(image.key)) return { entry, set: null };
+  const members = list.includes(image) ? list : [image];
   const setOf = async picked => {
     const found = new Map(), different = [...new Set(picked)];
     for (const file of different) {
@@ -175,9 +176,7 @@ async function describe({ entry, image, list }, files) {
   };
   try {
     return { entry, set: { files: await setOf(members.map(copyOrPicked)), at: members.indexOf(image) } };
-  } catch {
-    if (!image) return { entry, set: null };
-  }
+  } catch { /* the medium alone may be small enough and readable */ }
   try {
     return { entry, set: { files: await setOf([copyOf(image)]), at: 0 } };
   } catch {
@@ -193,7 +192,7 @@ function copyOf(image) {
 
 // A picked file may become unreadable, so the content of the inserted medium is used if it is the whole file.
 const bytesOf = async (file, image) =>
-  image?.from === file && !isZip(file) ? image.first ?? image.bytes : file.arrayBuffer();
+  image.from === file && !isZip(file) ? image.first ?? image.bytes : file.arrayBuffer();
 
 // Deletes the stored changes of an image that were written to its file. The record names the image without them, so it
 // is changed in the same transaction.

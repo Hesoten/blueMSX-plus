@@ -263,7 +263,7 @@ function readOnlySwitch(image) {
 }
 
 export const tapeMenu = () => [
-  ...tapeSet.length > 1 ? [{ label: T('テープを入れ替え…'), act: () => chooseTape(tapeSet) }] : [],
+  ...tape && tapeSet.length > 1 ? [{ label: T('テープを入れ替え…'), act: () => chooseTape(tapeSet) }] : [],
   { label: tape ? T('別のファイルを挿入…') : T('挿入…'), act: pickTape },
   { label: T('新規テープ'), act: newTape },
   { label: T('取り出し') + (tape ? `: ${tape.name}` : ''), off: !tape, act: () => changeTape(null) },
