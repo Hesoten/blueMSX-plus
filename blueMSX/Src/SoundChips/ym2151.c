@@ -292,6 +292,9 @@ void ym2151LoadState(YM2151* ym2151)
         boardTimerAdd(ym2151->timer2, ym2151->timeout2);
     }
 
+    /* An older state can have an interrupt that the chip no longer requests. */
+    ym2151->irqState = YM2151ReadStatus(ym2151->opl) & 3;
+
     /* The board does not save which unit holds the bit.
     ** The data bus came back with the CPU. */
     if (ym2151->irqState) {

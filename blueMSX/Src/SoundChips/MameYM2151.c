@@ -685,7 +685,7 @@ void YM2151TimerCallback(MameYm2151 *chip, int timer)
     if (timer == 0) {
         if (chip->irq_enable & 0x04)
 	    {
-            if ((chip->status & 3) == 0) chip->cb.setIrq(chip->ref, 1);
+            chip->cb.setIrq(chip->ref, 1);
 		    chip->status |= 1;
 	    }
 	    if (chip->irq_enable & 0x80)
@@ -694,7 +694,7 @@ void YM2151TimerCallback(MameYm2151 *chip, int timer)
     if (timer == 1) {
 	    if (chip->irq_enable & 0x08)
 	    {
-            if ((chip->status & 3) == 0) chip->cb.setIrq(chip->ref, 2);
+            chip->cb.setIrq(chip->ref, 2);
 		    chip->status |= 2;
 	    }
     }
@@ -962,13 +962,13 @@ void YM2151WriteReg(MameYm2151 *chip, int r, int v)
 			if (v&0x10)	/* reset timer A irq flag */
 			{
 				chip->status &= ~1;
-                if ((chip->status & 3) == 0) chip->cb.clearIrq(chip->ref, 1);
+                chip->cb.clearIrq(chip->ref, 1);
 			}
 
 			if (v&0x20)	/* reset timer B irq flag */
 			{
 				chip->status &= ~2;
-                if ((chip->status & 3) == 0) chip->cb.clearIrq(chip->ref, 2);
+                chip->cb.clearIrq(chip->ref, 2);
 			}
 
 			chip->cb.timerStart(chip->ref, 1, v & 2);
