@@ -117,16 +117,11 @@ export async function restoreSets(state, disks, tapeImage) {
     return list[set.at]?.name === image.name ? putIn(list, set.at, image) : [image];
   };
   const listA = await open(a, 'disks'), listB = shared && b ? listA : await open(b, 'disks');
-  const lists = [
+  return [
     await place(listA, a, disks[0], diskSets),
     await place(listB, b, disks[1], diskSets),
     await place(await open(tapes, 'tapes'), tapes, tapeImage, [tapeSet])
   ];
-  // If the state does not describe the sets, an empty drive keeps its set.
-  for (const drive of state.sets ? [] : [0, 1]) {
-    if (!disks[drive]) lists[drive] = copies.get(diskSets[drive]) ?? diskSets[drive];
-  }
-  return lists;
 }
 
 function putIn(list, at, image) {

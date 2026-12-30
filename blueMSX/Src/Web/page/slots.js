@@ -14,13 +14,15 @@ import { insertTapes } from './tapes.js';
 import { showHardDisks } from './harddisks.js';
 import { showMachines, takeMachines } from './imports.js';
 import { boot } from './boot.js';
+import { keepInserted } from './inserted.js';
 
 // rom: ROM image, set: ROM images picked together, cart: name of a special cartridge, type: ROM type or -1 for
-// automatic. The others are for hard disks, by unit: units is their number, disks the image files, handles their file
-// handles, and states the latest messages from the worker or what showStoredChanges() found.
+// automatic. The others are for hard disks, by unit. units: their number in the machine unitsIn, disks: image files,
+// handles: file handles, states: the latest messages from the worker or what showStoredChanges() found, remembered:
+// { name, size, key } of the images that were inserted when the page was closed and are not inserted yet.
 export const emptySlot = () => ({
   rom: null, set: [], cart: '', type: -1,
-  units: 0, disks: [null, null], handles: [null, null], states: [null, null]
+  units: 0, unitsIn: '', disks: [null, null], handles: [null, null], states: [null, null], remembered: [null, null]
 });
 export const slots = [emptySlot(), emptySlot()];
 
@@ -230,6 +232,7 @@ export function showTypes(types) {
 
 $('romType').onchange = () => {
   slots[editing].type = +$('romType').value;
+  keepInserted();
   changed = true;
   showEditor();
 };

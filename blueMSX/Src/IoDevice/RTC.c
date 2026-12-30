@@ -381,14 +381,9 @@ RTC* rtcCreate(int enable, char* cmosName)
     return rtc;
 }
 
-void rtcDestroy(RTC* rtc)
+/* Writes the registers to the file of a battery-backed clock. */
+void rtcSave(RTC* rtc)
 {
-    boardTimerDestroy(rtc->timer);
-    debugDeviceUnregister(rtc->debugHandle);
-
-    ioPortUnregister(0xb4, rtc);
-    ioPortUnregister(0xb5, rtc);
-
     if (rtc->cmosName[0]) {
         FILE* file = fopen(rtc->cmosName, "w");
 
@@ -397,6 +392,16 @@ void rtcDestroy(RTC* rtc)
             fclose(file);
         }
     }
+}
 
+void rtcDestroy(RTC* rtc)
+{
+    boardTimerDestroy(rtc->timer);
+    debugDeviceUnregister(rtc->debugHandle);
+
+    ioPortUnregister(0xb4, rtc);
+    ioPortUnregister(0xb5, rtc);
+
+    rtcSave(rtc);
     free(rtc);
 }

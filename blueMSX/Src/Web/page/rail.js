@@ -1,7 +1,7 @@
 // The rail with the main buttons and the panel that it opens.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
-import { $, store, dialogOpen } from './common.js';
+import { $, dialogOpen, onAndroid, store } from './common.js';
 
 const ZOOMS = [0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
 
@@ -27,6 +27,7 @@ showRailZoom();
 // Shows or hides the rail, if it is set to be hidden while the machine is on.
 export const peek = on => $('app').classList.toggle('peek', on);
 
+$('app').classList.toggle('android', onAndroid);
 $('handle').onclick = () => peek(true);
 addEventListener('pointerdown', e => {
   if (Panel.now || dialogOpen()) return;
@@ -46,13 +47,16 @@ export const Panel = {
   onopen: () => {},     // called with the name before a section is shown
 
   open(name) {
+    const opened = name !== this.now;
     this.now = name;
     peek(!!name);
     this.onopen(name);
     $('panel').hidden = !name;
     for (const section of document.querySelectorAll('#panel section')) {
       section.hidden = section.dataset.panel !== name;
-      if (!section.hidden) $('panelTitle').textContent = section.dataset.title;
+      if (section.hidden) continue;
+      $('panelTitle').textContent = section.dataset.title;
+      if (opened) section.scrollTop = 0;
     }
     for (const button of document.querySelectorAll('[data-open]')) {
       button.setAttribute('aria-expanded', button.dataset.open === name);

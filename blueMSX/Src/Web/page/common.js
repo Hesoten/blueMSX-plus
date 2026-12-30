@@ -39,3 +39,10 @@ export const dialogOpen = () => !!document.querySelector('dialog[open]');
 // Chrome on tablets may request the desktop site, and the user agent then does not contain "Android".
 export const onAndroid = /Android/.test(navigator.userAgent)
   || /^Linux (arm|aarch)/.test(navigator.platform) && navigator.maxTouchPoints > 0;
+
+// Safari on an iPad requests the desktop site by default.
+export const onApple = /iP(ad|hone)/.test(navigator.userAgent)
+  || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+
+// Whether the page was opened from the home screen of iOS.
+export const inHomeApp = onApple && !!navigator.standalone;

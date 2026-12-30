@@ -25,7 +25,7 @@
  <button id="handle" aria-label="ボタンバーを表示"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
  <main id="main">
  <div id="screenPane"><div id="stageBox"><div id="stage">
-  <div id="screen"><div id="frame"><canvas id="skin" hidden></canvas><div id="bar" role="menubar" aria-label="メニュー" hidden></div><div id="mon"><canvas id="view"></canvas></div><div id="off"><button id="go" aria-label="電源を入れる"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8.5"/><path d="M7.2 6.2a8 8 0 1 0 9.6 0"/></svg></button><p id="offText" role="status"></p><button id="offMachine"></button><button id="lastRun" hidden>前回の続きから再開</button></div><button id="paused" aria-label="再開" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></button><div id="tip" hidden></div></div></div>
+  <div id="screen"><div id="frame"><canvas id="skin" hidden></canvas><div id="bar" role="menubar" aria-label="メニュー" hidden></div><div id="mon"><canvas id="view"></canvas></div><div id="off" class="wait"><button id="go" aria-label="電源を入れる"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8.5"/><path d="M7.2 6.2a8 8 0 1 0 9.6 0"/></svg></button><div id="starts" hidden><button id="lastRun"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span>前回の続きから再開</span></button><button id="fresh"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8.5"/><path d="M7.2 6.2a8 8 0 1 0 9.6 0"/></svg><span>最初から起動</span></button></div><p id="offText" role="status"></p><button id="offMachine"></button></div><button id="paused" aria-label="再開" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></button><div id="tip" hidden></div></div></div>
   <canvas id="leds" aria-hidden="true"></canvas>
   <div class="quick" id="quickL"></div>
   <div class="quick" id="quickR"></div>
@@ -87,7 +87,9 @@
   <p id="loadSay" role="status"></p>
   <div id="loadAsk" class="asks"></div>
   <p id="saveSay" role="status"></p>
-  <div id="folderPart" hidden><div class="group"><label class="set"><span>フォルダに自動保存</span><input id="folderOn" type="checkbox" switch></label></div>
+  <div id="folderPart" hidden><div class="group"><label class="set"><span>フォルダに自動保存</span><input id="folderOn" type="checkbox" switch></label>
+  <div class="set" id="folderRow" hidden><span>保存先</span><span class="line"><output id="folderName"></output><button id="folderChange" aria-describedby="folderName">変更…</button></span></div></div>
+  <p id="folderHint">空のフォルダ、または以前使用したフォルダを選択してください。その中に Disks、SRAM などのフォルダが作成されます。</p>
   <p id="syncSay" role="status"></p><div id="syncAsk" class="asks"></div></div>
   <h3>保存されているデータ</h3><div class="group">
   <div class="set"><span>マシン構成</span><span class="line"><output id="machineCount"></output><button id="clearMachines">削除</button></span></div>
@@ -158,22 +160,39 @@
  <p id="release" class="hint">blueMSX+ Web 版</p>
  <h3>ゲームの起動</h3>
  <p>「メディア」で ROM、ディスク、テープのイメージを挿入し、「電源」を押します。zip も選択できます。</p>
+ <p>挿入した ROM、ディスク、テープは、次に開いたときも挿入されています。元のファイルを変更した場合は、もう一度挿入してください。HDD/SD イメージは、電源を入れるときにファイルの選択が必要な場合があります。</p>
  <h3>実機の BIOS の使用</h3>
  <p>BASIC やカセットテープを使用するには、実機の BIOS が必要です。実機の BIOS を入れた Machines フォルダ（Windows 版と同じ形式）、またはその zip を用意し、「マシン」の「読み込む…」で読み込んでから、機種を選択してください。</p>
  <p id="androidNote" hidden>Android の制限により、選択できないフォルダがあります。その場合は、zip を選択するか、別のフォルダに移動してから選択してください。</p>
  <h3>データの保存</h3>
- <p>ゲームのセーブなど、ディスクや SRAM に書き込まれた内容は、元のファイルとは別に保存されます。元のファイルは変更されません。</p>
+ <p>ゲームのセーブなど、MSX が書き込んだ内容は、元のファイルとは別に保存されます。同じファイルをもう一度挿入すると、保存された内容が使用されます。<span data-folder>元のファイルも変更するには、「メディア」の「元のファイルに上書き」を選択します。</span></p>
+ <figure id="storage">
+  <div><b>元のファイル</b><span>ROM、ディスク、テープ、HDD/SD</span></div>
+  <p class="insert"><span class="right">挿入</span></p>
+  <div class="msx"><b>MSX</b></div>
+  <p class="save"><span class="down">保存</span></p>
+  <p class="over" data-folder><span class="up">元のファイルに上書き</span></p>
+  <div class="wide"><b>ブラウザの保存領域</b><span>変更したディスクとテープ</span><span>HDD/SD の変更部分、SRAM、ステート</span></div>
+  <section>
+   <p><span class="down">書き出す</span><span class="up">読み込む…</span></p>
+   <div><b>zip</b></div>
+  </section>
+  <section data-folder>
+   <p><span class="both">フォルダに自動保存</span></p>
+   <div><b>自動保存用のフォルダ</b><span>Disks、SRAM などのフォルダ</span></div>
+  </section>
+ </figure>
  <p id="lostInApp" hidden>このアプリを削除すると、保存した内容も失われます。</p>
  <p id="lostInBrowser">ブラウザの Cookie とサイトデータを削除すると、アプリとしてインストールしていても、保存した内容が失われます。</p>
- <p>大切なデータは、「マシン」の「書き出す」で zip に保存してください。ステート、SRAM、変更されたディスクとテープ、HDD/SD イメージの変更部分が保存されます。</p>
- <p id="folderNote" hidden>「マシン」の「フォルダに自動保存」をオンにしてフォルダを選択すると、「書き出す」と同じ内容が、変更のたびにそのフォルダに保存されます。ブラウザのデータが失われた場合は、同じフォルダを選択すると読み込まれます。</p>
+ <p>大切なデータは、「マシン」の「書き出す」で zip に保存してください。図の「ブラウザの保存領域」にあるデータだけが保存されるため、元のファイル、BIOS、テーマも別に保管してください。HDD/SD の変更部分は、元のイメージがないと使用できません。変更を反映した完全なイメージは、「メディア」で 1 つずつ、別のファイルとして書き出せます。</p>
+ <p id="folderNote" hidden>「マシン」の「フォルダに自動保存」をオンにしてフォルダを選択すると、同じデータが変更のたびにそのフォルダにも保存されます。ブラウザのデータが失われた場合は、同じフォルダを選択すると読み込まれます。</p>
  <h3>ステートと巻き戻し</h3>
  <p>ステートの読み込みや巻き戻しをしても、ディスク、テープ、HDD/SD イメージの内容は元に戻りません。SRAM も戻らない場合があります。</p>
  <h3>バックグラウンドでの動作</h3>
  <p>ほかのアプリやタブへの切り替え、画面のロックなどで表示されなくなると一時停止し、戻ると再開します。音楽などの再生を続けるには、「設定」の「その他」で「バックグラウンドで再生を続ける」をオンにしてください。</p>
  <p>バックグラウンドで終了された場合や、Android の戻る操作で終了した場合は、次に開いたときに表示される「前回の続きから再開」で再開できます。</p>
  <h3>外付けキーボード</h3>
- <p>F6 が SELECT、F7 が STOP、左 Alt が GRAPH、右 Alt が「かな」です。</p>
+ <p>SELECT は End または F6、STOP は PageUp または F7、GRAPH は左 Alt、「かな」は右 Alt、「ろ」は F8 です。_ は Shift を押しながら F8 を押します。英語配列のキーボードでは刻印と違う記号になるキーがあり、「¥」は \、「]」は ` のキーです。キーボードにないキーは、画面のキーボードで入力できます。</p>
  <p>マウスやタッチを使わずに画面のボタンを操作するには、F10 を押します。Tab キーで移動し、Enter キーで選択します。もう一度 F10 を押すと、MSX のキー入力に戻ります。</p>
  <h3 id="legal">プライバシー</h3>
  <p>読み込んだ ROM やディスク、保存したデータが外部に送信されることはありません。</p>

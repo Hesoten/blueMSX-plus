@@ -1,20 +1,22 @@
 // The "media" section of the panel, and what floppy and tape images have in common.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
-import { $ } from './common.js';
+import { $, say } from './common.js';
 import { emu } from './emu.js';
-import { exportFile, inMachine, newId, refreshImage, writeBack } from './files.js';
+import { errorText, exportFile, inMachine, newId, refreshImage, writeBack } from './files.js';
 import { diskSets, floppies, floppyCards } from './floppies.js';
 import { replaceTape, tape, tapeCard, tapeSet } from './tapes.js';
 import { hardDiskCards } from './harddisks.js';
 import { stored } from './stored.js';
 import { exclusive } from './lock.js';
 import { boot, endWorker } from './boot.js';
+import { keepInserted, removeWrittenBack } from './inserted.js';
 
 export function showMedia() {
   $('drives').replaceChildren(...floppyCards());
   $('tapes').replaceChildren(tapeCard());
   $('hards').replaceChildren(...hardDiskCards());
+  keepInserted();
 }
 
 /* ---- floppy and tape images ---- */
@@ -26,7 +28,12 @@ export function changesText(image) {
 
 export async function exportImage(image) {
   await stored();
-  await refreshImage(image);
+  try {
+    await refreshImage(image);
+  } catch (err) {
+    say(T('書き出せませんでした: ') + errorText(err));
+    return;
+  }
   exportFile(image.name, new Blob([image.bytes], { type: 'application/octet-stream' }));
 }
 
@@ -52,7 +59,7 @@ export async function writeImageBack(image) {
       throw err;
     }
     await stream.close();
-    await Vault.remove('disks', image.key);
+    await removeWrittenBack(image);
   }));
   if (!written) {
     if (ended && !emu.worker) boot();
@@ -69,6 +76,6 @@ export async function writeImageBack(image) {
   }
   if (drive >= 0) floppies[drive] = next;
   else if (inDeck) replaceTape(next);
-  else showMedia();
+  showMedia();
   if (drive >= 0 || inDeck || ended && !emu.worker) boot();
 }

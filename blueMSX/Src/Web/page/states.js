@@ -19,6 +19,7 @@ import { powerOff, powerOn } from './power.js';
 import { holdSound } from './sound.js';
 import { cannotResume } from './resume.js';
 import { syncSoon } from './folder.js';
+import { forgetRemembered } from './inserted.js';
 import { noteSets, restoreSets, setsForState } from './sets.js';
 
 /* ---- saving ---- */
@@ -30,13 +31,11 @@ export function gotState(d) {
 }
 
 // Key of the contents of an image. The key of a floppy or tape image starts with its name.
-const contentKey = key => key.split('|').pop();
+export const contentKey = key => key.split('|').pop();
 
-// Returns the state of the running machine as { info, bytes, complete, media, note }. complete: everything that the
-// machine wrote is in the database. media: contents of the inserted ROMs, disks and tape. note: from noteSets().
-// hold: the worker stores no later changes until it is told to.
-export async function takeState(thumb, hold = false) {
-  const media = [], image = tape, note = noteSets();
+// Returns { info, media }. info: the inserted media as in a state. media: contents of the ROMs, disks and tape.
+export function describeMedia() {
+  const media = [];
   const addRom = rom => {
     media.push({ key: rom.key, name: rom.name, bytes: rom.bytes });
     return { name: rom.name, key: rom.key };
@@ -48,8 +47,6 @@ export async function takeState(thumb, hold = false) {
   const hardDisks = slot => slot.disks.map((file, unit) =>
     file && { name: file.name, size: file.size, key: slot.states[unit]?.key });
   const info = {
-    machine: $('machine').value,
-    thumb,
     slots: slots.map(slot => ({
       cart: slot.cart,
       type: slot.type,
@@ -57,8 +54,17 @@ export async function takeState(thumb, hold = false) {
       disks: hardDisks(slot)
     })),
     floppies: floppies.map(disk => disk && addDisk(disk)),
-    tape: image && { ...addDisk(image), readOnly: image.readOnly }
+    tape: tape && { ...addDisk(tape), readOnly: tape.readOnly, pos: tape.pos ?? 0 }
   };
+  return { info, media };
+}
+
+// Returns the state of the running machine as { info, bytes, complete, media, note }. complete: everything that the
+// machine wrote is in the database. media: from describeMedia(). note: from noteSets().
+// hold: the worker stores no later changes until it is told to.
+export async function takeState(thumb, hold = false) {
+  const image = tape, note = noteSets(), { info: inserted, media } = describeMedia();
+  const info = { machine: $('machine').value, thumb, ...inserted };
   const id = ++requests;
   const { bytes, complete } = await new Promise(resolve => {
     waiting.set(id, resolve);
@@ -213,6 +219,7 @@ async function restore(state, booting) {
     return;
   }
 
+  forgetRemembered();
   slots.splice(0, 2, ...nextSlots);
   for (const image of [...floppies, tape]) keepEjected(image);
   floppies.splice(0, 2, ...disks);

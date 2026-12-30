@@ -5,6 +5,7 @@ import { $ } from './common.js';
 import { RATE, PAUSED, emu } from './emu.js';
 import { follow } from './power.js';
 import { pause } from './controls.js';
+import { asking } from './resume.js';
 
 export let ctx = null;          // the AudioContext
 export let via = '';            // audio API in use, for the performance report
@@ -245,10 +246,11 @@ export function playBehind(on) {
     if (session) {
       session.metadata = new MediaMetadata({ title: 'blueMSX+' });
       session.setActionHandler('play', () => {
+        if (asking) return;
         if (emu.state === PAUSED) pause();
         else follow();
       });
-      session.setActionHandler('pause', () => { if (!emu.state) pause(); });
+      session.setActionHandler('pause', () => { if (!emu.state && !asking) pause(); });
     }
   }
   silence?.play().catch(() => {});

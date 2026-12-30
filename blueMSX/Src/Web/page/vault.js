@@ -12,7 +12,7 @@ const Vault = (() => {
   ];
   const INDEX = 'bluemsx-web.json';             // key and name of the image for each file in Disks/
   const LARGEST = 512 << 20, LARGEST_ZIP = 1024 << 20;
-  const { get, put, remove, all, keys, count, access } = Database;
+  const { get, put, remove, all, keys, count, access, attempt } = Database;
 
   const toBuffer = bytes => {
     if (!(bytes instanceof Uint8Array)) return bytes;
@@ -131,15 +131,19 @@ const Vault = (() => {
     return { ...info, pack };
   }
 
+  const isText = value => typeof value === 'string';
+
   // Whether a state has all the fields that the list and the start code use.
-  function isState(state) {
-    const isText = value => typeof value === 'string';
+  const isState = state =>
+    isText(state?.id) && isText(state.machine) && state.time > 0 && isMedia(state);
+
+  // The same for the media of a state.
+  function isMedia(state) {
     const isMedium = medium => medium === null || isText(medium?.key) && isText(medium.name);
     const isPair = list => Array.isArray(list) && list.length === 2;
     const isSet = set => set === null || Array.isArray(set?.files) && set.files.every(file => file && isMedium(file));
     const isSets = sets => isPair(sets?.floppies) && [...sets.floppies, sets.tape].every(isSet);
-    return isText(state?.id) && isText(state.machine) && state.time > 0
-      && isPair(state.slots) && state.slots.every(slot => slot && isMedium(slot.rom) && Array.isArray(slot.disks))
+    return isPair(state?.slots) && state.slots.every(slot => slot && isMedium(slot.rom) && Array.isArray(slot.disks))
       && isPair(state.floppies) && state.floppies.every(isMedium)
       && isMedium(state.tape ?? null)
       && (state.sets === undefined || isSets(state.sets));
@@ -317,9 +321,9 @@ const Vault = (() => {
       }
     }
     if (!there.size) throw new Error(T('読み込めるデータがありません'));
-    const { here } = await files(known), plan = await compare('zip', here, there, known);
+    const { here, index } = await files(known), plan = await compare('zip', here, there, known);
     const older = plan.write.filter(path => there.has(path));
-    return { ...plan, older, take1: path => takeOne('zip', there, known, path) };
+    return { ...plan, older, take1: path => takeOne('zip', there, { ...index, ...known }, path) };
   }
 
   const isExport = list => list.some(([path]) => path === INDEX);
@@ -327,33 +331,58 @@ const Vault = (() => {
   /* ---- folder on this computer ---- */
   // Browsers refuse the folder picker in an embedded page.
   const canFolder = typeof showDirectoryPicker === 'function' && window.top === window;
-  let folder = null, lastSync = Promise.resolve();
+  let folder = null;            // null while the browser does not allow access to it
+  let remembered = null;        // the chosen folder, also without access
+  let choices = 0;              // increased when another folder is chosen or the folder is forgotten
   const markOf = file => file.lastModified + '/' + file.size;
+
+  function useFolder(handle) {
+    folder = remembered = handle;
+    choices++;
+  }
+
+  // Synchronizations and changes of the folder run one after the other.
+  let lastSync = Promise.resolve();
+  function inTurn(act) {
+    lastSync = lastSync.catch(() => {}).then(act);
+    return lastSync;
+  }
 
   async function chooseFolder() {
     const picked = await showDirectoryPicker({ id: 'bluemsx', mode: 'readwrite' });
-    const old = await get('sync', 'folder').catch(() => null);
-    if (!old || !await old.isSameEntry(picked)) await remove('sync', startingWith('folder|'));
-    await put('sync', 'folder', picked);
-    folder = picked;
+    await inTurn(async () => {
+      if (!await isStored(picked)) await remove('sync', startingWith('folder|'));
+      await put('sync', 'folder', picked);
+      useFolder(picked);
+    });
+  }
+
+  // Whether a folder is the one in the database. Another tab may have changed it.
+  async function isStored(handle) {
+    const stored = await get('sync', 'folder');
+    return !!stored && stored.isSameEntry(handle).catch(() => false);
   }
 
   // Returns '', 'open' or 'closed'. ask: request the permission again, which works only during a user action.
   async function openFolder(ask) {
     if (!canFolder) return '';
-    const chosen = folder ?? await get('sync', 'folder').catch(() => null);
+    const before = choices, how = { mode: 'readwrite' };
+    const chosen = folder ?? await get('sync', 'folder').catch(() => null) ?? null;
+    let state = await chosen?.queryPermission(how);
+    if (chosen && state !== 'granted' && ask) state = await chosen.requestPermission(how).catch(() => 'denied');
+    if (before !== choices) return openFolder(false);
+    remembered = chosen;
+    folder = state === 'granted' ? chosen : null;
     if (!chosen) return '';
-    const how = { mode: 'readwrite' };
-    let state = await chosen.queryPermission(how);
-    if (state !== 'granted' && ask) state = await chosen.requestPermission(how).catch(() => 'denied');
-    if (state !== 'granted') return 'closed';
-    folder = chosen;
-    return 'open';
+    return folder ? 'open' : 'closed';
   }
 
   async function leaveFolder() {
-    folder = null;
-    await remove('sync', 'folder');
+    useFolder(null);            // stops a synchronization in progress
+    await inTurn(async () => {
+      await remove('sync', 'folder');
+      useFolder(null);          // a change of the folder may have been waiting
+    });
   }
 
   // Creates or replaces a file in the folder. Returns its mark.
@@ -372,27 +401,62 @@ const Vault = (() => {
     return markOf(await handle.getFile());
   }
 
-  // Returns the files of the folder as { there, known } for compare().
-  async function readFolder() {
-    const there = new Map(), synced = new Map(await all('sync', startingWith('folder|')));
-    let known = {};
-    const isWanted = (parent, name) => parent ? parent === 'Media/' : FOLDERS.includes(name);
-    // parent: path of the directory with a "/" at the end, or '' for the folder itself.
+  // Runs open(). Returns undefined if the file or directory does not exist or its name is not allowed.
+  async function ifFound(open) {
+    try {
+      return await open();
+    } catch (err) {
+      if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(err.name)) throw err;
+    }
+  }
+
+  // Returns the handle of a file in the folder. The file system may ignore the case of the path.
+  const find = path => ifFound(async () => {
+    const parts = path.split('/'), name = parts.pop();
+    let directory = folder;
+    for (const part of parts) directory = await directory.getDirectoryHandle(part);
+    return directory.getFileHandle(name);
+  });
+
+  // Returns the files of the folder as { there, known } for compare(). synced: the recorded versions.
+  async function readFolder(synced) {
+    await folder.keys().next();        // fails if the folder no longer exists
+    const there = new Map(), index = await find(INDEX);
+    const known = index ? readIndex(await (await index.getFile()).text()) : {};
     async function walk(directory, parent) {
       for await (const [name, handle] of directory.entries()) {
-        const path = parent + name;
+        const path = `${parent}/${name}`;
         if (handle.kind === 'directory') {
-          if (isWanted(parent, name)) await walk(handle, path + '/');
-        } else if (path === INDEX) {
-          known = readIndex(await (await handle.getFile()).text());
+          if (parent === 'Media') await walk(handle, path);
         } else if (isOurs(path) && !name.endsWith('.crswap')) {        // .crswap: Chrome's file for an unfinished write
-          const file = await handle.getFile();
-          there.set(path, folderFile(file, synced.get('folder|' + path)));
+          there.set(path, folderFile(await handle.getFile(), synced.get('folder|' + path)));
         }
       }
     }
-    await walk(folder, '');
+    for (const name of FOLDERS) {
+      const directory = await ifFound(() => folder.getDirectoryHandle(name));
+      if (directory) await walk(directory, name);
+    }
     return { there, known };
+  }
+
+  // The file system may find a file under our path that it lists under another one, such as GAME.DSK for Game.dsk. This
+  // changes its path in there to ours. If the listed one is also in here, two files cannot be saved separately, so ours
+  // is removed from here. Returns the removed paths.
+  async function matchPaths(here, there, known, synced) {
+    const fold = path => path.normalize().toLowerCase(), removed = [];
+    for (const path of new Set([...here.keys(), ...Object.keys(known)])) {
+      const handle = !there.has(path) && await find(path);
+      if (!handle) continue;
+      const listed = [...there.keys()].find(other => fold(other) === fold(path));
+      if (listed && (here.has(listed) || known[listed])) {
+        if (here.delete(path)) removed.push(path);
+        continue;
+      }
+      there.delete(listed);
+      there.set(path, folderFile(await handle.getFile(), synced.get('folder|' + path)));
+    }
+    return removed;
   }
 
   // last: the recorded version. Its hash is used if the file has not changed since.
@@ -408,15 +472,19 @@ const Vault = (() => {
   }
 
   // Writes the files that changed here to the folder and returns the rest of the plan. take: also import the files that
-  // changed there, which requires that no machine is running.
-  function syncFolder(take) {
-    lastSync = lastSync.catch(() => {}).then(() => syncNow(take));
-    return lastSync;
-  }
+  // changed there, which requires that no machine is running. Returns null if there is no folder any more.
+  const syncFolder = take => inTurn(() => syncNow(take));
 
   async function syncNow(take) {
-    if (!folder) return null;
-    const { there, known } = await readFolder(), { here, index } = await files(known);
+    const root = folder;
+    if (!root) return null;
+    if (!await isStored(root)) {
+      if (folder === root) useFolder(null);
+      return null;
+    }
+    const synced = new Map(await all('sync', startingWith('folder|')));
+    const { there, known } = await readFolder(synced), { here, index } = await files(known);
+    const removed = await matchPaths(here, there, known, synced);
     // A file that is too large on either side is left out on both, so that the other version is not overwritten.
     const large = [...here, ...there].filter(([, { size }]) => size > LARGEST).map(([path]) => path);
     for (const path of large) {
@@ -424,22 +492,35 @@ const Vault = (() => {
       there.delete(path);
     }
     const plan = await compare('folder', here, there, known);
-    const take1 = path => takeOne('folder', there, known, path);
+    const take1 = path => takeOne('folder', there, { ...index, ...known }, path);
     const keep1 = async path => {
       const bytes = await here.get(path).bytes();
       await agree('folder', path, await digest(bytes), await write(path, bytes));
     };
-    plan.failed = [...new Set(large)];
+    plan.failed = [...new Set([...large, ...removed])];
     for (const path of plan.write) {
       try {
-        await keep1(path);
+        // A file that was written just now can have the same name in the folder.
+        if (!there.has(path) && await find(path)) plan.failed.push(path);
+        else await keep1(path);
       } catch (err) {
         if (err.name === 'NotAllowedError') throw err;
         plan.failed.push(path);
       }
     }
-    const text = indexText({ ...known, ...index });
-    if (Object.keys(index).length && text !== indexText(known)) await write(INDEX, toBytes(text));
+    // A disk that is not saved yet is left out, because a file with its path belongs to the user.
+    const listed = { ...known, ...index };
+    for (const path of [...plan.ask, ...plan.failed]) if (!known[path]) delete listed[path];
+    const writeIndex = () => write(INDEX, toBytes(indexText(listed)));
+    if (Object.keys(index).length && indexText(listed) !== indexText(known)) await writeIndex();
+    // Does what the user chose for a file. After that, its disk belongs in the index.
+    const settle = act => path => inTurn(async () => {
+      if (folder !== root) throw new Error(T('フォルダが変更されています'));
+      await act(path);
+      if (!index[path] || listed[path]) return;
+      listed[path] = index[path];
+      await writeIndex();
+    });
     for (const path of take ? plan.take.splice(0) : []) {
       try {
         await take1(path);
@@ -448,14 +529,15 @@ const Vault = (() => {
         plan.failed.push(path);
       }
     }
-    return { ...plan, take1, keep1 };
+    return { ...plan, take1: settle(take1), keep1: settle(keep1) };
   }
 
   return {
-    INDEX, LARGEST, get, put, remove, all, keys, count,
-    stateTitle, saveState, states, stateBytes, removeState,
+    INDEX, LARGEST, get, put, remove, all, keys, count, access, attempt,
+    isMedia, stateTitle, saveState, states, stateBytes, removeState,
     isExport, exportZip, openZip,
     canFolder, chooseFolder, openFolder, leaveFolder, syncFolder,
-    get folder() { return folder?.name ?? ''; }
+    get folder() { return folder?.name ?? ''; },
+    get folderName() { return remembered?.name ?? ''; }
   };
 })();

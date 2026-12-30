@@ -41,6 +41,14 @@ body {
   #app { --unit: 52px; }
 }
 
+/* After the reload of an update, Chromium on Android can keep a dvh that includes the height of its hidden toolbar.
+   An installed app has no toolbar, so 100% is enough there. */
+@supports not (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    #app { height: 100%; }
+  }
+}
+
 /* iOS 26 blurs the top of the page under its status bar unless a fixed element of full width has a background
    color there. WebKit reads the color, and clipping it to text paints nothing. */
 #topEdge { display: none; }
@@ -147,7 +155,7 @@ svg.i {
     align-self: end;
     width: max(24px, env(safe-area-inset-left));
     height: 96px;
-    margin: 0 0 calc(-1*env(safe-area-inset-bottom)) calc(-1*env(safe-area-inset-left));
+    margin: 0 0 0 calc(-1*env(safe-area-inset-left));
   }
 }
 main { grid-area: 1/2; }
@@ -165,7 +173,7 @@ main { grid-area: 1/2; }
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   font-size: 14px;
-  padding-top: env(safe-area-inset-top);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
 #panel[hidden], #panel section[hidden] { display: none; }
 .top { display: flex; align-items: center; padding: 8px 6px 4px 16px; }
@@ -627,8 +635,59 @@ dialog button, dialog select, dialog .file { font-size: 13px; min-height: 38px; 
 #getApp:has(#addHome[hidden]):has(#install[hidden]) { display: none; }
 #info #legal { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 #info details { margin: 6px 0; }
+
+/* diagram of where data is saved, in the help. data-folder: only with access to files and folders */
+#storage {
+  display: grid;
+  grid-template-columns: 3fr auto 2fr;
+  max-width: 430px;
+  margin: 6px auto 8px;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+#storage div {
+  display: grid;
+  align-content: center;
+  padding: 6px 2px;
+  border: 1px solid #5b5e64;
+  border-radius: 8px;
+  background: var(--raise);
+}
+#storage b { font-weight: 600; }
+#storage .msx { border-color: var(--pick); }
+#storage .save { grid-area: 2/3; }
+#storage .over { grid-area: 2/1; text-align: left; }
+#storage .wide { grid-column: 1/-1; }
+#storage > section { grid-area: 4/1/auto/-1; display: grid; grid-template-rows: auto 1fr; }
+#storage > section:not([data-folder]) { margin-right: calc(50% + 6px); }
+#storage > section[data-folder] { margin-left: calc(50% + 6px); }
+#storage :is(div, p) > span { font-size: 12px; line-height: 1.4; color: var(--soft); }
+#storage p { display: flex; justify-content: center; gap: 14px; margin: 5px 0; }
+#storage p > span { display: flex; align-items: center; gap: 5px; min-height: 34px; color: var(--ink); }
+#storage .insert { align-items: center; margin: 0 8px; }
+#storage .insert > span { flex-direction: column; gap: 0; }
+#storage p > span::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 32px;
+  background: var(--pick);
+  clip-path: polygon(4px 0, 7px 0, 7px 23px, 100% 23px, 50% 100%, 0 23px, 4px 23px);
+}
+#storage .down::before { content: "" / "↓"; }
+#storage .up::before { content: "" / "↑"; transform: rotate(180deg); }
+#storage .right::before { content: "" / "→"; order: 1; margin: -9px 10px; transform: rotate(-90deg); }
+#storage .both::before {
+  content: "" / "↑↓";
+  clip-path: polygon(50% 0, 100% 9px, 7px 9px, 7px 23px, 100% 23px, 50% 100%, 0 23px, 4px 23px, 4px 9px, 0 9px);
+}
+#info:has(#folderNote[hidden]) [data-folder] { display: none; }
+#info:has(#folderNote[hidden]) #storage > section { margin: 0; }
+
 #chooseBox { width: min(420px, 94vw); }
-#chooseBox h2 { margin: 0 0 8px; overflow-wrap: anywhere; }
+#chooseBox h2 { margin: 0 0 8px; overflow-wrap: anywhere; white-space: pre-line; }
 #chooseList {
   display: grid;
   gap: 8px;
@@ -770,6 +829,10 @@ select optgroup { background-color: #232529; color: var(--soft); font-weight: 60
 }
 .set output { font-variant-numeric: tabular-nums; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; }
 .set.off { opacity: .45; }
+#folderRow { grid-template-columns: auto minmax(0, 1fr); }
+#folderRow .line { flex-wrap: nowrap; justify-content: flex-end; }
+#folderRow button { flex: none; }
+#folderName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #shotImage {
   display: block;
   max-width: 100%;
@@ -942,7 +1005,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 #off.busy #go svg { opacity: .35; }
 
 /* power button in the middle, status text above it, machine name below it */
-#off { --half: calc(clamp(44px, 13cqw, 84px)/2); }
+#off { --half: calc(clamp(44px, 13cqw, 84px)/2); --tall: clamp(92px, 17cqw, 132px); }
 #offMachine {
   position: absolute;
   left: 50%;
@@ -963,23 +1026,39 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 }
 #offMachine::after { content: "›"; margin-left: 8px; }
 #offMachine:hover { background: rgb(6 40 58/.42); }
-#off.busy :is(#offMachine,#lastRun), #lastRun[hidden] { display: none; }
-#lastRun {
+#off.busy :is(#offMachine,#starts), #off.wait :is(#go,#offMachine,#starts), #starts[hidden] { display: none; }
+
+/* two buttons in place of the power button, while a stored state can be resumed */
+#off:not(.busy):has(#starts:not([hidden])) { --half: calc(var(--tall)/2); }
+#off:not(.busy):has(#starts:not([hidden])) #go { display: none; }
+#starts {
   position: absolute;
-  left: 50%;
-  top: calc(50% + var(--half) + 58px);
-  transform: translateX(-50%);
-  max-width: 80%;
-  min-height: 40px;
-  padding: 0 18px;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: var(--tall);
+  display: flex;
+  gap: clamp(12px, 3cqw, 28px);
+}
+#starts button {
+  width: min(clamp(150px, 27cqw, 210px), 50cqw - 18px, 64cqh - 8px);
+  min-height: 0;
+  padding: 4px 8px;
   border: 0;
   border-radius: 20px;
   background: rgb(6 40 58/.42);
   color: #fff;
-  font-size: 14px;
-  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(14px, 2.4cqw, 17px);
+  line-height: 1.25;
+  transition: background .15s;
 }
-#lastRun:hover { background: rgb(6 40 58/.6); }
+#starts button:hover { background: rgb(6 40 58/.7); }
+#starts svg { width: clamp(30px, 6.5cqw, 46px); height: auto; aspect-ratio: 1; }
 
 /* resume button in the middle of the paused picture */
 #paused {
@@ -1057,7 +1136,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 }
 #keys button.m { background: #a3a398; font-size: clamp(8px, 1.02vw, 13px); }
 #keys button.m.num, #keys button.cur { font-size: clamp(11px, 1.45vw, 17px); }
-#keys button.on { background: var(--keyink); color: var(--key); }
+#keys button:is(.on,.down) { background: var(--keyink); color: var(--key); }
 #keys button.lit::after {
   content: "";
   position: absolute;
@@ -1074,7 +1153,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 #keys .c .l1 { left: 13%; top: 10%; font-size: .8em; }
 #keys .c .l2 { right: 10%; bottom: 12%; font-size: .8em; color: #5a4a2c; }
 #keys .c .l3 { right: 10%; top: 12%; font-size: .7em; color: #5a4a2c; }
-#keys .on span { color: #fff!important; }
+#keys :is(.on,.down) span { color: #fff!important; }
 #keys .m .l1 { display: block; margin-top: 3px; font-size: .85em; }
 
 /* smaller legends on low keys, so that the upper and lower parts do not overlap */
@@ -1093,7 +1172,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 }
 #keys[data-look=line] button.m { background: none; box-shadow: inset 0 0 0 1.2px #474c55; color: #a3a9b3; }
 #keys[data-look=line] .c :is(.l2,.l3) { color: #858c97; }
-#keys[data-look=line] button.on {
+#keys[data-look=line] button:is(.on,.down) {
   background: rgb(111 191 230/.4);
   box-shadow: inset 0 0 0 1.2px var(--pick);
   color: #fff;
@@ -1111,10 +1190,13 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
   background: #a3a398;
   box-shadow: 0 0 0 1px #4a4f52, 0 1px 0 1px rgb(255 255 255/.16);
 }
-#keys .guard.on .l0 { background: var(--keyink); box-shadow: 0 0 0 1px #4a4f52; }
+#keys .guard:is(.on,.down) .l0 { background: var(--keyink); box-shadow: 0 0 0 1px #4a4f52; }
 #keys[data-look=line] button.guard { background: none; box-shadow: inset 0 0 0 1.2px #474c55; }
 #keys[data-look=line] .guard .l0 { background: none; box-shadow: inset 0 0 0 1.2px #474c55; }
-#keys[data-look=line] .guard.on .l0 { background: rgb(111 191 230/.4); box-shadow: inset 0 0 0 1.2px var(--pick); }
+#keys[data-look=line] .guard:is(.on,.down) .l0 {
+  background: rgb(111 191 230/.4);
+  box-shadow: inset 0 0 0 1.2px var(--pick);
+}
 #meter {
   position: absolute;
   left: 12px;
@@ -1164,7 +1246,7 @@ main.over :is(#shots,#quickR) { right: var(--margin); }
 @media (min-aspect-ratio: 1001/1000) {
   #say { max-width: max(312px, 100% - 2*(var(--u)*1.22 + 372px + env(safe-area-inset-left))); }
 }
-#say { pointer-events: none; white-space: pre-line; }
+#say { pointer-events: none; white-space: pre-line; overflow-wrap: anywhere; }
 #say[hidden] { display: none; }
 dialog {
   background: var(--body);
@@ -1181,10 +1263,10 @@ dialog::backdrop { background: rgb(0 0 0/.6); }
 dialog a { color: #fff; }
 #waitBox[open] {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template: minmax(3em, auto)/auto 1fr auto;       /* 2 lines, so that the box does not change size */
   align-items: center;
   gap: 14px;
-  min-width: min(340px, 94vw);
+  min-width: min(420px, 94vw);
 }
 #waitBox::before {
   content: "";
@@ -1195,7 +1277,8 @@ dialog a { color: #fff; }
   border-top-color: var(--pick);
   animation: turn 1s linear infinite;
 }
-#waitBox p { margin: 0; outline: 0; font-variant-numeric: tabular-nums; }
+#waitBox.done::before { visibility: hidden; }
+#waitBox p { margin: 0; outline: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @keyframes turn {
   to { transform: rotate(1turn); }
 }
@@ -1255,6 +1338,10 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
     height: max(24px, env(safe-area-inset-bottom));
     margin-bottom: calc(-1*env(safe-area-inset-bottom));
   }
+
+  /* The system bar of Android covers the safe area at the bottom. */
+  #app.android.tuck.on #handle { height: 24px; margin-bottom: 0; }
+
   #handle svg { width: 56px; height: 18px; }
   #handle path { transform: rotate(-90deg); transform-origin: 12px 12px; }
   main { grid-area: 1/1; }
@@ -1269,7 +1356,7 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
     border-radius: 18px 18px 0 0;
     border: 0;
     box-shadow: 0 -10px 34px rgb(0 0 0/.5);
-    padding-top: 0;
+    padding: 0;
   }
   #panel:has([data-panel=setup]:not([hidden])) { height: min(620px, 64dvh); }
   dialog {
@@ -1277,7 +1364,8 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
     max-width: none;
     margin: auto 0 0!important;
     border-radius: 18px 18px 0 0;
-    border-width: 1px 0 0;
+    border-width: 1px 0 env(safe-area-inset-bottom);
+    border-bottom-color: var(--body);
   }
 }
 
@@ -1343,5 +1431,5 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; co
 @container (max-height: 260px) {
   #offText { left: 2%; right: 2%; font-size: 11px; }
   #off #offMachine { display: none; }
-  #lastRun { top: calc(50% + var(--half) + 6px); }
+  #off { --tall: min(92px, 45cqh); }
 }

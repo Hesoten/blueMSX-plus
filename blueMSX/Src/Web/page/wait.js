@@ -1,4 +1,4 @@
-// File pickers, permission requests, and the box that is shown while files are read.
+// File pickers, permission requests, and the box that is shown while files are read or written.
 // Copyright (C) 2026 Hesoten
 // SPDX-License-Identifier: BSD-3-Clause
 import { $, say } from './common.js';
@@ -58,13 +58,16 @@ export function onPicked(input, take) {
 const box = $('waitBox');
 let current = null;             // the job that the box belongs to
 let showing, hiding;            // timers
+let closing = false;            // the page is closing the box itself
 
 function begin(text, delay, stop) {
   clearTimeout(hiding);
   clearTimeout(showing);
   current = { stop };
   $('waitText').textContent = text;
+  $('waitStop').textContent = T('キャンセル');
   $('waitStop').disabled = false;
+  box.classList.remove('done');
   if (!box.open) showing = setTimeout(() => box.showModal(), delay);
   return current;
 }
@@ -74,7 +77,11 @@ function end(job) {
   if (current !== job) return;
   current = null;
   clearTimeout(showing);
-  hiding = setTimeout(() => box.close(), 50);
+  hiding = setTimeout(() => {
+    if (!box.open) return;
+    closing = true;
+    box.close();
+  }, 50);
 }
 
 const stop = () => { if (!$('waitStop').disabled) current?.stop(); };
@@ -82,6 +89,12 @@ $('waitStop').onclick = stop;
 box.addEventListener('cancel', e => {
   e.preventDefault();
   stop();
+});
+// Android's back button can close the box without a cancel event, even while the work cannot be canceled.
+box.addEventListener('close', () => {
+  if (!closing && current && $('waitStop').disabled) box.showModal();
+  else if (!closing) stop();
+  closing = false;
 });
 
 // Shows the box while work(job) runs. Canceling rejects with Stopped at once, and the work stops at its next
@@ -113,64 +126,41 @@ export async function waitFor(work) {
   }
 }
 
+// Shows a result in the box until the user closes it.
+export function showResult(text) {
+  const job = begin(text, 0, () => end(job));
+  job.done = true;
+  $('waitStop').textContent = T('閉じる');
+  box.classList.add('done');
+}
+
 /* ---- waiting for a file input ---- */
-// A tablet closes the file picker before the files are downloaded, for example from iCloud, and the page gets no event
-// until then. The picker counts as closed when the page becomes active or is touched, because the page cannot be
-// touched behind the picker. That touch is ignored.
-let picking = null;             // { input, since, job, touched } of the file input whose picker is open
-let closed;                     // timer
+// A tablet closes the file picker before the files are copied, for example from iCloud, and the page gets no event
+// until then. The box is therefore opened behind the picker.
+let picking = null;             // { input, job } of the file input whose picker is open
 const canceledInputs = new Set();       // inputs whose files may still arrive after the wait was canceled
 const isPicker = e => e.target.type === 'file';
-
-function showBoxAfter(delay) {
-  clearTimeout(closed);
-  if (!picking || picking.job) return;
-  closed = setTimeout(() => {
-    const mine = picking;
-    mine.job = begin(T('読み込み中…'), 0, () => {
-      canceledInputs.add(mine.input);
-      picking = null;
-      end(mine.job);
-    });
-  }, delay);
-}
 
 document.addEventListener('click', e => {
   if (!isPicker(e)) return;
   pickedAt = performance.now();
-  if (!navigator.maxTouchPoints) return;
-  if (picking?.job) end(picking.job);
+  // Browsers open the picker only during a user action.
+  if (!navigator.maxTouchPoints || !navigator.userActivation?.isActive) return;
+  if (picking) end(picking.job);
   canceledInputs.delete(e.target);
-  picking = { input: e.target, since: performance.now() };
+  const mine = picking = { input: e.target };
+  mine.job = begin(T('選択したファイルを読み込みます。しばらくお待ちください…'), 300, () => {
+    canceledInputs.add(mine.input);
+    picking = null;
+    end(mine.job);
+  });
 }, true);
-
-// The page can become active for a moment between two pages of the picker.
-addEventListener('blur', () => clearTimeout(closed));
-addEventListener('focus', () => showBoxAfter(700));
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clearTimeout(closed);
-  else showBoxAfter(700);
-});
-
-for (const kind of ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'click']) {
-  addEventListener(kind, e => {
-    if (!picking || !e.isTrusted || isPicker(e) || box.contains(e.target)) return;
-    if (kind === 'pointerdown' && performance.now() - picking.since > 500) {
-      picking.touched = true;
-      showBoxAfter(150);
-    }
-    if (!picking.touched) return;
-    e.stopImmediatePropagation();
-    if (e.cancelable) e.preventDefault();
-  }, { capture: true, passive: false });
-}
 
 for (const kind of ['change', 'cancel']) {
   document.addEventListener(kind, e => {
     if (!isPicker(e)) return;
     if (picking?.input === e.target) {
-      clearTimeout(closed);
-      if (picking.job) end(picking.job);
+      end(picking.job);
       picking = null;
     }
     if (canceledInputs.delete(e.target) && kind === 'change') {
@@ -179,3 +169,6 @@ for (const kind of ['change', 'cancel']) {
     }
   }, true);
 }
+
+// Whether waitFor() is running. Not true while the box shows a result or only the picker of a file input is open.
+export const waiting = () => !!current && !current.done && current !== picking?.job;

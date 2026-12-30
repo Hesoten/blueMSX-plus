@@ -36,16 +36,25 @@ export function syncNow() {
 async function syncFolder() {
   try {
     const plan = await syncFiles();
-    if (plan.taken) await showImported();
+    if (plan?.taken) await showImported();
+    if (!Vault.folder) {
+      // Switched off in the meantime, or another tab uses another folder now.
+      askSync(null, 'folder');
+      await showFolder();
+      if (!Vault.folderName) tellSync(T('自動保存を停止しました。フォルダ内のファイルは削除されません。'));
+      syncSoon();
+      return;
+    }
     const time = new Date().toLocaleTimeString(Lang.locale, { timeStyle: 'short' });
     tellSync(lines(
-      T('「{0}」と同期しました（{1}）。', Vault.folder, time),
+      T('同期しました（{0}）。', time),
       plan.failed.length && T('同期できなかったファイル: {0}', plan.failed.join(T('、')))));
     askSync(plan, 'folder');
     if (plan.ask.length) {
       say(T('ブラウザとフォルダの両方で変更されたファイルがあります。「マシン」で残すデータを選択してください'));
     }
   } catch (err) {
+    if (!Vault.folder) return;
     tellSync(T('フォルダと同期できませんでした: ') + errorText(err));
     showFolder();
   }
@@ -66,8 +75,15 @@ async function syncFiles() {
 export async function showFolder(how) {
   $('folderPart').hidden = $('folderNote').hidden = !Vault.canFolder;
   how ??= await Vault.openFolder(false).catch(() => '');
-  $('folderOn').checked = how === 'open';
-  if (how === 'closed') tellSync(T('電源を入れると、自動保存を再開します。'));
+  $('folderOn').checked = how !== '';
+  $('folderRow').hidden = !how;
+  $('folderName').textContent = Vault.folderName;
+  $('folderHint').hidden = how !== '';
+  if (how !== 'closed') return;
+  // The browser asks for the permission when the power is turned on.
+  tellSync(emu.power
+    ? T('フォルダへのアクセスが許可されていないため、自動保存を停止しています。再開するには、「変更…」でフォルダを選択してください。')
+    : T('電源を入れると、自動保存を再開します。'));
 }
 
 // Called before the machine starts, so that it uses the files changed in the folder.
@@ -79,18 +95,12 @@ export async function syncAtStart() {
   } catch { /* syncNow shows its own errors in the panel */ }
 }
 
-async function startSync() {
-  let how = await prompting(Vault.openFolder(true));
-  if (!how) {
-    await prompting(Vault.chooseFolder());
-    how = 'open';
-  }
-  if (how !== 'open') {
-    // The folder is forgotten, so that another one can be chosen next time.
-    await Vault.leaveFolder();
-    tellSync(T('フォルダへのアクセスが許可されていません。'));
-    return;
-  }
+async function chooseAndSync() {
+  await prompting(Vault.chooseFolder());
+  await syncing;
+  if (!Vault.folder) return;      // switched off in the meantime
+  askSync(null, 'folder');
+  showFolder('open');
   tellSync(T('同期中…'));
   await stored();
   await syncNow();
@@ -102,12 +112,15 @@ async function stopSync() {
   askSync(null, 'folder');
 }
 
-$('folderOn').onchange = async e => {
+async function run(act) {
   try {
-    await (e.target.checked ? startSync() : stopSync());
+    await act();
   } catch (err) {
-    if (err.name !== 'AbortError') tellSync(T('フォルダにアクセスできませんでした: ') + errorText(err));
+    const canceled = err.name === 'AbortError';
+    tellSync(canceled ? T('フォルダの選択をキャンセルしました。') : T('フォルダにアクセスできませんでした: ') + errorText(err));
   } finally {
     showFolder();
   }
-};
+}
+$('folderOn').onchange = e => run(e.target.checked ? chooseAndSync : stopSync);
+$('folderChange').onclick = () => run(chooseAndSync);

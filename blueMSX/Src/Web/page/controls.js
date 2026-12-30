@@ -6,7 +6,7 @@ import { $, say, store } from './common.js';
 import { STOPPED, emu, send } from './emu.js';
 import { Panel } from './rail.js';
 import { drawAgain, screen } from './picture.js';
-import { follow } from './power.js';
+import { follow, pressPower } from './power.js';
 import { boot, pendingSettings } from './boot.js';
 
 /* ---- values of the settings ---- */
@@ -85,9 +85,9 @@ export function openSettings(tab) {
 
 /* ---- Control Deck ---- */
 export const controls = new Deck($('deck').firstChild, {
-  run() {
+  run(e) {
     if (emu.power) pause();
-    else $('go').click();
+    else pressPower(e.currentTarget, 'above', !e.detail);
   },
   step: (way, change) => send({ do: 'step', way, change }),
   hold: (which, on) => send({ do: 'hold', which, on }),

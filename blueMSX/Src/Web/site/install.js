@@ -28,7 +28,7 @@ try {
   localStorage.setItem('bluemsx.version', version);
 } catch { /* without storage no message is shown */ }
 
-// Counts the opening of the page, except offline and for the reload that installs an update.
+// Counts the opening of the page, except offline and when the page has reloaded itself.
 function countOpen() {
   try {
     const updated = sessionStorage.getItem('bluemsx.updating');

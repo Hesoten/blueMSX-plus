@@ -44,7 +44,7 @@ EMBED    := --embed-file "$(REL)/Databases@/Databases" \
 
 # Core functions that the files of Src/Web replace with their own __wrap_* functions.
 WRAPS    := tapeInsert tapeSetReadOnly tapeWrite tapeFlush tapeSignalUpdateWav tapeSignalSaveCas
-WRAPS    += sramLoad sramSave amdFlashCreate
+WRAPS    += sramLoad sramSave amdFlashCreate rtcCreate rtcDestroy
 WRAPS    += tapeSignalWriteBit diskHasHostMedium
 WRAPS    += boardSetFdcActive boardSetHddSdActive diskReadSector diskWriteSector diskWrite _diskWrite2
 WRAPS    += actionQuickSaveState actionQuickLoadState updateExtendedRomName updateExtendedDiskName updateExtendedCasName

@@ -210,6 +210,11 @@ typedef struct {
 #define VOICE_RING  64
 #define VOICE_FRAME 512     /* ~12 ms; mixerSync can run for a handful of frames */
 
+/* Longest output delay in frames that the meters follow (~300 ms). The
+** shortest histories have to cover it with the window drawn from them:
+** half of VOICE_RING here, and SAMPLES in SoundFeed.cpp for long FM waves. */
+#define LONGEST_DELAY 13312
+
 /* One meter block as the emulator thread produced it: mean square in
 ** output units (32767 = 0 dBFS). Channel levels leave out the master. */
 typedef struct {
@@ -905,6 +910,7 @@ static void meterAdvance(Mixer* mixer)
     delivered = mixer->meterDelivered;
     METER_BARRIER();
     delay = mixer->delayCallback != NULL ? mixer->delayCallback(mixer->delayRef) : 0;
+    delay = MIN(delay, LONGEST_DELAY);
     mixer->meterHeardFrame = delivered - delay;
     until = mixer->meterHeardFrame + METER_WINDOW / 2;
 
