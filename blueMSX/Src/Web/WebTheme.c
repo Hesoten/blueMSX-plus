@@ -36,10 +36,12 @@
 ** bitmap in memory, and the page copies its changed part to a canvas. Menus, dialogs and files
 ** are requested from the page with webEvent. */
 #include <dirent.h>
+#include <fnmatch.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <emscripten.h>
 #include "MsxTypes.h"
 #include "Actions.h"
@@ -557,32 +559,39 @@ void  archWindowStartMove(void)                        {}
 void  archWindowMove(void)                             {}
 void  archWindowEndMove(void)                          {}
 
+static int byName(const struct dirent** a, const struct dirent** b) { return strcasecmp((*a)->d_name, (*b)->d_name); }
+
+/* Only the last part of the pattern can have wildcards. The paths are sorted, because the last
+** of several database files with the same hash is used. */
 ArchGlob* archGlob(const char* pattern, int flags)
 {
     ArchGlob* glob = calloc(1, sizeof(ArchGlob));
+    const char* name = strrchr(pattern, '/');
+    int type = (flags & ARCH_GLOB_DIRS) ? DT_DIR : DT_REG;
+    struct dirent** found;
     char folder[256];
-    char* star;
-    DIR* dir;
-    struct dirent* e;
+    int count, i;
 
-    snprintf(folder, sizeof(folder), "%s", pattern);
-    star = strrchr(folder, '/');
-    if (star == NULL || strcmp(star, "/*") != 0) {
+    if (name == NULL) {
         return glob;
     }
-    *star = 0;
-    dir = opendir(folder);
-    if (dir == NULL) {
+    snprintf(folder, sizeof(folder), "%.*s", (int)(name - pattern), pattern);
+    count = scandir(folder, &found, NULL, byName);
+    if (count < 0) {
         return glob;
     }
     glob->pathVector = calloc(128, sizeof(char*));
-    while (glob->count < 100 && (e = readdir(dir)) != NULL) {
-        char path[512];
-        if (e->d_name[0] == '.' || e->d_type != ((flags & ARCH_GLOB_DIRS) ? DT_DIR : DT_REG)) continue;
-        snprintf(path, sizeof(path), "%s/%s", folder, e->d_name);
-        glob->pathVector[glob->count++] = strdup(path);
+    for (i = 0; i < count; i++) {
+        const char* leaf = found[i]->d_name;
+        if (glob->count < 100 && found[i]->d_type == type && leaf[0] != '.' &&
+            fnmatch(name + 1, leaf, FNM_NOESCAPE | FNM_PERIOD | FNM_CASEFOLD) == 0) {
+            char path[512];
+            snprintf(path, sizeof(path), "%s/%s", folder, leaf);
+            glob->pathVector[glob->count++] = strdup(path);
+        }
+        free(found[i]);
     }
-    closedir(dir);
+    free(found);
     return glob;
 }
 
