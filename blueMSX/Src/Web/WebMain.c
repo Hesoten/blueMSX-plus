@@ -309,10 +309,7 @@ EMSCRIPTEN_KEEPALIVE const char* webSetCart(int slot, const char* path, int type
     }
     if (type < 0) {
         loadDatabases();
-        type = mediaDbGetRomType(mediaDbLookupRom(rom, size));
-        if (type == ROM_UNKNOWN) {
-            type = mediaDbGetRomType(mediaDbGuessRom(rom, size));
-        }
+        type = mediaDbGetRomType(mediaDbGuessRom(rom, size));
     }
     free(rom);
     return setCart(slot, path, type, inZip);
@@ -522,7 +519,6 @@ EMSCRIPTEN_KEEPALIVE int webStart(const char* machineName, const char* state, in
         strcpy(properties->media.carts[i].fileName, deviceInfo.carts[i].inserted ? deviceInfo.carts[i].name : "");
     }
 
-    loadDatabases();
     boardSetDirectory("/SRAM");
     machine = loadMachine(machineName);
     if (machine == NULL) {
@@ -535,7 +531,7 @@ EMSCRIPTEN_KEEPALIVE int webStart(const char* machineName, const char* state, in
     boardSetY8950Enable(properties->sound.chip.enableY8950);
     boardSetMoonsoundEnable(properties->sound.chip.enableMoonsound);
     boardSetDeviceFilesHandler(onDeviceFiles);
-    if (!checkCartTwins(machineName)) {
+    if (!state[0] && !checkCartTwins(machineName)) {
         return 0;
     }
     webRewindReset();

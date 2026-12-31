@@ -291,6 +291,15 @@ void y8960OpmLoadState(Y8960OpmChip* chip)
     if (chip->timerRunning2) {
         boardTimerAdd(chip->timer2, chip->timeout2);
     }
+
+    /* An older state can have an interrupt that the chip no longer requests. */
+    chip->irqState = YM2151ReadStatus(chip->opm) & 3;
+    if (chip->irqState) {
+        boardSetInt(BOARD_INT_Y8960_OPM);
+    }
+    else {
+        boardClearInt(BOARD_INT_Y8960_OPM);
+    }
 }
 
 void y8960OpmReset(Y8960OpmChip* chip)
