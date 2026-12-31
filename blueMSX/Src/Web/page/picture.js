@@ -32,6 +32,8 @@ new ResizeObserver(drawAgain).observe(view);
 
 // Receives a picture from a worker. Its buffer is returned to the worker when it is no longer shown.
 export function takePicture(picture, worker) {
+  window.msxLastRaw = picture;
+  window.msxFrameCount = (window.msxFrameCount || 0) + 1;
   if (latest) giveBack(latest.picture, latest.from);
   latest = { ...picture, from: worker };
 }
@@ -61,7 +63,7 @@ export function draw() {
   leds.draw();
   askTools();
   pollPads();
-  requestAnimationFrame(draw);
+  if (!window.msxInVrMode) requestAnimationFrame(draw);
 }
 
 function standsStill() {
@@ -82,3 +84,4 @@ function showShot(blob) {
 
 $('shoot').onclick = takeScreenshot;
 $('shotDone').onclick = () => $('shotBox').close();
+window.msxDrawFrame = draw;

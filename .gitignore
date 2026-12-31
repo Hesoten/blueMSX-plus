@@ -16,3 +16,7 @@ x64/
 .claude/
 CLAUDE.md
 tmp/
+
+#mac
+.DS_Store
+._*
