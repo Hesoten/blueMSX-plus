@@ -29,8 +29,12 @@ if in_git:
 shutil.rmtree(site, ignore_errors=True)
 site.mkdir()
 # Only the files of this build, because the folder may contain others.
-for name in ['core.js', 'core.wasm', 'machines.zip', 'licenses.txt', *(f.name for f in (here.parent / 'page').iterdir())]:
-    shutil.copy(out / name, site)
+page_dir = here.parent / 'page'
+page_files = [p.relative_to(page_dir).as_posix() for p in page_dir.rglob('*') if p.is_file()]
+for name in ['core.js', 'core.wasm', 'machines.zip', 'licenses.txt', *page_files]:
+    dst = site / name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(out / name, dst)
 for f in here.iterdir():
     if f.name not in ('make_site.py', 'sw.js', 'help.html'):
         shutil.copy(f, site)
@@ -67,7 +71,7 @@ put(app, app + '\n<script src="install.js" defer></script>')
 sum_of = lambda b: hashlib.sha256(b).hexdigest()
 # index.html is added below. The others are for the host and are not cached for offline use.
 not_cached = ('index.html', '404.html', '_headers', '_routes.json', '_worker.js')
-files = {f.name: sum_of(f.read_bytes()) for f in sorted(site.iterdir()) if f.name not in not_cached}
+files = {f.relative_to(site).as_posix(): sum_of(f.read_bytes()) for f in sorted(site.rglob('*')) if f.is_file() and f.name not in not_cached}
 version = sum_of((page + json.dumps(files)).encode())[:12]
 page = page.replace('@VERSION@', version)
 (site / 'index.html').write_bytes(page.encode())
@@ -76,7 +80,10 @@ worker = (here / 'sw.js').read_text(encoding='utf-8')
 (site / 'sw.js').write_bytes(worker.replace('@VERSION@', version).replace('@FILES@', json.dumps(files, indent=2)).encode())
 
 with zipfile.ZipFile(str(site) + '.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for f in sorted(site.iterdir()):
-        z.write(f, f.name)
-big = max(site.iterdir(), key=lambda f: f.stat().st_size)
-print(f'{site}.zip: version {version}, {len(list(site.iterdir()))} files, largest {big.name} {big.stat().st_size / 1048576:.1f} MB')
+    for f in sorted(site.rglob('*')):
+        if f.is_file():
+            z.write(f, f.relative_to(site).as_posix())
+all_site_files = [f for f in site.rglob('*') if f.is_file()]
+big = max(all_site_files, key=lambda f: f.stat().st_size)
+print(f'{site}.zip: version {version}, {len(all_site_files)} files, largest {big.name} {big.stat().st_size / 1048576:.1f} MB')
+

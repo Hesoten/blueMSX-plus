@@ -8,7 +8,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <script src="lang.js"></script>
 <link rel="stylesheet" href="page.css">
-<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 <script src="webxr.js"></script>
 </head>
 <body>
@@ -156,7 +155,7 @@
 <dialog id="shotBox" aria-label="スクリーンショット"><img id="shotImage" alt="MSX の画面"><p class="hint">画像は長押しまたは右クリックで保存できます。</p><button id="shotDone">閉じる</button></dialog>
 
 <div id="menu" role="menu" hidden></div>
-<div hidden><select id="buffer"><option value="15">15 ms</option><option value="25">25 ms</option><option value="40" selected>40 ms</option><option value="60">60 ms</option><option value="100">100 ms</option></select><select id="language"><option value="">自動</option><option value="ja">日本語</option><option value="en">English</option></select><input id="awake" type="checkbox" switch><input id="behind" type="checkbox" switch><button id="about"></button><button id="showViewer"></button><button id="showMixer"></button><button id="showDeck"></button><button id="showMeter"></button><select id="dropSlot"><option value="0">スロット 1</option><option value="1">スロット 2</option></select><select id="dropDrive"><option value="0">ドライブ A</option><option value="1">ドライブ B</option></select></div>
+<div hidden><select id="buffer"><option value="15">15 ms</option><option value="25">25 ms</option><option value="40" selected>40 ms</option><option value="60">60 ms</option><option value="100">100 ms</option></select><select id="language"><option value="">自動</option><option value="ja">日本語</option><option value="en">English</option></select><input id="awake" type="checkbox" switch><input id="behind" type="checkbox" switch><input id="webxr" type="checkbox" switch><button id="about"></button><button id="showViewer"></button><button id="showMixer"></button><button id="showDeck"></button><button id="showMeter"></button><select id="dropSlot"><option value="0">スロット 1</option><option value="1">スロット 2</option></select><select id="dropDrive"><option value="0">ドライブ A</option><option value="1">ドライブ B</option></select></div>
 <dialog id="info" aria-labelledby="infoTitle">
  <header class="top"><h2 id="infoTitle" tabindex="-1">使い方とライセンス</h2><button id="closeInfo" aria-label="閉じる">×</button></header>
  <p id="release" class="hint">blueMSX+ Web 版</p>

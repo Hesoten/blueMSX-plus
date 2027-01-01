@@ -116,6 +116,8 @@ const SETTINGS = (() => {       // T later
       ['ドラッグ＆ドロップ'],
       { own: 'dropSlot', label: 'ROM を挿入するスロット' },
       { own: 'dropDrive', label: 'ディスクを挿入するドライブ' },
+      ['VR モード'],
+      { own: 'webxr', label: 'VR モード (WebXR)', only: () => !!window.msxVrSupported },
       ['情報'],
       { press: 'about', label: '使い方とライセンス' },
       { version: true, label: 'バージョン' }
@@ -285,6 +287,10 @@ class SettingsPanel {
       if (row.item.version) this.updateVersion(row);
       else if (row.item.own) this.updateOwn(row);
       else this.updateSetting(row);
+    }
+    for (const h3 of this.body.querySelectorAll('h3')) {
+      const group = h3.nextElementSibling;
+      h3.hidden = !group || !group.classList.contains('group') || [...group.children].every(el => el.hidden);
     }
   }
 

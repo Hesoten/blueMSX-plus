@@ -56,7 +56,9 @@ LDFLAGS  := $(OPT) -fno-common $(addprefix -Wl$(comma)--wrap=,$(WRAPS)) \
             -sINCOMING_MODULE_JS_API=instantiateWasm,print,printErr -sEXPORTED_RUNTIME_METHODS=FS,ccall,HEAP16,HEAPU8,HEAP32 \
             -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=64MB -sSTACK_SIZE=2MB -sFORCE_FILESYSTEM
 
-PAGE  := $(wildcard $(ROOT)/Src/Web/page/*)
+#PAGE  := $(wildcard $(ROOT)/Src/Web/page/*)
+PAGE  := $(shell find $(ROOT)/Src/Web/page -type f)
+
 
 all: words $(OUT)/core.js $(OUT)/machines.zip $(OUT)/licenses.txt $(patsubst $(ROOT)/Src/Web/page/%,$(OUT)/%,$(PAGE))
 
@@ -84,8 +86,12 @@ $(OUT)/machines.zip: FORCE
 	@python3 $(ROOT)/Src/Web/make_machines.py $(REL)/Machines $(OBJ)/machines.zip $(MACHINES)
 	@cmp -s $(OBJ)/machines.zip $@ || mv $(OBJ)/machines.zip $@
 
+#$(OUT)/%: $(ROOT)/Src/Web/page/%
+#	@mkdir -p $(OUT)
+#	cp $< $@
+
 $(OUT)/%: $(ROOT)/Src/Web/page/%
-	@mkdir -p $(OUT)
+	@mkdir -p $(@D)
 	cp $< $@
 
 # License notices that must be distributed with the binaries. The page shows this file. The paths are relative to
