@@ -1,0 +1,26 @@
+{
+  "generic-trigger-squeeze-thumbstick": {
+    "path": "meta-quest-touch-plus/profile.json"
+  },
+  "oculus-touch-v3": {
+    "path": "meta-quest-touch-plus/profile.json"
+  },
+  "oculus-touch-v2": {
+    "path": "meta-quest-touch-plus/profile.json"
+  },
+  "meta-quest-touch-plus-v2": {
+    "path": "meta-quest-touch-plus-v2/profile.json"
+  },
+  "meta-quest-touch-plus": {
+    "path": "meta-quest-touch-plus/profile.json"
+  },
+  "meta-quest-touch-pro": {
+    "path": "meta-quest-touch-pro/profile.json"
+  },
+  "pico-4": {
+    "path": "pico-4/profile.json"
+  },
+  "pico-4u": {
+    "path": "pico-4u/profile.json"
+  }
+}

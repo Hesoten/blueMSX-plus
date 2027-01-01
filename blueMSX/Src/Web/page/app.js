@@ -91,6 +91,20 @@ for (const [id, usual] of [['awake', '1'], ['behind', '']]) {
   };
 }
 
+//webxr aframe integration
+const isVrHeadset = /Quest|Pico|Steam|Valve/i. test( navigator. userAgent || '');
+$('webxr'). checked = store. get('webxr', isVrHeadset ? '1' : '') === '1';
+$('webxr'). onchange = () => {
+  store. set('webxr', $('webxr'). checked ? '1' : '');
+  window. setWebXREnabled?.($('webxr'). checked);
+};
+navigator. xr?. isSessionSupported?.('immersive-vr'). then( supported => {
+  window. msxVrSupported = !! supported;
+  settings. update();
+  if ( supported && $('webxr'). checked) window. setWebXREnabled?.( true);
+}). catch(() => {});
+
+
 // Each switch presses the button named in data-shows and follows its state.
 for (const box of document.querySelectorAll('[data-shows]')) {
   const button = $(box.dataset.shows);

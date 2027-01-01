@@ -73,7 +73,7 @@ export const LANGUAGE_TAB = 3;
 
 // Controls in index.html that the panel shows a copy of.
 const ownControls = Object.fromEntries(
-  ['about', 'buffer', 'language', 'dropSlot', 'dropDrive', 'awake', 'behind'].map(id => [id, () => $(id)]));
+  ['about', 'buffer', 'language', 'dropSlot', 'dropDrive', 'awake', 'behind', 'webxr'].map(id => [id, () => $(id)]));
 
 export const settings = new SettingsPanel(document.querySelector('[data-panel=setup]'), ownControls, changeValue,
   () => boot());

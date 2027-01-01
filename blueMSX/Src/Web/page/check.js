@@ -35,8 +35,9 @@
         + 'site in the browser settings.'
       : 'Cookie とサイトデータがブロックされているため、使用できません。ブラウザの設定で、このサイトの Cookie とサイトデータを許可してください。';
   }
+	var isPico = /PicoBrowser/i.test(navigator.userAgent || '');
   var fits = window.DecompressionStream && database && window.WebAssembly
-    && window.CSS && CSS.supports('height', '100dvh') && CSS.supports('selector(:has(a))');
+    && window.CSS && (isPico || CSS.supports('height', '100dvh')) && CSS.supports('selector(:has(a))');
   var lost = english
     ? 'The page could not be loaded. Check the connection and reload. If you use an ad blocker or a similar '
       + 'extension, turn it off for this site.'
@@ -50,3 +51,4 @@
     tell(e.target && e.target.src ? lost : old);
   }, true);
 })();
+

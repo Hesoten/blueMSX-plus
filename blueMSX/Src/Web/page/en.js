@@ -26,6 +26,8 @@ Lang.start({
   'スリープとバックグラウンド': 'Sleep and background',
   '動作中は画面をスリープさせない': 'Keep the screen on while running',
   'バックグラウンドで再生を続ける': 'Keep playing in the background',
+  'VR モード': 'VR mode',
+  'VR モード (WebXR)': 'VR mode (WebXR)',
   '前回の続きから再開': 'Resume last session',
   '最初から起動': 'Start from the beginning',
   '前回の続きから再開しました': 'Last session resumed',

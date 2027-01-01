@@ -16,6 +16,14 @@ let shownAt = 0;                // time of the last new picture
 let settled = true;             // the last picture has been shown twice
 let redraw = false, shooting = false;
 
+let frameQueued = false; // to control draw after come back from VR to avoid duplicated draws
+export function scheduleDraw() {
+  if (!frameQueued && !window.msxInVrMode) {
+    frameQueued = true;
+    requestAnimationFrame(draw);
+  }
+}
+
 export const drawAgain = () => { redraw = true; };
 
 // Must be called whenever the screen without a machine is shown, so that the old picture is not seen after it.
@@ -32,6 +40,8 @@ new ResizeObserver(drawAgain).observe(view);
 
 // Receives a picture from a worker. Its buffer is returned to the worker when it is no longer shown.
 export function takePicture(picture, worker) {
+  window.msxLastRaw = picture;
+  window.msxFrameCount = (window.msxFrameCount || 0) + 1;
   if (latest) giveBack(latest.picture, latest.from);
   latest = { ...picture, from: worker };
 }
@@ -54,6 +64,7 @@ export function draw() {
     settled = true;
   }
   redraw = false;
+  frameQueued = false;
   if (shooting) {
     shooting = false;
     view.toBlob(showShot);      // must run in the frame that drew the canvas, because WebGL clears it afterwards
@@ -61,7 +72,7 @@ export function draw() {
   leds.draw();
   askTools();
   pollPads();
-  requestAnimationFrame(draw);
+  scheduleDraw();
 }
 
 function standsStill() {
@@ -82,3 +93,5 @@ function showShot(blob) {
 
 $('shoot').onclick = takeScreenshot;
 $('shotDone').onclick = () => $('shotBox').close();
+window.msxDrawFrame = draw;
+window.msxScheduleDraw = scheduleDraw;
