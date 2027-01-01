@@ -3,6 +3,12 @@
 This folder builds blueMSX+ as a web page with Emscripten. The page needs Safari 16.4 or later, or a
 current version of Chrome, Edge or Firefox.
 
+It also includes experimental WebXR support with A-Frame framework showing the MSX screen onto a virtual 3d screen in VR and maps VR controller inputs to the MSX controls. Tested on this devices:
+
+- PICO 4
+- Meta Quest 3
+- Steam Frame
+
 These features of the Windows version are missing:
 
 - Tools: Debugger, Trace Logger, VDP Viewer, MCP Server, Trainer, Machine Editor, Input Editor
