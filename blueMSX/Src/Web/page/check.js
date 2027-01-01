@@ -35,8 +35,9 @@
         + 'site in the browser settings.'
       : 'Cookie とサイトデータがブロックされているため、使用できません。ブラウザの設定で、このサイトの Cookie とサイトデータを許可してください。';
   }
-	var vrDevice = ('xr' in navigator) || /Pico/i.test(navigator.userAgent || '');
-var fits = vrDevice ? Boolean(database && window.WebAssembly) : Boolean(window.DecompressionStream && database && window.WebAssembly && window.CSS && CSS.supports('height', '100dvh') && CSS.supports('selector(:has(a))'));
+	var isPico = /PicoBrowser/i.test(navigator.userAgent || '');
+  var fits = window.DecompressionStream && database && window.WebAssembly
+    && window.CSS && (isPico || CSS.supports('height', '100dvh')) && CSS.supports('selector(:has(a))');
   var lost = english
     ? 'The page could not be loaded. Check the connection and reload. If you use an ad blocker or a similar '
       + 'extension, turn it off for this site.'
