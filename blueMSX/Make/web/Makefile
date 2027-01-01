@@ -28,7 +28,7 @@ INC   := $(addprefix -I$(ROOT)/,Src Src/Utils Src/IoDevice Src/TinyXML Src/Z80 S
          Src/Arch Src/Resources/classic Src/Resources/classic_dark Src/SoundChips/NukedOPLL \
          Src/SoundChips/OpenMsxY8950Latest Src/SoundChips/Emu8950 Src/SoundChips/Emu2413)
 WARN  := -w
-FLAGS  = $(OPT) $(WARN) -fcommon -fms-extensions -Wno-incompatible-function-pointer-types \
+FLAGS  = $(OPT) $(WARN) -fno-common -fms-extensions -Wno-incompatible-function-pointer-types \
          -DLSB_FIRST -DNO_ASM -Icompat -include compat/shim.h $(INC) -MMD -MP
 
 REL      := $(ROOT)/ReleaseFiles
@@ -51,7 +51,7 @@ WRAPS    += actionQuickSaveState actionQuickLoadState updateExtendedRomName upda
 WRAPS    += boardInsertExternalDevices
 comma    := ,
 # Functions marked with EMSCRIPTEN_KEEPALIVE are exported.
-LDFLAGS  := $(OPT) -fcommon $(addprefix -Wl$(comma)--wrap=,$(WRAPS)) \
+LDFLAGS  := $(OPT) -fno-common $(addprefix -Wl$(comma)--wrap=,$(WRAPS)) \
             -sMODULARIZE -sEXPORT_NAME=BlueMsxCore -sENVIRONMENT=worker,node \
             -sINCOMING_MODULE_JS_API=instantiateWasm,print,printErr -sEXPORTED_RUNTIME_METHODS=FS,ccall,HEAP16,HEAPU8,HEAP32 \
             -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=64MB -sSTACK_SIZE=2MB -sFORCE_FILESYSTEM
